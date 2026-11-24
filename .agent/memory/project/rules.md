@@ -7,8 +7,8 @@ _These override core rules when they conflict. Compressed 2026-11-25 (one instru
 - Use specialized agents (@lead, @dev, @qa, etc.) for complex or batch operations.
 - `CLAUDE.md` is write-protected by `execution/hooks/check_autonomy.sh` (always denied), so durable project rules go in this file, which is loaded into every session's boot context.
 - `qa_guard.sh` (`.agent/pulse/registry/qa_guard.sh`) was modified to exclude `contracts/` from hardcoded-secret detection: contract assertion commands legitimately contain `api_key`, `secret`, `password`, `token` while checking env vars.
-- **Cross-model review is mandatory (Brad, 2026-08-18).** Every QA pass runs `execution/codex_qa.sh` (or `codex exec -m gpt-5.5 -c model_reasoning_effort=high -s read-only ...`) after Claude's own @qa and before @docs; no feature is DONE without it. (learned.md notes `gpt-5.5` is rejected on this account and Codex's default model is used; see "Check before you claim" there.)
-- **Agent models:** SAOC runs `.claude/agents/{docs,architect-apex,qa-apex}.md` on `model: sonnet`. Policy: Sonnet everywhere; no Haiku for prose.
+- **QA and dev routing (Brad, 18 and 24 Nov).** Dev work goes to Sonnet agents. QA is ONE reviewer per round via `execution/qa.sh` (Codex/Gemini alternate). If qa.sh reports both unavailable, one Claude `qa` agent reviews instead (Opus for security-adjacent changes). No parallel double reviews unless really difficult. (Replaces the 2026-08-18 "Codex gpt-5.5 review mandatory" rule.)
+- **[RULING NEEDED: Haiku for prose] Agent models:** SAOC runs `.claude/agents/{docs,architect-apex,qa-apex}.md` on `model: sonnet`. Policy: Sonnet everywhere; no Haiku for prose.
 - **Session names (2026-10-23):** SAOC = coordinator, NOS Site = builder, NOS Design = design rulings. Earlier names (saoc-82, site-7d, Codi) are retired; dated historical lines keep them.
 
 ## Branches, PRs and mission close-out (Brad, 2026-09-10, delegated to saoc-eb)
