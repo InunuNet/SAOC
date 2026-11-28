@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+"""Build NOS own brand v3: four pages in one multi-page artifact, one NOS chrome.
+
+publish/index.html is the hub (artifact page contract: no doctype, the skeleton adds it).
+tickets.html, plan-your-visit.html and symposium.html are full documents served via `files`.
+_preview-index.html is a full-document copy of the hub for local headless renders only.
+
+Sources, never retyped: v2 hub/plan bodies and site.css (nos-own-brand-v2/src), the v13 tickets
+page (nos-header/index.html), presenter cards (presenters/combined.src.html + presenters.md),
+logo masters (SAOC branding folder, read only; downscaled, never altered).
+"""
+import html as H
+import re
+import shutil
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent
+SB = ROOT.parent
+V2 = SB / "nos-own-brand-v2" / "src"
+TK = SB / "nos-header"
+PR = SB / "presenters"
+LOGOS = Path("/Users/vetus/ai/SAOC/branding/National Show 2027/Logo")
+PUB = ROOT / "publish"
+SAOC = "https://saoc.co.za"
+SHOW = f"{SAOC}/national-show"
+
+FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n'
+         '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
+         '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..500;1,9..144,300..500'
+         '&family=Karla:wght@400..700&display=swap">')
+
+
+def cut(text, start, end, replacement=""):
+    """Replace text from start through end (inclusive) once; fail loudly if a marker is missing."""
+    i = text.index(start)
+    j = text.index(end, i) + len(end)
+    return text[:i] + replacement + text[j:]
+
+
+def swap(text, old, new):
+    if text.count(old) != 1:
+        raise SystemExit(f"expected exactly one match ({text.count(old)}) for: {old[:70]!r}")
+    return text.replace(old, new)
+
+
+# ---------- SAOC's menu and footer, read verbatim from the v13 SAOC chrome parts ----------
+HEADER_SRC = (TK / "parts" / "header.html").read_text()
+FOOTER_SRC = (TK / "parts" / "footer.html").read_text()
+# Pages that exist in this proposal; every other link keeps its saoc.co.za route.
+LOCAL = {
+    f"{SHOW}": "./", f"{SHOW}/tickets": "tickets.html", f"{SHOW}/plan-your-visit": "plan-your-visit.html",
+    f"{SHOW}/symposium": "symposium.html", f"{SAOC}/tickets/day-visitor": "tickets.html#ticket-day",
+    f"{SAOC}/tickets/weekend-pass": "tickets.html#ticket-weekend",
+}
+
+
+def local(href):
+    return LOCAL.get(href, href)
+
+
+nav_block = HEADER_SRC[HEADER_SRC.index('<nav class="sc-nav"'):HEADER_SRC.index("</nav>")]
+TOP = re.findall(r'<a class="sc-nav-link" href="([^"]+)">([^<]+)</a>', nav_block)
+SHOW_AT = [h for h, _ in TOP].index(f"{SAOC}/members") + 1  # National Show sits after Members, before Sponsors
+panel = nav_block[nav_block.index('<div class="sc-mega-grid">'):]
+LEAD_META = re.search(r'<span class="sc-mega-lead-meta">([^<]+)</span>', panel).group(1)
+LEAD_LINK = re.search(r'<a class="sc-drawer-lead-link" href="([^"]+)">([^<]+)</a>', HEADER_SRC).groups()
+GROUPS = []
+for head, body in re.findall(r'<h3 class="sc-mega-head">([^<]+)</h3>\s*<ul class="sc-mega-list">(.*?)</ul>', panel, re.S):
+    GROUPS.append((head, re.findall(r'<a class="sc-mega-leaf" href="([^"]+)">([^<]+)</a><span class="sc-mega-desc">([^<]+)</span>', body)))
+RAIL_META = re.search(r'<span class="sc-mega-rail-meta">([^<]+)</span>', panel).group(1)
+RAIL_HEAD = re.search(r'<div class="sc-mega-rail">.*?<h4>([^<]+)</h4>', panel, re.S).group(1)
+RAIL = re.findall(r'<a class="sc-rail-btn[^"]*" href="([^"]+)">([^<]+)</a>', panel)
+DRAWER_EXTRA = re.findall(r'<li><a class="sc-drawer-item" href="([^"]+)">([^<]+)</a></li>', HEADER_SRC)
+assert [l for _, l in TOP] == ["About", "Societies", "Judging &amp; Awards", "Events", "Members", "Sponsors"], TOP
+assert [g for g, _ in GROUPS] == ["The Show", "Visit", "Programme", "Exhibit &amp; Trade"], GROUPS
+CHEV = '<svg class="nc-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>'
+LOGO_ALT = "National Orchid Show, Western Cape 2027"
+
+
+def leaves(items, current, cls):
+    out = []
+    for href, label, desc in items:
+        h = local(href)
+        cur = ' aria-current="page"' if h == current else ""
+        out.append(f'<li><a href="{h}"{cur}><span class="nh-leaf">{label}</span><span class="nh-desc">{desc}</span></a></li>')
+    return f'<ul class="{cls}">{"".join(out)}</ul>'
+
+
+def header(current):
+    """current: this page's own href ('./' for the hub). Every NOS page sits in National Show."""
+    cta_cur = ' aria-current="page"' if current == "tickets.html" else ""
+    show_items = GROUPS[0][1]
+    lead_href = local(LEAD_LINK[0])
+    lead_cur = ' aria-current="page"' if lead_href == current else ""
+    cols = "".join(f'<div class="nh-mega-col"><h3 class="nh-mega-head">{h}</h3>{leaves(items, current, "nh-mega-list")}</div>' for h, items in GROUPS[1:])
+    rail = "".join(f'<li><a href="{local(h)}"{" aria-current=\"page\"" if local(h) == current else ""}><span class="nh-leaf">{label}</span></a></li>' for h, label in RAIL if local(h) != "tickets.html")
+    mega = f'''<div class="nh-mega" id="nh-mega" hidden>
+          <div class="nh-mega-grid">
+            <div class="nh-mega-lead">
+              <a class="nh-mega-lead-link" href="{lead_href}"{lead_cur}>{LEAD_LINK[1]}</a>
+              <span class="nh-mega-meta">{LEAD_META}</span>
+              <h3 class="nh-mega-head">{GROUPS[0][0]}</h3>{leaves(show_items, current, "nh-mega-list")}
+            </div>
+            {cols}
+            <div class="nh-mega-rail">
+              <span class="nh-mega-meta">{RAIL_META}</span>
+              <h4>{RAIL_HEAD}</h4>
+              <ul class="nh-mega-list">{rail}</ul>
+            </div>
+          </div>
+        </div>'''
+    items = [f'<li><a class="nh-link" href="{h}">{l}</a></li>' for h, l in TOP]
+    items.insert(SHOW_AT, f'<li class="nh-show" id="nh-show"><button class="nh-trigger" type="button" id="nh-show-trigger" aria-expanded="false" aria-controls="nh-mega" data-current><span class="nh-label">National Show</span>{CHEV}</button>\n        {mega}</li>')
+    groups = "".join(f'<div class="nd-group"><h3>{h}</h3>{leaves(items_, current, "")}</div>' for h, items_ in GROUPS)
+    groups += f'<div class="nd-group"><h3>{RAIL_HEAD}</h3><ul>{rail}</ul></div>'
+    drawer = [f'<li><a class="nd-item" href="{h}">{l}</a></li>' for h, l in DRAWER_EXTRA if h != f"{SAOC}/sponsors" and h != f"{SAOC}/contact"]
+    drawer.append(f'''<li><button class="nd-item" type="button" data-sub aria-expanded="false" aria-controls="nd-show" data-current>National Show{CHEV}</button>
+      <div class="nd-sub" id="nd-show" hidden>
+        <div class="nd-lead"><a href="{lead_href}"{lead_cur}>{LEAD_LINK[1]}</a><span>{LEAD_META}</span></div>
+        {groups}
+      </div></li>''')
+    drawer += [f'<li><a class="nd-item" href="{h}">{l}</a></li>' for h, l in DRAWER_EXTRA if h in (f"{SAOC}/sponsors", f"{SAOC}/contact")]
+    return f'''<span class="nh-sentinel" id="nh-sentinel" aria-hidden="true"></span>
+<header class="nh" id="nh">
+  <div class="nh-bar">
+    <a class="nh-brand" href="./" aria-label="{LOGO_ALT}, National Show home"{' aria-current="page"' if current == "./" else ""}>
+      <img src="img/nos-full-colour-horizontal-1200.png" alt="{LOGO_ALT}" width="1200" height="294">
+    </a>
+    <nav class="nh-nav" aria-label="Primary"><ul>
+      {(chr(10) + "      ").join(items)}
+    </ul></nav>
+    <a class="nh-cta" href="tickets.html"{cta_cur}>Tickets</a>
+    <button class="nh-burger" type="button" id="nh-burger" aria-expanded="false" aria-controls="nd">
+      <svg class="is-bars" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg>
+      <svg class="is-x" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      <span class="nh-burger-label">Menu</span>
+    </button>
+  </div>
+</header>
+<div class="nd" id="nd" hidden>
+  <nav class="nd-inner" aria-label="Menu"><ul class="nd-list">
+    {(chr(10) + "    ").join(drawer)}
+  </ul></nav>
+</div>'''
+
+
+def footer():
+    """SAOC's footer, verbatim content; the NOS lockup takes the SAOC lockup's slot."""
+    f = FOOTER_SRC[:FOOTER_SRC.index("<script>")]
+    brand_text = re.search(r'<p class="sc-footer-text">([^<]+)</p>', f).group(1)
+    reg = re.search(r'<span class="sc-footer-reg">([^<]+)</span>', f).group(1)
+    cols = re.findall(r'<div class="sc-footer-col">\s*<div class="sc-footer-head">([^<]+)</div>(.*?)</div>\s*(?=<div class="sc-footer-col">|</div>\s*<div class="sc-footer-base">)', f, re.S)
+    explore, partners = cols[0], cols[1]
+    def list_html(body):
+        out = []
+        for m in re.finditer(r'<li>(?:<a href="([^"]+)">([^<]+)</a>|<span>([^<]+)</span>)</li>', body):
+            out.append(f'<li><a href="{local(m.group(1))}">{m.group(2)}</a></li>' if m.group(1) else f"<li><span>{m.group(3)}</span></li>")
+        return "".join(out)
+    touch = f[f.index('<div class="sc-footer-head">Stay in touch</div>'):]
+    touch_text = re.search(r'<p class="sc-footer-text">([^<]+)</p>', touch).group(1)
+    placeholder = re.search(r'placeholder="([^"]+)"', touch).group(1)
+    wild_head = re.search(r'sc-footer-head-wild">([^<]+)</div>', touch).group(1)
+    wild_href, wild_label = re.search(r'<div class="sc-footer-wild">.*?<a href="([^"]+)"[^>]*>([^<]+)</a>', touch, re.S).groups()
+    copy = re.search(r'<span>(&copy;[^<]+)</span>', f).group(1)
+    legal = "".join(f'<a href="{h}">{l}</a>' for h, l in re.findall(r'<a href="([^"]+)">([^<]+)</a>', f[f.index('sc-footer-legal'):]))
+    return f'''<footer class="nf">
+  <div class="nf-wrap">
+    <div class="nf-grid">
+      <div class="nf-brand">
+        <a class="nf-lockup" href="./" aria-label="{LOGO_ALT}, National Show home">
+          <img class="nf-h" src="img/nos-reversed-horizontal-1200.png" alt="{LOGO_ALT}" width="1200" height="294">
+          <img class="nf-v" src="img/nos-reversed-white-vertical-900.png" alt="{LOGO_ALT}" width="900" height="791">
+        </a>
+        <div class="nf-org">
+          <h2 class="nf-head">South African Orchid Council</h2>
+          <p class="nf-text">{brand_text}</p>
+          <span class="nf-reg">{reg}</span>
+        </div>
+      </div>
+      <div class="nf-col"><h2 class="nf-head">{explore[0]}</h2><ul class="nf-list">{list_html(explore[1])}</ul></div>
+      <div class="nf-col"><h2 class="nf-head">{partners[0]}</h2><ul class="nf-list">{list_html(partners[1])}</ul></div>
+      <div class="nf-col nf-col-touch">
+        <h2 class="nf-head">Stay in touch</h2>
+        <p class="nf-text">{touch_text}</p>
+        <form class="nf-form" id="nf-form">
+          <input id="nf-email" type="email" aria-label="Email address" placeholder="{placeholder}" required>
+          <button type="submit">Subscribe</button>
+        </form>
+        <div class="nf-wild">
+          <h2 class="nf-head">{wild_head}</h2>
+          <a href="{wild_href}" target="_blank" rel="noopener noreferrer">{wild_label}</a>
+        </div>
+      </div>
+    </div>
+    <div class="nf-base">
+      <span>{copy}</span>
+      <div class="nf-legal">{legal}</div>
+    </div>
+  </div>
+</footer>
+<div class="np" id="np" role="note">
+  <span>Proposal &middot; NOS branding on the SAOC site</span>
+  <button type="button" id="np-close" aria-label="Dismiss proposal note"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+</div>'''
+
+
+CHROME_CSS = (ROOT / "src" / "chrome.css").read_text()
+CHROME_JS = (ROOT / "src" / "chrome.js").read_text()
+
+# ---------- site.css: v2's stylesheet, its dark header, menu, footer and pill retired ----------
+css = (V2 / "site.css").read_text()
+css = cut(css, "/* ---------- Endorsement line ---------- */", ".menu-btn .icon { width: 22px; height: 22px; }\n")
+css = cut(css, "/* ---------- Hub hero ---------- */", ".mobile-only { display: none !important; }\n", """/* ---------- Hub hero ----------
+   Under the light header, never behind it. The header carries the one NOS lockup, so the hero
+   leads with the show's name in type. The photograph sits 22% in from the left and is feathered
+   into the black ground; the copy stands in the dark text column, clear of the bloom.
+   R15: one near-black ramp. */
+.hero { position: relative; isolation: isolate; overflow: hidden; display: flex; min-height: clamp(600px, calc(100svh - 97px), 820px); background: var(--black); color: var(--gold-100); }
+.hero-media { position: absolute; inset: 0 0 0 22%; z-index: -2; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16%); mask-image: linear-gradient(90deg, transparent 0, #000 16%); }
+.hero-media img { width: 100%; height: 100%; object-fit: cover; object-position: 68% 50%; }
+.hero-scrim { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(11, 10, 20, 0.94) 0%, rgba(11, 10, 20, 0.92) 30%, rgba(11, 10, 20, 0.8) 44%, rgba(11, 10, 20, 0.4) 58%, rgba(11, 10, 20, 0.14) 78%, rgba(11, 10, 20, 0.04) 100%); }
+.hero-inner { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 28px; padding-block: 72px 56px; }
+.hero-title { margin: 0; max-width: 11ch; font-weight: 300; font-size: clamp(3.2rem, 2rem + 4vw, 5.5rem); line-height: 1; letter-spacing: -0.01em; color: var(--gold-100); font-variation-settings: "opsz" 96; }
+.hero-body { display: grid; gap: 24px; max-width: 640px; }
+.hero-lede { font-family: var(--serif); font-weight: 300; font-size: clamp(1.3rem, 1.1rem + 0.8vw, 1.625rem); line-height: 1.42; color: var(--gold); max-width: 34ch; font-variation-settings: "opsz" 28; }
+.hero-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; margin: 0; max-width: 620px; }
+.hero-facts div { border-left: var(--border) solid var(--green-2); padding-left: 16px; }
+.hero-facts dt { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold-300); }
+.hero-facts dd { margin: 2px 0 0; font-size: var(--fs-base); color: var(--gold-100); line-height: 1.45; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+""")
+css = swap(css, "  .hero-media img { animation: settle 2.4s var(--ease) both; }\n", "")
+css = swap(css, "  .hero-lockup.rise { animation-duration: 1.4s; animation-delay: 0ms; }\n", "")
+css = swap(css, "@keyframes settle { from { opacity: 0; transform: scale(1.035); } to { opacity: 1; transform: none; } }\n", "")
+css = swap(css, ".planning-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 55% 45%; }",
+           ".planning-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; }")
+css = cut(css, "/* ---------- Footer ---------- */", ".proposal .icon { width: 14px; height: 14px; }\n")
+css = cut(css, ".masthead { position: relative;", "object-position: 38% 42%; }\n", """/* Inner-page hero (approved presenters template): the tickets masthead's type on a full-bleed
+   photograph, one 90deg near-black ramp (R10/R15), photo shown as shot (R5). Below 620px the photo
+   stacks under the type on solid black (R4), so no scrim is needed there. */
+.ihero { position: relative; display: grid; align-content: center; min-height: clamp(360px, 32vw, 460px); background: var(--black); overflow: hidden; }
+.ihero-photo { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: var(--focus, 70% 50%); }
+.ihero::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(11, 10, 20, 0.92) 0%, rgba(11, 10, 20, 0.78) 28%, rgba(11, 10, 20, 0.42) 52%, rgba(11, 10, 20, 0.20) 75%, rgba(11, 10, 20, 0.06) 100%); }
+.ihero-copy { position: relative; z-index: 2; display: grid; gap: 22px; padding-block: 64px; }
+.ihero h1 { max-width: 9ch; font-weight: 300; font-size: clamp(3.2rem, 2rem + 4vw, 5.5rem); line-height: 1; letter-spacing: -0.01em; color: var(--gold-100); font-variation-settings: "opsz" 24; }
+.ihero-stand { max-width: 34ch; font-size: var(--fs-md); line-height: 1.6; color: var(--gold-300); }
+@media (max-width: 620px) {
+  .ihero { min-height: 0; align-content: start; }
+  .ihero::before { content: none; }
+  .ihero-photo { position: static; order: 2; height: auto; aspect-ratio: 4 / 3; object-position: var(--focus-sm, var(--focus, 70% 50%)); }
+  .ihero-copy { padding-block: 48px 32px; }
+}
+""")
+css = cut(css, "@media (max-width: 1140px) {", "  .site-header .wrap-wide { gap: 16px; }\n}\n")
+for line in [
+    "  :root { --hh: 64px; }\n", "  .menu-btn { margin-left: auto; }\n", "  .header-cta { display: none; }\n",
+    "  .mobile-only { display: inline-flex !important; }\n", "  .desktop-only { display: none !important; }\n",
+    "  .brand img { height: 46px; }\n", "  .topline .wrap-wide { justify-content: center; }\n",
+    "  .topline .long { display: none; }\n", "  .topline .short { display: inline; }\n",
+    "  .footer-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 20px; }\n",
+    "  .footer-sign img { width: min(342px, 100%); margin-left: 0; }\n",
+    "  .footer-sign { flex-direction: column; align-items: center; text-align: center; }\n",
+    "  .endorse { max-width: 30ch; }\n", "  .footer-base { flex-direction: column; }\n",
+    "  .masthead h1 { font-size: clamp(2.6rem, 10vw, 3.2rem); }\n",
+]:
+    css = swap(css, line, "")
+css = cut(css, "  .hero { min-height: 0; }\n", "  .hero-lockup img { width: min(342px, 100%); margin-left: 0; }\n", """  /* R4 stack: the copy on solid black, the photograph below it, never behind. */
+  .hero { flex-direction: column; min-height: 0; }
+  .hero-media { position: relative; inset: auto; order: 2; z-index: 0; aspect-ratio: 4 / 3; -webkit-mask-image: none; mask-image: none; }
+  .hero-media img { object-position: 64% 50%; }
+  .hero-scrim { display: none; }
+  .hero-inner { padding-block: 40px; gap: 32px; }
+  .hero-title { font-size: clamp(2.8rem, 12vw, 3.4rem); }
+""")
+css = swap(css, "  .closing-photo, .masthead-photo { order: -1; aspect-ratio: 16 / 10; }\n", "  .closing-photo { order: -1; aspect-ratio: 16 / 10; }\n")
+css = swap(css, "body.menu-open { overflow: hidden; }\n", "")
+
+# Presenter cards and the full-bio dialog, lifted from the approved combined template.
+pres = (PR / "combined.src.html").read_text()
+pcss = pres[pres.index("/* Canvas SectionHeading"):pres.index("/* Content flags */")]
+pcss += pres[pres.index("/* Full bio dialog"):pres.index("</style>")]
+pcss = pcss.replace("@keyframes rise { from { opacity: 0; transform: translateY(14px); } }\n", "")
+pcss = pcss.replace("--shadow-xl", "--p-shadow-xl").replace("var(--backdrop)", "rgba(11, 10, 20, 0.62)").replace("--olive-700", "--p-olive")
+pcss = (":root { --p-olive: #6A6829; --p-shadow-xl: 0 24px 60px rgba(33, 26, 87, 0.16); --ls-wide: 0.08em; }\n"
+        "html:has(dialog[open]) { overflow: hidden; }\n" + pcss)
+PJS = pres[pres.index("<script>"):pres.index("</script>") + len("</script>")]
+
+SITE_CSS = css + "\n" + CHROME_CSS
+
+
+ICONS = {
+    "arrow-right": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+    "arrow-up-right": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+    "map-pin": '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+}
+
+
+def icon(name):
+    return f'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">{ICONS[name]}</svg>'
+
+
+def fill(body):
+    return body.replace("{{arrow}}", icon("arrow-right")).replace("{{ext}}", icon("arrow-up-right")).replace("{{pin}}", icon("map-pin"))
+
+
+# ---------- hub body (v2, real copy) ----------
+hub = (V2 / "hub.body.html").read_text()
+# One logo per viewport: the header lockup is always on screen, so the hero carries no second
+# lockup. Its h1 is the show's name as SAOC's menu writes it; the edition line would repeat it.
+hub = cut(hub, '    <h1 class="hero-lockup rise"', '    </h1>\n', f'    <h1 class="hero-title rise" id="hero-title">{LEAD_LINK[1]}</h1>\n')
+hub = swap(hub, '      <p class="hero-edition rise" style="--i:1">The Flagship &middot; Edition XIX</p>\n', "")
+hub = swap(hub, '<section class="hero on-dark"', '<section class="hero on-dark" data-hub')
+hub = swap(hub, "<dd>16–19 September 2027</dd>", "<dd>23–26 September 2027</dd>")
+hub = swap(hub, '        <a class="btn btn-gold mobile-only" href="https://saoc.co.za/contact">Register interest</a>\n', "")
+hub = swap(hub, '<a class="btn btn-gold desktop-only" href="plan-your-visit.html">', '<a class="btn btn-gold" href="plan-your-visit.html">')
+hub = swap(hub, '<img src="img/orchid-purple-1600.jpg" alt="Magenta Phalaenopsis flowers on an arching spike against a violet studio ground" width="1600" height="1254" loading="lazy">',
+           '<img src="img/orchid-pink-1600.jpg" alt="Purple Phalaenopsis flowers crowded along an arching spike in a glasshouse" width="1066" height="1600" loading="lazy">')
+hub = swap(hub, '<li><a href="#"><strong>About the show', f'<li><a href="{SHOW}/about"><strong>About the show')
+hub = swap(hub, '<li><a href="#"><strong>What to expect', f'<li><a href="{SHOW}/what-to-expect"><strong>What to expect')
+hub = swap(hub, '<li><a href="#"><strong>Visitor questions', f'<li><a href="{SHOW}/faq"><strong>Visitor questions')
+hub = swap(hub, '<a class="btn btn-outline" href="#">Exhibitor information', f'<a class="btn btn-outline" href="{SHOW}/exhibitors">Exhibitor information')
+hub = fill(hub)
+
+# ---------- plan body (v2, real copy), inner hero ----------
+plan = (V2 / "plan.body.html").read_text()
+plan = cut(plan, '<section class="masthead on-dark"', "</section>\n", '''<section class="ihero" aria-labelledby="page-title" style="--focus: 62% 40%; --focus-sm: 58% 40%">
+  <img class="ihero-photo" src="img/orchid-purple-1600.jpg" alt="" width="1600" height="1254" fetchpriority="high">
+  <div class="wrap ihero-copy">
+    <h1 id="page-title">Plan your visit</h1>
+    <p class="ihero-stand">Everything you need to get to the National Orchid Show and make a day of it. Travel and accommodation guidance for the venue is still being put together; the show committee will confirm the final details.</p>
+  </div>
+</section>
+''')
+# craft-floor: no kicker above a heading; the card's h3 names the venue on its own.
+plan = swap(plan, '      <span class="label">{{pin}} The venue</span>\n', '')
+plan = fill(plan)
+
+
+# ---------- symposium body: inner hero + approved presenter cards, Sanity roles only ----------
+def parse_presenters():
+    text = (PR / "presenters.md").read_text(encoding="utf-8")
+    people = []
+    for block in re.split(r"\n## \d+\n", text)[1:]:
+        name = re.search(r"^name: (.*)$", block, re.M).group(1)
+        role = re.search(r"^role: (.*)$", block, re.M).group(1)
+        bio = block.split("\nbio:\n", 1)[1].strip("\n")
+        people.append({"name": name, "role": None if role == "(none)" else role, "bio": bio, "id": name.split()[-1].lower()})
+    return people
+
+
+def bio_html(bio):
+    """Blank-line blocks become <p>; a run of "• " blocks becomes one <ul> (presenters/build.py)."""
+    out, items = [], []
+    for block in [b.strip() for b in bio.split("\n\n") if b.strip()]:
+        if block.startswith("• "):
+            items.append(f"<li>{H.escape(block[2:], quote=False)}</li>")
+            continue
+        if items:
+            out.append("<ul>" + "".join(items) + "</ul>")
+            items = []
+        out.append(f"<p>{H.escape(block, quote=False)}</p>")
+    if items:
+        out.append("<ul>" + "".join(items) + "</ul>")
+    return "".join(out)
+
+
+ORDER = ["wijaya", "crous", "tibbs", "fuchs"]
+people = sorted(parse_presenters(), key=lambda p: ORDER.index(p["id"]))
+cards = []
+for p in people:
+    w, h = Image.open(PR / "web" / f"{p['id']}-p45.webp").size
+    role = H.escape(p["role"]) if p["role"] else ""
+    role_el = f'<p class="role">{role}</p>' if role else '<p class="role" hidden></p>'
+    cards.append(
+        f'        <li class="pc-card" id="pc-{p["id"]}">\n'
+        f'          <div class="pc-head">\n'
+        f'            <figure class="pc-photo"><img src="img/{p["id"]}-p45.webp" width="{w}" height="{h}" alt="Portrait of {H.escape(p["name"])}" loading="lazy"></figure>\n'
+        f'            <div class="pc-id"><h3>{H.escape(p["name"])}</h3>{role_el}</div>\n'
+        f'          </div>\n'
+        f'          <div class="pc-bio"><div class="pc-clip"><div class="bio">{bio_html(p["bio"])}</div></div></div>\n'
+        f'          <div class="pc-foot"><button class="link-btn" type="button" aria-haspopup="dialog" data-open="{p["id"]}" hidden>Read full bio<span class="sr-only"> of {H.escape(p["name"])}</span></button></div>\n'
+        f'        </li>')
+dialog = pres[pres.index('<dialog class="modal"'):pres.index("</dialog>") + len("</dialog>")]
+dialog = dialog.replace('<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>',
+                        '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>')
+symp = f'''<section class="ihero" aria-labelledby="page-title" style="--focus: 66% 45%">
+  <img class="ihero-photo" src="img/orchid-violet-1600.jpg" alt="" width="1600" height="1066" fetchpriority="high">
+  <div class="wrap-wide ihero-copy"><h1 id="page-title">SAOC Symposium</h1></div>
+</section>
+
+<section class="presenters" aria-labelledby="pc-title">
+  <div class="wrap-wide">
+    <div class="sec-top">
+      <h2 class="h2" id="pc-title">Presenters</h2>
+      <p class="order-note">Sample sequence. Lee-Ann will confirm the order.</p>
+    </div>
+    <ul class="pc-grid">
+{chr(10).join(cards)}
+    </ul>
+  </div>
+</section>
+{dialog}'''
+
+
+def page(title, desc, current, body, extra_css="", extra_js=""):
+    return "\n".join([
+        f"<title>{title}</title>",
+        f'<meta name="description" content="{desc}">',
+        FONTS,
+        f"<style>\n{SITE_CSS}{extra_css}</style>",
+        '<a class="skip" href="#main">Skip to content</a>',
+        header(current),
+        f'<main id="main">\n{body}\n</main>',
+        footer(),
+        CHROME_JS + extra_js,
+    ]) + "\n"
+
+
+def document(inner):
+    head, body = inner.split('<a class="skip"', 1)
+    return ('<!doctype html>\n<html lang="en-ZA">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
+            f'{head}</head>\n<body>\n<a class="skip"{body}</body>\n</html>\n')
+
+
+DESC = "The 19th National Orchid Show, 23–26 September 2027 at The Hangar, Stellenbosch Flying Club, Western Cape."
+hub_html = page("National Orchid Show 2027", DESC, "./", hub)
+plan_html = page("Plan your visit · National Orchid Show 2027", DESC, "plan-your-visit.html", plan)
+symp_html = page("SAOC Symposium · National Orchid Show 2027", DESC, "symposium.html", symp, extra_css=pcss, extra_js="\n" + PJS)
+# Photos load eagerly: a minimised review window never fires lazy loading, and the pages are light.
+hub_html, symp_html = (h.replace(' loading="lazy"', "") for h in (hub_html, symp_html))
+
+# ---------- tickets: the v13 page, byte for byte, with only its chrome swapped ----------
+tk = (TK / "index.html").read_text()
+parts = TK / "parts"
+tk = swap(tk, "<title>Tickets · National Orchid Show 2027 · SA Orchid Council</title>", "<title>Tickets · National Orchid Show 2027</title>")
+tk = swap(tk, "family=Karla:wght@400..700&family=Crimson+Pro:wght@500;600&family=Manrope:wght@400;500;600;700"
+              "&family=JetBrains+Mono:wght@400;500&family=Cormorant+Garamond:wght@500&family=Jost:wght@500&family=Lora:wght@500&display=swap",
+          "family=Karla:wght@400..700&display=swap")
+tk = swap(tk, (parts / "header.css").read_text(), "")
+tk = swap(tk, (parts / "footer.css").read_text(), "")
+tk = swap(tk, "/* Review chrome only: the footer's last row clears the fixed pill (16px offset + 44px) by 16px. */\n"
+              ".sc-footer-base { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }\n", "")
+# The review drawer's opener does not ship; the drawer itself stays closed in the DOM.
+tk = swap(tk, "</style>", CHROME_CSS + ".tweak-open { display: none !important; }\n</style>")
+tk = cut(tk, '<span class="scroll-sentinel"', '</div>\n\n\n<main id="main">', header("tickets.html") + '\n\n<main id="main">')
+tk = swap(tk, '<a href="https://saoc.co.za/national-show">National Show</a><span class="sep"', '<a href="./">National Show</a><span class="sep"')
+tk = swap(tk, '<li><a href="https://saoc.co.za/national-show/plan-your-visit">Plan Your Visit', '<li><a href="plan-your-visit.html">Plan Your Visit')
+# Review-only sections (card states, programme pages, workshop sessions) do not ship.
+tk = cut(tk, '<section class="states"', '</section>\n\n<footer class="sc sc-footer">', '<footer class="sc sc-footer">')
+tk = cut(tk, '<footer class="sc sc-footer">', 'document.getElementById("sc-footer-form").addEventListener("submit", (e) => e.preventDefault());\n</script>\n', footer() + "\n")
+tk = swap(tk, '<button class="tweak-open" type="button" id="tweak-open"', '<button class="tweak-open" type="button" id="tweak-open" hidden')
+tk = swap(tk, 'const header = document.querySelector(".sc-header");', 'const header = document.getElementById("nh");')
+# Phones: the header scrolls with the page, so the jump clears it only while it is sticky.
+tk = swap(tk, '- (header ? header.offsetHeight : 0) - FAN_JUMP_GAP;',
+          '- (header && getComputedStyle(header).position === "sticky" ? header.offsetHeight : 0) - FAN_JUMP_GAP;')
+tk = swap(tk, (parts / "header.js").read_text(), "")
+tk = swap(tk, (parts / "lockup.js").read_text(), "")
+tk = tk.rstrip() + "\n" + CHROME_JS
+for leftover in ("sc-header", "sc-footer", "saoc-logo", "sc-drawer", "sc-search", "SA Orchid Council"):
+    if leftover in tk:
+        raise SystemExit(f"tickets still carries SAOC chrome: {leftover}")
+
+# ---------- write ----------
+(PUB / "img").mkdir(parents=True, exist_ok=True)
+(PUB / "index.html").write_text(hub_html)
+(PUB / "plan-your-visit.html").write_text(document(plan_html))
+(PUB / "symposium.html").write_text(document(symp_html))
+(PUB / "tickets.html").write_text(document(tk))
+(PUB / "_preview-index.html").write_text(document(hub_html))
+
+# Logo files: straight Lanczos downscales of the supplied masters, artwork untouched.
+for src, dst, width in [
+    ("NOS-2027-logo-full-colour-horizontal.png", "nos-full-colour-horizontal-1200.png", 1200),
+    ("NOS-2027-logo-full-colour-reversed-horizontal.png", "nos-reversed-horizontal-1200.png", 1200),
+    ("NOS-2027-logo-full-colour-reversed-vertical.png", "nos-reversed-vertical-900.png", 900),
+]:
+    out = PUB / "img" / dst
+    if not out.exists():
+        im = Image.open(LOGOS / src)
+        im.resize((width, round(im.height * width / im.width)), Image.LANCZOS).save(out, optimize=True)
+
+all_html = hub_html + plan_html + symp_html + tk
+refs = sorted(set(re.findall(r"img/[A-Za-z0-9._-]+\.(?:png|jpg|webp|svg)", all_html)))
+for ref in refs:
+    name = ref[4:]
+    if (PUB / ref).exists() and name.startswith("nos-"):
+        continue
+    for d in (TK / "img", PR / "web"):
+        if (d / name).exists():
+            shutil.copy2(d / name, PUB / ref)
+            break
+    else:
+        raise SystemExit(f"missing image source: {ref}")
+for stale in (PUB / "img").iterdir():
+    if f"img/{stale.name}" not in refs:
+        stale.unlink()
+print("pages: index", len(hub_html), "plan", len(plan_html), "symposium", len(symp_html), "tickets", len(tk))
+print("images:", len(refs), sum((PUB / r).stat().st_size for r in refs) // 1024, "KB")
