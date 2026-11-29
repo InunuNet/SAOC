@@ -565,10 +565,17 @@ def _last_touched(path: Path) -> float:
 def _purge_scratch(scratch_dir: Path, archive_root: Path, now: float) -> int:
     """Move scratch entries into archive_root/<UTC stamp>/, prune old archives.
 
-    Keeps .keep, SCRATCH_PURGE_EXEMPT and SCRATCH_OPERATOR_MARKERS in place. Returns the
-    number of entries moved.
+    Keeps .keep, SCRATCH_PURGE_EXEMPT, SCRATCH_OPERATOR_MARKERS and every name listed in
+    scratch/.keep (one per line, # comments) in place: reference files are read, not
+    written, so their mtime says idle while they are in use (Omarchy 2026-11-29).
+    Returns the number of entries moved.
     """
     keep = {".keep", archive_root.name} | SCRATCH_PURGE_EXEMPT | SCRATCH_OPERATOR_MARKERS
+    try:
+        listed = (scratch_dir / ".keep").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        listed = []
+    keep |= {n.strip().rstrip("/") for n in listed if n.strip() and not n.lstrip().startswith("#")}
     # Only idle entries: another session or agent may be writing a fresh one right now
     # (SAOC 2026-11-29 lost 23 live entries to a wrap-up).
     entries = [f for f in scratch_dir.iterdir()
@@ -683,7 +690,7 @@ def wrap_up(summary: str, tags: str = "", blockers: str = "", force: bool = Fals
         cleared = _purge_scratch(scratch_dir, scratch_dir / ".archive", time.time())
         if cleared:
             print(f"🧹 Archived {cleared} scratch entries idle 24h+ to .archive/ "
-                  f"(archives kept 14 days; newer entries stay).")
+                  f"(archives kept 14 days; newer entries and names listed in scratch/.keep stay).")
 
     return mem_id
 

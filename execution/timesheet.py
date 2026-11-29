@@ -39,7 +39,7 @@ SHEET = Path(".agent/memory/project/timesheet.md")
 MISSIONS = Path(".agent/memory/project/missions")
 # Turns that reach UserPromptSubmit without the operator typing them.
 NOT_OPERATOR = ("<cross-session-message", "<task-notification", "[SYSTEM NOTIFICATION",
-                "<<autonomous-loop", "<system-reminder")
+                "<<autonomous-loop", "<system-reminder", "[ATHANOR MSG from")
 
 
 def paths(root: Path):

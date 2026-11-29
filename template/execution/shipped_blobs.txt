@@ -1536,6 +1536,8 @@
 42f04d46c7dbfc96388b34e9580c89a95a93c061 execution/tests/ghost-project/cairn/tests/test_cairn.py
 42ff4a28dbd2da141638f98b5039eea5585a90ad .agent/version
 42ff4a28dbd2da141638f98b5039eea5585a90ad template/.agent/version
+4320e4e50c8397182c249a6effedfc58cda423cb execution/hooks/permission_gate.sh
+4320e4e50c8397182c249a6effedfc58cda423cb template/execution/hooks/permission_gate.sh
 4337a96d7950e2fcdf06e52a67f31aac51a00354 execution/tests/ghost-project/chainlink/tests/fixtures/chainlink_basic_guardrails.txt
 433f123ca21619410b461a494b4fd567ea2f187b .agent/version
 433f123ca21619410b461a494b4fd567ea2f187b template/.agent/version
@@ -2145,6 +2147,8 @@
 5e41855fcf9e05a0fa84ca0e85aa1f44fba47eae .agent/agents/architect.md
 5e46fdb13bdceef4922ce0773e704c3890f670c2 execution/boot_panel.py
 5e46fdb13bdceef4922ce0773e704c3890f670c2 template/execution/boot_panel.py
+5e71a530cbe5fc0cadcc2a74bbc5f8855c8e3504 execution/brain.py
+5e71a530cbe5fc0cadcc2a74bbc5f8855c8e3504 template/execution/brain.py
 5ea06c394c725d616e78ec29e1591c2dbc8ecb0a .agent/agents/architect.md
 5eaf3eb772edc55639abcc88d58d5f3e0a5d4614 execution/update_template.sha256.json
 5eaf3eb772edc55639abcc88d58d5f3e0a5d4614 template/execution/update_template.sha256.json
@@ -2197,6 +2201,8 @@
 612ae71670526acd2390248416015082f7b6a83a Makefile
 61367759020ec3614c1ae248df3bf08e976408b6 execution/hooks/inject_pressure.sh
 61367759020ec3614c1ae248df3bf08e976408b6 template/execution/hooks/inject_pressure.sh
+616f1a0ffe39d5996cf1a446da3844ae1ea1b232 .agent/version
+616f1a0ffe39d5996cf1a446da3844ae1ea1b232 template/.agent/version
 618da195bbcb7b55e4aeca794ae159d91c8e92f4 .agent/version
 618da195bbcb7b55e4aeca794ae159d91c8e92f4 template/.agent/version
 6197465134339a8fde577ebb80d3825b6e49dc61 execution/hooks/post_compact_restore.sh
@@ -2330,6 +2336,8 @@
 6707b3f98d113b9c9d7aff8d48deb95140ae4951 execution/hooks/subagent_start.sh
 6707b3f98d113b9c9d7aff8d48deb95140ae4951 template/execution/hooks/subagent_start.sh
 671d82e4137a6aae6570b2c7acdd44b1592f0182 execution/hooks/subagent_start.sh
+67418d62c463ad0438a80e04f01fe07a3bcf0c68 execution/update_template.sha256.json
+67418d62c463ad0438a80e04f01fe07a3bcf0c68 template/execution/update_template.sha256.json
 6746e5cf3481b8d028164bd05306af523c523817 execution/tests/ghost-project/barrier/tests/fixtures/barrier_boundary.txt
 674c2282e59de822c401cc43a2a2e7896b781df8 execution/update_template.sha256.json
 674c2282e59de822c401cc43a2a2e7896b781df8 template/execution/update_template.sha256.json
@@ -3130,6 +3138,8 @@
 8ab830b91de3b01d9aaa005132d9a632ae1a701f .grok/rules/dispatch-naming.md
 8ab830b91de3b01d9aaa005132d9a632ae1a701f template/.agent/rules/_core/dispatch-naming.md
 8ac9187c974264b24127cd469bebd871592402cf execution/hooks/check_autonomy.sh
+8b1d4a60db2ed24e7027522ca10d26ad93e09df5 execution/timesheet.py
+8b1d4a60db2ed24e7027522ca10d26ad93e09df5 template/execution/timesheet.py
 8b44ff5bd1c4e28f7a25702e60b841de85b27b75 execution/shipped_blobs.txt
 8b44ff5bd1c4e28f7a25702e60b841de85b27b75 template/execution/shipped_blobs.txt
 8b5dacf8381e6b6fd7c5389a914e7af44808b21c execution/boot_panel.py
@@ -5374,6 +5384,8 @@ eef5e6ae07bc25b1801b22f3dffec24019567342 execution/overlay_template.sh
 eef8da608f66245272eda1df454c086dde19403d init.sh
 eefd3168dbe85e887dcfdfe6f0a297507cc3683a execution/mission.py
 eefd3168dbe85e887dcfdfe6f0a297507cc3683a template/execution/mission.py
+ef031b6a14fc9709e96d7720eebec8c599209cd5 execution/compact_thrash.py
+ef031b6a14fc9709e96d7720eebec8c599209cd5 template/execution/compact_thrash.py
 ef0ac3b3d5b5545060d4d692f877f2d539e00ee7 execution/tests/ghost-project/quill/tests/fixtures/for_ctx.json
 ef1662a648fb5b967af88ce2130326172c913e01 .agent/agents/qa.md
 ef1662a648fb5b967af88ce2130326172c913e01 template/.agent/agents/qa.md
@@ -5604,6 +5616,8 @@ f7942c074fe04e62a6439537375abeeacaf01701 .agent/directives/ATH-20261115-msg-bus-
 f7a0510ba625c5aea20e353e23c57225bca4ef7b execution/codex_dev.sh
 f7a0510ba625c5aea20e353e23c57225bca4ef7b template/execution/codex_dev.sh
 f7b2e5f6f15d75388fbc24ae13061ef68d80f779 execution/tests/ghost-project/resume/tests/fixtures/resume_basic.run.txt
+f7bcaa95c896332d27de1b0a78199550a97e36f3 execution/shipped_blobs.txt
+f7bcaa95c896332d27de1b0a78199550a97e36f3 template/execution/shipped_blobs.txt
 f7d29681926bfccd2d3ca4b456b4c1f51f116766 execution/failure_router.sh
 f7d29681926bfccd2d3ca4b456b4c1f51f116766 template/execution/failure_router.sh
 f7e5aa84c2ecf0a7a5085487b4bd99edf97e08e3 .agent/version
