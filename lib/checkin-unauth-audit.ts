@@ -19,7 +19,7 @@ import { createAttemptStore, scopeAttemptsToRequest, type AttemptStore } from '.
 export const CHECKIN_UNAUTH_AUDIT_MAX_ATTEMPTS = 10;
 export const CHECKIN_UNAUTH_AUDIT_WINDOW_MS = 600_000;
 
-export const CHECKIN_UNAUTH_AUDIT_GLOBAL_MAX_ATTEMPTS = 100;
+export const CHECKIN_UNAUTH_AUDIT_GLOBAL_MAX_ATTEMPTS = 40;
 const CHECKIN_UNAUTH_AUDIT_GLOBAL_KEY = 'checkin-not-authorized:global';
 // Sized above the global cap: the store keeps at most this many attempts per key.
 const defaultAttempts = createAttemptStore(
