@@ -49,7 +49,10 @@ if (verifyResult.verified) {
   // (post-F2b) it does now attempt a real network call that the injected fetch rejects.
   let result;
   try {
-    result = await provider.confirmNotification(verifyResult.notification);
+    // The golden notification was captured with IsTest=true, which the adapter refuses once live (it
+    // never reaches the network). This case is about the network-failure path, so present it as live.
+    const liveNotification = { ...verifyResult.notification, raw: { ...verifyResult.notification.raw, IsTest: 'false' } };
+    result = await provider.confirmNotification(liveNotification);
   } catch (error) {
     r.ok('case 1: confirmNotification refuses by return value, never by throwing', false, String(error));
     result = null;

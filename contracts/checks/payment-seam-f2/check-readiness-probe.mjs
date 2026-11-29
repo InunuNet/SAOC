@@ -22,9 +22,7 @@
 // Run as: npx tsx contracts/checks/payment-seam-f2/check-readiness-probe.mjs
 
 import { createPayfastProvider } from '../../../lib/payments/payfast.ts';
-import { skipWhenPayfastLive } from '../payment-seam-f1/_payfast-live-skip.mjs';
-
-skipWhenPayfastLive('A8');
+import { payfastIsLive } from '../payment-seam-f1/_payfast-live-skip.mjs';
 
 const failures = [];
 const eq = (name, actual, expected) => {
@@ -53,6 +51,41 @@ if (typeof make({}).readiness !== 'function') {
   console.error('    cannot precede the reservation write without it — see');
   console.error('    contracts/golden/payment-seam-f1/fail-closed-guards.golden.md.');
   process.exit(1);
+}
+
+// LIVE (PAYFAST_SANDBOX_MODE false): initiate has no live path and is never ready, whatever the env.
+// The verify-notification probe is unaffected (older PayFast orders still settle) and is checked in
+// full; the initiate-ready cases below (1-4, 6) cannot hold and are replaced by this block.
+if (payfastIsLive()) {
+  const full = { PAYFAST_SANDBOX_MERCHANT_ID: ID, PAYFAST_SANDBOX_MERCHANT_KEY: KEY, PAYFAST_SANDBOX_PASSPHRASE: PASS };
+  eq("live case 1: fully configured -> NOT ready for 'initiate'",
+     make(full).readiness('initiate'),
+     { ready: false, reason: 'not-configured', missing: ['payfast-live-path-not-built'] });
+  eq("live case 2: passphrase set -> ready for 'verify-notification'",
+     make({ PAYFAST_SANDBOX_PASSPHRASE: PASS }).readiness('verify-notification'), { ready: true });
+  const verifyNoPassLive = make({ PAYFAST_SANDBOX_MERCHANT_ID: ID, PAYFAST_SANDBOX_MERCHANT_KEY: KEY })
+    .readiness('verify-notification');
+  ok('live case 3: no passphrase -> NOT ready to verify notifications', verifyNoPassLive.ready === false,
+     JSON.stringify(verifyNoPassLive));
+  if (verifyNoPassLive.ready === false) {
+    ok('live case 3b: names the absent passphrase key',
+       verifyNoPassLive.missing.includes('PAYFAST_SANDBOX_PASSPHRASE'), JSON.stringify(verifyNoPassLive));
+  }
+  const mutableLive = {};
+  const probeLive = make(mutableLive);
+  ok('live case 4a: unconfigured verify -> not ready', probeLive.readiness('verify-notification').ready === false);
+  mutableLive.PAYFAST_SANDBOX_PASSPHRASE = PASS;
+  ok('live case 4b: SAME instance flips to ready once the passphrase appears',
+     probeLive.readiness('verify-notification').ready === true);
+  ok('live case 5a: readiness() is synchronous', typeof probeLive.readiness('verify-notification')?.then !== 'function');
+  eq('live case 5b: zero network calls', fetchCalls, 0);
+  if (failures.length) {
+    console.error(`FAIL A8 readiness probe (live) — ${failures.length} case(s):`);
+    for (const f of failures) console.error(`  - ${f}`);
+    process.exit(1);
+  }
+  console.log('PASS A8 readiness probe (live: verify-notification checked, initiate refused)');
+  process.exit(0);
 }
 
 // Case 1 — POSITIVE CONTROL. Fully configured, 'initiate' is ready.

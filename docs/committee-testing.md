@@ -54,8 +54,8 @@ same folder. So the title prefix is mounted in two ways, and each route gets exa
    in `lib/payments/sandbox-mode.ts`.
 2. `adminSettings/ozowSandboxTestMode` only decides whether Ozow is asked to charge R0.01 instead of
    the displayed price. It is not the sandbox/live switch, and the treatment does not read it. While
-   payments are live it still charges a real R0.01 and stamps the ticket as a test ticket, which the
-   door refuses.
+   payments are live checkout ignores it (full price, live stamp, server warning) and the settings route
+   refuses to switch it on.
 
 `TICKETING_PAYMENTS_LIVE`, `OZOW_SANDBOX_MODE` and `PAYFAST_SANDBOX_MODE` are flipped together in
 one reviewed commit (see "Go-live flip (1 Dec)" in `docs/ozow-account-swap.md`). The checks assert

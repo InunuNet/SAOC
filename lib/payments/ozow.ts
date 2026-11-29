@@ -390,6 +390,13 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
       // still against the already-hash-verified `raw.IsTest` field with no truthy-string shortcut
       // ("1"/"yes" never count). Real transactions send byte-identical requests to before.
       const isTest = notification.raw.IsTest?.toLowerCase() === 'true';
+      // Live: a test notification can never settle a real order, whatever order it names.
+      if (isTest && !OZOW_SANDBOX_MODE) {
+        console.error('[payments/ozow] Refusing a hash-verified IsTest=true notification while live.', {
+          reference: notification.reference,
+        });
+        return { confirmed: false, reason: 'not-valid' };
+      }
       const url = `${OZOW_TRANSACTION_STATUS_URL}?siteCode=${encodeURIComponent(siteCode)}&transactionReference=${encodeURIComponent(notification.reference)}${isTest ? '&IsTest=true' : ''}`;
 
       let response: Response;

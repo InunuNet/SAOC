@@ -9,7 +9,7 @@
 # Needs:   firebase CLI and gcloud (both logged in to project saoc-webapp), node, and
 #          node_modules (pnpm install) for tsx.
 # Dry run: does everything except secrets:set and the destroy. It still runs the probe, which
-#          makes real calls to Ozow and may leave one abandoned test transaction in the merchant admin.
+#          makes real calls to Ozow and may leave one abandoned, unpaid transaction in the merchant admin.
 #
 # The env file is parsed by a STRICT parser of our own, not by Node's dotenv parser (which treats
 # an unquoted `#` as a comment and trims quotes). For each of the three keys the file must hold
@@ -322,7 +322,7 @@ echo "  parsed 3 values (lengths ${#_ozsw_site}, ${#_ozsw_priv}, ${#_ozsw_api})"
 
 echo "Step 2: run the probe against exactly these three values; it must exit 0"
 if [ "$DRY_RUN" = 1 ]; then
-  echo "  (the probe makes real calls to Ozow and may leave one abandoned test transaction in the merchant admin)"
+  echo "  (the probe makes real calls to Ozow and may leave one abandoned, unpaid transaction in the merchant admin)"
 fi
 # Environment-only hand-off. The assignments override any OZOW_* exported in this shell.
 PROBE_EXIT=0

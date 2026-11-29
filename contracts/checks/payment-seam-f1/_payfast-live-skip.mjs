@@ -14,3 +14,9 @@ export function skipWhenPayfastLive(name) {
     process.exit(0);
   }
 }
+
+export function payfastIsLive() {
+  const flag = readFileSync(LEAF, 'utf8').match(/^export const PAYFAST_SANDBOX_MODE = (true|false);$/m);
+  if (!flag) throw new Error('PAYFAST_SANDBOX_MODE literal not found in lib/payments/sandbox-mode.ts');
+  return flag[1] === 'false';
+}

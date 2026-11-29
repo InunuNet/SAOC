@@ -33,6 +33,15 @@
 // Run as: npx tsx contracts/checks/ozow-m1-f4/check-confirm-notification-istest-param.mjs
 
 import { createOzowProvider } from '../../../lib/payments/ozow.ts';
+import { OZOW_SANDBOX_MODE } from '../../../lib/payments/sandbox-mode.ts';
+
+// Go-live: the adapter refuses a hash-verified IsTest=true notification once OZOW_SANDBOX_MODE is false,
+// so the IsTest=true query-param cases below are unreachable. The refusal, and that an IsTest=false
+// notification still confirms without the param, are pinned by contracts/checks/payments-go-live/.
+if (!OZOW_SANDBOX_MODE) {
+  console.log('SKIP ozow-m1-f4 IsTest param: OZOW_SANDBOX_MODE is false (live); see payments-go-live.');
+  process.exit(0);
+}
 
 let FAIL = false;
 function fail(msg) {

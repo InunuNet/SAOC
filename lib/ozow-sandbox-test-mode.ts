@@ -6,6 +6,7 @@ import {
   OZOW_SANDBOX_TEST_MODE_COLLECTION,
   OZOW_SANDBOX_TEST_MODE_DOC_ID,
 } from '@/lib/ozow-sandbox-test-mode-shared';
+import { OZOW_SANDBOX_MODE } from '@/lib/payments/sandbox-mode';
 
 /**
  * Mission ozow-sandbox-toggle F1. See contracts/golden/ozow-sandbox-toggle-f1/README.md for the
@@ -42,7 +43,16 @@ async function readOzowSandboxTestMode(db?: Pick<Firestore, 'collection'>): Prom
     .doc(OZOW_SANDBOX_TEST_MODE_DOC_ID)
     .get();
   if (!snapshot.exists) return false;
-  return snapshot.data()?.enabled === true;
+  const stored = snapshot.data()?.enabled === true;
+  // Live: the R0.01 override would charge every buyer a real R0.01 for a ticket the door refuses,
+  // and settle vendor stands at R0.01. It is a sandbox-only tool, so a stored `true` is ignored.
+  if (stored && !OZOW_SANDBOX_MODE) {
+    console.warn(
+      '[ozow-sandbox-test-mode] adminSettings/ozowSandboxTestMode is true but payments are live; ignoring it and charging the full price.',
+    );
+    return false;
+  }
+  return stored;
 }
 
 /**

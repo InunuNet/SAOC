@@ -22,14 +22,17 @@
 
 import { createPayfastProvider } from '../../../lib/payments/payfast.ts';
 import { golden, makeReporter } from './_golden.mjs';
-import { skipWhenPayfastLive } from './_payfast-live-skip.mjs';
+import { payfastIsLive } from './_payfast-live-skip.mjs';
 
-skipWhenPayfastLive('A3');
+// Live: PayFast initiate refuses, so only case 1 (outbound builder) is skipped; the inbound
+// verifyNotification cases stay reachable through the ITN routes and keep running.
+const PAYFAST_LIVE = payfastIsLive();
 
 const r = makeReporter('A3 outbound/inbound builder divergence');
 const d = golden.builderDivergence;
 const o = golden.outbound;
 
+if (!PAYFAST_LIVE) {
 // Case 1 — OUTBOUND TRIMS. A padded item name produces a signature IDENTICAL to the unpadded one,
 // because the outbound builder trims. If the adapter used the inbound (no-trim) algorithm here,
 // this digest changes.
@@ -55,6 +58,7 @@ if (withPadding.ok) {
     d.outboundSignatureWithPaddedItemName,
     o.signatureWithPassphrase
   );
+}
 }
 
 // Case 2 — INBOUND DOES NOT TRIM AND DOES NOT SKIP BLANKS. The same padding, and two blank fields,

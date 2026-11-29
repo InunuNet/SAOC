@@ -30,8 +30,9 @@
  *      a control call with a deliberately invalid API key. PASS only when the real call is HTTP
  *      404 (or 200) AND the control is HTTP 401. Real 401/403 is FAIL. Anything else is
  *      INCONCLUSIVE, with both statuses printed.
- *   3. Private key: the adapter's own initiate() builds the signed IsTest=true minimum-amount form
- *      and it is POSTed as a browser would, never paid. A control with a wrong HashCheck is posted
+ *   3. Private key: the adapter's own initiate() builds the signed minimum-amount form (IsTest follows
+ *      OZOW_SANDBOX_MODE: false once live, so this is a real-mode form) and it is POSTed as a
+ *      browser would, never paid. A control with a wrong HashCheck is posted
  *      too. PASS only when the correct hash does NOT land on /request-error and the wrong hash
  *      DOES. A probe transaction may appear as abandoned in the Ozow merchant admin; it is never
  *      completed.
@@ -157,7 +158,9 @@ async function statusCall(
     gatewayPaymentId: null,
     sourceIp: null,
     sourceIpTrusted: null,
-    raw: { IsTest: 'true' },
+    // 'false': once live the adapter refuses an IsTest=true notification before any network call, which
+    // would leave this probe step with nothing to record. An unknown reference 404s either way.
+    raw: { IsTest: 'false' },
   };
   await provider.confirmNotification(notification);
   return record;

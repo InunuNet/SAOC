@@ -7,6 +7,7 @@
 // Run as: npx tsx contracts/checks/ozow-sandbox-toggle-f1/check-fail-closed-flag-read.mjs
 
 import { isOzowSandboxTestModeEnabled } from '../../../lib/ozow-sandbox-test-mode.ts';
+import { OZOW_SANDBOX_MODE } from '../../../lib/payments/sandbox-mode.ts';
 
 let FAIL = false;
 function fail(msg) {
@@ -51,7 +52,8 @@ async function run() {
   {
     const db = fakeDb({ exists: true, data: { enabled: true } });
     const result = await isOzowSandboxTestModeEnabled({ db });
-    if (result !== true) fail(`case 3 (enabled:true): expected true, got ${result}`);
+    // Live: a stored true is ignored (see payments-go-live); only the sandbox honours it.
+    if (result !== OZOW_SANDBOX_MODE) fail(`case 3 (enabled:true): expected ${OZOW_SANDBOX_MODE}, got ${result}`);
   }
 
   // 4. `enabled` is the literal boolean false -> false.

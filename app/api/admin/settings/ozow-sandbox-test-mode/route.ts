@@ -9,6 +9,7 @@ import {
   OZOW_SANDBOX_BANNER_CACHE_TAG,
 } from '@/lib/ozow-sandbox-test-mode';
 import { writeAuditedSettingChange } from '@/lib/payment-settings-audit';
+import { OZOW_SANDBOX_MODE } from '@/lib/payments/sandbox-mode';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -74,6 +75,15 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
   }
 
   const enabled = (body as { enabled: boolean }).enabled;
+
+  // Live: switching the R0.01 override on would be ignored at checkout and misleads the admin, so it
+  // is refused. Switching it off stays allowed so a stored `true` can still be cleared.
+  if (enabled && !OZOW_SANDBOX_MODE) {
+    return NextResponse.json(
+      { error: 'The R0.01 amount is not available while payments are live.' },
+      { status: 400 },
+    );
+  }
 
   let changed: boolean;
   try {

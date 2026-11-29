@@ -128,14 +128,14 @@ every hand-off (`readiness('initiate')` is not-configured, the gateway setting r
    firebase apphosting:rollouts:create saoc-prod --project saoc-webapp --git-branch main --force
    ```
 
-   Confirm in `/admin/payments` that Ozow is the active gateway and the R0.01 toggle is OFF. The
-   toggle defaults to off when its document is missing.
+   Confirm in `/admin/payments` that Ozow is the active gateway. While live the R0.01 toggle is
+   ignored by checkout (a stored `true` logs a server warning and the full price is charged) and the
+   settings route refuses to switch it on.
 
 4. **One controlled live purchase, smallest real amount.** Buy the cheapest real ticket on the
    live site with a card or bank account you control, and let it complete. The order must reach
-   paid and the ticket PDF carries no "Testing only" watermark. Do not use the R0.01 toggle for
-   this: with payments live it still charges a real R0.01 but stamps the ticket as a test ticket,
-   which the door refuses. It is a payment-rail check only, never a door check.
+   paid and the ticket PDF carries no "Testing only" watermark. The R0.01 toggle cannot be used for this: while live it is
+   ignored, so there is no cheaper test than the cheapest real ticket.
 
 5. **One door scan.** Scan the step 4 ticket at check-in: it must be admitted. Then scan a ticket
    created while the toggle was on (or any pre-flip test ticket): it must be refused.
@@ -143,11 +143,32 @@ every hand-off (`readiness('initiate')` is not-configured, the gateway setting r
 6. **Refund.** Refund the step 4 payment from the Ozow merchant admin (the adapter declares refunds
    unsupported). Mark the order refunded and the position cancelled in `/admin`.
 
-7. **Test-data purge.** Trash the test and sandbox orders, positions and test-stamped tickets
-   (`issuedInTestMode` not `false`), including verified test emails. Move to Trash, never hard
-   delete, and keep the step 4 order until the refund settles.
+7. **Test-data purge, sparing real comps.** Purge only records that are test-stamped AND not comps.
+   A record is test-stamped when `issuedInTestMode` is not literal `false` (true, missing or any other
+   value), or when `expectedGatewayAmount` is `0.01` (the R0.01 sandbox amount); an explicit `false`
+   always wins (`isTestEvidence()` in `scripts/ops/purge-select.mts`). A real comp is told apart by its
+   position's `compedBy` field: comps are written by `app/api/admin/tickets/comp/route.ts` through
+   `createOrderWithPosition`, which sets `compedBy` to the issuing staff email (sandbox purchases
+   leave it `null`). Comps issued BEFORE the flip carry `issuedInTestMode: true`, so the door refuses
+   them after the flip even though they are real: list every position with a non-null `compedBy`, keep
+   it out of the purge, and re-issue each legitimate comp from `/admin` after the flip (see
+   `docs/launch-checklist.md` item 6). Comps issued after the flip carry `false` and need nothing.
+   Move purged records to Trash, never hard delete, and keep the step 4 order until the refund
+   settles.
 
-8. **Rollback.** Revert the merge commit on `main` and run the rollout again. The old
-   `OZOW_SANDBOX_*` keys are still in the bundle, so the reverted code authenticates at once. The
-   revert restores `IsTest=true`, the "Testing only" treatment and PayFast. Remove the old keys
-   only after a clean live week.
+8. **Rollback.** Do these in order.
+   1. Pause sales first: set the national show tickets off sale (or wait out the 30-minute hold on
+      every order still `reserved`), so no new live checkout starts during the revert.
+   2. Revert the merge commit on `main` and run the rollout again. The old `OZOW_SANDBOX_*` keys are
+      still in the bundle. The revert restores `IsTest=true`, the "Testing only" treatment and
+      PayFast. Run `scripts/ops/push-ozow-keys-to-bundle.sh` from the flip branch checkout only:
+      `main`'s copy pushes the old key names.
+   3. Reconcile in-flight orders. List orders still `reserved` that were created before the revert,
+      compare them with the Ozow merchant admin, and settle or refund each one by hand. The reverted
+      code verifies notifications against the `OZOW_SANDBOX_*` keys.
+   4. **Condition:** this only settles in-flight live payments if the live and sandbox Ozow values
+      (site code, private key, API key) are IDENTICAL. If Ozow issued different live values, a payment
+      started on live keys fails `signature-mismatch` on the reverted code: the buyer is charged and the
+      order never settles, so step 3 is mandatory and the refund is manual. Live-stamped tickets keep
+      `issuedInTestMode: false`; the reverted door is not in live mode, so it admits every ticket again.
+   5. Remove the old keys only after a clean live week.

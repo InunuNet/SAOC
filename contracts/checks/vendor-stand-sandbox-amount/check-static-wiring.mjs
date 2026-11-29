@@ -96,7 +96,8 @@ for (const f of MUST_NOT_CHANGE) {
 // 'request-failed' on the server-confirm call. None of it touches the initiate amount, the
 // amountFormatted field or any Ozow sandbox logic, so the pin is safe. A later change fails here on
 // purpose: re-read the diff for amount/sandbox logic, then advance PAYFAST_REVIEWED_AT.
-const PAYFAST_REVIEWED_AT = '5fb1250d';
+// d0fd5b44: the go-live diff to payfast.ts only refuses initiate once PAYFAST_SANDBOX_MODE is false.
+const PAYFAST_REVIEWED_AT = 'd0fd5b44';
 try { execFileSync('git', ['diff', '--quiet', PAYFAST_REVIEWED_AT, '--', 'lib/payments/payfast.ts'], { stdio: 'ignore' }); }
 catch { failures.push(`lib/payments/payfast.ts changed since reviewed commit ${PAYFAST_REVIEWED_AT}; review the diff for amount/sandbox logic, then advance PAYFAST_REVIEWED_AT.`); }
 
@@ -110,7 +111,7 @@ for (const f of ['lib/payments/payfast.ts', 'lib/tickets-notification.ts', 'lib/
 
 // The live flag reader and the banner keep their fail-closed contract.
 const flagLib = read('lib/ozow-sandbox-test-mode.ts');
-if (flagLib) expect(/export async function isOzowSandboxTestModeEnabled/.test(flagLib) && /return snapshot\.data\(\)\?\.enabled === true;/.test(flagLib), 'the live flag reader must remain, returning true only for enabled === true.');
+if (flagLib) expect(/export async function isOzowSandboxTestModeEnabled/.test(flagLib) && /const stored = snapshot\.data\(\)\?\.enabled === true;/.test(flagLib) && /return stored;/.test(flagLib), 'the live flag reader must remain, returning true only for enabled === true.');
 const bannerRaw = read('components/tickets/OzowSandboxTestModeBanner.tsx');
 if (bannerRaw) expect(/OZOW_SANDBOX_TEST_MODE_BANNER_TEXT/.test(bannerRaw) && /enabled === true/.test(bannerRaw) && /if \(!enabled\) return null/.test(bannerRaw), 'the banner must keep its text constant and its fail-closed render.');
 
