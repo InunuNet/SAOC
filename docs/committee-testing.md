@@ -49,7 +49,7 @@ same folder. So the title prefix is mounted in two ways, and each route gets exa
 ### How payments are sandboxed
 
 1. Adapter level, always on: `lib/payments/ozow.ts` hard-codes `OZOW_IS_TEST = 'true'` and reads
-   only `OZOW_SANDBOX_*` keys; `lib/payments/payfast.ts` reads only the sandbox keys and URL. The
+   only `OZOW_*` keys; `lib/payments/payfast.ts` reads only the sandbox keys and URL. The
    code has no live path, so the adapters are sandbox-only.
 2. `adminSettings/ozowSandboxTestMode` only decides whether Ozow is asked to charge R0.01 instead of
    the displayed price. It is not the sandbox/live switch, and the treatment does not read it.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Push the three OZOW_SANDBOX_* values from a local env file into the SAOC_PAYMENT_SECRETS bundle.
+# Push the three OZOW_* values from a local env file into the SAOC_PAYMENT_SECRETS bundle.
 #
 # OPERATOR-RUN ONLY. Follows docs/secret-bundles.md "Add or rotate a value" exactly:
 #   read the bundle once, change the three keys in memory, `secrets:set` ONCE (each set adds a
@@ -18,7 +18,7 @@
 # character set (the operator's values are 11, 32 and 32 characters), so this is the conservative
 # choice; a refusal names the key and the character CLASS only. Those exact three values are then
 # (1) proven by the probe, scripts/ops/ozow-credential-probe.mts, passed to the child ONLY through
-# its environment, overriding any OZOW_SANDBOX_* already exported in the parent shell, and (2)
+# its environment, overriding any OZOW_* already exported in the parent shell, and (2)
 # merged into the bundle. The probe must exit 0 before anything is read from Secret Manager or
 # written.
 #
@@ -202,7 +202,7 @@ START_MARK="$TMPD/.start-marker"
 read -r -d '' NODE_HELPER <<'JS' || true
 const fs = require('fs');
 const crypto = require('crypto');
-const NAMES = ['OZOW_SANDBOX_SITE_CODE', 'OZOW_SANDBOX_PRIVATE_KEY', 'OZOW_SANDBOX_API_KEY'];
+const NAMES = ['OZOW_SITE_CODE', 'OZOW_PRIVATE_KEY', 'OZOW_API_KEY'];
 const fail = (message, code = 1) => { process.stderr.write(`ERROR: ${message}\n`); process.exit(code); };
 const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
@@ -324,12 +324,12 @@ echo "Step 2: run the probe against exactly these three values; it must exit 0"
 if [ "$DRY_RUN" = 1 ]; then
   echo "  (the probe makes real calls to Ozow and may leave one abandoned test transaction in the merchant admin)"
 fi
-# Environment-only hand-off. The assignments override any OZOW_SANDBOX_* exported in this shell.
+# Environment-only hand-off. The assignments override any OZOW_* exported in this shell.
 PROBE_EXIT=0
 (
   cd "$ROOT"
-  OZOW_SANDBOX_SITE_CODE="$_ozsw_site" OZOW_SANDBOX_PRIVATE_KEY="$_ozsw_priv" \
-    OZOW_SANDBOX_API_KEY="$_ozsw_api" node_modules/.bin/tsx "$PROBE"
+  OZOW_SITE_CODE="$_ozsw_site" OZOW_PRIVATE_KEY="$_ozsw_priv" \
+    OZOW_API_KEY="$_ozsw_api" node_modules/.bin/tsx "$PROBE"
 ) || PROBE_EXIT=$?
 [ "$PROBE_EXIT" = 0 ] || die "probe exited $PROBE_EXIT (1 = FAIL, 3 = INCONCLUSIVE); nothing was read from or written to Secret Manager" 3
 

@@ -9,23 +9,27 @@ import { checkCheckout, checkClientSafe, checkCoupling, checkDiff } from './adap
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const files = ['app/api/tickets/checkout/route.ts', 'lib/payments/ozow.ts', 'lib/payments/payfast.ts', 'lib/payments/sandbox-mode.ts', 'lib/ticket-issuance-mode.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts'];
 const original = Object.fromEntries(files.map((file) => [file, readFileSync(path.join(root, file), 'utf8')]));
-const sub = (file, from, to) => (text) => { const next = text[file].replace(from, to); if (next === text[file]) throw new Error(`pattern not found in ${file}: ${from}`); return { ...text, [file]: next }; };
+// Throws only when the pattern is absent. A replacement that equals the current text is allowed, because the
+// leaf flags are the go-live literals (false) and a mutant may restate one.
+const sub = (file, from, to) => (text) => { if (!from.test(text[file])) throw new Error(`pattern not found in ${file}: ${from}`); return { ...text, [file]: text[file].replace(from, to) }; };
 const chain = (...steps) => (text) => steps.reduce((acc, step) => step(acc), text);
-const OZOW_FALSE = sub('lib/payments/sandbox-mode.ts', /OZOW_SANDBOX_MODE = true;/, 'OZOW_SANDBOX_MODE = false;');
-const PAYFAST_FALSE = sub('lib/payments/sandbox-mode.ts', /PAYFAST_SANDBOX_MODE = true;/, 'PAYFAST_SANDBOX_MODE = false;');
+const OZOW_FALSE = sub('lib/payments/sandbox-mode.ts', /OZOW_SANDBOX_MODE = (true|false);/, 'OZOW_SANDBOX_MODE = false;');
+const PAYFAST_FALSE = sub('lib/payments/sandbox-mode.ts', /PAYFAST_SANDBOX_MODE = (true|false);/, 'PAYFAST_SANDBOX_MODE = false;');
+const OZOW_TRUE = sub('lib/payments/sandbox-mode.ts', /OZOW_SANDBOX_MODE = (true|false);/, 'OZOW_SANDBOX_MODE = true;');
+const OZOW_SANDBOX_CREDENTIAL = sub('lib/payments/ozow.ts', /OZOW_SITE_CODE/, 'OZOW_SANDBOX_SITE_CODE');
 const DROP_FAIL_CLOSED = sub('lib/payments/payfast.ts', /\n[ \t]*if \(!PAYFAST_SANDBOX_MODE\) return \{ ok: false, reason: 'not-configured' \};/, '');
 
 const couplingMutants = [
   ['control', (t) => t, false],
-  ['ozow-flag-false-keeps-sandbox-credentials', OZOW_FALSE, true],
+  ['ozow-flag-false-keeps-sandbox-credentials', chain(OZOW_FALSE, OZOW_SANDBOX_CREDENTIAL), true],
   ['ozow-flag-false-isTest-decoupled', chain(OZOW_FALSE, sub('lib/payments/ozow.ts', /const OZOW_IS_TEST = [^;]+;/, "const OZOW_IS_TEST = 'true';")), true],
-  ['ozow-isTest-hardcoded-false-flag-true', sub('lib/payments/ozow.ts', /const OZOW_IS_TEST = [^;]+;/, "const OZOW_IS_TEST = 'false';"), true],
+  ['ozow-isTest-hardcoded-false-flag-true', chain(OZOW_TRUE, sub('lib/payments/ozow.ts', /const OZOW_IS_TEST = [^;]+;/, "const OZOW_IS_TEST = 'false';")), true],
   ['ozow-redefines-flag-locally', sub('lib/payments/ozow.ts', /const OZOW_IS_TEST = [^;]+;/, 'const OZOW_SANDBOX_MODE = true;\nconst OZOW_IS_TEST = String(OZOW_SANDBOX_MODE);'), true],
   ['payfast-flag-false-still-posts-sandbox-form', chain(PAYFAST_FALSE, DROP_FAIL_CLOSED), true],
   ['payfast-fail-closed-inverted', sub('lib/payments/payfast.ts', /if \(!PAYFAST_SANDBOX_MODE\)/, 'if (PAYFAST_SANDBOX_MODE)'), true],
   ['payfast-fail-closed-after-sandbox-form', chain(DROP_FAIL_CLOSED, sub('lib/payments/payfast.ts', /processUrl: PAYFAST_SANDBOX_PROCESS_URL/, "processUrl: PAYFAST_SANDBOX_PROCESS_URL,\n        // if (!PAYFAST_SANDBOX_MODE) return { ok: false, reason: 'not-configured' };\n        _x: 0")), true],
   ['leaf-imports-something', sub('lib/payments/sandbox-mode.ts', /export const OZOW_SANDBOX_MODE/, "import { x } from '@/lib/payments/payfast';\nexport const OZOW_SANDBOX_MODE"), true],
-  ['leaf-flag-not-literal', sub('lib/payments/sandbox-mode.ts', /OZOW_SANDBOX_MODE = true;/, "OZOW_SANDBOX_MODE = process.env.X === '1';"), true],
+  ['leaf-flag-not-literal', sub('lib/payments/sandbox-mode.ts', /OZOW_SANDBOX_MODE = (true|false);/, "OZOW_SANDBOX_MODE = process.env.X === '1';"), true],
   ['stamp-toggle-term-dropped', sub('lib/ticket-issuance-mode.ts', / \|\| options\.ozowSandboxTestMode !== false/, ''), true],
   ['stamp-toggle-fails-open', sub('lib/ticket-issuance-mode.ts', /options\.ozowSandboxTestMode !== false/, 'options.ozowSandboxTestMode === true'), true],
   ['builders-ignore-toggle', sub('lib/checkout-reservation.ts', /const issuedInTestMode = isIssuanceTestMode\(\{ ozowSandboxTestMode: input\.ozowSandboxTestMode \}\);/, 'const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: false });'), true],

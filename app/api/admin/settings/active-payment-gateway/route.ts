@@ -6,6 +6,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import { parsePaymentMode } from '@/lib/payment-mode';
 import { writeAuditedSettingChange } from '@/lib/payment-settings-audit';
 import { isValidGatewayId, resolveActiveGateway } from '@/lib/payments/active-gateway';
+import { OZOW_SANDBOX_MODE, PAYFAST_SANDBOX_MODE } from '@/lib/payments/sandbox-mode';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -20,6 +21,9 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
  * in one transaction) and accepts an optional `mode`, which parsePaymentMode accepts only as
  * sandbox. The page moved to /admin/payments; this URL did not.
  */
+
+// What the adapters actually do, not what the request asked for (the request `mode` is vestigial).
+const REPORTED_MODE = OZOW_SANDBOX_MODE ? 'sandbox' : 'live';
 
 type GateResult =
   | { ok: true; session: Extract<AdminAuthResult, { ok: true }> }
@@ -49,7 +53,7 @@ export async function GET(): Promise<NextResponse> {
   if (!gate.ok) return gate.response;
 
   const gateway = await resolveActiveGateway();
-  return NextResponse.json({ gateway, mode: 'sandbox' });
+  return NextResponse.json({ gateway, mode: REPORTED_MODE });
 }
 
 export async function PUT(request: NextRequest): Promise<NextResponse> {
@@ -75,6 +79,15 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // PayFast has no live path: once its sandbox flag is off the adapter refuses every hand-off, so
+  // choosing it would make checkout fail. Refuse the setting rather than store a broken choice.
+  if (gateway === 'payfast' && !PAYFAST_SANDBOX_MODE) {
+    return NextResponse.json(
+      { error: 'PayFast is not available while payments are live. Use Ozow.' },
+      { status: 400 },
+    );
+  }
+
   const parsedMode = parsePaymentMode(
     typeof body === 'object' && body !== null && 'mode' in body
       ? (body as { mode: unknown }).mode
@@ -95,7 +108,7 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
       next: { gateway },
       actor: { uid: session.decodedToken.uid, email: session.decodedToken.email ?? null },
     });
-    return NextResponse.json({ gateway, mode: parsedMode.mode, changed: result.changed });
+    return NextResponse.json({ gateway, mode: REPORTED_MODE, changed: result.changed });
   } catch (error) {
     console.error(
       '[admin/settings/active-payment-gateway] Failed to write setting:',

@@ -20,7 +20,7 @@ const CAPS = golden.caps;
 const failures = [];
 const expect = (cond, msg) => { if (!cond) failures.push(msg); };
 
-const env = { OZOW_SANDBOX_SITE_CODE: 'INUNUNETCC87E4C79C5F', OZOW_SANDBOX_PRIVATE_KEY: 'k'.repeat(32), OZOW_SANDBOX_API_KEY: 'a'.repeat(32) };
+const env = { OZOW_SITE_CODE: 'INUNUNETCC87E4C79C5F', OZOW_PRIVATE_KEY: 'k'.repeat(32), OZOW_API_KEY: 'a'.repeat(32) };
 const provider = createOzowProvider({ env });
 const SITE = `https://${'a'.repeat(41)}.saoc.co.za`; // 60 chars
 const STATUS_URL = `${SITE}/vsp?a=0123456789abcdef`;

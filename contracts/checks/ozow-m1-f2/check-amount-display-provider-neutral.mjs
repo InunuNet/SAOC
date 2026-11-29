@@ -24,6 +24,7 @@
 import { readFileSync } from 'node:fs';
 import { createPayfastProvider } from '../../../lib/payments/payfast.ts';
 import { createOzowProvider } from '../../../lib/payments/ozow.ts';
+import { PAYFAST_SANDBOX_MODE } from '../../../lib/payments/sandbox-mode.ts';
 
 let FAIL = false;
 function fail(msg) {
@@ -48,15 +49,19 @@ const payfast = createPayfastProvider({
 });
 const ozow = createOzowProvider({
   env: {
-    OZOW_SANDBOX_SITE_CODE: 'TSTSITE0001',
-    OZOW_SANDBOX_PRIVATE_KEY: 'test-private-key',
+    OZOW_SITE_CODE: 'TSTSITE0001',
+    OZOW_PRIVATE_KEY: 'test-private-key',
   },
 });
 
 const payfastResult = await payfast.initiate(baseInput);
 const ozowResult = await ozow.initiate(baseInput);
 
-if (!payfastResult.ok) fail('PayFast initiate() unexpectedly refused — cannot compare field shapes');
+// Live: PayFast has no live path and initiate() refuses, so only its refusal is asserted. The lowercase `amount`
+// shape was proven while PayFast could still build a form and is no longer reachable.
+if (!PAYFAST_SANDBOX_MODE) {
+  if (payfastResult.ok) fail('PayFast initiate() built a form while its sandbox flag is off (live)');
+} else if (!payfastResult.ok) fail('PayFast initiate() unexpectedly refused — cannot compare field shapes');
 if (!ozowResult.ok) fail('Ozow initiate() unexpectedly refused — cannot compare field shapes');
 
 if (payfastResult.ok) {

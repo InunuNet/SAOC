@@ -52,6 +52,9 @@ const TRANSIENT_CLIENT_STATUSES: ReadonlySet<number> = new Set([
 ]);
 const COMPLETE_STATUS = 'COMPLETE';
 
+/** Reported in readiness().missing when PayFast has no live path and is therefore refused. */
+const PAYFAST_NO_LIVE_PATH = 'payfast-live-path-not-built';
+
 /** PayFast's documented server-confirm success body, after trimming. */
 const VALID_CONFIRMATION = 'VALID';
 
@@ -200,6 +203,13 @@ export function createPayfastProvider(deps?: PayfastProviderDeps): PaymentProvid
       // readiness check gets a truthy object and fails OPEN, which is the failure this exists to
       // prevent. Config is read HERE, per call, never captured at construction: Firebase App
       // Hosting supplies these variables with runtime availability only.
+      // Go-live: this adapter has no live path, so once its sandbox flag is off a new hand-off must
+      // be refused HERE, before checkout reserves any seats, not after (initiate() refuses too, but
+      // by then the reservation is written and the buyer holds seats for the full hold window).
+      // Only 'initiate' is refused: verify-notification still has to settle orders started earlier.
+      if (operation === 'initiate' && !PAYFAST_SANDBOX_MODE) {
+        return { ready: false, reason: 'not-configured', missing: [PAYFAST_NO_LIVE_PATH] };
+      }
       const env = readEnv();
       const missing = requiredKeysFor(operation).filter((key) => !env[key]);
       if (missing.length > 0) {

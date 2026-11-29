@@ -4,7 +4,7 @@
 // nothing and reads no env, so a blank variable, a failed Firestore read or a flag flip can never
 // hide it. Going live is a reviewed code change: flip the constant below, together with the
 // payment adapters (lib/payments/**) and the committee-testing contract.
-const TICKETING_PAYMENTS_LIVE = false;
+const TICKETING_PAYMENTS_LIVE = true;
 
 export function isTicketingTestMode(): boolean {
   return !TICKETING_PAYMENTS_LIVE;

@@ -20,7 +20,7 @@ const r = makeReporter('ozow VSO BankReference <= 20');
 const CAP = 20;
 const creds = { siteCode: 'TEST-SITE', privateKey: 'test-private-key' };
 const provider = createOzowProvider({
-  env: { OZOW_SANDBOX_SITE_CODE: creds.siteCode, OZOW_SANDBOX_PRIVATE_KEY: creds.privateKey },
+  env: { OZOW_SITE_CODE: creds.siteCode, OZOW_PRIVATE_KEY: creds.privateKey },
 });
 const base = {
   amountFormatted: '250.00',

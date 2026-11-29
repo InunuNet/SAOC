@@ -184,7 +184,7 @@ const modes: Record<string, () => Promise<void> | void> = {
     mustNotMatch('revalidate plain compare', code('app/api/revalidate/route.ts'), /provided\s*!==\s*expected/);
     mustNotMatch('draft plain compare', code('app/api/draft/route.ts'), /secret\s*!==\s*expected/);
   },
-  // L1: payment diff is comparison-only; payments stay off
+  // L1: payment diff is comparison-only; the live flag is the reviewed go-live literal
   paymentsdiff() {
     const base = execFileSync('git', ['-C', ROOT, 'merge-base', 'HEAD', 'origin/main'], { encoding: 'utf8' }).trim();
     for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts']) {
@@ -195,7 +195,7 @@ const modes: Record<string, () => Promise<void> | void> = {
         if (!/receivedHash|receivedSignature/.test(line)) fail(`${file}: unrelated removal: ${line.trim()}`);
       }
     }
-    mustMatch('payments stay off', read('lib/ticketing-test-mode.ts'), /const TICKETING_PAYMENTS_LIVE = false;/);
+    mustMatch('payments live', read('lib/ticketing-test-mode.ts'), /const TICKETING_PAYMENTS_LIVE = true;/);
   },
   // L2
   async redirect() {

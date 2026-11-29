@@ -10,9 +10,9 @@ import { test } from 'node:test';
 import { createOzowProvider } from '../../../lib/payments/ozow.ts';
 
 const ENV = {
-  OZOW_SANDBOX_SITE_CODE: 'TESTSITE001',
-  OZOW_SANDBOX_PRIVATE_KEY: 'not-used-by-confirm',
-  OZOW_SANDBOX_API_KEY: 'test-api-key',
+  OZOW_SITE_CODE: 'TESTSITE001',
+  OZOW_PRIVATE_KEY: 'not-used-by-confirm',
+  OZOW_API_KEY: 'test-api-key',
 };
 const notification = {
   reference: 'SAOC-2027-74NG1P6W9RKK',

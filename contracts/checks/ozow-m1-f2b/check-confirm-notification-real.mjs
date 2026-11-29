@@ -7,11 +7,11 @@
 // This is a genuinely different situation than F1's refund()/confirmNotification() stub decision:
 // that decision was about oldhub.ozow.com, a domain that no longer resolves at all (NXDOMAIN).
 // api.ozow.com is live, current, and documented on the SAME page this project already trusted for
-// the hash algorithm (contracts/golden/ozow-m1-f1/README.md §1). OZOW_SANDBOX_API_KEY is already
+// the hash algorithm (contracts/golden/ozow-m1-f1/README.md §1). OZOW_API_KEY is already
 // staged in .env.local, corroborating that this call was always the intended next step.
 //
 // Proves, offline, against the REAL createOzowProvider() (deps-injected env + fetch, no network):
-//   1. Missing OZOW_SANDBOX_SITE_CODE or OZOW_SANDBOX_API_KEY -> confirmed:false, reason
+//   1. Missing OZOW_SITE_CODE or OZOW_API_KEY -> confirmed:false, reason
 //      'not-configured', and ZERO fetch calls (fail closed BEFORE any network attempt, same
 //      discipline as verifyNotification's passphrase-first check).
 //   2. A matching transaction with Status:'Complete' -> confirmed:true.
@@ -45,9 +45,9 @@ function fail(msg) {
 }
 
 const REAL_ENV = {
-  OZOW_SANDBOX_SITE_CODE: 'TESTSITE001',
-  OZOW_SANDBOX_PRIVATE_KEY: 'not-used-by-confirm',
-  OZOW_SANDBOX_API_KEY: 'test-api-key-abc123',
+  OZOW_SITE_CODE: 'TESTSITE001',
+  OZOW_PRIVATE_KEY: 'not-used-by-confirm',
+  OZOW_API_KEY: 'test-api-key-abc123',
 };
 
 const baseNotification = {
@@ -114,14 +114,14 @@ async function runCase(label, { env, fetchImpl, notification, expect }) {
 }
 
 // Case 1a — missing site code
-await runCase('missing OZOW_SANDBOX_SITE_CODE', {
-  env: { OZOW_SANDBOX_API_KEY: 'x' },
+await runCase('missing OZOW_SITE_CODE', {
+  env: { OZOW_API_KEY: 'x' },
   expect: { confirmed: false, reason: 'not-configured', zeroFetchCalls: true },
 });
 
 // Case 1b — missing api key
-await runCase('missing OZOW_SANDBOX_API_KEY', {
-  env: { OZOW_SANDBOX_SITE_CODE: 'x' },
+await runCase('missing OZOW_API_KEY', {
+  env: { OZOW_SITE_CODE: 'x' },
   expect: { confirmed: false, reason: 'not-configured', zeroFetchCalls: true },
 });
 
@@ -191,7 +191,7 @@ await runCase('request carries GetTransactionByReference, siteCode, transactionR
       if (!url.includes('GetTransactionByReference')) {
         failFn(`${label}: request URL missing GetTransactionByReference: ${url}`);
       }
-      if (!url.includes(encodeURIComponent(REAL_ENV.OZOW_SANDBOX_SITE_CODE)) && !url.includes(REAL_ENV.OZOW_SANDBOX_SITE_CODE)) {
+      if (!url.includes(encodeURIComponent(REAL_ENV.OZOW_SITE_CODE)) && !url.includes(REAL_ENV.OZOW_SITE_CODE)) {
         failFn(`${label}: request URL missing siteCode: ${url}`);
       }
       if (!url.includes('ORDER-REF-999')) {
@@ -203,7 +203,7 @@ await runCase('request carries GetTransactionByReference, siteCode, transactionR
           ? { ApiKey: headers.get('ApiKey') }
           : headers;
       const apiKeyValue = headerEntries.ApiKey ?? headerEntries.apikey;
-      if (apiKeyValue !== REAL_ENV.OZOW_SANDBOX_API_KEY) {
+      if (apiKeyValue !== REAL_ENV.OZOW_API_KEY) {
         failFn(`${label}: request missing/wrong ApiKey header, got ${JSON.stringify(apiKeyValue)}`);
       }
     },
@@ -227,20 +227,20 @@ await runCase('response.json() throws (malformed JSON body)', {
   expect: { confirmed: false, reason: 'not-valid' },
 });
 
-// Case 9 — readiness('initiate') must require OZOW_SANDBOX_API_KEY, not just SITE_CODE +
+// Case 9 — readiness('initiate') must require OZOW_API_KEY, not just SITE_CODE +
 // PRIVATE_KEY. Codex GPT-5.5 finding (2026-08-22): readiness('initiate') is the ONLY readiness
 // gate the checkout route calls (app/api/tickets/checkout/route.ts:647) before letting a buyer
-// select Ozow, but confirmNotification() (this file) fails closed without OZOW_SANDBOX_API_KEY.
+// select Ozow, but confirmNotification() (this file) fails closed without OZOW_API_KEY.
 // A deployment missing only that key would previously report ready:true, let a buyer pay, and then
 // have every notification for that order fail to confirm — the order never settles. REVERT-AND-
 // CONFIRM-RED: with INITIATE_REQUIRED_KEYS reverted to its pre-fix two-key list
-// (OZOW_SANDBOX_SITE_CODE, OZOW_SANDBOX_PRIVATE_KEY only), this case's provider would report
+// (OZOW_SITE_CODE, OZOW_PRIVATE_KEY only), this case's provider would report
 // ready:true with the API key missing — exactly the gap this case exists to close.
 {
   const siteCodeAndPrivateKeyOnly = createOzowProvider({
     env: {
-      OZOW_SANDBOX_SITE_CODE: REAL_ENV.OZOW_SANDBOX_SITE_CODE,
-      OZOW_SANDBOX_PRIVATE_KEY: REAL_ENV.OZOW_SANDBOX_PRIVATE_KEY,
+      OZOW_SITE_CODE: REAL_ENV.OZOW_SITE_CODE,
+      OZOW_PRIVATE_KEY: REAL_ENV.OZOW_PRIVATE_KEY,
     },
   });
   const readiness = siteCodeAndPrivateKeyOnly.readiness('initiate');
@@ -248,8 +248,8 @@ await runCase('response.json() throws (malformed JSON body)', {
     fail(
       `case 9: readiness('initiate') with API key missing must report ready:false, got ${JSON.stringify(readiness)}`
     );
-  } else if (!readiness.missing.includes('OZOW_SANDBOX_API_KEY')) {
-    fail(`case 9: readiness('initiate') missing list must name OZOW_SANDBOX_API_KEY, got ${JSON.stringify(readiness.missing)}`);
+  } else if (!readiness.missing.includes('OZOW_API_KEY')) {
+    fail(`case 9: readiness('initiate') missing list must name OZOW_API_KEY, got ${JSON.stringify(readiness.missing)}`);
   }
 
   const allThree = createOzowProvider({ env: REAL_ENV });

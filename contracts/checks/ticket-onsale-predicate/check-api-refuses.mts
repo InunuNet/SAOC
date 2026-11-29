@@ -11,7 +11,7 @@ process.env.NEXT_PUBLIC_SANITY_PROJECT_ID = 'stubproject';
 process.env.NEXT_PUBLIC_NOS_SITE_URL = 'https://nos.example.test';
 process.env.NEXT_PUBLIC_SAOC_SITE_URL = 'https://saoc.example.test';
 // Placeholder sandbox values so the gateway readiness gate passes; nothing is ever sent anywhere.
-for (const key of ['OZOW_SANDBOX_SITE_CODE', 'OZOW_SANDBOX_PRIVATE_KEY', 'OZOW_SANDBOX_API_KEY']) {
+for (const key of ['OZOW_SITE_CODE', 'OZOW_PRIVATE_KEY', 'OZOW_API_KEY']) {
   process.env[key] = 'offline-stub';
 }
 const { POST } = await import('../../../app/api/tickets/checkout/route.ts');

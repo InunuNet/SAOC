@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // vendor-stand-payment-confirm-gate F1 -- A4: fail-CLOSED specifically on ConfirmResult's
 // `not-configured` reason -- the case Ozow's own confirmNotification() returns when
-// OZOW_SANDBOX_SITE_CODE/OZOW_SANDBOX_API_KEY are missing (lib/payments/ozow.ts:56-62). This is
+// OZOW_SITE_CODE/OZOW_API_KEY are missing (lib/payments/ozow.ts:56-62). This is
 // asserted as its own check, separate from A3's generic unconfirmed-blocks-settlement proof,
 // because 'not-configured' is a distinct enough failure reason from a genuine 'not-valid'
 // rejection that a plausible-looking implementation could special-case it -- e.g. "if we can't

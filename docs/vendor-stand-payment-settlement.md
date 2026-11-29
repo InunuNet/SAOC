@@ -100,7 +100,7 @@ additional security benefit — see the golden README's "Design intent").
 **Fail-closed, for every reason.** `ConfirmResult` has three failure reasons —
 `'not-valid'`, `'request-failed'`, `'not-configured'` — and all three are treated identically:
 none of them means "trust the inbound signature instead." This matters most for
-`'not-configured'` (Ozow's real shape when `OZOW_SANDBOX_SITE_CODE`/`OZOW_SANDBOX_API_KEY` are
+`'not-configured'` (Ozow's real shape when `OZOW_SITE_CODE`/`OZOW_API_KEY` are
 absent, `lib/payments/ozow.ts:56-62`) — a missing-config gap is an operational mistake, not an
 attacker action, and it would be easy for an implementation to reason "we can't even ask, so let
 the signature stand," silently recreating the exact vulnerability this gate closes.

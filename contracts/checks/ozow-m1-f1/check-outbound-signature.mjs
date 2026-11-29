@@ -45,7 +45,7 @@ r.ok('case 3: reversed-order hash differs from correct hash', reversedHash !== g
 // contract's documented decisions (README §4: BankReference = reference, ErrorUrl = cancelUrl,
 // CountryCode/CurrencyCode/IsTest are adapter constants) and signs with the exact same algorithm.
 const provider = createOzowProvider({
-  env: { OZOW_SANDBOX_SITE_CODE: creds.siteCode, OZOW_SANDBOX_PRIVATE_KEY: creds.privateKey },
+  env: { OZOW_SITE_CODE: creds.siteCode, OZOW_PRIVATE_KEY: creds.privateKey },
 });
 const result = await provider.initiate(g.inputs);
 r.ok('case 4: initiate succeeds with full credentials', result.ok === true, JSON.stringify(result));
@@ -73,8 +73,13 @@ if (result.ok) {
   r.eq('case 4: CancelUrl == input.cancelUrl', result.fields.CancelUrl, g.inputs.cancelUrl);
   r.eq('case 4: ErrorUrl == input.cancelUrl (this contract\'s decision)', result.fields.ErrorUrl, g.inputs.cancelUrl);
   r.eq('case 4: NotifyUrl == input.notifyUrl', result.fields.NotifyUrl, g.inputs.notifyUrl);
-  r.eq('case 4: IsTest is hardcoded true (sandbox-only scope)', result.fields.IsTest, 'true');
-  r.eq('case 4: HashCheck', result.fields.HashCheck, g.hashCheck);
+  // Go-live: the adapter follows OZOW_SANDBOX_MODE (false), so the hand-off is a real payment. The golden
+  // was captured with IsTest=true, so the expected hash is recomputed here over the same fields with IsTest
+  // flipped, using the independent primitive (case 2 proves it against the golden).
+  r.eq('case 4: IsTest is false once live', result.fields.IsTest, 'false');
+  const liveHash = generateOzowHash({ ...g.signedFields, IsTest: 'false' }, OZOW_OUTBOUND_FIELD_ORDER, creds.privateKey);
+  r.ok('case 4: live HashCheck differs from the IsTest=true golden hash', liveHash !== g.hashCheck);
+  r.eq('case 4: HashCheck', result.fields.HashCheck, liveHash);
   // itemName must not appear on the wire — Ozow has no line-item-name field (spec §1).
   r.ok('case 4: no stray itemName field on the wire', !('itemName' in result.fields) && !('ItemName' in result.fields));
 }

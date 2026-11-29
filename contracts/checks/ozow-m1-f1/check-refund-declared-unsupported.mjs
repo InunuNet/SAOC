@@ -20,7 +20,7 @@ const creds = golden.credentials;
 
 let fetchCalls = 0;
 const provider = createOzowProvider({
-  env: { OZOW_SANDBOX_SITE_CODE: creds.siteCode, OZOW_SANDBOX_PRIVATE_KEY: creds.privateKey, OZOW_SANDBOX_API_KEY: 'test-api-key-not-real' },
+  env: { OZOW_SITE_CODE: creds.siteCode, OZOW_PRIVATE_KEY: creds.privateKey, OZOW_API_KEY: 'test-api-key-not-real' },
   fetch: async () => {
     fetchCalls += 1;
     throw new Error('refund() must not make a network call in this feature');

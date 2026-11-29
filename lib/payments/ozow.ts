@@ -92,34 +92,34 @@ function hasConflictingCasings(row: Record<string, unknown>): boolean {
 const STATUS_CANCELLED = 'Cancelled';
 const STATUS_ERROR = 'Error';
 
-/** Adapter-owned constants — sandbox-only throughout this mission, not caller input. */
+/** Adapter-owned constants, not caller input. IsTest follows OZOW_SANDBOX_MODE (false once live). */
 const OZOW_COUNTRY_CODE = 'ZA';
 const OZOW_CURRENCY_CODE = 'ZAR';
 const OZOW_IS_TEST = String(OZOW_SANDBOX_MODE);
 
 /**
  * The environment keys each operation needs, per operation and NOT globally. Ozow reuses
- * OZOW_SANDBOX_PRIVATE_KEY for both directions, but readiness still answers per-operation:
+ * OZOW_PRIVATE_KEY for both directions, but readiness still answers per-operation:
  * `initiate` needs the site code too, while `verify-notification` only ever needs the private key
  * to recompute an inbound digest.
  *
- * `initiate` ALSO requires OZOW_SANDBOX_API_KEY (added alongside F2b's real confirmNotification()):
+ * `initiate` ALSO requires OZOW_API_KEY (added alongside F2b's real confirmNotification()):
  * ProviderOperation has no `confirm-notification` variant of its own (readiness() is never called
  * for it — the checkout route's only call site is `readiness('initiate')`,
  * app/api/tickets/checkout/route.ts:647), so `initiate`'s readiness check is the only gate that
  * ever runs before a buyer can select this gateway. Without the API key listed here, a deployment
- * missing ONLY OZOW_SANDBOX_API_KEY would report Ozow as ready, let a buyer pay, and then have
+ * missing ONLY OZOW_API_KEY would report Ozow as ready, let a buyer pay, and then have
  * every notification for that order fail confirmNotification()'s own `not-configured` guard
  * (line ~270) with no way for the order to ever settle. Requiring it here, even though `initiate`
  * itself never reads it, is what makes readiness() answer the question callers actually ask —
  * "can a purchase started right now complete?" — not just "can the hand-off form be built?".
  */
 const INITIATE_REQUIRED_KEYS: readonly string[] = [
-  'OZOW_SANDBOX_SITE_CODE',
-  'OZOW_SANDBOX_PRIVATE_KEY',
-  'OZOW_SANDBOX_API_KEY',
+  'OZOW_SITE_CODE',
+  'OZOW_PRIVATE_KEY',
+  'OZOW_API_KEY',
 ];
-const VERIFY_NOTIFICATION_REQUIRED_KEYS: readonly string[] = ['OZOW_SANDBOX_PRIVATE_KEY'];
+const VERIFY_NOTIFICATION_REQUIRED_KEYS: readonly string[] = ['OZOW_PRIVATE_KEY'];
 
 /**
  * Fail closed on an operation this adapter does not recognise. Unreachable at the type level, but
@@ -264,14 +264,14 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
 
     async initiate(input: InitiateInput): Promise<InitiateResult> {
       const env = readEnv();
-      const siteCode = env.OZOW_SANDBOX_SITE_CODE;
-      const privateKey = env.OZOW_SANDBOX_PRIVATE_KEY;
+      const siteCode = env.OZOW_SITE_CODE;
+      const privateKey = env.OZOW_PRIVATE_KEY;
 
       // Fail closed by RETURN VALUE, never by throwing, and the refusal carries nothing a caller
       // could mistake for a postable form. Empty string counts as missing, same as unset.
       if (!siteCode || !privateKey) {
         console.error(
-          '[payments/ozow] Missing OZOW_SANDBOX_SITE_CODE or OZOW_SANDBOX_PRIVATE_KEY.'
+          '[payments/ozow] Missing OZOW_SITE_CODE or OZOW_PRIVATE_KEY.'
         );
         return { ok: false, reason: 'not-configured' };
       }
@@ -327,9 +327,9 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
 
       // 1. The private key MUST be present, BEFORE any digest is computed — never compute a
       // digest against `undefined`.
-      const privateKey = readEnv().OZOW_SANDBOX_PRIVATE_KEY;
+      const privateKey = readEnv().OZOW_PRIVATE_KEY;
       if (!privateKey) {
-        console.error('[payments/ozow] Missing OZOW_SANDBOX_PRIVATE_KEY — rejecting.');
+        console.error('[payments/ozow] Missing OZOW_PRIVATE_KEY — rejecting.');
         return { verified: false, reason: 'not-configured', reference };
       }
 
@@ -373,11 +373,11 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
       // response (README §2), so anything that doesn't exactly match expectation fails closed —
       // never a false confirmed:true.
       const env = readEnv();
-      const siteCode = env.OZOW_SANDBOX_SITE_CODE;
-      const apiKey = env.OZOW_SANDBOX_API_KEY;
+      const siteCode = env.OZOW_SITE_CODE;
+      const apiKey = env.OZOW_API_KEY;
       if (!siteCode || !apiKey) {
         console.error(
-          '[payments/ozow] Missing OZOW_SANDBOX_SITE_CODE or OZOW_SANDBOX_API_KEY — rejecting.'
+          '[payments/ozow] Missing OZOW_SITE_CODE or OZOW_API_KEY — rejecting.'
         );
         return { confirmed: false, reason: 'not-configured' };
       }

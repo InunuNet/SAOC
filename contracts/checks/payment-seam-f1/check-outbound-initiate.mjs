@@ -15,6 +15,9 @@
 
 import { createPayfastProvider } from '../../../lib/payments/payfast.ts';
 import { golden, makeReporter } from './_golden.mjs';
+import { skipWhenPayfastLive } from './_payfast-live-skip.mjs';
+
+skipWhenPayfastLive('A1');
 
 const r = makeReporter('A1 outbound initiate equivalence');
 const g = golden.outbound;

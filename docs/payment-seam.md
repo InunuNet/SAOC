@@ -278,10 +278,10 @@ generate SHA512 hash. Independently verified against `https://ozow.com/integrati
 on a successful match, `{ confirmed: false, reason: 'not-valid' }` if the status does not match a
 known successful transaction, `{ confirmed: false, reason: 'request-failed' }` on a network error
 (never throws or rethrows), and `{ confirmed: false, reason: 'not-configured' }` if
-`OZOW_SANDBOX_API_KEY` is unset. The lookup also handles duplicate `TransactionReference` values by
+`OZOW_API_KEY` is unset. The lookup also handles duplicate `TransactionReference` values by
 falling back to `TransactionId` for disambiguation, or fails closed to ambiguous if neither is
 reliable. Fail-closed on every malformed/unexpected response shape, including JSON-parse-safety
-fixes for non-JSON 2xx bodies. `readiness()` now also requires `OZOW_SANDBOX_API_KEY` alongside the
+fixes for non-JSON 2xx bodies. `readiness()` now also requires `OZOW_API_KEY` alongside the
 sign-and-send credentials.
 
 **Status vocabulary** — `mapStatus` recognizes Ozow's three values:

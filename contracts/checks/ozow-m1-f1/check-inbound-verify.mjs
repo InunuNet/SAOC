@@ -24,7 +24,7 @@ const g = golden.inbound;
 const creds = golden.credentials;
 
 const provider = createOzowProvider({
-  env: { OZOW_SANDBOX_SITE_CODE: creds.siteCode, OZOW_SANDBOX_PRIVATE_KEY: creds.privateKey },
+  env: { OZOW_SITE_CODE: creds.siteCode, OZOW_PRIVATE_KEY: creds.privateKey },
 });
 
 // Case 1 — POSITIVE CONTROL. The genuine Complete notification verifies.
@@ -81,9 +81,9 @@ if (missingHashResult.verified === false) r.eq('case 6: reason', missingHashResu
 const emptyHashResult = await provider.verifyNotification(fakeNotifyRequest({ ...g.complete.fields, Hash: '' }));
 r.ok('case 6: empty Hash field rejected', emptyHashResult.verified === false, JSON.stringify(emptyHashResult));
 
-// Case 7 — FAIL-CLOSED ON MISSING PRIVATE KEY. Without OZOW_SANDBOX_PRIVATE_KEY configured, even
+// Case 7 — FAIL-CLOSED ON MISSING PRIVATE KEY. Without OZOW_PRIVATE_KEY configured, even
 // a genuinely correct notification must refuse — never compute a digest against `undefined`.
-const unconfiguredProvider = createOzowProvider({ env: { OZOW_SANDBOX_SITE_CODE: creds.siteCode } });
+const unconfiguredProvider = createOzowProvider({ env: { OZOW_SITE_CODE: creds.siteCode } });
 const unconfiguredResult = await unconfiguredProvider.verifyNotification(
   fakeNotifyRequest({ ...g.complete.fields, Hash: g.complete.hashCheck })
 );

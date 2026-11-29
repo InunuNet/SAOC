@@ -41,9 +41,9 @@ function fail(msg) {
 }
 
 const REAL_ENV = {
-  OZOW_SANDBOX_SITE_CODE: 'TESTSITE001',
-  OZOW_SANDBOX_PRIVATE_KEY: 'not-used-by-confirm',
-  OZOW_SANDBOX_API_KEY: 'test-api-key-abc123',
+  OZOW_SITE_CODE: 'TESTSITE001',
+  OZOW_PRIVATE_KEY: 'not-used-by-confirm',
+  OZOW_API_KEY: 'test-api-key-abc123',
 };
 
 function jsonResponse(body, ok = true, status = 200) {

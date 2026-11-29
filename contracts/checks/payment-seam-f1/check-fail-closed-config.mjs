@@ -17,6 +17,9 @@
 
 import { createPayfastProvider } from '../../../lib/payments/payfast.ts';
 import { golden, makeReporter } from './_golden.mjs';
+import { skipWhenPayfastLive } from './_payfast-live-skip.mjs';
+
+skipWhenPayfastLive('A4');
 
 const r = makeReporter('A4 fail-closed credential guards');
 const o = golden.outbound;

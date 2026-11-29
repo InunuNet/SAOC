@@ -5,5 +5,5 @@
 // Each adapter reads its own flag, and the issuance stamp reads both, so no hand-flipped switch can
 // disagree with adapter state. A flag may only be false once its adapter carries no sandbox
 // behaviour; contracts/checks/door-reject-test-tickets/adapter-guard.mjs enforces it.
-export const OZOW_SANDBOX_MODE = true;
-export const PAYFAST_SANDBOX_MODE = true;
+export const OZOW_SANDBOX_MODE = false;
+export const PAYFAST_SANDBOX_MODE = false;

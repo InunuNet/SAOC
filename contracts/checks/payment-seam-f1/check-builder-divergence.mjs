@@ -22,6 +22,9 @@
 
 import { createPayfastProvider } from '../../../lib/payments/payfast.ts';
 import { golden, makeReporter } from './_golden.mjs';
+import { skipWhenPayfastLive } from './_payfast-live-skip.mjs';
+
+skipWhenPayfastLive('A3');
 
 const r = makeReporter('A3 outbound/inbound builder divergence');
 const d = golden.builderDivergence;

@@ -8,9 +8,9 @@ export const SITE_CODE = 'F31-SITE';
 export const PRIVATE_KEY = 'f31-private-key';
 export const API_KEY = 'f31-api-key';
 export const OZOW_ENV = {
-  OZOW_SANDBOX_SITE_CODE: SITE_CODE,
-  OZOW_SANDBOX_PRIVATE_KEY: PRIVATE_KEY,
-  OZOW_SANDBOX_API_KEY: API_KEY,
+  OZOW_SITE_CODE: SITE_CODE,
+  OZOW_PRIVATE_KEY: PRIVATE_KEY,
+  OZOW_API_KEY: API_KEY,
 };
 
 type Doc = Record<string, unknown>;

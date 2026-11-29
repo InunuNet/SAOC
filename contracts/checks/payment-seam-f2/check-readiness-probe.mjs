@@ -22,6 +22,9 @@
 // Run as: npx tsx contracts/checks/payment-seam-f2/check-readiness-probe.mjs
 
 import { createPayfastProvider } from '../../../lib/payments/payfast.ts';
+import { skipWhenPayfastLive } from '../payment-seam-f1/_payfast-live-skip.mjs';
+
+skipWhenPayfastLive('A8');
 
 const failures = [];
 const eq = (name, actual, expected) => {
