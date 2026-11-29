@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { describeDuplicatePayment } from './duplicate-payment';
+
+const BASE = { provider: 'ozow', orderId: 'order-1' };
+
+test('a different payment id on a paid order is flagged as a certain second payment', () => {
+  const warning = describeDuplicatePayment({
+    ...BASE, orderStatus: 'paid', settledPaymentId: 'pay-1', notificationPaymentId: 'pay-2',
+  });
+  assert.deepEqual(warning, {
+    provider: 'ozow',
+    orderId: 'order-1',
+    settledPaymentId: 'pay-1',
+    notificationPaymentId: 'pay-2',
+    distinctPayment: true,
+  });
+});
+
+test('the same payment id again is a redelivery, not a duplicate', () => {
+  assert.equal(
+    describeDuplicatePayment({
+      ...BASE, orderStatus: 'paid', settledPaymentId: 'pay-1', notificationPaymentId: 'pay-1',
+    }),
+    null,
+  );
+});
+
+test('a missing id is still reported, but not as a certain second payment', () => {
+  const warning = describeDuplicatePayment({
+    ...BASE, orderStatus: 'paid', settledPaymentId: null, notificationPaymentId: 'pay-2',
+  });
+  assert.equal(warning?.distinctPayment, false);
+});
+
+test('a non-paid order is not this warning (it has its own log line)', () => {
+  assert.equal(
+    describeDuplicatePayment({
+      ...BASE, orderStatus: 'cancelled', settledPaymentId: 'pay-1', notificationPaymentId: 'pay-2',
+    }),
+    null,
+  );
+});
+
+test('the warning carries ids only', () => {
+  const warning = describeDuplicatePayment({
+    ...BASE, orderStatus: 'paid', settledPaymentId: 'pay-1', notificationPaymentId: 'pay-2',
+  });
+  assert.deepEqual(Object.keys(warning ?? {}).sort(), [
+    'distinctPayment', 'notificationPaymentId', 'orderId', 'provider', 'settledPaymentId',
+  ]);
+});

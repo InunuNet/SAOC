@@ -8,6 +8,7 @@ import {
   markOrderPaymentPendingByPaymentId,
 } from '@/lib/orders';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
+import { describeDuplicatePayment } from '@/lib/duplicate-payment';
 import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
 import { recordReceiptOutcome } from '@/lib/receipt-record';
@@ -181,6 +182,19 @@ export async function POST(
         reference,
         status: lookup.orderStatus,
       });
+    }
+    const duplicate = describeDuplicatePayment({
+      provider: paymentProvider.id,
+      orderStatus: lookup.orderStatus,
+      orderId: lookup.orderId,
+      settledPaymentId: lookup.gatewayPaymentId ?? null,
+      notificationPaymentId: notification.gatewayPaymentId ?? null,
+    });
+    if (duplicate) {
+      // Kept as a 200 so the gateway stops retrying, but never silent: a second payment on a
+      // paid order is money taken that nothing else records. No admin screen lists these, so
+      // this log line is the only record; refund by order id.
+      console.error('[tickets/itn] Second payment on an already-paid order — refund review needed', duplicate);
     }
     return acknowledge();
   }
