@@ -18,6 +18,8 @@ export interface DuplicatePaymentWarning {
   /** true: both ids are known and differ, so a second payment is certain. false: an id is
    *  missing, so it may be a plain redelivery of the first payment. */
   distinctPayment: boolean;
+  /** The gateway's own status word for this notification (e.g. Complete). */
+  rawStatus: string | null;
 }
 
 export function describeDuplicatePayment(input: {
@@ -26,8 +28,13 @@ export function describeDuplicatePayment(input: {
   orderId: string;
   settledPaymentId: string | null;
   notificationPaymentId: string | null;
+  /** The provider's mapped status: only a 'paid' notification means money moved. A Cancelled,
+   *  Abandoned, Error or pending second attempt carries a new payment id but takes no money. */
+  mappedStatus: string;
+  rawStatus: string | null;
 }): DuplicatePaymentWarning | null {
   if (input.orderStatus !== 'paid') return null;
+  if (input.mappedStatus !== 'paid') return null;
   const { settledPaymentId, notificationPaymentId } = input;
   // The same payment id again is the gateway redelivering the first payment: not a duplicate.
   if (settledPaymentId !== null && settledPaymentId === notificationPaymentId) return null;
@@ -37,5 +44,6 @@ export function describeDuplicatePayment(input: {
     settledPaymentId,
     notificationPaymentId,
     distinctPayment: settledPaymentId !== null && notificationPaymentId !== null,
+    rawStatus: input.rawStatus,
   };
 }

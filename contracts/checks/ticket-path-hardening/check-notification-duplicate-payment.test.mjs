@@ -22,14 +22,19 @@ mock.module(ordersUrl, {
 
 const { POST } = await import('../../../lib/tickets-notification.ts');
 
-function provider(gatewayPaymentId) {
+const MAPPED = {
+  Complete: 'paid', Cancelled: 'cancelled', Abandoned: 'abandoned', Error: 'failed',
+  PendingInvestigation: 'pending',
+};
+
+function provider(gatewayPaymentId, rawStatus = 'Complete') {
   return {
     id: 'ozow',
     verifyNotification: async () => ({
       verified: true,
       notification: {
         reference: 'REF1',
-        rawStatus: 'Complete',
+        rawStatus,
         grossAmount: '10.00',
         grossAmountCents: 1000,
         gatewayPaymentId,
@@ -38,7 +43,7 @@ function provider(gatewayPaymentId) {
         raw: {},
       },
     }),
-    mapStatus: () => 'paid',
+    mapStatus: (raw) => MAPPED[raw] ?? 'failed',
     confirmNotification: async () => ({ confirmed: true }),
   };
 }
@@ -70,6 +75,7 @@ test('second payment on a paid order: 200 and one structured warning with ids on
     settledPaymentId: 'T0',
     notificationPaymentId: 'T1',
     distinctPayment: true,
+    rawStatus: 'Complete',
   });
 });
 
@@ -87,3 +93,20 @@ test('redelivery of the settled payment stays silent and 200', async () => {
   assert.equal(res.status, 200);
   assert.equal(logs.calls.length, 0);
 });
+
+for (const rawStatus of ['Cancelled', 'Abandoned', 'Error', 'PendingInvestigation']) {
+  test(`${rawStatus} with a new payment id on a paid order: 200 and no warning`, async () => {
+    state.lookup = {
+      status: 'already-settled', orderStatus: 'paid', orderId: 'o1', gatewayPaymentId: 'T0',
+    };
+    const logs = captureErrors();
+    let res;
+    try {
+      res = await POST(provider('T2', rawStatus), request);
+    } finally {
+      logs.restore();
+    }
+    assert.equal(res.status, 200);
+    assert.equal(logs.calls.length, 0);
+  });
+}

@@ -189,6 +189,8 @@ export async function POST(
       orderId: lookup.orderId,
       settledPaymentId: lookup.gatewayPaymentId ?? null,
       notificationPaymentId: notification.gatewayPaymentId ?? null,
+      mappedStatus: paymentProvider.mapStatus(notification.rawStatus),
+      rawStatus: notification.rawStatus,
     });
     if (duplicate) {
       // Kept as a 200 so the gateway stops retrying, but never silent: a second payment on a

@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import { describeDuplicatePayment } from './duplicate-payment';
 
-const BASE = { provider: 'ozow', orderId: 'order-1' };
+const BASE = {
+  provider: 'ozow', orderId: 'order-1', mappedStatus: 'paid', rawStatus: 'Complete',
+};
 
 test('a different payment id on a paid order is flagged as a certain second payment', () => {
   const warning = describeDuplicatePayment({
@@ -15,6 +17,7 @@ test('a different payment id on a paid order is flagged as a certain second paym
     settledPaymentId: 'pay-1',
     notificationPaymentId: 'pay-2',
     distinctPayment: true,
+    rawStatus: 'Complete',
   });
 });
 
@@ -48,6 +51,20 @@ test('the warning carries ids only', () => {
     ...BASE, orderStatus: 'paid', settledPaymentId: 'pay-1', notificationPaymentId: 'pay-2',
   });
   assert.deepEqual(Object.keys(warning ?? {}).sort(), [
-    'distinctPayment', 'notificationPaymentId', 'orderId', 'provider', 'settledPaymentId',
+    'distinctPayment', 'notificationPaymentId', 'orderId', 'provider', 'rawStatus',
+    'settledPaymentId',
   ]);
+});
+
+test('a notification that is not paid is never a second payment', () => {
+  for (const rawStatus of ['Cancelled', 'Abandoned', 'Error', 'PendingInvestigation']) {
+    assert.equal(
+      describeDuplicatePayment({
+        ...BASE, orderStatus: 'paid', settledPaymentId: 'pay-1', notificationPaymentId: 'pay-2',
+        mappedStatus: 'failed', rawStatus,
+      }),
+      null,
+      rawStatus,
+    );
+  }
 });
