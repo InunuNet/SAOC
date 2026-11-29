@@ -5,10 +5,13 @@
 // =============================================================
 import { expect, test } from '@playwright/test';
 
-import { isTicketingSurfacePath } from '../lib/ticketing-test-mode';
+import { isTicketingSurfacePath, isTicketingTestMode } from '../lib/ticketing-test-mode';
 import { nosBase } from './utils/site-urls';
 
 const BAR = '[data-ticketing-test-bar="true"]';
+// Once payments are live the "Testing only" bar is not rendered anywhere; in test mode it shows on
+// the ticket surfaces only.
+const SURFACE_BAR_COUNT = isTicketingTestMode() ? 1 : 0;
 
 const SHOWS_BAR = [
   '/tickets',
@@ -42,9 +45,9 @@ test.describe('ticketing test bar scope', () => {
   });
 
   for (const path of ['/tickets', '/vendors/payment']) {
-    test(`the bar is present on ${path}`, async ({ page, baseURL }) => {
+    test(`the bar matches the payments mode on ${path}`, async ({ page, baseURL }) => {
       await page.goto(`${nosBase(baseURL!)}${path}`);
-      await expect(page.locator(BAR)).toHaveCount(1);
+      await expect(page.locator(BAR)).toHaveCount(SURFACE_BAR_COUNT);
     });
   }
 
@@ -58,7 +61,7 @@ test.describe('ticketing test bar scope', () => {
   }
 
   for (const path of ['/conferences', '/workshops']) {
-    test(`the buy link on ${path} lands on a checkout that shows the bar`, async ({
+    test(`the buy link on ${path} lands on a checkout that matches the payments mode bar`, async ({
       page,
       baseURL,
     }) => {
@@ -68,7 +71,7 @@ test.describe('ticketing test bar scope', () => {
       const href = await buy.getAttribute('href');
       await page.goto(`${nosBase(baseURL!)}${href}`);
       expect(new URL(page.url()).pathname.startsWith('/tickets/')).toBe(true);
-      await expect(page.locator(BAR)).toHaveCount(1);
+      await expect(page.locator(BAR)).toHaveCount(SURFACE_BAR_COUNT);
     });
   }
 });
