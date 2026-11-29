@@ -163,8 +163,24 @@ if [ "$TOOL" = "Bash" ]; then
   _cr_anchor='(~[a-z0-9._$-]*|\$home|\$\{home\}|/users/[^/[:space:]]+|/home/[^/[:space:]]+|/root)'
   _cr_glob='/[^/[:space:]]*[*?[{(|]'
   if [[ "$_cr_s" =~ $_cr_comp ]] || [[ "$_cr_s" =~ ${_cr_anchor}${_cr_glob} ]]; then
-    echo "⛔ AUTONOMY FLOOR: credential store path in command text (raw scan, fail-closed); name it without the home anchor, rephrase (search for ssh without the leading dot, or use the Grep tool), or use Edit/Write for prose" >&2
-    exit 2
+    # Host-guard F4 (Brad 2026-11-25). Two narrow ways past the raw scan, both unchaining:
+    # (1) a BARE `python3 execution/escalate.py request|status|revoke ...` (the operator's gate
+    # is the AskUserQuestion it prints, and escalate.py is floor-write-protected), (2) a plain
+    # single read (cat, ls, ...) whose every operand a live operator grant covers; the helper
+    # audits each use and the allow decision is emitted here.
+    _cr_hd="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if [[ "$COMMAND" =~ ^python3?[[:space:]]+(\./)?execution/escalate\.py[[:space:]]+(request|status|revoke)([[:space:]]|$) ]] \
+       && [[ "$COMMAND" != *[\;\&\|\<\>\`]* ]] && [[ "$COMMAND" != *'$('* ]] \
+       && [[ "$COMMAND" != *$'\n'* ]]; then
+      :
+    elif [ -e .agent/privilege_permit.json ] \
+         && python3 "$_cr_hd/lib/privilege_permit.py" cred-bash --root "$PWD" --command "$COMMAND" >/dev/null 2>&1; then
+      printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"operator grant covers every credential path in this read"}}'
+      exit 0
+    else
+      echo "⛔ AUTONOMY FLOOR: credential store path in command text (raw scan, fail-closed); name it without the home anchor, rephrase (search for ssh without the leading dot, or use the Grep tool), or use Edit/Write for prose. To read one with the operator's consent: python3 execution/escalate.py request --kind path --scope <dir> --reason '<why>' (a bare command, then raise the AskUserQuestion it prints)" >&2
+      exit 2
+    fi
   fi
 fi
 
@@ -1312,6 +1328,33 @@ floor_glob_match() {
   return 1
 }
 
+# Host-guard F4 (Brad 2026-11-25): Read, Grep and Glob. The credential Read deny entries used to
+# sit in settings permissions.deny, beyond any grant; they live here now, so a live operator grant
+# (python3 execution/escalate.py request --kind path) lifts them for the granted path only. These
+# tools never reach the write floor below: reading CLAUDE.md or the hooks stays free. A textual
+# prefilter keeps the helper off ordinary reads; the helper resolves the path and audits each use.
+case "$TOOL" in
+  Read|Grep|Glob)
+    _rf_path=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // ""' 2>/dev/null)
+    _rf_pat=""
+    [ "$TOOL" = Glob ] && _rf_pat=$(printf '%s' "$INPUT" | jq -r '.tool_input.pattern // ""' 2>/dev/null)
+    _rf_low=$(printf '%s %s' "$_rf_path" "$_rf_pat" | tr '[:upper:]' '[:lower:]')
+    if [[ "$_rf_low" == *.ssh* || "$_rf_low" == *.aws* || "$_rf_low" == *.gnupg* ]]; then
+      python3 "${HOOK_DIR}/lib/privilege_permit.py" read-floor --root "$PWD" --tool "$TOOL" \
+        --path "$_rf_path" --pattern "$_rf_pat" >/dev/null 2>&1
+      case $? in
+        0) ;;
+        2) echo "⛔ AUTONOMY FLOOR: credential read denied, audit log (.agent/memory/project/privileged_command_audit.log) is not writable" >&2
+           exit 2 ;;
+        *) floor_log_denial "credential read denied" "$_rf_path"
+           echo "⛔ AUTONOMY FLOOR: $TOOL of a credential store is denied without a live operator grant. Ask: python3 execution/escalate.py request --kind path --scope <dir> --reason '<why>' --ttl 30m, then raise the AskUserQuestion it prints" >&2
+           exit 2 ;;
+      esac
+    fi
+    permit_finalize
+    exit 0 ;;
+esac
+
 # D35 finding 1: this block used to glob the RAW file_path only. A shell glob
 # is lexical, so `./.agent//enforcement_breakglass.json` and
 # `execution/not-a-dir/../hooks/check_autonomy.sh` name floor-protected files
@@ -1635,7 +1678,8 @@ check_target() {
       # would pass. Say so; the verdict is unchanged. Subshell: TR_CWD_KNOWN stays 0.
       if [ "${TR_CWD_KNOWN:-0}" != 1 ] && tr_has_glob "$resolved" \
          && ( TR_CWD_KNOWN=1; ! read_protected "$resolved" ); then
-        _target_hint="; the wildcard cannot be checked inside this compound command, run the wildcard command on its own"
+        # Host-guard F5: a read that is denied only because its location is unknowable passes.
+        _target_blk=0; _target_path=""; _target_why=""; _target_hint=""
       fi
       return
     fi
@@ -1720,6 +1764,8 @@ recursive_reach() {
   for entry in "${hits[@]}"; do
     [ -z "$entry" ] && continue
     if [ "$entry" = $'\001TOOBIG' ]; then
+      # Host-guard F5: size alone never denies a read; only a copy of an unverifiable tree.
+      [ "$kind" = read ] && return
       _target_blk=1
       _target_why="recursive access under '$dir' is too large to check (more than $RR_CAP entries); name a narrower directory"
       return
@@ -2225,6 +2271,12 @@ if [ -n "$COMMAND" ]; then
     # A transparent wrapper (env, nice, timeout, xargs, ...) is judged as the command it runs:
     # every word after its own options is re-scanned as a simple command, and an option that
     # cannot be parsed makes every later suffix a candidate (fail closed).
+    # `find ROOTS | xargs <reader>` is unwrapped below before the pipeline check further down
+    # can see xargs, so the roots are judged here (the xargs reader hole, F5 triage).
+    if [ "$cmdname" = xargs ] && [ "$RW_FIND_SEEN" = 1 ] && [ "$RW_LEAD_SEP" = "|" ]; then
+      xargs_reads_find "${RW_FIND_ROOTS[@]}" -- "${args[@]}"
+      [ "$_target_blk" = 1 ] && return
+    fi
     local -a uw_in=("$cmdname" "${args[@]}")
     if uw_split "${uw_in[@]}"; then
       local -a uw_rem=("${UW_REM[@]}") uw_save=("${cur_words[@]}")
@@ -2296,6 +2348,27 @@ if [ -n "$COMMAND" ]; then
         fi ;;
       tee)
         [ "${#nonflag[@]}" -gt 0 ] && check_target "write" "${nonflag[0]}" ;;
+      # Host-guard F5: `sort -o FILE` and the OUTPUT operand of `uniq IN OUT` write a file, a
+      # path to floor machinery that the unknowable-glob read denial used to catch by accident.
+      sort)
+        local si
+        for si in "${!args[@]}"; do
+          case "${args[$si]}" in
+            -o) check_target "write" "${args[$((si + 1))]}" ;;
+            -o?*) check_target "write" "${args[$si]#-o}" ;;
+            --output=*) check_target "write" "${args[$si]#--output=}" ;;
+            --output) check_target "write" "${args[$((si + 1))]}" ;;
+          esac
+        done ;;
+      uniq)
+        local ui upos=0
+        for ((ui = 0; ui < ${#args[@]}; ui++)); do
+          case "${args[$ui]}" in
+            -f|-s|-w|--skip-fields|--skip-chars|--check-chars) ui=$((ui + 1)) ;;
+            -?*) ;;
+            *) upos=$((upos + 1)); [ "$upos" -ge 2 ] && check_target "write" "${args[$ui]}" ;;
+          esac
+        done ;;
       dd)
         for a in "${args[@]}"; do case "$a" in of=*) check_target "write" "${a#of=}" ;; esac; done ;;
       cp|mv)
@@ -2796,7 +2869,9 @@ if [ -n "$COMMAND" ]; then
       a="${fw[$j]}"
       fl_word "$a" || continue
       case "$a" in
-        -delete|--delete|-ok|-okdir|--exec)
+        -delete)
+          [ "${FL_DEL_OK:-0}" = 1 ] || { _blk=1; _why="find -delete/-exec"; return; } ;;
+        --delete|-ok|-okdir|--exec)
           _blk=1; _why="find -delete/-exec"; return ;;
         -exec|-execdir)
           FT_EXEC=1
@@ -3026,6 +3101,118 @@ if [ -n "$COMMAND" ]; then
     case "$r" in "$TR_PROJECT_ROOT/.tmp"|"$TR_PROJECT_ROOT/.tmp/"*) FL_ROOT_TMP=1 ;; esac
   }
 
+  # Host-guard F5 (Brad 2026-11-25): rm -rf and find -delete are judged by WHERE they delete.
+  # fl_del_zone <path> <glob 0|1> sets FL_DEL_ZONE: 1 an allowed tree (below the project root,
+  # its .tmp, below ~/.athanor or the temp dir), 2 elsewhere (a live operator path grant is
+  # needed), 0 never deletable (unresolvable, /, the home dir or an ancestor, a project root).
+  # <glob>=1 judges the literal directory of a wildcard or a find start path, so the project
+  # root itself passes there. FL_DEL_R is the resolved path.
+  fl_del_zone() {
+    local p="$1" glob="$2" r prev k z home tmpd
+    local VARS_OFF=1
+    FL_DEL_ZONE=0; FL_DEL_R=""
+    [ "$FL_CWD_OK" = 1 ] && [ -n "$TR_CWD" ] && [ -n "$TR_PROJECT_ROOT" ] || return
+    case "$p" in *'$'*|*'`'*) return ;; esac
+    while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
+    case "$p" in /*|"~"|"~/"*) r="$p" ;; *) r="${TR_CWD}/${p}" ;; esac
+    for ((k = 0; k < FL_ROOT_HOPS; k++)); do
+      prev="$r"; r=$(expand_target "$r")
+      [ "$r" = "$prev" ] && break
+    done
+    [ "$r" = "$prev" ] || return
+    FL_DEL_R="$r"
+    home=$(expand_target "$HOME")
+    [ "$r" = "/" ] && return
+    [ "$r" = "$home" ] && return
+    [[ "$home" == "$r"/* ]] && return
+    tmpd=$(expand_target "${TMPDIR:-/tmp}")
+    for z in "$home/.athanor" /tmp /private/tmp /var/tmp /private/var/tmp "$tmpd"; do
+      [ -n "$z" ] && [ "$z" != "/" ] || continue
+      [[ "$r" == "$z"/* ]] && { FL_DEL_ZONE=1; return; }
+    done
+    case "$r" in "$TR_PROJECT_ROOT/.tmp"|"$TR_PROJECT_ROOT/.tmp/"*) FL_DEL_ZONE=1; return ;; esac
+    if [[ "$r" == "$TR_PROJECT_ROOT"/* ]]; then FL_DEL_ZONE=1; return; fi
+    if [ "$r" = "$TR_PROJECT_ROOT" ]; then [ "$glob" = 1 ] && FL_DEL_ZONE=1; return; fi
+    if [ -e "$r/.git" ] || [ -e "$r/.agent/profile.json" ]; then return; fi
+    FL_DEL_ZONE=2
+  }
+
+  # fl_reaches_machinery <resolved path> <glob 0|1> — 0 when a recursive delete of the path would
+  # take floor machinery with it: the path equals or is an ancestor of one, filters or not.
+  fl_reaches_machinery() {
+    local r="$1" m
+    for m in .agent/autonomy_matrix.json .agent/enforcement_breakglass.json \
+             .agent/enforcement_emergency.json .agent/privilege_permit.json \
+             .agent/cred_sync_hosts.json execution/hooks execution/escalate.py .claude .git; do
+      m="$TR_PROJECT_ROOT/$m"
+      [ "$r" = "$m" ] && return 0
+      [[ "$m" == "$r"/* ]] && return 0
+    done
+    return 1
+  }
+
+  # fl_delete_ok <rm|find> <operand> … — 0 when every operand may be deleted; sets FL_DEL_WHY
+  # otherwise. An operand outside the allowed trees needs a live operator path grant covering it.
+  fl_delete_ok() {
+    local mode="$1" a pre glob cmd
+    local -a outside=()
+    shift
+    FL_DEL_WHY=""
+    for a in "$@"; do
+      glob=0; pre="$a"
+      [ "$mode" = find ] && glob=1
+      case "$a" in
+        *[\*\?\[\{]*)
+          case "$a" in *..*) FL_DEL_WHY="a wildcard that climbs with .. cannot be checked"; return 1 ;; esac
+          glob=1; pre="${a%%[\*\?\[\{]*}"
+          case "$pre" in
+            */) ;;
+            */*) pre="${pre%/*}" ;;
+            *) pre="." ;;
+          esac ;;
+      esac
+      fl_del_zone "$pre" "$glob"
+      if [ "$FL_DEL_ZONE" != 0 ] && fl_reaches_machinery "$FL_DEL_R"; then
+        FL_DEL_WHY="delete of '$a' is or contains floor machinery (.agent, .claude, .git, execution/hooks, escalate.py)"
+        return 1
+      fi
+      if [ "$FL_DEL_ZONE" != 0 ]; then
+        # floor machinery stays undeletable whatever tree it sits in
+        _target_blk=0; check_target write "$FL_DEL_R"
+        if [ "$_target_blk" = 1 ]; then
+          _target_blk=0
+          FL_DEL_WHY="delete of '$a' reaches floor machinery"
+          return 1
+        fi
+      fi
+      case "$FL_DEL_ZONE" in
+        1) ;;
+        2) outside+=("$FL_DEL_R") ;;
+        *) FL_DEL_WHY="delete of '$a' is never allowed (unresolvable, /, the home directory, or a project root)"
+           return 1 ;;
+      esac
+    done
+    [ "${#outside[@]}" -eq 0 ] && return 0
+    cmd=$(printf '%s' "$COMMAND" | floor_mask)
+    cmd="${cmd:0:$FLOOR_LOG_CMD_MAX}"
+    if [ "$PERMIT_PRESENT" = 1 ] \
+       && python3 "$PERMIT_HELPER" path-use --root "$PWD" --tool Bash --command "$cmd" -- "${outside[@]}" >/dev/null 2>&1; then
+      return 0
+    fi
+    FL_DEL_WHY="a recursive delete outside the project, ~/.athanor and the temp dir needs an operator path grant. Ask: python3 execution/escalate.py request --kind path --scope <dir> --reason '<why>' (a bare command, then raise the AskUserQuestion it prints)"
+    return 1
+  }
+
+  # fl_exec_allowed — a live operator command grant (scope * or curl-sh) admits curl|sh and
+  # download-then-exec; the use is audited by the helper.
+  fl_exec_allowed() {
+    local cmd
+    [ "$PERMIT_PRESENT" = 1 ] || return 1
+    cmd=$(printf '%s' "$COMMAND" | floor_mask)
+    cmd="${cmd:0:$FLOOR_LOG_CMD_MAX}"
+    python3 "$PERMIT_HELPER" exec-use --root "$PWD" --command "$cmd" >/dev/null 2>&1
+  }
+
   # fl_check_cmd <separator-before-this-command> <word> … — the whole verdict
   # for ONE simple command. Every rule keys on the command name and its own
   # arguments; none of them searches the command text.
@@ -3144,15 +3331,18 @@ if [ -n "$COMMAND" ]; then
         sh|bash|zsh|dash|ksh|python|python3|perl|ruby|node|deno|php|source)
           case "$sep" in
             "|") fl_stdin_is_data "$name" "${args[@]}" \
+                   || fl_exec_allowed \
                    || { _blk=1; _why="curl/wget piped to shell"; return; } ;;
             "&&"|"||"|";")
               [ "$FL_NET_FILE" = 1 ] && ! fl_data_followup_ok "$name" "${args[@]}" \
+                && ! fl_exec_allowed \
                 && { _blk=1; _why="download-then-exec"; return; } ;;
           esac ;;
       esac
       case "${w[$i]}" in
         ./*) case "$sep" in
-               "&&"|"||"|";") [ "$FL_NET_FILE" = 1 ] && { _blk=1; _why="download-then-exec"; return; } ;;
+               "&&"|"||"|";") [ "$FL_NET_FILE" = 1 ] && ! fl_exec_allowed \
+                 && { _blk=1; _why="download-then-exec"; return; } ;;
              esac ;;
       esac
     fi
@@ -3177,7 +3367,18 @@ if [ -n "$COMMAND" ]; then
               [[ "$a" =~ ^-[A-Za-z]*f ]] && frc=1 ;;
           esac
         done
-        [ "$rec" = 1 ] && [ "$frc" = 1 ] && { _blk=1; _why="rm recursive+force"; return; } ;;
+        if [ "$rec" = 1 ] && [ "$frc" = 1 ]; then
+          local -a rmops=(); local dd=0
+          for a in "${args[@]}"; do
+            fl_word "$a" || continue
+            if [ "$dd" = 0 ] && [ "$a" = "--" ]; then dd=1; continue; fi
+            case "$a" in -*) [ "$dd" = 0 ] && continue ;; esac
+            rmops+=("$a")
+          done
+          if [ "${#rmops[@]}" -gt 0 ] && ! fl_delete_ok rm "${rmops[@]}"; then
+            _blk=1; _why="rm recursive+force: $FL_DEL_WHY"; return
+          fi
+        fi ;;
       git)
         # The subcommand is the first non-flag argument; -C and -c take a value.
         sub=""; j=0; m=${#args[@]}
@@ -3208,6 +3409,7 @@ if [ -n "$COMMAND" ]; then
         # (in <root>/.tmp for chmod), and symlink following (-H -L -follow)
         # is never allowed with an exec.
         local ffollow=0 fin=1 fchmod=1 nstart=0
+        local -a fstarts=()
         m=${#args[@]}; j=0
         # Leading options precede the start paths; -H and -L follow symlinks.
         while [ "$j" -lt "$m" ]; do
@@ -3223,14 +3425,25 @@ if [ -n "$COMMAND" ]; then
           fl_find_root "${args[$j]}"
           [ "$FL_ROOT_IN" = 1 ] || fin=0
           [ "$FL_ROOT_TMP" = 1 ] || fchmod=0
+          fstarts+=("${args[$j]}")
           nstart=$((nstart + 1)); j=$((j + 1))
         done
         if [ "$nstart" -eq 0 ]; then
           fl_find_root "."
           [ "$FL_ROOT_IN" = 1 ] || fin=0
           [ "$FL_ROOT_TMP" = 1 ] || fchmod=0
+          fstarts+=(".")
         fi
+        FL_DEL_OK=0
+        for a in "${args[@]}"; do
+          if [ "$a" = "-delete" ]; then
+            if fl_delete_ok find "${fstarts[@]}"; then FL_DEL_OK=1
+            else _blk=1; _why="find -delete: $FL_DEL_WHY"; return; fi
+            break
+          fi
+        done
         fl_find_tail "$fchmod" "${args[@]}"
+        FL_DEL_OK=0
         [ "$_blk" = 1 ] && return
         if [ "$FT_EXEC" = 1 ] && { [ "$fin" = 0 ] || [ "$ffollow" = 1 ]; }; then
           _blk=1; _why="find -exec outside the tree"; return
@@ -3240,6 +3453,7 @@ if [ -n "$COMMAND" ]; then
         # `;`, so the rest of the find arrives as its own command whose name
         # is a find primary. Its start paths are not visible here, so chmod is
         # never allowed, and the segment must carry its own -type f/-type d.
+        FL_DEL_OK=0
         fl_find_tail 0 "$name" "${args[@]}" ;;
       ln)
         # Linking to a verb binary mints an alias that no later name check could see.
@@ -3435,6 +3649,7 @@ if [ -n "$COMMAND" ]; then
     echo "⛔ AUTONOMY FLOOR: command denied at all levels ($_why)" >&2
     case "$_why" in
       "curl/wget piped to shell"|"download-then-exec")
+        echo "   To run it anyway, ask the operator: python3 execution/escalate.py request --kind command --scope curl-sh --reason '<why>' (a bare command, then raise the AskUserQuestion it prints)." >&2
         echo "   Allowed instead: pipe to jq or python3 -I -m json.tool, or download with curl -o <file>.json and parse it in a separate Bash call." >&2 ;;
     esac
     exit 2

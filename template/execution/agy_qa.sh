@@ -113,17 +113,8 @@ fail_safe() {
 
 with_timeout() {
     local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then
-        timeout "$secs" "$@"
-    elif command -v gtimeout >/dev/null 2>&1; then
-        gtimeout "$secs" "$@"
-    else
-        "$PY" -c 'import subprocess, sys
-try:
-    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
-except subprocess.TimeoutExpired:
-    sys.exit(124)' "$secs" "$@"
-    fi
+    # host_guard kills the whole process group on expiry, with or without GNU timeout
+    "${PY:-python3}" "${SCRIPT_DIR:-execution}"/host_guard.py run --timeout="$secs" -- "$@"
 }
 
 append_evidence() {

@@ -35,6 +35,9 @@ class MsgError(Exception):
     """An expected failure: reported on stderr, exit 1."""
 
 
+BLOCKED_STATUS = "blocked"  # herdr agent_status while a permission prompt or dialog is open
+
+
 def own_project():
     """This session's address is its FOLDER name: that is how every other session resolves it.
 
@@ -194,9 +197,16 @@ def queue(me, target, text):
         fh.write(block)
 
 
-def deliver(me, target, pane, text):
-    """Prompt a pane; on any failure queue to comms.md. Returns EXIT_OK or EXIT_QUEUED."""
+def deliver(me, target, pane, text, status=""):
+    """Prompt a pane; on any failure, or while it shows a dialog, queue to comms.md.
+    Returns EXIT_OK or EXIT_QUEUED."""
     msg_id = new_id()
+    if status == BLOCKED_STATUS:
+        queue(me, target, text)
+        log_send(target, pane, "queued", msg_id)
+        print(f"queued #{msg_id} on {target} comms.md (target is showing a dialog)",
+              file=sys.stderr)
+        return EXIT_QUEUED
     res = herdr("agent", "prompt", pane, envelope(me, text, msg_id))
     if res is not None and res.returncode == 0:
         log_send(target, pane, "delivered", msg_id)
@@ -247,7 +257,8 @@ def cmd_send(args):
         log_send(target, None, "queued", msg_id)
         print(f"{target} is not running; queued #{msg_id} on its comms.md", file=sys.stderr)
         return EXIT_QUEUED
-    return deliver(me, matches[0]["project"], matches[0]["pane"], args.text)
+    return deliver(me, matches[0]["project"], matches[0]["pane"], args.text,
+                   matches[0]["status"])
 
 
 def cmd_fleet(args):
@@ -266,7 +277,7 @@ def cmd_fleet(args):
             print(f"msg: skipped {a['project']}: not a harness project (no .agent/version)",
                   file=sys.stderr)
             continue
-        rc = max(rc, deliver(me, a["project"], a["pane"], args.text))
+        rc = max(rc, deliver(me, a["project"], a["pane"], args.text, a["status"]))
     return rc
 
 

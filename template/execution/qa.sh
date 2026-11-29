@@ -7,7 +7,8 @@
 #   cat prompt.txt | execution/qa.sh [--both]
 #
 # Pair by lead (ATHANOR_PROVIDER): claude (default) = codex_qa.sh + agy_qa.sh; codex =
-# claude_qa.sh + agy_qa.sh; antigravity = codex_qa.sh + claude_qa.sh.
+# claude_qa.sh + agy_qa.sh; antigravity = codex_qa.sh + claude_qa.sh; grok = claude_qa.sh +
+# codex_qa.sh. QA_PAIR=a,b (codex|claude|agy|grok) overrides the pair, e.g. QA_PAIR=grok,agy.
 # Standard: the pair member that did NOT run in the last alternate/failover ledger row runs;
 # exit 2 from it fails over to the other in the same call. A FAIL is final, never retried.
 # --both: both run in parallel (once each); evidence commands run once, here. Line 1 is FAIL if
@@ -20,7 +21,7 @@
 # Ledger: one row per reviewer run, .agent/memory/project/telemetry/dispatch.jsonl.
 # Not locked: two leads calling qa.sh at the same instant can pick the same reviewer (the
 # next-reviewer read is not under a lock; only the ledger append is).
-# Test overrides: QA_CODEX_BIN, QA_CLAUDE_BIN, QA_AGY_BIN, ATHANOR_DISPATCH_LEDGER, QA_LOG_DIR
+# Test overrides: QA_CODEX_BIN, QA_CLAUDE_BIN, QA_AGY_BIN, QA_GROK_BIN, ATHANOR_DISPATCH_LEDGER, QA_LOG_DIR
 # (transcript directory, default .agent/memory/scratch).
 # Design: .agent/memory/project/specs/agy-delegation/DECISIONS.md section 4.
 set -u
@@ -66,6 +67,7 @@ bin_for() {
         codex) printf '%s' "${QA_CODEX_BIN:-$SCRIPT_DIR/codex_qa.sh}" ;;
         claude) printf '%s' "${QA_CLAUDE_BIN:-$SCRIPT_DIR/claude_qa.sh}" ;;
         agy) printf '%s' "${QA_AGY_BIN:-$SCRIPT_DIR/agy_qa.sh}" ;;
+        grok) printf '%s' "${QA_GROK_BIN:-$SCRIPT_DIR/grok_qa.sh}" ;;
     esac
 }
 
@@ -83,22 +85,15 @@ model_for() {
         claude:apex) echo "claude-opus-5-5" ;;
         agy:standard) agy_model flash ;;
         agy:apex) agy_model apex ;;
+        grok:standard) echo "grok-4.7-build-fast" ;;
+        grok:apex) echo "grok-4.7" ;;
     esac
 }
 
 with_timeout() {
     local secs="$1"; shift
-    if command -v timeout >/dev/null 2>&1; then
-        timeout "$secs" "$@"
-    elif command -v gtimeout >/dev/null 2>&1; then
-        gtimeout "$secs" "$@"
-    else
-        "$PY" -c 'import subprocess, sys
-try:
-    sys.exit(subprocess.run(sys.argv[2:], timeout=float(sys.argv[1])).returncode)
-except subprocess.TimeoutExpired:
-    sys.exit(124)' "$secs" "$@"
-    fi
+    # host_guard kills the whole process group on expiry, with or without GNU timeout
+    "${PY:-python3}" "${SCRIPT_DIR:-execution}"/host_guard.py run --timeout="$secs" -- "$@"
 }
 
 run_bin() {
@@ -180,8 +175,17 @@ lead="${ATHANOR_PROVIDER:-claude}"
 case "$lead" in
     codex) pair_a="claude"; pair_b="agy" ;;
     antigravity) pair_a="codex"; pair_b="claude" ;;
+    grok) pair_a="claude"; pair_b="codex" ;;
     *) lead="claude"; pair_a="codex"; pair_b="agy" ;;
 esac
+# QA_PAIR=a,b overrides the pair with any two distinct reviewers (codex, claude, agy, grok).
+if [ -n "${QA_PAIR:-}" ]; then
+    pair_a="${QA_PAIR%%,*}"; pair_b="${QA_PAIR#*,}"
+    for _p in "$pair_a" "$pair_b"; do
+        case "$_p" in codex|claude|agy|grok) ;; *) usage_error "QA_PAIR: unknown reviewer '$_p'" ;; esac
+    done
+    [ "$pair_a" != "$pair_b" ] || usage_error "QA_PAIR needs two distinct reviewers"
+fi
 [ -n "$PY" ] || usage_error "python3/python not found on PATH"
 TMPD="$(mktemp -d 2>/dev/null)" || usage_error "could not create temp directory via mktemp -d"
 

@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -97,6 +98,15 @@ MIN_REASON = 20
 ISO_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 ID_RE = re.compile(r"[0-9a-f]{8}")
 VERB_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+FREE_TEXT_MAX = 80
+AFFIRM_CORE = frozenset(("yes", "yep", "yeah", "sure", "ok", "okay", "grant", "granted",
+                         "approve", "approved", "allow", "100%"))
+AFFIRM_PHRASES = (" go ahead ", " do it ")
+AFFIRM_VOCAB = AFFIRM_CORE | frozenset(("go", "ahead", "do", "it", "lets", "let's", "admin",
+                                        "please", "100"))
+NEGATE_CORE = frozenset(("no", "nope", "not", "don't", "dont", "deny", "denied", "never", "stop",
+                         "cancel"))
+NEGATE_VOCAB = NEGATE_CORE | frozenset(("now", "thanks", "do", "it"))
 ESC_TOKEN_RE = re.compile(r"\[escalation ([0-9a-f]{8})\]")
 TTL_RE = re.compile(r"([0-9]+)([mh])")
 ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -106,11 +116,17 @@ ELEVATION_VERBS = ("sudo", "doas", "pkexec", "run0", "su", "systemd-run", "sudoe
 ALLOWLISTABLE_VERBS = ("sudo", "doas", "pkexec", "run0")
 SYSTEM_DIRS = ("/usr/bin", "/usr/sbin", "/bin", "/sbin", "/usr/local/bin", "/usr/local/sbin")
 
-NEVER_DIRS = frozenset((".ssh", ".aws", ".gnupg", "secrets", ".git", ".claude"))
-NEVER_NAMES = frozenset((".env", ".sops.yaml", "autonomy_matrix.json",
-                         "enforcement_breakglass.json", "enforcement_emergency.json",
-                         "check_autonomy.sh", "privilege_permit.json"))
-NEVER_SUFFIXES = (".pem", ".key")
+# Credential stores are grantable by an operator answer only (host-guard F4, Brad 2026-11-25);
+# machinery is never grantable, not even by the operator.
+CRED_DIRS = frozenset((".ssh", ".aws", ".gnupg", "secrets"))
+CRED_NAMES = frozenset((".env", ".sops.yaml"))
+CRED_SUFFIXES = (".pem", ".key")
+CRED_COMPONENTS = (".ssh", ".aws", ".gnupg")
+HARD_DIRS = frozenset((".git", ".claude"))
+HARD_NAMES = frozenset(("autonomy_matrix.json", "enforcement_breakglass.json",
+                        "enforcement_emergency.json", "check_autonomy.sh", "privilege_permit.json",
+                        "cred_sync_hosts.json"))
+OPERATOR_GRANTORS = frozenset((GRANTED_BY_ANSWER, GRANTED_BY_FALLBACK))
 
 Proc = namedtuple("Proc", "pid ppid args tty", defaults=("",))
 
@@ -166,9 +182,19 @@ def digest_of(kind, scope, ttl_seconds, reason):
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+def plain_what(kind, scope):
+    """The permission in words Brad can place: what the agent may do."""
+    if kind == "path":
+        return "the agent to read and write %s" % scope
+    if scope == "*":
+        return "admin rights (sudo) for any command"
+    return "admin rights (sudo) for: %s" % ", ".join(c for c in scope.split(",") if c)
+
+
 def question_text(request_id, kind, scope, reason, ttl_seconds):
-    return ("[escalation %s] Grant %s escalation?\nScope: %s\nReason: %s\nDuration: %s"
-            % (request_id, kind, scope, reason, format_ttl(ttl_seconds)))
+    """Plain-English reason first, one Allow line, the id token last."""
+    return ("%s\n\nAllow %s for %s?\n[escalation %s]"
+            % (reason, plain_what(kind, scope), format_ttl(ttl_seconds), request_id))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -247,25 +273,42 @@ def _home_forms():
     return {os.path.normpath(raw), canon(raw)}
 
 
-def nongrantable(path):
-    """Why `path` can never be covered by a grant, or '' when it can. `path` is resolved."""
+def credential_kind(path):
+    """Why `path` is a credential store ('' when it is not). `path` is resolved."""
+    low = [p.lower() for p in path.split("/") if p]
+    if any(p in CRED_DIRS for p in low):
+        return "credential directory"
+    if any(p in CRED_NAMES or p.startswith(".env.") for p in low):
+        return "credential file"
+    if low and low[-1].endswith(CRED_SUFFIXES):
+        return "key material"
+    return ""
+
+
+def hard_nongrantable(path):
+    """Why `path` can never be covered by a grant, not even the operator's, or ''."""
     parts = [p for p in path.split("/") if p]
     if not parts:
         return "the filesystem root"
     low = [p.lower() for p in parts]
-    if any(p in NEVER_DIRS for p in low):
-        return "credential or machinery directory"
-    if any(p in NEVER_NAMES or p.startswith(".env.") for p in low):
-        return "credential or enforcement file"
-    if low[-1].endswith(NEVER_SUFFIXES):
-        return "key material"
+    if any(p in HARD_DIRS for p in low):
+        return "machinery directory"
+    if any(p in HARD_NAMES for p in low):
+        return "enforcement file"
     if any(a == "execution" and b == "hooks" for a, b in zip(low, low[1:])):
         return "the hook directory"
+    if any(a == "sops" and b == "age" for a, b in zip(low, low[1:])):
+        return "the sops age key directory"
     base = path.rstrip("/")
     for home in _home_forms():
         if base == home or home.startswith(base + "/"):
             return "the home directory or one of its ancestors"
     return ""
+
+
+def nongrantable(path):
+    """Why `path` is beyond every grant except an operator-answered credential grant, or ''."""
+    return hard_nongrantable(path) or credential_kind(path)
 
 
 def validate_command_scope(scope):
@@ -292,7 +335,7 @@ def validate_path_scope(scope, root):
         raise Refusal("a path scope has no '..', glob or control characters")
     resolved = canon(scope)
     for form in (scope, resolved):
-        why = nongrantable(os.path.normpath(form))
+        why = hard_nongrantable(os.path.normpath(form))
         if why:
             raise Refusal("%s can never be granted (%s)" % (scope, why))
     root_real = canon(str(root))
@@ -326,7 +369,7 @@ def _valid_path_grant(path):
     if (not isinstance(path, str) or not path.startswith("/") or re.search(r"[\x00-\x1f*?\[]", path)
             or ".." in path.split("/")):
         raise ValueError("bad path grant")
-    if nongrantable(os.path.normpath(path)) or nongrantable(canon(path)):
+    if hard_nongrantable(os.path.normpath(path)) or hard_nongrantable(canon(path)):
         raise ValueError("never-grantable path")
     return path
 
@@ -662,18 +705,22 @@ def decide_use(root, verb, args, mode="run", now=None, marker=None):
 
 
 def covering_grant(root, target, now=None):
-    """The live path grant covering `target`, or None. Everything is resolved at use time."""
+    """The live path grant covering `target`, or None. Everything is resolved at use time. A
+    credential path is covered only by a permit the operator's own answer created."""
     permit = load_permit(root, now)
     if permit is None:
         return None
     resolved = canon(target if os.path.isabs(target) else os.path.join(str(root), target))
-    if nongrantable(resolved):
+    if hard_nongrantable(resolved):
         return None
     for grant in permit[1]:
         if grant["kind"] != "path":
             continue
         base = canon(grant["path"])
-        if nongrantable(base):
+        if hard_nongrantable(base):
+            continue
+        if (credential_kind(resolved) or credential_kind(base)) \
+                and permit[0] not in OPERATOR_GRANTORS:
             continue
         if resolved == base or resolved.startswith(base.rstrip("/") + "/"):
             return grant
@@ -955,6 +1002,8 @@ def process_request(root, request_id, now, granted_by, decide):
         consume_pending(root, request_id)
         try:
             kind, scope, ttl, reason = validate_pending(doc, request_id, root, now)
+            if kind == "path" and credential_kind(scope) and granted_by not in OPERATOR_GRANTORS:
+                raise Refusal("a credential path is granted by the operator's answer only")
             if not decide(kind, scope, ttl, reason):
                 audit_append(root, "denied", grant_id=request_id, kind=kind, scope=scope)
                 return "denied"
@@ -1003,7 +1052,50 @@ def _quotes_only(root, tokens, text):
                                  doc["ttl_seconds"])
     except (Refusal, KeyError, TypeError, ValueError):
         return False
-    return text != expected and not text.startswith("[escalation %s] Grant " % tokens[0])
+    return text != expected and not text.rstrip().endswith("\n[escalation %s]" % tokens[0])
+
+
+def classify_free_text(text):
+    """'grant', 'deny' or 'refused:<why>' for a typed answer; never widens scope or ttl.
+
+    Closed vocabulary: every word must be a plain yes word or every word a plain no word.
+    """
+    raw = text.strip()
+    if not raw:
+        return "refused:the answer was empty"
+    if len(raw) > FREE_TEXT_MAX:
+        return "refused:the answer is too long"
+    if raw.endswith("?"):
+        return "refused:the answer is a question"
+    norm = " ".join(re.sub(r"[^a-z0-9%' ]+", " ", raw.lower()).split())
+    words = norm.split()
+    if not words:
+        return "refused:the answer was empty"
+    padded = " %s " % norm
+    if all(w in AFFIRM_VOCAB for w in words) and (
+            any(w in AFFIRM_CORE for w in words) or any(p in padded for p in AFFIRM_PHRASES)):
+        return "grant"
+    if all(w in NEGATE_VOCAB for w in words) and any(w in NEGATE_CORE for w in words):
+        return "deny"
+    return "refused:the answer is not a plain yes or no"
+
+
+def _question_mismatch(root, tokens, text):
+    """Why an unrelated question is not the request's text, or '' (checked before the request is
+    consumed, so a question merely quoting the id leaves the request grantable)."""
+    if len(set(tokens)) != 1:
+        return "question carries more than one escalation id"
+    try:
+        doc = load_pending(root, tokens[0])
+        expected = question_text(tokens[0], doc["kind"], doc["scope"], doc["reason"],
+                                 doc["ttl_seconds"])
+    except (Refusal, KeyError, TypeError, ValueError):
+        return ""
+    if text == expected:
+        return ""
+    if any(line.startswith("Allow ") for line in text.splitlines()):
+        return ""  # an altered copy of the real question: decide() refuses and consumes it
+    return "question text differs from the request"
 
 
 def _handle_answer(payload, root, now):
@@ -1024,6 +1116,14 @@ def _handle_answer(payload, root, now):
         write_payload_shape(root, payload)
         return "refused:answer shape not recognised"
 
+    mismatch = _question_mismatch(root, tokens, question["question"])
+    if mismatch:
+        return "refused:%s" % mismatch
+    free_text = answer not in ("Grant", "Deny")
+    verdict = classify_free_text(answer) if free_text else answer.lower()
+    if verdict.startswith("refused:"):
+        return verdict
+
     def decide(kind, scope, ttl, reason):
         if len(set(tokens)) != 1:
             raise Refusal("question carries more than one escalation id")
@@ -1031,10 +1131,9 @@ def _handle_answer(payload, root, now):
             raise Refusal("question text differs from the request")
         if _option_labels(question) != ["Grant", "Deny"] or question.get("multiSelect"):
             raise Refusal("options are not exactly Grant and Deny")
-        if answer not in ("Grant", "Deny"):
-            raise Refusal("the answer was not exactly Grant or Deny (free text never grants); "
-                          "run escalate.py request again")
-        return answer == "Grant"
+        if free_text:
+            audit_append(root, "answer", grant_id=tokens[0], answer="free-text")
+        return verdict == "grant"
 
     try:
         return process_request(root, tokens[0], now, GRANTED_BY_ANSWER, decide)
@@ -1171,8 +1270,116 @@ def _cmd_path_use(argv):
     return 0
 
 
+EXEC_SCOPE = "curl-sh"
+
+
+def _cmd_exec_use(argv):
+    """Exit 0 (and audit the use) when a live command grant covers curl|sh and download-then-exec:
+    an unscoped grant, or one that names `curl-sh`. Never granted by the agent-owned marker."""
+    root, command = _flag(argv, "--root"), _flag(argv, "--command")
+    permit = load_permit(root)
+    if permit is None:
+        return 1
+    for grant in permit[1]:
+        if grant["kind"] == "command" and (grant["commands"] is None
+                                           or EXEC_SCOPE in grant["commands"]):
+            ok = audit_append(root, "used", verb=EXEC_SCOPE, grant_id=grant["id"],
+                              granted_by=permit[0], expires_at=grant["expires_at"],
+                              command=command)
+            return 0 if ok else 2
+    return 1
+
+
+# ---------------------------------------------------------------------------------------------
+# credential reads under an operator grant (host-guard F4)
+
+CRED_BASH_VERBS = frozenset(("cat", "head", "tail", "ls", "wc", "stat", "file"))
+CRED_BASH_BAD = re.compile(r"[;&|<>`$\n\r*?\[\]{}()\\!#]")
+COUNT_FLAGS = frozenset(("-n", "-c"))
+GLOB_CHARS = "*?[{"
+
+
+def bash_read_targets(command):
+    """The absolute operands of a plain single read command (cat, ls, ...), or None when the
+    command is anything else: chained, redirected, expanded, a flag with a value, a relative path."""
+    if CRED_BASH_BAD.search(command):
+        return None
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    if not words or words[0] not in CRED_BASH_VERBS:
+        return None
+    targets, prev = [], ""
+    for word in words[1:]:
+        flag = word.startswith("-") and word != "-" and prev != "--"
+        if flag and "=" in word:
+            return None
+        if not flag and word != "--" and not (word.isdigit() and prev in COUNT_FLAGS):
+            path = os.path.expanduser(word) if word == "~" or word.startswith("~/") else word
+            if not path.startswith("/"):
+                return None
+            targets.append(path)
+        prev = word
+    return targets or None
+
+
+def _cmd_cred_bash(argv):
+    """Exit 0 (and audit every use) only when the command is a plain read whose every operand is
+    covered by a live operator grant."""
+    root, command = _flag(argv, "--root"), _flag(argv, "--command")
+    targets = bash_read_targets(command)
+    if targets is None:
+        return 1
+    return _cmd_path_use(["--root", root, "--command", command, "--tool", "Bash", "--"] + targets)
+
+
+def _has_cred_component(path):
+    return any(p.lower() in CRED_COMPONENTS for p in path.split("/"))
+
+
+def _inside(path, root_real):
+    return path == root_real or path.startswith(root_real.rstrip("/") + "/")
+
+
+def _read_floor_verdict(root, path, pattern):
+    """(status, target): 'pass', 'deny' or 'cover' (the target needs a covering grant)."""
+    root_real = canon(str(root))
+    given = os.path.expanduser(path) if path else root_real
+    base = canon(given if os.path.isabs(given) else os.path.join(root_real, given))
+    if not pattern:
+        return _verdict_for(base, root_real)
+    full = os.path.expanduser(pattern)
+    if not full.startswith("/"):
+        full = base.rstrip("/") + "/" + full
+    cut = min([full.index(c) for c in GLOB_CHARS if c in full] or [len(full)])
+    prefix = canon(full[:cut].rsplit("/", 1)[0] or "/") if cut < len(full) else canon(full)
+    status, target = _verdict_for(prefix, root_real)
+    if status == "pass" and not _inside(prefix, root_real) and _has_cred_component(full[cut:]):
+        return "deny", prefix
+    return status, target
+
+
+def _verdict_for(resolved, root_real):
+    if _inside(resolved, root_real) or not _has_cred_component(resolved):
+        return "pass", resolved
+    return "cover", resolved
+
+
+def _cmd_read_floor(argv):
+    """Read/Grep/Glob floor: 0 pass, 1 deny, 2 audit log unwritable."""
+    root, tool = _flag(argv, "--root"), _flag(argv, "--tool")
+    status, target = _read_floor_verdict(root, _flag(argv, "--path"), _flag(argv, "--pattern"))
+    if status == "pass":
+        return 0
+    if status == "deny" or covering_grant(root, target) is None:
+        return 1
+    return _cmd_path_use(["--root", root, "--command", "", "--tool", tool, "--", target])
+
+
 COMMANDS = {"use": _cmd_use, "parse": _cmd_parse, "audit-used": _cmd_audit_used,
-            "path-use": _cmd_path_use}
+            "path-use": _cmd_path_use, "cred-bash": _cmd_cred_bash,
+            "read-floor": _cmd_read_floor, "exec-use": _cmd_exec_use}
 
 
 def main(argv):

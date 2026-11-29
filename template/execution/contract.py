@@ -60,6 +60,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -961,19 +962,59 @@ def _group_has_others(pgid, sentinel_pid):
     return any(p != str(sentinel_pid) for p in out)
 
 
+_GATE_REGISTRY_ENV = "ATHANOR_GUARD_REGISTRIES"  # same name as host_guard.REGISTRIES_ENV
+_GATE_REGISTRY = None  # this gate's host_guard.Registry; None off POSIX or without host_guard.py
+
+
+def _open_gate_registry():
+    """Become a registry participant (host_guard.Registry): a guard started by a check registers
+    its child group here, so the gate can reach it; the gate registers each check's group with
+    every guard above it. Returns None when that is unavailable. Never raises."""
+    if os.name == "nt":
+        return None
+    here = str(Path(__file__).resolve().parent)
+    try:
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import host_guard
+        return host_guard.Registry()
+    except (ImportError, OSError):
+        return None
+
+
+def _registered_groups():
+    """Live process groups that guards under this gate's checks registered."""
+    if _GATE_REGISTRY is None:
+        return []
+    return _GATE_REGISTRY.live_groups()
+
+
+def _signal_groups(pgids, sig):
+    for pgid in pgids:
+        try:
+            os.killpg(pgid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
 def _reap_group(sentinel):
     """Terminate every process left in a check's group, then the sentinel that
-    leads it. Survivors get SIGTERM and REAP_GRACE_SECONDS before SIGKILL; an
+    leads it, and the groups guards below the check registered (they sit in their
+    own sessions). Survivors get SIGTERM and REAP_GRACE_SECONDS before SIGKILL; an
     empty group costs no wait. Never raises."""
     import signal
     import time
     pgid = sentinel.pid
+    nested = _registered_groups()
     try:
-        if _group_has_others(pgid, pgid):
+        if nested or _group_has_others(pgid, pgid):
             os.killpg(pgid, signal.SIGTERM)
+            _signal_groups(nested, signal.SIGTERM)
             deadline = time.monotonic() + REAP_GRACE_SECONDS
-            while time.monotonic() < deadline and _group_has_others(pgid, pgid):
+            while time.monotonic() < deadline and (
+                    _group_has_others(pgid, pgid) or _registered_groups()):
                 time.sleep(0.1)
+        _signal_groups(_registered_groups(), signal.SIGKILL)
         os.killpg(pgid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
@@ -1013,6 +1054,47 @@ def _run_check_windows(argv, env, cwd, timeout):
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
+GUARD_GATE_WAIT_DEFAULT = 300
+GUARD_POLL_SECONDS = 5
+GUARD_CHECK_TIMEOUT = 30
+_GUARD_WAITED = 0.0  # seconds this process has already spent waiting: the budget is cumulative
+
+
+def _await_host_guard():
+    """Before a check: wait for host_guard.py check to pass (poll 5 s), then run anyway with a
+    WARN line. ATHANOR_GUARD_GATE_WAIT (default 300 s) is one budget per process: every second
+    actually waited, even when the pressure clears early, is subtracted from what later checks get.
+    Silent when the host is healthy; a missing host_guard.py never blocks a gate.
+    Checks run one at a time, never in parallel (#1527)."""
+    global _GUARD_WAITED
+    guard = Path(__file__).resolve().parent / "host_guard.py"
+    if not guard.exists():
+        return
+    try:
+        wait = int(os.environ.get("ATHANOR_GUARD_GATE_WAIT", GUARD_GATE_WAIT_DEFAULT))
+    except ValueError:
+        wait = GUARD_GATE_WAIT_DEFAULT
+    started = time.monotonic()
+    deadline = started + max(wait - _GUARD_WAITED, 0)
+    try:
+        while True:
+            try:
+                res = subprocess.run([sys.executable, str(guard), "check"], capture_output=True,
+                                     text=True, timeout=GUARD_CHECK_TIMEOUT)
+            except (OSError, subprocess.SubprocessError):
+                return
+            if res.returncode == 0:
+                return
+            if time.monotonic() >= deadline:
+                print(f"WARN host_guard: host under pressure after waiting "
+                      f"{time.monotonic() - started:.0f}s, running the check anyway: "
+                      f"{res.stderr.strip()}")
+                return
+            time.sleep(min(GUARD_POLL_SECONDS, max(deadline - time.monotonic(), 0.05)))
+    finally:
+        _GUARD_WAITED += time.monotonic() - started
+
+
 def _run_check_reaped(argv, env, cwd, timeout):
     """subprocess.run for one check, except that nothing the check starts
     outlives it -- pass, fail or timeout. A server a check starts and forgets
@@ -1034,6 +1116,8 @@ def _run_check_reaped(argv, env, cwd, timeout):
                                 stderr=subprocess.DEVNULL,
                                 preexec_fn=lambda: os.setpgid(0, 0))
     pgid = sentinel.pid
+    if _GATE_REGISTRY is not None:
+        _GATE_REGISTRY.register(pgid)
     try:
         proc = subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True,
@@ -1048,6 +1132,8 @@ def _run_check_reaped(argv, env, cwd, timeout):
             raise
     finally:
         _reap_group(sentinel)
+        if _GATE_REGISTRY is not None:
+            _GATE_REGISTRY.done(pgid)
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
@@ -1138,6 +1224,7 @@ def check_cmd(args):
             print(f"   {evidence[:EVIDENCE_DISPLAY_MAX]}")
             sys.exit(1)
 
+        _await_host_guard()
         tf_name = None
         try:
             import tempfile
@@ -1162,6 +1249,11 @@ def check_cmd(args):
             if venv_python.exists():
                 run_env = os.environ.copy()
                 run_env["PATH"] = str(venv_python.parent) + os.pathsep + run_env.get("PATH", "")
+            # the wait above is this gate's budget: a gate nested inside a check never waits again
+            run_env = dict(run_env if run_env is not None else os.environ)
+            run_env["ATHANOR_GUARD_GATE_WAIT"] = "0"
+            if _GATE_REGISTRY is not None:
+                run_env[_GATE_REGISTRY_ENV] = os.environ[_GATE_REGISTRY_ENV]
             result = _run_check_reaped(tf_name, run_env, _RUN_CWD, timeout)
             evidence = (result.stdout + result.stderr).strip()[:EVIDENCE_DISPLAY_MAX]
             # Reserved skip exit code (autotools convention): checked BEFORE
@@ -1480,6 +1572,8 @@ def _gate_single_phase(contract: dict, args) -> bool:
             )
             try:
                 check_cmd(check_args)
+            except _GateSignal:
+                raise
             except SystemExit:
                 pass
 
@@ -1528,6 +1622,8 @@ def _gate_single_phase(contract: dict, args) -> bool:
                 )
                 try:
                     check_cmd(check_args)
+                except _GateSignal:
+                    raise
                 except SystemExit:
                     pass
                 result = json.loads(rf.read_text())
@@ -2015,6 +2111,11 @@ def _exit_after_proof(contract, args):
     sys.exit(0)
 
 
+class _GateSignal(SystemExit):
+    """SystemExit raised by the gate's own SIGTERM/SIGHUP handler: it must stop the gate,
+    unlike the sys.exit of a single check, which the phase loop swallows."""
+
+
 def _exit_code(exc):
     code = exc.code
     return 0 if code is None else code if isinstance(code, int) else 1
@@ -2045,7 +2146,7 @@ def _gate_with_hooks(args):
                       % ("FINDING" if findings else "ERROR", ", ".join(findings or blocked)))
                 sys.exit(1 if findings else 2)
         code, pending = 0, None
-        old_term = _install_sigterm_exit() if hooks else None
+        old_term = _install_sigterm_exit()
         try:
             _gate_run(contract, args)
         except SystemExit as exc:
@@ -2053,8 +2154,7 @@ def _gate_with_hooks(args):
         except BaseException as exc:  # post hooks must still run; re-raised below
             pending = exc
         finally:
-            if hooks:
-                signal.signal(signal.SIGTERM, old_term)
+            _restore_signals(old_term)
         if hooks:
             findings, blocked = _run_hook_stage("post", hooks, contract_abs, root)
             _record_hook_outcome("post", findings, blocked)
@@ -2073,21 +2173,36 @@ def _gate_with_hooks(args):
         _write_gate_report_guarded(args)
 
 
+GATE_SIGNALS = ("SIGTERM", "SIGHUP")
+
+
 def _install_sigterm_exit():
-    """Make SIGTERM raise SystemExit so post hooks run; return the handler to restore."""
-    old = signal.getsignal(signal.SIGTERM)
-    if old == signal.SIG_DFL:
-        def _on_term(signum, _frame):
-            raise SystemExit(SIGTERM_EXIT_BASE + signum)
-        signal.signal(signal.SIGTERM, _on_term)
+    """Make SIGTERM and SIGHUP raise _GateSignal, so a killed gate unwinds through the reaping
+    of its running check and runs post hooks; return the previous handlers to restore."""
+    def _on_signal(signum, _frame):
+        raise _GateSignal(SIGTERM_EXIT_BASE + signum)
+    old = {}
+    for name in GATE_SIGNALS:
+        sig = getattr(signal, name, None)
+        if sig is not None and signal.getsignal(sig) != signal.SIG_IGN:  # nohup: stay ignored
+            old[sig] = signal.signal(sig, _on_signal)
     return old
 
 
+def _restore_signals(old):
+    for sig, handler in old.items():
+        signal.signal(sig, handler)
+
+
 def gate_cmd(args):
+    global _RUN_CWD, _GATE_REGISTRY
+    _GATE_REGISTRY = _open_gate_registry()
     try:
         _gate_with_hooks(args)
     finally:
-        global _RUN_CWD
+        if _GATE_REGISTRY is not None:
+            _GATE_REGISTRY.close()
+            _GATE_REGISTRY = None
         _RUN_CWD = None
 
 

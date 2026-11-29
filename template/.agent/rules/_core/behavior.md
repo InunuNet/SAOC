@@ -37,6 +37,13 @@ Before spawning multiple agents, bulk API calls or processing large files, say w
 Low/medium autonomy: wait for a yes. High/autonomous: say the number and proceed. Stop and ask
 at any level when spend is unusual or is money rather than tokens.
 
+## Memory triage (Brad 2026-11-25)
+On the first load of each day, before new work, triage your memory in one pass: merge backlog
+items that are the same task or share a fix into one item, and collapse entries in `learned.md`
+and `project/rules.md` that cover the same topic into one concise instruction. Delete what is
+done, obsolete or already enforced by a rule or script. Shorter is the goal; never drop an open
+task or a lesson that is still unique.
+
 ## Quota counts UP
 0% is a fresh window and 100% is exhausted; the number is what has been SPENT. `5H 2% used`
 just after a reset is 98% left, the best possible state with plenty of room. That is the reset
@@ -47,5 +54,6 @@ before acting. Never narrow scope, decline work or announce quota short on a rea
 direction you have not checked.
 
 ## Voice and desktop
-Speech goes only through `python3 execution/voice_say.py --text "..."`; never macOS `say`, `afplay` or the Voice backend directly, the floor denies them. One natural sentence that names the project once inside it, under 160 characters, never `--event` together with `--text`. A project owns its own entry in `~/ai/Voice/MacOS/voices.json` and changes its voice there when the operator says so; `--voice NAME` auditions one (Brad 2026-11-05). Brad saying "voice on" or "voice off" in a project toggles that project's own voice, even while the fleet is asleep.
+Speech goes only through `python3 execution/voice_say.py --text "..."`; never macOS `say`, `afplay` or the Voice backend directly, the floor denies them. One natural sentence that names the project once inside it, under 160 characters, never `--event` together with `--text`. A project owns its own entry in `~/.athanor/voice/voices.json` and changes its voice there when the operator says so; `--voice NAME` auditions one (Brad 2026-11-05). Brad saying "voice on" or "voice off" in a project toggles that project's own voice, even while the fleet is asleep.
 Any action that touches the shared screen (opening or focusing a GUI app, screenshots, mouse or keyboard driving, browser automation, computer-use) runs under `python3 execution/desktop_turn.py run --reason "..." -- <command>` or between `acquire` and `release`; one holder at a time, ten minutes max; headless work needs no turn.
+Browser automation (Claude in Chrome) leaves nothing behind: when the browser task ends, done or failed, close every tab you opened with `tabs_close_mcp`, so no tab group stays in Brad's Chrome; reuse your own open tab rather than opening another (Brad 2026-11-25: "I've had to clean up tens of groups").

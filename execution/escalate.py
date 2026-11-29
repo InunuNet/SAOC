@@ -108,7 +108,11 @@ def cmd_request(args):
     except pp.Refusal as exc:
         return refuse(exc)
     question = pp.question_text(request_id, kind, scope, reason, ttl)
-    ask = {"header": "Escalation", "question": question, "options": ["Grant", "Deny"]}
+    duration = pp.format_ttl(ttl)
+    options = [{"label": "Grant",
+                "description": "Allow it for %s; logged, expires on its own" % duration},
+               {"label": "Deny", "description": "Refuse; the agent finds another way"}]
+    ask = {"header": "Escalation", "question": question, "options": options}
     print("Request %s written. Raise this AskUserQuestion NOW with the question text exactly as "
           "printed (one question, options labelled exactly Grant and Deny)." % request_id)
     print("The human's answer creates the permit; you cannot. Do not paste or alter the text.")
@@ -204,7 +208,8 @@ def build_parser():
                      "the project)")
     req.add_argument("--scope", help="command scope: comma-separated bare names of the INNER "
                      "command run under sudo/doas/pkexec/run0 (e.g. apt,rsync, never sudo), or * "
-                     "for any; path scope: an absolute path")
+                     "for any; path scope: an absolute path, a credential dir included (the "
+                     "operator's answer is the gate)")
     req.add_argument("--reason", help="why the escalation is needed, %d to %d characters, one "
                      "line" % (pp.MIN_REASON, MAX_REASON))
     req.add_argument("--ttl", default=DEFAULT_TTL, help="how long the grant lasts, e.g. 30m or "

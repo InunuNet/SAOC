@@ -17,7 +17,11 @@ SUMMARY="${1:-mission complete}"
 TAGS="${2:-mission,complete}"
 ACTIVE_JSON=".agent/memory/project/missions/active.json"
 
-PY=".venv/bin/python3"
+# The harness venv (ATHANOR_BRAIN_VENV, default ~/.athanor-env), never the
+# project's own app .venv: that one lacks pyyaml and is not ours to touch.
+HARNESS_VENV="${ATHANOR_BRAIN_VENV:-$HOME/.athanor-env}"
+PY="$HARNESS_VENV/bin/python3"
+[ -x "$PY" ] || PY="$HARNESS_VENV/Scripts/python.exe"
 [ -x "$PY" ] || PY="python3"
 
 # normalize_remote — reduce a git remote URL (or WRAP_EXPECTED_REMOTE) to a

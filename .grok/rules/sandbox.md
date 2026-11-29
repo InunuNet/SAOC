@@ -11,7 +11,10 @@ Permission bypass is scoped to the project folder; work outside it prompts by ha
 autonomous missions.
 
 - Sandbox in `<project>/.tmp/sandbox/<purpose>/` (gitignored); remove your subdirectory when
-  done, but leave `.tmp/sandbox/` in place. Never `/tmp`, `/private/tmp`, the session scratchpad or a bare `mktemp -d`. This binds
+  done, but leave `.tmp/sandbox/` in place. It is disposable: any cleanup may wipe it, so
+  before you finish move whatever you will reuse into the project tree: scripts and builders to
+  `tools/`, files the operator keeps (PDFs, statements, exports) to `documents/`, gitignored when
+  private. Never `/tmp`, `/private/tmp`, the session scratchpad or a bare `mktemp -d`. This binds
   shipped `contract.yaml` assertions too: an assertion that prompts cannot run in a gate.
 - Never `cd`: it makes the next command's target unresolvable, which prompts the operator.
   Your cwd is the project root, so use relative paths inside it and name directories (never a
