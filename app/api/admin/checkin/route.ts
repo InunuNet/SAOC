@@ -9,6 +9,7 @@ import {
   type CheckinAttemptOutcome,
 } from '@/lib/checkin-audit';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
+import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 /**
@@ -38,17 +39,15 @@ const REFUSAL_CODE_TO_OUTCOME: Record<CheckinRefusalCode, CheckinAttemptOutcome>
   wrong_day: 'wrong_day',
 };
 
-/** Refuses the request as 'not-authorized': audits the attempt (never throwing) and answers. */
-async function refuseNotAuthorized(status: 401 | 403): Promise<NextResponse> {
+/** Refuses the request as 'not-authorized': audits the attempt (never throwing, and skipped once
+ *  this IP is over the per-IP limit, see lib/checkin-unauth-audit.ts) and answers. */
+async function refuseNotAuthorized(request: Request, status: 401 | 403): Promise<NextResponse> {
   const error = status === 401 ? 'Unauthorized' : 'Forbidden';
-  const bookingRef = null;
-  const showId = null;
-  const outcome = 'not-authorized';
-  const result = await recordCheckinAttempt(createFirestoreCheckinAttemptsStore(), {
-    bookingRef, showId, orderId: null, outcome, refusalReason: error,
-    scannedByUid: null, now: new Date(),
+  await auditNotAuthorizedAttempt({
+    headers: request.headers,
+    store: createFirestoreCheckinAttemptsStore(),
+    error,
   });
-  if (!result.recorded) logAuditWriteFailure({ bookingRef, showId, outcome, error: result.error });
   return NextResponse.json({ success: false, code: 'not-authorized', error }, { status });
 }
 
@@ -56,11 +55,12 @@ export async function POST(request: Request) {
   const session = await getAdminSession();
   if (!session.ok) {
     return refuseNotAuthorized(
+      request,
       session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403
     );
   }
   if (!(await adminHasCapability(session.decodedToken, 'scan-checkin'))) {
-    return refuseNotAuthorized(403);
+    return refuseNotAuthorized(request, 403);
   }
 
   const scannedByUid = session.decodedToken.uid;
