@@ -101,7 +101,9 @@ async function probeRoute(route, mode, fetchPage, { payments, emit = console.log
   const verdict = verdictLine(target, mode, response);
   emit(verdict.line);
   let pass = verdict.pass;
-  if (verdict.pass && target.routeClass !== 'static' && response.status === 200) {
+  // /api/ routes answer JSON, which has no <title>; the title and anchor checks are HTML-only.
+  const isApi = target.path.startsWith('/api/');
+  if (verdict.pass && target.routeClass !== 'static' && !isApi && response.status === 200) {
     pass = checkPage(target, response.body, { payments, emit, live });
   }
   return pass;
