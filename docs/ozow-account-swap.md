@@ -1,9 +1,9 @@
 # Ozow account swap (test mode)
 
 SAOC has its own Ozow merchant account. This runbook moves the app from the old test credentials
-to the SAOC account's three values while staying in Ozow test mode (`IsTest=true`). It does not
-go live. The three values keep their existing names: `OZOW_SANDBOX_SITE_CODE`,
-`OZOW_SANDBOX_PRIVATE_KEY`, `OZOW_SANDBOX_API_KEY`.
+to the SAOC account's three values. The three values are named `OZOW_SITE_CODE`,
+`OZOW_PRIVATE_KEY`, `OZOW_API_KEY` (renamed from `OZOW_SANDBOX_*` in the go-live commit). The steps
+below prove the credentials; the "Go-live flip (1 Dec)" section at the end covers the flip itself.
 
 A pasted credential that carries a trailing newline, quotes or spaces fails to authenticate (see
 `docs/secret-corruption-incidents.md`). Every step below that writes a value is followed by a
@@ -91,9 +91,63 @@ step that proves it.
    key (hash on the notification) and the API key (status confirmation) end to end. If the order
    stays unpaid, check the application logs for `[payments/ozow]` lines.
 
-## What remains for go-live
+## Go-live flip (1 Dec)
 
-Not part of this swap. `docs/launch-checklist.md` item 6 governs it: flip `TICKETING_PAYMENTS_LIVE`
-and both adapter constants in `lib/payments/sandbox-mode.ts` in one reviewed commit, turn off the
-`adminSettings/ozowSandboxTestMode` admin toggle at the same deploy, purge test orders, and make
-one real-money minimum purchase. The live Ozow keys are then pushed to the same bundle.
+The code change is one reviewed commit (branch `feat/payments-go-live-flip`): `TICKETING_PAYMENTS_LIVE`
+in `lib/ticketing-test-mode.ts`, and `OZOW_SANDBOX_MODE` and `PAYFAST_SANDBOX_MODE` in
+`lib/payments/sandbox-mode.ts`, all flipped together; Ozow sends `IsTest=false`; PayFast refuses
+every hand-off (`readiness('initiate')` is not-configured, the gateway setting route returns 400 for
+`payfast`); the Ozow key names lose `SANDBOX`. Run these in order.
+
+1. **Key names in the bundle.** No Secret Manager secret is renamed and `apphosting.yaml` binds the
+   same single secret. The change is three JSON keys inside the `SAOC_PAYMENT_SECRETS` bundle:
+
+   | Old key (keep for rollback) | New key (add before the merge) |
+   |---|---|
+   | `OZOW_SANDBOX_SITE_CODE` | `OZOW_SITE_CODE` |
+   | `OZOW_SANDBOX_PRIVATE_KEY` | `OZOW_PRIVATE_KEY` |
+   | `OZOW_SANDBOX_API_KEY` | `OZOW_API_KEY` |
+
+   Put the live values (or, if Ozow issues the same values for live, the current ones) in an env
+   file under the NEW names, then run steps 1 to 3 above:
+
+   ```bash
+   scripts/ops/push-ozow-keys-to-bundle.sh --dry-run .env.local
+   scripts/ops/push-ozow-keys-to-bundle.sh .env.local
+   ```
+
+   The push replaces only the three new keys and leaves the old `OZOW_SANDBOX_*` keys in the
+   bundle. Do this BEFORE the merge: code that ships without the new keys fails closed (checkout
+   refuses before reserving seats, via `readiness('initiate')`).
+
+2. **Merge.** Merge `feat/payments-go-live-flip` to `main` (Brad decides when).
+
+3. **Rollout.** Values resolve when a revision is created:
+
+   ```bash
+   firebase apphosting:rollouts:create saoc-prod --project saoc-webapp --git-branch main --force
+   ```
+
+   Confirm in `/admin/payments` that Ozow is the active gateway and the R0.01 toggle is OFF. The
+   toggle defaults to off when its document is missing.
+
+4. **One controlled live purchase, smallest real amount.** Buy the cheapest real ticket on the
+   live site with a card or bank account you control, and let it complete. The order must reach
+   paid and the ticket PDF carries no "Testing only" watermark. Do not use the R0.01 toggle for
+   this: with payments live it still charges a real R0.01 but stamps the ticket as a test ticket,
+   which the door refuses. It is a payment-rail check only, never a door check.
+
+5. **One door scan.** Scan the step 4 ticket at check-in: it must be admitted. Then scan a ticket
+   created while the toggle was on (or any pre-flip test ticket): it must be refused.
+
+6. **Refund.** Refund the step 4 payment from the Ozow merchant admin (the adapter declares refunds
+   unsupported). Mark the order refunded and the position cancelled in `/admin`.
+
+7. **Test-data purge.** Trash the test and sandbox orders, positions and test-stamped tickets
+   (`issuedInTestMode` not `false`), including verified test emails. Move to Trash, never hard
+   delete, and keep the step 4 order until the refund settles.
+
+8. **Rollback.** Revert the merge commit on `main` and run the rollout again. The old
+   `OZOW_SANDBOX_*` keys are still in the bundle, so the reverted code authenticates at once. The
+   revert restores `IsTest=true`, the "Testing only" treatment and PayFast. Remove the old keys
+   only after a clean live week.

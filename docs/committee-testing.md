@@ -48,14 +48,18 @@ same folder. So the title prefix is mounted in two ways, and each route gets exa
 
 ### How payments are sandboxed
 
-1. Adapter level, always on: `lib/payments/ozow.ts` hard-codes `OZOW_IS_TEST = 'true'` and reads
-   only `OZOW_*` keys; `lib/payments/payfast.ts` reads only the sandbox keys and URL. The
-   code has no live path, so the adapters are sandbox-only.
+1. Adapter level: `lib/payments/ozow.ts` sends `IsTest` as `String(OZOW_SANDBOX_MODE)` and reads the
+   `OZOW_SITE_CODE`, `OZOW_PRIVATE_KEY` and `OZOW_API_KEY` keys. `lib/payments/payfast.ts` has only
+   a sandbox path: when `PAYFAST_SANDBOX_MODE` is false it refuses every initiate. The flags live
+   in `lib/payments/sandbox-mode.ts`.
 2. `adminSettings/ozowSandboxTestMode` only decides whether Ozow is asked to charge R0.01 instead of
-   the displayed price. It is not the sandbox/live switch, and the treatment does not read it.
+   the displayed price. It is not the sandbox/live switch, and the treatment does not read it. While
+   payments are live it still charges a real R0.01 and stamps the ticket as a test ticket, which the
+   door refuses.
 
-While the constant is `false` the adapters must stay sandbox-only; the contract fails if they stop
-being so.
+`TICKETING_PAYMENTS_LIVE`, `OZOW_SANDBOX_MODE` and `PAYFAST_SANDBOX_MODE` are flipped together in
+one reviewed commit (see "Go-live flip (1 Dec)" in `docs/ozow-account-swap.md`). The checks assert
+they agree; while all three are `false` the adapters must stay sandbox-only.
 
 ## `BETA_PASSWORD_WALL_OFF`
 

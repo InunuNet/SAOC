@@ -10,7 +10,6 @@ import { formatAdminDateTime } from '@/lib/admin-format';
 import { PAYMENT_MODES, SELECTABLE_PAYMENT_MODES, type PaymentMode } from '@/lib/payment-mode';
 import type { PaymentSettingsChange } from '@/lib/payment-settings-audit';
 import type { GatewayId } from '@/lib/payments/active-gateway';
-import { OZOW_SANDBOX_MODE, PAYFAST_SANDBOX_MODE } from '@/lib/payments/sandbox-mode';
 
 const GATEWAY_ENDPOINT = '/api/admin/settings/active-payment-gateway';
 const TEST_AMOUNT_ENDPOINT = '/api/admin/settings/ozow-sandbox-test-mode';
@@ -19,10 +18,6 @@ const MODE_LABELS: Record<PaymentMode, string> = { sandbox: 'Sandbox', live: 'Li
 const NOT_SET = 'not set';
 const LIVE_UNAVAILABLE_REASON =
   'Live is not available. Live payment credentials have not been configured, so only Sandbox can be selected.';
-const PAYFAST_UNAVAILABLE_REASON = 'PayFast is not available while payments are live. Use Ozow.';
-const LIVE_MODE_NOTE = 'The mode is fixed in code. Live payments take real money.';
-const LIVE_TEST_AMOUNT_NOTE =
-  'Live: this charges a real R0.01 through Ozow and marks the ticket as a test ticket, which the door rejects. Switch it off when your test is done.';
 
 interface PaymentSettingsPanelProps {
   initialGateway: GatewayId | null;
@@ -58,7 +53,7 @@ export function PaymentSettingsPanel({
       const res = await fetch(GATEWAY_ENDPOINT, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gateway: next }),
+        body: JSON.stringify({ gateway: next, mode: 'sandbox' }),
       });
       if (!res.ok) throw new Error('Request failed');
       router.refresh();
@@ -99,17 +94,8 @@ export function PaymentSettingsPanel({
         role="status"
         className="flex items-center gap-3 rounded-[2px] border border-rule bg-bone px-4 py-3 font-sans text-[14px] text-ink"
       >
-        {OZOW_SANDBOX_MODE ? (
-          <>
-            <StatusPill status="Sandbox" tone="pending" />
-            <span>Sandbox: these are test payments. No real money moves.</span>
-          </>
-        ) : (
-          <>
-            <StatusPill status="Live" tone="paid" />
-            <span>Live: payments take real money.</span>
-          </>
-        )}
+        <StatusPill status="Sandbox" tone="pending" />
+        <span>Sandbox: these are test payments. No real money moves.</span>
       </div>
 
       <section className={CARD_CLASS}>
@@ -128,7 +114,7 @@ export function PaymentSettingsPanel({
                 name="activeGateway"
                 value={option}
                 checked={gateway === option}
-                disabled={saving || (option === 'payfast' && !PAYFAST_SANDBOX_MODE)}
+                disabled={saving}
                 onChange={() => void handleGatewayChange(option)}
                 className="h-4 w-4 outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
               />
@@ -136,9 +122,6 @@ export function PaymentSettingsPanel({
             </label>
           ))}
         </div>
-        {!PAYFAST_SANDBOX_MODE ? (
-          <span className="mt-2 block font-sans text-[13px] text-muted">{PAYFAST_UNAVAILABLE_REASON}</span>
-        ) : null}
         {gateway === null ? (
           <div className="mt-3">
             <FormErrorAlert>No gateway is set — checkout will refuse purchases until one is chosen.</FormErrorAlert>
@@ -161,7 +144,7 @@ export function PaymentSettingsPanel({
                   type="radio"
                   name="paymentMode"
                   value={mode}
-                  checked={mode === (OZOW_SANDBOX_MODE ? 'sandbox' : 'live')}
+                  checked={mode === 'sandbox'}
                   disabled={!selectable || saving}
                   readOnly
                   onChange={() => undefined}
@@ -172,9 +155,7 @@ export function PaymentSettingsPanel({
             );
           })}
         </div>
-        <p className="mt-1 font-sans text-[13px] text-muted">
-          {OZOW_SANDBOX_MODE ? LIVE_UNAVAILABLE_REASON : LIVE_MODE_NOTE}
-        </p>
+        <p className="mt-1 font-sans text-[13px] text-muted">{LIVE_UNAVAILABLE_REASON}</p>
       </section>
 
       <section className={CARD_CLASS}>
@@ -191,9 +172,8 @@ export function PaymentSettingsPanel({
               Charge R0.01 instead of the displayed price
             </span>
             <span className="mt-1 block font-sans text-[13px] text-muted">
-              {OZOW_SANDBOX_MODE
-                ? 'Ozow Sandbox only. This overrides the amount charged; it is not Ozow\u2019s sandbox, which is always on. PayFast is unaffected.'
-                : LIVE_TEST_AMOUNT_NOTE}
+              Ozow Sandbox only. This overrides the amount charged; it is not Ozow&rsquo;s sandbox,
+              which is always on. PayFast is unaffected.
             </span>
             {!testAmountAvailable ? (
               <span className="mt-1 block font-sans text-[13px] text-muted">Applies to Ozow only.</span>
