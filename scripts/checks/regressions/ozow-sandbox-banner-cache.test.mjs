@@ -63,6 +63,8 @@ function loadHelper({ memoize = false, getImpl } = {}) {
       },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // Sandbox mode on: these tests cover the cache and fail-closed read, not the live-mode override.
+    '@/lib/payments/sandbox-mode': { OZOW_SANDBOX_MODE: true },
     '@/lib/ozow-sandbox-test-mode-shared': {
       OZOW_SANDBOX_TEST_MODE_COLLECTION: 'adminSettings',
       OZOW_SANDBOX_TEST_MODE_DOC_ID: 'ozowSandboxTestMode',
@@ -154,6 +156,7 @@ function loadAdminRoute({ revalidateThrows }) {
         return { changed: true };
       },
     },
+    '@/lib/payments/sandbox-mode': { OZOW_SANDBOX_MODE: true },
     '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => () => null },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
   };
