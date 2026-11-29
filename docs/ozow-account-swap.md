@@ -143,18 +143,15 @@ every hand-off (`readiness('initiate')` is not-configured, the gateway setting r
 6. **Refund.** Refund the step 4 payment from the Ozow merchant admin (the adapter declares refunds
    unsupported). Mark the order refunded and the position cancelled in `/admin`.
 
-7. **Test-data purge, sparing real comps.** Purge only records that are test-stamped AND not comps.
-   A record is test-stamped when `issuedInTestMode` is not literal `false` (true, missing or any other
-   value), or when `expectedGatewayAmount` is `0.01` (the R0.01 sandbox amount); an explicit `false`
-   always wins (`isTestEvidence()` in `scripts/ops/purge-select.mts`). A real comp is told apart by its
-   position's `compedBy` field: comps are written by `app/api/admin/tickets/comp/route.ts` through
-   `createOrderWithPosition`, which sets `compedBy` to the issuing staff email (sandbox purchases
-   leave it `null`). Comps issued BEFORE the flip carry `issuedInTestMode: true`, so the door refuses
-   them after the flip even though they are real: list every position with a non-null `compedBy`, keep
-   it out of the purge, and re-issue each legitimate comp from `/admin` after the flip (see
-   `docs/launch-checklist.md` item 6). Comps issued after the flip carry `false` and need nothing.
-   Move purged records to Trash, never hard delete, and keep the step 4 order until the refund
-   settles.
+7. **Test-data purge.** Run `scripts/ops/purge-test-data.mts` (dry run first). It selects records
+   that are test-stamped: `issuedInTestMode` is not literal `false` (true, missing or any other value),
+   or `expectedGatewayAmount` is `0.01`; an explicit `false` always wins (`isTestEvidence()` in
+   `scripts/ops/purge-select.mts`). The tool does NOT read `compedBy` and cannot tell a comp from a
+   test purchase, so it can select real comps issued before the flip (they carry
+   `issuedInTestMode: true`, and the door refuses them). `--apply` writes a verified backup before
+   deleting anything. After the purge, re-issue each legitimate pre-flip comp from `/admin` per
+   `docs/launch-checklist.md` item 6; comps issued after the flip carry `false` and are untouched.
+   Keep the step 4 order until the refund settles.
 
 8. **Rollback.** Do these in order.
    1. Pause sales first: set the national show tickets off sale (or wait out the 30-minute hold on

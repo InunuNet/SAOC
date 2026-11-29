@@ -240,6 +240,14 @@ test('a hash-verified IsTest=true notification is refused and logged once live, 
   assert.ok(logged.some((line) => line.includes('IsTest')), 'the refusal is logged');
 });
 
+test("Ozow's real 'True' casing for IsTest is refused once live, without calling Ozow", async () => {
+  for (const casing of ['True', 'TRUE']) {
+    const { result, calls } = await confirmLive(casing);
+    assert.deepEqual(result, { confirmed: false, reason: 'not-valid' }, casing);
+    assert.deepEqual(calls, [], casing);
+  }
+});
+
 test('an IsTest=false notification still confirms once live', async () => {
   const { result, calls } = await confirmLive('false');
   assert.deepEqual(result, { confirmed: true });
