@@ -184,12 +184,11 @@ export async function POST(
       });
     }
     const duplicate = describeDuplicatePayment({
-      provider: paymentProvider.id,
+      paymentProvider,
       orderStatus: lookup.orderStatus,
       orderId: lookup.orderId,
       settledPaymentId: lookup.gatewayPaymentId ?? null,
       notificationPaymentId: notification.gatewayPaymentId ?? null,
-      mappedStatus: paymentProvider.mapStatus(notification.rawStatus),
       rawStatus: notification.rawStatus,
     });
     if (duplicate) {

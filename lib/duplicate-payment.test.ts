@@ -3,8 +3,12 @@ import test from 'node:test';
 
 import { describeDuplicatePayment } from './duplicate-payment';
 
+function provider(mapped: string) {
+  return { id: 'ozow', mapStatus: () => mapped };
+}
+
 const BASE = {
-  provider: 'ozow', orderId: 'order-1', mappedStatus: 'paid', rawStatus: 'Complete',
+  paymentProvider: provider('paid'), orderId: 'order-1', rawStatus: 'Complete',
 };
 
 test('a different payment id on a paid order is flagged as a certain second payment', () => {
@@ -61,7 +65,7 @@ test('a notification that is not paid is never a second payment', () => {
     assert.equal(
       describeDuplicatePayment({
         ...BASE, orderStatus: 'paid', settledPaymentId: 'pay-1', notificationPaymentId: 'pay-2',
-        mappedStatus: 'failed', rawStatus,
+        paymentProvider: provider('failed'), rawStatus,
       }),
       null,
       rawStatus,

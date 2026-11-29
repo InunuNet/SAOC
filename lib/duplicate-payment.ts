@@ -23,23 +23,22 @@ export interface DuplicatePaymentWarning {
 }
 
 export function describeDuplicatePayment(input: {
-  provider: string;
+  /** Its mapStatus is applied here: only a 'paid' notification means money moved. A Cancelled,
+   *  Abandoned, Error or pending second attempt carries a new payment id but takes no money. */
+  paymentProvider: { id: string; mapStatus: (rawStatus: string | null) => string };
   orderStatus: string;
   orderId: string;
   settledPaymentId: string | null;
   notificationPaymentId: string | null;
-  /** The provider's mapped status: only a 'paid' notification means money moved. A Cancelled,
-   *  Abandoned, Error or pending second attempt carries a new payment id but takes no money. */
-  mappedStatus: string;
   rawStatus: string | null;
 }): DuplicatePaymentWarning | null {
   if (input.orderStatus !== 'paid') return null;
-  if (input.mappedStatus !== 'paid') return null;
+  if (input.paymentProvider.mapStatus(input.rawStatus) !== 'paid') return null;
   const { settledPaymentId, notificationPaymentId } = input;
   // The same payment id again is the gateway redelivering the first payment: not a duplicate.
   if (settledPaymentId !== null && settledPaymentId === notificationPaymentId) return null;
   return {
-    provider: input.provider,
+    provider: input.paymentProvider.id,
     orderId: input.orderId,
     settledPaymentId,
     notificationPaymentId,
