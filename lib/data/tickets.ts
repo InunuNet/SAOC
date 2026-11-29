@@ -16,7 +16,9 @@ import { initAdmin } from '../firebase-admin.ts';
 // F2 (ticketing-pages): server-only helper — imports firebase-admin, so it must only
 // ever be called from Server Components or Route Handlers, never from a 'use client'
 // file. Used by /tickets to compute per-type "sold out" state (page-states.golden.md).
-const RESERVED_OR_PAID = ['reserved', 'paid'] as const;
+// 'checked-in' is a sold seat too: the door flips a paid ticket to it (lib/checkin.ts), and a
+// counter that drops it hands that seat back out to the next buyer (launch-day E2E, 29 Nov).
+const RESERVED_OR_PAID = ['reserved', 'paid', 'checked-in'] as const;
 
 const RESERVED_STATUS = 'reserved';
 
