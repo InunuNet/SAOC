@@ -29,15 +29,17 @@ const showId = `check-${randomUUID()}`;
 const db = getFirestore(initAdmin());
 const future = Timestamp.fromMillis(Date.now() + 30 * 60 * 1000);
 const past = Timestamp.fromMillis(Date.now() - 60 * 1000);
+// Real positions keep their reservation's expiresAt, long lapsed, after payment and check-in.
+const lapsed = Timestamp.fromMillis(Date.now() - 3 * 24 * 60 * 60 * 1000);
 const seed = [
-  { ticketType: 'vip', status: 'paid' },
-  { ticketType: 'vip', status: 'checked-in' },
+  { ticketType: 'vip', status: 'paid', expiresAt: lapsed },
+  { ticketType: 'vip', status: 'checked-in', expiresAt: lapsed },
   { ticketType: 'vip', status: 'reserved', expiresAt: future },
   { ticketType: 'vip', status: 'reserved', expiresAt: past },
-  { ticketType: 'vip', status: 'refunded' },
-  { ticketType: 'vip', status: 'cancelled' },
-  { ticketType: 'day-visitor', status: 'checked-in', chosenDay: '2027-09-24' },
-  { ticketType: 'day-visitor', status: 'paid', chosenDay: '2027-09-24' },
+  { ticketType: 'vip', status: 'refunded', expiresAt: lapsed },
+  { ticketType: 'vip', status: 'cancelled', expiresAt: lapsed },
+  { ticketType: 'day-visitor', status: 'checked-in', chosenDay: '2027-09-24', expiresAt: lapsed },
+  { ticketType: 'day-visitor', status: 'paid', chosenDay: '2027-09-24', expiresAt: lapsed },
 ];
 await Promise.all(seed.map((data) => db.collection('tickets').add({ showId, ...data })));
 
