@@ -136,9 +136,18 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
       logAuditWriteFailure: () => {},
     },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({}) },
+    // The refusal audit goes through the limiter helper; recording its label here (and not
+    // via recordCheckinAttempt) proves the route calls it instead of writing unconditionally.
+    '@/lib/checkin-unauth-audit': {
+      auditNotAuthorizedAttempt: async ({ headers, store, error }) => {
+        assert.equal(headers, request.headers);
+        assert.ok(store);
+        audits.push(`limited:${error}`);
+      },
+    },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
   });
-  const request = { json: async () => ({ bookingRef: 'REF' }) };
+  const request = { headers: new Headers(), json: async () => ({ bookingRef: 'REF' }) };
 
   const asked = [];
   const denied = loadRoute('app/api/admin/checkin/route.ts', stubs([], asked));
@@ -146,11 +155,11 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
   assert.equal(refused.status, 403);
   assert.deepEqual(await refused.json(), { success: false, code: 'not-authorized', error: 'Forbidden' });
   assert.deepEqual(asked, ['scan-checkin']);
-  assert.deepEqual(audits, ['not-authorized']);
+  assert.deepEqual(audits, ['limited:Forbidden']);
 
   const allowed = loadRoute('app/api/admin/checkin/route.ts', stubs(['scan-checkin'], []));
   const admitted = await allowed.POST(request);
   assert.equal(admitted.status, 200);
   assert.equal((await admitted.json()).success, true);
-  assert.deepEqual(audits, ['not-authorized', 'admit']);
+  assert.deepEqual(audits, ['limited:Forbidden', 'admit']);
 });

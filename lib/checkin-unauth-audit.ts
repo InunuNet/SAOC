@@ -19,7 +19,14 @@ import { createAttemptStore, scopeAttemptsToRequest, type AttemptStore } from '.
 export const CHECKIN_UNAUTH_AUDIT_MAX_ATTEMPTS = 10;
 export const CHECKIN_UNAUTH_AUDIT_WINDOW_MS = 600_000;
 
-const defaultAttempts = createAttemptStore(CHECKIN_UNAUTH_AUDIT_WINDOW_MS);
+export const CHECKIN_UNAUTH_AUDIT_GLOBAL_MAX_ATTEMPTS = 100;
+const CHECKIN_UNAUTH_AUDIT_GLOBAL_KEY = 'checkin-not-authorized:global';
+// Sized above the global cap: the store keeps at most this many attempts per key.
+const defaultAttempts = createAttemptStore(
+  CHECKIN_UNAUTH_AUDIT_WINDOW_MS,
+  undefined,
+  CHECKIN_UNAUTH_AUDIT_GLOBAL_MAX_ATTEMPTS * 2,
+);
 
 export interface AuditNotAuthorizedInput {
   headers: { get(name: string): string | null };
@@ -41,6 +48,15 @@ export async function auditNotAuthorizedAttempt(input: AuditNotAuthorizedInput):
     CHECKIN_UNAUTH_AUDIT_WINDOW_MS,
   );
   if (!limit.allowed) return false;
+  // Process-wide cap, so rotating addresses (an IPv6 /56 holder has 256 /64 buckets) cannot
+  // grow writes without bound on one instance.
+  const globalLimit = consumeRateLimit(
+    { now, ...scopeAttemptsToRequest(input.attempts ?? defaultAttempts) },
+    CHECKIN_UNAUTH_AUDIT_GLOBAL_KEY,
+    CHECKIN_UNAUTH_AUDIT_GLOBAL_MAX_ATTEMPTS,
+    CHECKIN_UNAUTH_AUDIT_WINDOW_MS,
+  );
+  if (!globalLimit.allowed) return false;
 
   const bookingRef = null;
   const showId = null;
