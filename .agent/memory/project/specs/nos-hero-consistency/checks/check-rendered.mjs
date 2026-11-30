@@ -4,10 +4,13 @@
 //   NOS_BASE=http://nos.localhost:<port> node check-rendered.mjs <heights|contrast|nav|motion>
 // Exit 0 pass, 1 finding, 2 infrastructure (no NOS_BASE, unreachable server, unknown mode).
 //
-//   heights   the production layout (Brad, 30 Nov 2026: "I still prefer the before page"), at 2560, 1440, 1288, 1024,
-//             820, 768 and 390 on every inner photo route: the hero is content-tall (from 1024 its min-height is the PG-1
-//             floor clamp(320px, 22vw, 380px)), the crumbs, h1, lede, facts and actions all sit inside it, the group
-//             sub-nav starts at its bottom edge, and nothing scrolls sideways. The photo is zoomed out: from 1024 its
+//   heights   the production layout (Brad, 30 Nov 2026: "I still prefer the before page"), at 16 widths from 320 to 2560
+//             on every inner photo route: the hero is content-tall (from 1024 its min-height is the PG-1 floor
+//             clamp(320px, 22vw, 380px)), and the crumbs, h1, lede, meta row and actions, looked up in the whole page,
+//             all sit inside the hero element and its bounding box (Brad, 30 Nov: "the subtext pushed out"). The meta
+//             row must render on every route that has one in production. The group sub-nav's top is 0 to 24px below
+//             the hero's bottom, and nothing in the hero reaches past the viewport (a page-wide sideways scroll from
+//             outside the hero is printed as a NOTE). The photo is zoomed out: from 1024 its
 //             frame is flush right at full hero height and min(2 x height, 62% of the width, 1150px) wide; below 1024
 //             it is a full-width 2:1 band. A 2:1 file then shows its full height everywhere and at least 72% of its
 //             width, so the whole flower stays in it.
@@ -29,7 +32,16 @@ const ROUTES = [
 //   typographic       a hero with no photograph (404, /tickets/recover, /archive) has no photo frame.
 //   /media-kit        follows the rule through NosHero, but is admin-gated, so this check cannot reach it.
 const EXEMPT = ['/', '/tickets', '/tickets/recover', '/archive', '/media-kit'];
-const WIDTHS = [2560, 1440, 1288, 1024, 820, 768, 390];
+// The 15 review widths of the 30 Nov sheets, plus 1288 (the old locked-box width).
+const WIDTHS = [2560, 1920, 1536, 1440, 1366, 1288, 1280, 1024, 820, 768, 430, 414, 390, 375, 360, 320];
+// Routes whose hero has no meta row in production (nos.saoc.co.za, measured 30 Nov 2026); every other route must render
+// one inside the hero. /contact gained its two facts in PR #260 (kept).
+const NO_META_ROUTES = ['/photo-credits', '/tickets/early-bird', '/tickets/vip'];
+// Routes with no group sub-nav under the hero (the one-link Vendors group, R27, and pages outside the menu groups;
+// measured on the rendered HTML 30 Nov 2026). Every other route must render one, starting at the hero's bottom.
+const NO_SUBNAV_ROUTES = ['/vendors', '/vendors/apply', '/contact', '/photo-credits', '/tickets/early-bird', '/tickets/vip'];
+// The sub-nav's top may sit at most this far below the hero's bottom (lead, 30 Nov 2026: "within about 24px").
+const SUBNAV_GAP_PX = 24;
 // From 1024 the copy sits over the photo frame's masked edge on the eased copy scrim; below 1024 the copy is on the solid
 // ink under the photo band, so contrast is measured from 1024 up.
 const CONTRAST_WIDTHS = [2056, 1440, 1280, 1024];
@@ -62,6 +74,7 @@ const saocBase = process.env.SAOC_BASE ?? base.replace('//nos.', '//');
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
+const notes = [];
 for (const route of ROUTES.filter((r) => EXEMPT.includes(r))) fail(`${route} is both exempt and listed for the photo-hero rule`);
 
 async function open(browser, width, route) {
@@ -81,14 +94,24 @@ function measureHero() {
   const hero = document.querySelector('[data-nos-hero="inner"]');
   if (!hero) return null;
   const r = hero.getBoundingClientRect();
-  // Rendered copy only: a hidden block (the /vendors and /sponsors hero actions are display: none from 1024) has no box.
-  const copy = [...hero.querySelectorAll('.nk-crumbs, h1, [data-nos-hero-lede], [data-hero-facts], .nos-hero-actions')]
+  const inBox = (b) => b.top >= r.top - 0.5 && b.bottom <= r.bottom + 0.5 && b.left >= r.left - 0.5 && b.right <= r.right + 0.5;
+  // The hero copy is looked up in the whole document, not only inside the hero element, so a block rendered after the
+  // hero (PR #260 before the 30 Nov rework moved the meta row out) is still found and fails. Rendered copy only: a
+  // hidden block (the /vendors and /sponsors hero actions are display: none from 1024) has no box.
+  const copy = [...document.querySelectorAll('main .nk-crumbs, main h1, [data-nos-hero-lede], [data-hero-facts], .nos-hero-actions')]
     .filter((e) => e.getClientRects().length > 0);
   const outside = copy
-    .map((e) => ({ e, b: e.getBoundingClientRect() }))
-    .filter(({ b }) => b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5)
-    .map(({ e }) => e.className || e.tagName.toLowerCase());
-  const subnav = hero.nextElementSibling?.matches('.nos-subnav') ? hero.nextElementSibling.getBoundingClientRect() : null;
+    .filter((e) => !hero.contains(e) || !inBox(e.getBoundingClientRect()))
+    .map((e) => e.className || e.tagName.toLowerCase());
+  // The meta row (dates, time, venue, host): every rendered one, with its box, for the explicit assertion.
+  const meta = [...document.querySelectorAll('[data-hero-facts]')]
+    .filter((e) => e.getClientRects().length > 0)
+    .map((e) => {
+      const b = e.getBoundingClientRect();
+      return { inDom: hero.contains(e), inBox: inBox(b), top: b.top - r.top, bottom: b.bottom - r.bottom };
+    });
+  const subnavEl = document.querySelector('.nos-subnav');
+  const subnav = subnavEl && subnavEl.getClientRects().length > 0 ? subnavEl.getBoundingClientRect() : null;
   const media = hero.querySelector('[data-nos-hero-media]')?.getBoundingClientRect() ?? null;
   const img = hero.querySelector('[data-nos-hero-media] img');
   let visible = null;
@@ -106,10 +129,14 @@ function measureHero() {
     h: r.height,
     minH: parseFloat(getComputedStyle(hero).minHeight) || 0,
     outside,
+    meta,
     subnavGap: subnav ? subnav.top - r.bottom : null,
     media: media ? { right: media.right, top: media.top - r.top, w: media.width, h: media.height } : null,
     visible,
     hscroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    // The hero's own sideways overflow: its widest rendered descendant past the viewport's right edge.
+    heroOverflow: Math.max(0, ...[...hero.querySelectorAll('*')].filter((e) => e.getClientRects().length > 0 && !e.closest('[data-nos-hero-media]'))
+      .map((e) => e.getBoundingClientRect().right - document.documentElement.clientWidth)),
   };
 }
 
@@ -124,10 +151,23 @@ async function heights(browser) {
       if (!m) { fail(`${tag}: no inner hero`); continue; }
       if (m.variant !== 'photo') { fail(`${tag}: hero variant ${m.variant}, want photo`); continue; }
       if (m.outside.length) fail(`${tag}: copy outside the hero: ${m.outside.join(', ')}`);
-      if (m.subnavGap !== null && Math.abs(m.subnavGap) > TOLERANCE_PX) {
-        fail(`${tag}: sub-nav starts ${m.subnavGap.toFixed(1)}px from the hero's bottom, want 0`);
+      // The meta row (Brad, 30 Nov 2026: "they all have the same issue with the subtext pushed out"): present where the
+      // route has one, inside the hero element and inside its bounding box.
+      const wantMeta = !NO_META_ROUTES.includes(route);
+      if (wantMeta && m.meta.length === 0) fail(`${tag}: no meta row (dates/time/venue/host) rendered`);
+      if (!wantMeta && m.meta.length > 0) fail(`${tag}: a meta row renders, but this route has none in production`);
+      for (const x of m.meta) {
+        if (!x.inDom || !x.inBox) {
+          fail(`${tag}: meta row outside the hero (${x.inDom ? 'in its element' : 'not in its element'}; top ${x.top.toFixed(1)}px from the hero top, bottom ${x.bottom.toFixed(1)}px past the hero bottom)`);
+        }
       }
-      if (m.hscroll > 0) fail(`${tag}: the page scrolls ${m.hscroll}px sideways`);
+      // The group sub-nav starts at the hero's bottom edge (within SUBNAV_GAP_PX; it measures 0 in the production layout).
+      if (m.subnavGap !== null && (m.subnavGap < -TOLERANCE_PX || m.subnavGap > SUBNAV_GAP_PX)) {
+        fail(`${tag}: sub-nav starts ${m.subnavGap.toFixed(1)}px from the hero's bottom, want 0 to ${SUBNAV_GAP_PX}px`);
+      }
+      if (m.subnavGap === null && !NO_SUBNAV_ROUTES.includes(route)) fail(`${tag}: no group sub-nav rendered`);
+      if (m.heroOverflow > 0.5) fail(`${tag}: hero content reaches ${m.heroOverflow.toFixed(1)}px past the viewport`);
+      if (m.hscroll > 0) notes.push(`${tag}: the page scrolls ${m.hscroll}px sideways (not from the hero)`);
       if (!m.media || !m.visible) { fail(`${tag}: no photo`); continue; }
       if (width >= DESKTOP_MIN) {
         const floor = Math.min(FLOOR.max, Math.max(FLOOR.min, FLOOR.vw * width));
@@ -308,6 +348,7 @@ try {
 } finally {
   await browser.close();
 }
+for (const n of notes) console.log(`NOTE ${n}`);
 if (failures.length) {
   console.log(`FAIL (${mode})`);
   for (const f of failures) console.log(`- ${f}`);

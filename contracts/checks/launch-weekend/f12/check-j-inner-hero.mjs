@@ -11,6 +11,9 @@
 // - The tickets hub masthead (.nk-masthead, nos-structure.css Masthead) is not the NosHero: h1 max-width none,
 //   clamp(48px, 4.4vw, 88px), text-wrap balance, min-height 380px.
 // - The International Guests and About h1 are two lines or fewer at 1280.
+// - Geometry (Brad, 30 Nov 2026: "they all have the same issue with the subtext pushed out"): the crumbs, h1, lede and the
+//   meta row (dates/time/venue/host), looked up in the whole page, sit inside the hero element and its bounding box, and
+//   the group sub-nav, where one renders, starts 0 to 24px below the hero's bottom.
 // R71's min-height 380 and clamp(48px,4.4vw,88px) h1 are superseded (FQ-G1 and PG-1 win the cascade).
 import { main, openPage, withBrowser, NOS_ROUTES, near } from './_lib.mjs';
 
@@ -27,6 +30,7 @@ const MASTHEAD_TITLE = { min: 48, vw: 0.044, max: 88 };
 const MASTHEAD_MIN_H = 380;
 const THEME_CAP = '30ch';
 const ABOUT_THEME_CAP = '20em';
+const SUBNAV_GAP_PX = 24;
 
 const clamp = (lo, v, hi) => Math.min(hi, Math.max(lo, v));
 const clampVw = (c, w) => clamp(c.min, c.vw * w, c.max);
@@ -51,7 +55,16 @@ function measure() {
   rg.selectNodeContents(title);
   const lines = new Set([...rg.getClientRects()].map((x) => Math.round(x.top))).size;
   const theme = lede?.getAttribute('data-nos-lede') === 'theme';
+  const hr = hero.getBoundingClientRect();
+  const inBox = (b) => b.top >= hr.top - 0.5 && b.bottom <= hr.bottom + 0.5;
+  const outside = [...document.querySelectorAll('main .nk-crumbs, main h1, [data-nos-hero-lede], [data-hero-facts]')]
+    .filter((e) => e.getClientRects().length > 0 && (!hero.contains(e) || !inBox(e.getBoundingClientRect())))
+    .map((e) => (e.hasAttribute('data-hero-facts') ? 'meta row' : e.className || e.tagName.toLowerCase()));
+  const subnav = document.querySelector('.nos-subnav');
+  const subnavGap = subnav && subnav.getClientRects().length > 0 ? subnav.getBoundingClientRect().top - hr.bottom : null;
   return {
+    outside,
+    subnavGap,
     kind: 'inner',
     rem: parseFloat(cs(document.documentElement).fontSize),
     masthead: Boolean(title.closest('.nk-masthead')),
@@ -107,6 +120,13 @@ function checkLede(r, tag, m, route) {
   }
 }
 
+function checkGeometry(r, tag, m) {
+  if (m.outside.length) r.fail(`${tag}: outside the hero: ${m.outside.join(', ')}`);
+  if (m.subnavGap !== null && (m.subnavGap < -1 || m.subnavGap > SUBNAV_GAP_PX)) {
+    r.fail(`${tag}: sub-nav starts ${m.subnavGap.toFixed(1)}px from the hero's bottom, want 0 to ${SUBNAV_GAP_PX}px`);
+  }
+}
+
 function checkHeight(r, tag, m, w) {
   const floor = clampVw(FLOOR, w);
   if (!near(m.minH, floor, 1)) r.fail(`${tag}: inner hero min-height ${m.minH}px, want clamp(320px, 22vw, 380px) = ${floor.toFixed(1)}px`);
@@ -133,6 +153,7 @@ await main('F12-A16 inner hero', async (r) => {
           checkMasthead(r, tag, m, w);
         } else {
           checkHeight(r, tag, m, w);
+          checkGeometry(r, tag, m);
           checkTitle(r, tag, m, w);
           checkLede(r, tag, m, route);
         }

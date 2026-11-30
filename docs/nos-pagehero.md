@@ -83,8 +83,16 @@ see the flower." This section replaces the height, box and full-bleed bullets ab
   width. It replaces production's ramp over the whole frame, so the flower right of the copy is not darkened.
 - The kept PR #260 parts: one-link nav groups, the eased scrim, the zoomed-out 2:1 source files and HeroPicture,
   the photo choices, the Contact facts, the hub's slow pan, and the e2e and test updates.
+- Height rule (Brad, 30 Nov 2026: "keep it as narrow as possible, but still also fit all the text in"): the hero is
+  as short as its copy allows, padding included, and always holds all of it: crumbs, title, subtext and the meta
+  row (dates, time, venue, host). No fixed height ever pushes copy out. The only floor is production's PG-1 floor
+  from 1024px, which keeps the 2:1 frame wide enough to show the flower.
 - Checks: `.agent/memory/project/specs/nos-hero-consistency/checks/` (`check-static.mjs css`, and
-  `check-rendered.mjs heights` against a NOS server you start yourself).
+  `check-rendered.mjs heights` against a NOS server you start yourself). `heights` looks up the hero copy in the
+  whole page, so copy rendered after the hero still fails. At 16 widths from 320 to 2560 it asserts that the meta
+  row renders on every route that has one in production and sits inside the hero element and its bounding box.
+  It also asserts that the group sub-nav's top is 0 to 24px below the hero's bottom. F12-A16
+  (`contracts/checks/launch-weekend/f12/check-j-inner-hero.mjs`) asserts the same geometry from 1024px.
 
 ## Known measurement limits (preview mode only)
 

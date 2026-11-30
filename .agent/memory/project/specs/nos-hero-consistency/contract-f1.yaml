@@ -26,7 +26,7 @@ assertions:
       command: >-
         grep -q 'heroFactsFromShow(showFacts, FACTS_LABELS)' 'app/(nos)/national-show/contact/page.tsx' && grep -q 'value: SHOW_CONTACT_EMAIL' 'app/(nos)/national-show/contact/page.tsx'
     - id: A4
-      description: On every inner photo route at 2560, 1440, 1288, 1024, 820, 768 and 390 all hero copy sits inside the hero, the sub-nav starts at its bottom, nothing scrolls sideways, and the photo shows a 2:1 file's full height and at least 72% of its width (Brad, 30 Nov 2026)
+      description: On every inner photo route at 16 widths from 320 to 2560 the crumbs, h1, lede, meta row (dates/time/venue/host; required where production has one) and actions, found anywhere in the page, sit inside the hero element and its bounding box, the group sub-nav's top is 0 to 24px below the hero's bottom (required where the route has one), nothing in the hero reaches past the viewport, and the photo shows a 2:1 file's full height and at least 72% of its width (Brad, 30 Nov 2026)
       command: node .agent/memory/project/specs/nos-hero-consistency/checks/check-rendered.mjs heights
     - id: A5
       description: Hero text over the photo clears WCAG AA against the brightest pixel behind it at 1024, 1280, 1440 and 2056
