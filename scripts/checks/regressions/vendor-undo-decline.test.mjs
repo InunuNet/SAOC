@@ -39,10 +39,18 @@ const run = (db, authorise = ADMIN) =>
   undoVendorApplicationDecline('app1', { authorise, db, applicationsCollection: 'vendorApplications' });
 
 test('undo returns a declined application to pending and audits it', async () => {
-  const { db, state } = fakeDb({ status: 'declined', reviewedBy: 'x', declinedFromStatus: 'pending' });
+  const { db, state } = fakeDb({
+    status: 'declined',
+    reviewedBy: 'x@saoc.example',
+    reviewedAt: new Date('2027-01-01T10:00:00Z'),
+    declinedFromStatus: 'pending',
+  });
   const out = await run(db);
   assert.equal(out.status, 200);
   assert.equal(state.app.status, 'pending');
+  assert.equal(state.app.reviewedBy, null);
+  assert.equal(state.app.reviewedAt, null);
+  assert.equal(state.app.declinedFromStatus, null);
   assert.equal(state.audits.length, 1);
   assert.equal(state.audits[0].from, 'declined');
   assert.equal(state.audits[0].to, 'pending');
