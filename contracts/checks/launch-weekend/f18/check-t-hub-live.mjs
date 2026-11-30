@@ -5,11 +5,11 @@
 //   sections   -> #thursday, #passes, #programme in that order with the v13 h2 texts (a section whose products are absent from the CMS is skipped and said so); "Before you visit" nav with the 4 links; the
 //                 existing #exhibit and #trade option groups still render
 //   cards      -> per card: id ticket-<id>, stub 168px (150 on session cards) with a 50px band when stacked, stub moved to the right, --stub wide (168px, 150 on sessions) and at least 300px high (min-height) when the card is >=470px; numeral Fraunces 300 58px, name 29px,
-//                 price 46px; CTA 50px, stepper buttons >=44px, day cells >=58px; the CTA reads "Buy ticket" (Workshops product card: "Choose a session"); never Register / Add to booking / waitlist / Proposed
+//                 price 46px; stepper buttons >=44px, day cells >=58px; a hub card carries NO CTA of its own (the hub is the order form, Option H); never Register / Add to booking / waitlist / Proposed
 //   pool       -> banner [data-pool-banner] only when real; its bracket shows from 960 up and not below
 //   R7         -> none of the v13 sample numbers or sample notes appear in the HTML or the DOM
 //   photos     -> images inside [data-ticket-stub] are only the product's file from v13-photo-map.json, alt empty; Symposium and WOSA stubs carry no photo
-//   buy        -> choosing quantity 2 and pressing the CTA of the first buyable card goes to /tickets/<slug>?quantity=2 (&day=<iso> for the Day Pass)
+//   buy        -> one order CTA [data-order-cta] reads "Buy ticket" (50px high); choosing one more on a buyable card and pressing it goes to /tickets/order?items=<slug>:1
 //   rail ids   -> the Day and Weekend cards carry the stable ids #ticket-day and #ticket-weekend (the NOS mega-menu rail's Day Visitor and Weekend Pass links land on them; site-77 owns the nav-config href change, F18b only provides the ids)
 //   names      -> a card's visible name equals the CMS ticketType name of the SKU it renders (data-ticket-slug), and so do the fan label and the /tickets/<slug> checkout page (CMS wins over HANDOFF names; one name end to end)
 //   photos     -> the fan mini and the section card of the same product share one photo (and field colour fallback for symposium and WOSA: the stub background is the palette colour)
@@ -21,7 +21,7 @@
 //                 and no spacer in the head
 // Usage: NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3672 node --import tsx/esm contracts/checks/launch-weekend/f18/check-t-hub-live.mjs
 import { readFileSync } from 'node:fs';
-import { main, openPage, withBrowser, T as _T, fetchHtml, readGolden, norm, CHECKOUT_PATH_RE } from './_lib.mjs';
+import { main, openPage, withBrowser, T as _T, fetchHtml, readGolden, norm } from './_lib.mjs';
 import { expectedLedes, loadCmsNames, PRODUCT_OF, fileOf, rgbOfHex } from './_oracle.mjs';
 
 const D = '.agent/memory/project/specs/launch-weekend/goldens/f18b';
@@ -96,6 +96,7 @@ function measure({ a, K }) {
     bracket: bracket ? { shown: getComputedStyle(bracket).display !== 'none' && rc(bracket).height > 0 } : null,
     visit: visit ? [...visit.querySelectorAll('a')].map((x) => x.getAttribute('href')) : null,
     groups: K.keptGroups.map((g) => !!document.getElementById(g)), exhibit, ledes, progCards,
+    order: { ctas: [...document.querySelectorAll('[data-order-cta]')].map((e) => ({ h: rc(e).height, text: (e.textContent ?? '').replace(/\s+/g, ' ').trim() })) },
     text: document.body.innerText,
   };
 }
@@ -163,6 +164,11 @@ await main('F18-A29 v13 tickets hub', async (r) => {
       if (m.ids?.['ticket-wosa'] !== 1) r.fail(`${tag}: document id "ticket-wosa" appears ${m.ids?.['ticket-wosa']} times on the hub, want exactly once (the WOSA Buy ticket link depends on it)`);
       else if (!m.cards.some((c) => c.id === 'ticket-wosa')) r.fail(`${tag}: #ticket-wosa is not on a ticket card`);
       if (m.groups.some((x) => !x)) r.fail(`${tag}: the existing #exhibit / #trade option groups are gone`);
+      if (m.order.ctas.length !== 1) r.fail(`${tag}: ${m.order.ctas.length} order CTAs, want exactly one`);
+      for (const o of m.order.ctas) {
+        if (Math.abs(o.h - K.card.ctaHeightPx) > 1) r.fail(`${tag}: order CTA ${Math.round(o.h)}px high, want ${K.card.ctaHeightPx}`);
+        if (!o.text.startsWith(K.cta.text)) r.fail(`${tag}: order CTA reads "${o.text}", want "${K.cta.text}"`);
+      }
       for (const c of m.cards) {
         const t = `${tag} ${c.id}`;
         if (!K.anchors.includes(c.id) && !c.session) r.fail(`${t}: unexpected card id`);
@@ -184,11 +190,7 @@ await main('F18-A29 v13 tickets hub', async (r) => {
         }
         if (c.name && !c.session && Math.abs(c.name.px - K.card.name.px) > 1) r.fail(`${t}: name ${c.name.px}px, want ${K.card.name.px}`);
         if (c.price && Math.abs(c.price.px - K.card.price.px) > 1) r.fail(`${t}: price ${c.price.px}px, want ${K.card.price.px}`);
-        if (c.cta) {
-          if (Math.abs(c.cta.h - K.card.ctaHeightPx) > 1) r.fail(`${t}: CTA ${Math.round(c.cta.h)}px high, want ${K.card.ctaHeightPx}`);
-          const want = c.id === 'ticket-workshops' ? K.cta.workshopsProductCard : K.cta.text;
-          if (!c.cta.text.startsWith(want)) r.fail(`${t}: CTA reads "${c.cta.text}", want "${want}"`);
-        }
+        if (c.cta) r.fail(`${t}: the card renders its own CTA "${c.cta.text}", want none (one order CTA on the hub)`);
         for (const s of c.steppers) if (s.height < K.card.stepperButtonPx - 1 || s.width < K.card.stepperButtonPx - 1) r.fail(`${t}: stepper button ${Math.round(s.width)}x${Math.round(s.height)}, want >= ${K.card.stepperButtonPx}`);
         for (const d of c.days) if (d < K.card.dayCellMinPx - 1) r.fail(`${t}: day cell ${Math.round(d)}px high, want >= ${K.card.dayCellMinPx}`);
         const own = P.stubPhotos[c.id.replace('ticket-', '')];
@@ -316,18 +318,16 @@ await main('F18-A29 v13 tickets hub', async (r) => {
           if (!f.focusInside) r.fail(`${tag}: focus did not move into the target card's name`);
           if (f.top !== null && (f.top < 0 || f.top > 400)) r.fail(`${tag}: the target card is at y=${Math.round(f.top)} after the jump, want it in view under the header`);
         }
-        const cta = page.locator(`${H.card}:not([data-ticket-state="soldOut"]):not([data-ticket-state="pricePending"]):not([data-ticket-state="earlyBirdSoldOut"]):not([data-ticket-state="salesClosed"]) ${H.cta}`).filter({ hasText: K.cta.text }).first();
-        if (await cta.count()) {
-          const card = cta.locator('xpath=ancestor::*[@data-ticket-card][1]');
-          const more = card.locator('button[aria-label="One more"]');
-          if (await more.count()) await more.click();
-          const dayChecked = await card.locator('input[type="radio"]:checked').getAttribute('value').catch(() => null);
-          await Promise.all([page.waitForURL(CHECKOUT_PATH_RE, { timeout: 8000 }).catch(() => null), cta.click()]);
+        const more = page.locator(`${H.card}:not([data-ticket-state="soldOut"]):not([data-ticket-state="pricePending"]):not([data-ticket-state="earlyBirdSoldOut"]):not([data-ticket-state="salesClosed"]):not(:has(input[type="radio"])) button[aria-label="One more"]`).first();
+        const orderCta = page.locator('[data-order-cta]').first();
+        if (await more.count()) {
+          const slug = await more.locator('xpath=ancestor::*[@data-ticket-card][1]').getAttribute('data-ticket-slug');
+          await more.click();
+          await Promise.all([page.waitForURL(/\/tickets\/order/, { timeout: 8000 }).catch(() => null), orderCta.click()]);
           const u = new URL(page.url());
-          if (!CHECKOUT_PATH_RE.test(u.pathname)) r.fail(`${tag}: the Buy ticket CTA did not go to the checkout page /tickets/<slug> (went to ${u.pathname})`);
-          else if (u.searchParams.get('quantity') !== '2' && dayChecked === null) r.fail(`${tag}: CTA url ${u.pathname}${u.search} does not carry quantity=2`);
-          else if (dayChecked !== null && !(u.searchParams.get('day') ?? '').match(/^\d{4}-\d{2}-\d{2}$/)) r.fail(`${tag}: the Day Pass CTA url carries no day=<iso> (${u.search})`);
-        } else r.note(`${tag}: no buyable card with a Buy ticket CTA in this environment: CTA navigation skipped`);
+          if (u.pathname !== '/tickets/order') r.fail(`${tag}: the order CTA did not go to /tickets/order (went to ${u.pathname})`);
+          else if (u.searchParams.get('items') !== `${slug}:1`) r.fail(`${tag}: order url ${u.pathname}${u.search} does not carry items=${slug}:1`);
+        } else r.note(`${tag}: no buyable day-less card in this environment: order navigation skipped`);
       }
       await ctx.close();
     }

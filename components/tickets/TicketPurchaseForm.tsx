@@ -209,7 +209,13 @@ export function TicketPurchaseForm({
   const hintVisible = hintRequested && cart.ticketCount < MIN_QUANTITY;
   const dayGroupRef = useRef<HTMLFieldSetElement>(null);
   const [dayRequested, setDayRequested] = useState(false);
-  const dayInvalid = (slug: string) => dayRequested && cart.days[slug] === null;
+  // Only a day product that is being bought has a day field to flag; derived on every render, so it
+  // clears as soon as the day is chosen or the line is emptied.
+  const dayInvalid = (slug: string) =>
+    dayRequested &&
+    cart.days[slug] === null &&
+    (cart.quantities[slug] ?? 0) > 0 &&
+    ticketTypes.some((type) => type.slug === slug && type.requiresDaySelection);
   const summaryRef = useRef<HTMLDivElement>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsRequested, setTermsRequested] = useState(false);

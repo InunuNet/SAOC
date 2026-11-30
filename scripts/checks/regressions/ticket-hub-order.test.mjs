@@ -8,6 +8,7 @@ import test from 'node:test';
 
 import {
   buildLineItemsFromCart,
+  failedSlugsFromKeys,
   MAX_PER_TYPE_ON_HUB,
   MAX_TICKETS_PER_BOOKING,
   parseOrderItems,
@@ -94,4 +95,25 @@ test('the route refuses Speakers Partner in any mix and has no rule against othe
     /parsedLineItems\.every\(\(lineItem\) => isRestrictedTicketSlug\(lineItem\.ticketType\)\)/,
   );
   assert.doesNotMatch(ROUTE, /cannot be combined|one ticket type per order/i);
+});
+
+test('a day-qualified 409 key maps back to its line slug, once', () => {
+  assert.deepEqual(failedSlugsFromKeys([`early-bird::${DAY}`, 'vip', 'early-bird::2027-09-26']), [
+    'early-bird',
+    'vip',
+  ]);
+  assert.deepEqual(failedSlugsFromKeys([]), []);
+});
+
+test('the day error is flagged only for a bought day product, derived on every render', () => {
+  const form = readFileSync(
+    new URL('../../../components/tickets/TicketPurchaseForm.tsx', import.meta.url),
+    'utf8',
+  );
+  const start = form.indexOf('const dayInvalid = ');
+  assert.ok(start > 0, 'dayInvalid is defined');
+  const definition = form.slice(start, form.indexOf(';', start));
+  assert.match(definition, /cart\.days\[slug\] === null/);
+  assert.match(definition, /cart\.quantities\[slug\] \?\? 0\) > 0/);
+  assert.match(definition, /requiresDaySelection/);
 });

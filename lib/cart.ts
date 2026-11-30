@@ -9,7 +9,8 @@
 // computeCartTotal() takes NO price argument except the `types` array itself — there is
 // nowhere for a second, hardcoded price table to live in this file.
 import type { CheckoutLineItemInput } from '@/app/api/tickets/checkout/route';
-import { MAX_LINE_ITEMS } from '@/lib/tickets-constants';
+// Relative (not `@/`) so plain `node --test` in CI can load this module.
+import { MAX_LINE_ITEMS } from './tickets-constants.ts';
 
 /**
  * Client-side UX ceiling mirroring app/api/tickets/checkout/route.ts's own
@@ -311,4 +312,12 @@ export function resolveIdempotencyKey(
   makeKey: () => string
 ): string {
   return previous !== null && previous.payload === payload ? previous.key : makeKey();
+}
+
+// A day product's capacity key is `<slug>::<day>`; the line it belongs to is the slug.
+const DAY_KEY_SEPARATOR = '::';
+
+/** The ticket-type slugs a 409's `ticketTypes` names, day-qualified keys mapped back to slugs. */
+export function failedSlugsFromKeys(keys: readonly string[]): string[] {
+  return [...new Set(keys.map((key) => key.split(DAY_KEY_SEPARATOR)[0]))];
 }

@@ -11,6 +11,7 @@ import {
   cartItemCount,
   computeCartTotal,
   CART_MAX_LINE_ITEMS,
+  failedSlugsFromKeys,
   resolveIdempotencyKey,
   type CartAttendee,
 } from '@/lib/cart';
@@ -228,7 +229,7 @@ export function useTicketCart(ticketTypes: TicketTypeCardData[], init: Record<st
       if (!res.ok || !data.processUrl || !data.fields || !data.amount || !data.providerId) {
         setStatus('error');
         setErrorStatus(res.ok ? null : res.status);
-        setErrorTypes(Array.isArray(data.ticketTypes) ? data.ticketTypes : []);
+        setErrorTypes(Array.isArray(data.ticketTypes) ? failedSlugsFromKeys(data.ticketTypes) : []);
         setErrorMessage(data.error ?? 'Failed to start checkout. Please try again.');
         return;
       }
