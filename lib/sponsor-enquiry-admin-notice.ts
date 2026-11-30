@@ -39,7 +39,7 @@ export async function sendSponsorEnquiryAdminNotice(
   deps: SendSponsorEnquiryAdminNoticeDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients();
+  const recipients = resolveAdminNoticeRecipients(input.doc.source ?? 'both');
 
   if (recipients.length === 0) {
     console.warn('[sponsor-enquiry-admin-notice] No admin recipients configured — no notice sent.');

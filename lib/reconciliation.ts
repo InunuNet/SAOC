@@ -382,7 +382,7 @@ export function reconcileStatusFor(alertBookkeepingFailed: string[]): 200 | 207 
  *  (lib/admin-recipients.ts) is always included. */
 function reconciliationAlertRecipients(): string[] {
   const extra = process.env.RECONCILIATION_ALERT_EMAIL?.trim();
-  return resolveAdminNoticeRecipients(extra ? [extra] : []);
+  return resolveAdminNoticeRecipients('nos', extra ? [extra] : []);
 }
 
 /**

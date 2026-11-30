@@ -6,7 +6,7 @@ import VendorApplicationAdminNotice from '@/emails/VendorApplicationAdminNotice'
 
 /**
  * G1 (vendor-flow-notifications) -- admin notice fired when a new vendor application is
- * submitted. Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients()` -- never
+ * submitted. Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos')` -- never
  * from the vendor's own submitted contactEmail/businessName/contactPersonName. See
  * contracts/golden/vendor-flow-notifications/README.md "Recipients -- read-only reuse, never
  * gating, never a second roster".
@@ -42,7 +42,7 @@ export async function sendVendorApplicationAdminNoticeEmail(
   deps: SendVendorApplicationAdminNoticeDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients();
+  const recipients = resolveAdminNoticeRecipients('nos');
 
   if (recipients.length === 0) {
     console.warn(
