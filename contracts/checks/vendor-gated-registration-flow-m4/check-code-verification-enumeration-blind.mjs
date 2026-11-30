@@ -107,7 +107,7 @@ for (const [label, result] of failureResults) {
 {
   const modulePath = fileURLToPath(new URL('../../../lib/vendor-registration-code.ts', import.meta.url));
   const source = readFileSync(modulePath, 'utf8');
-  if (!/import\s*\{[^}]*constantTimeEqual[^}]*\}\s*from\s*['"].*recovery-token['"]/.test(source)) {
+  if (!/import\s*\{[^}]*constantTimeEqual[^}]*\}\s*from\s*['"].*recovery-token(?:\.ts)?['"]/.test(source)) {
     failures.push("lib/vendor-registration-code.ts must import constantTimeEqual FROM lib/recovery-token.ts (reuse, matching lib/vendor-registration-token.ts's own rule) -- import not found.");
   }
   if (/function\s+constantTimeEqual/.test(source)) {

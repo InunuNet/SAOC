@@ -1,7 +1,12 @@
 import { randomInt } from 'node:crypto';
 
 import { constantTimeEqual } from './recovery-token.ts';
-import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits.ts';
+import {
+  VENDOR_DAILY_MAX_FAILURES,
+  VENDOR_DAILY_WINDOW_MS,
+  VENDOR_LIMIT_MAX_ATTEMPTS,
+  VENDOR_LIMIT_WINDOW_MS,
+} from './vendor-lockout-limits.ts';
 import { VENDOR_REGISTRATION_TOKEN_DEFAULT_TTL_MS } from './vendor-registration-token.ts';
 import type {
   ClaimDocumentRefLike,
@@ -76,6 +81,8 @@ export interface VendorRegistrationCodeCandidate {
   registrationCodeExpiresAt: Date | null | undefined;
   registrationCodeConsumedAt: Date | null | undefined;
   registrationCodeLockedAt: Date | null | undefined;
+  /** Epoch-ms times of recent failed guesses, for the rolling daily cap. Absent = none. */
+  registrationCodeDailyFailureTimes?: readonly unknown[] | null;
 }
 
 export interface VerifyVendorRegistrationCodeInput {
@@ -94,6 +101,17 @@ function isLockActive(lockedAt: Date | null | undefined, nowMs: number): boolean
   return nowMs < lockedAt.getTime() + VENDOR_REGISTRATION_CODE_LOCK_MS;
 }
 
+/** The failure times still inside the rolling daily window. */
+function recentDailyFailures(stored: unknown, nowMs: number): number[] {
+  return (Array.isArray(stored) ? stored : [])
+    .filter((t): t is number => typeof t === 'number' && Number.isFinite(t))
+    .filter((t) => nowMs - t < VENDOR_DAILY_WINDOW_MS);
+}
+
+function isDailyCapReached(stored: unknown, nowMs: number): boolean {
+  return recentDailyFailures(stored, nowMs).length >= VENDOR_DAILY_MAX_FAILURES;
+}
+
 function isEligibleCandidate(
   candidate: VendorRegistrationCodeCandidate,
   typedNameSlug: string,
@@ -102,6 +120,7 @@ function isEligibleCandidate(
   if (candidate.registrationCodeNameSlug !== typedNameSlug) return false;
   if (candidate.status !== 'approved') return false;
   if (isLockActive(candidate.registrationCodeLockedAt, now.getTime())) return false;
+  if (isDailyCapReached(candidate.registrationCodeDailyFailureTimes, now.getTime())) return false;
   if (candidate.registrationCodeConsumedAt) return false;
   if (!candidate.registrationCodeExpiresAt) return false;
   if (now.getTime() >= candidate.registrationCodeExpiresAt.getTime()) return false;
@@ -166,6 +185,13 @@ function failedAttemptPatch(
   if (lockedAtMs !== null && nowMs < lockedAtMs + VENDOR_REGISTRATION_CODE_LOCK_MS) {
     return { patch: {}, locked: true };
   }
+  const dailyStored = data['registrationCodeDailyFailureTimes'];
+  if (isDailyCapReached(dailyStored, nowMs)) {
+    return { patch: {}, locked: true };
+  }
+  const dailyTimes = [...recentDailyFailures(dailyStored, nowMs), nowMs].slice(
+    -VENDOR_DAILY_MAX_FAILURES,
+  );
 
   const stored = data['registrationCodeFailedAttemptTimes'];
   const recent = (Array.isArray(stored) ? stored : [])
@@ -178,6 +204,7 @@ function failedAttemptPatch(
     patch: {
       registrationCodeFailedAttempts: times.length,
       registrationCodeFailedAttemptTimes: times,
+      registrationCodeDailyFailureTimes: dailyTimes,
       registrationCodeLockedAt: locked ? attemptedAt : null,
     },
     locked,

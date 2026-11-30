@@ -197,6 +197,7 @@ export async function POST(
             registrationCodeExpiresAt: Timestamp.fromDate(minted.expiresAt),
             registrationCodeFailedAttempts: 0,
             registrationCodeFailedAttemptTimes: [],
+            registrationCodeDailyFailureTimes: [],
             registrationCodeLockedAt: null,
             // Every code mint bumps the generation, so a session minted against an earlier
             // code can never be claimed. FieldValue.increment is atomic and creates the field

@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 
-import { COUNTRIES, filterCountries, normaliseCountrySearch } from '@/lib/countries';
+import { COUNTRIES, COUNTRIES_DISPLAY_ORDER, filterCountries, normaliseCountrySearch } from '@/lib/countries';
 import { vendorFieldInputClass, vendorFieldLabelClass } from './VendorFormField';
 
 // Searchable country dropdown (ARIA 1.2 editable combobox with a list popup). Type to filter,
@@ -39,7 +39,7 @@ export function VendorCountryField({
   const [activeIndex, setActiveIndex] = useState(0);
 
   // A query equal to the chosen value is "not filtering": open the full list again.
-  const shown = open && query !== value ? filterCountries(query) : [...COUNTRIES];
+  const shown = open && query !== value ? filterCountries(query) : [...COUNTRIES_DISPLAY_ORDER];
   const activeId = open && shown[activeIndex] ? `${baseId}-option-${activeIndex}` : undefined;
 
   function select(name: string) {

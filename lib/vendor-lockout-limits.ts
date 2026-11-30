@@ -14,3 +14,14 @@
 export const VENDOR_LIMIT_MAX_ATTEMPTS = 10;
 
 export const VENDOR_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+
+/**
+ * Daily brute-force ceiling, per application (never per IP): at most this many failed codes in
+ * any rolling 24 hours, on top of the 15-minute rule above. Normal testing never reaches it;
+ * it exists because 10 per 15 minutes alone would allow about 960 guesses a day against a
+ * 4-digit code (Brad, 30 Nov 2026). Once reached, guesses are refused and write nothing until
+ * the oldest failure leaves the window.
+ */
+export const VENDOR_DAILY_MAX_FAILURES = 30;
+
+export const VENDOR_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours

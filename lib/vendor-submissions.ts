@@ -16,6 +16,11 @@
 import { isKnownCountry } from './countries.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import {
+  BIO_MAX_CHARACTERS,
+  BIO_WORD_COUNT_ERROR,
+  isBioWordCountInBounds,
+} from './vendor-bio.ts';
 import type {
   VendorBoothType,
   VendorBusinessEntityType,
@@ -137,11 +142,7 @@ const VENDOR_FOOD_CERTIFICATIONS: readonly VendorFoodCertification[] = [
 
 const VENDOR_MARKETING_PERMISSIONS: readonly VendorMarketingPermission[] = ['full', 'listing-only'];
 
-// M2 F15 -- the 26 Aug source doc's "150 to 200 words" bio requirement (see the M2 golden
-// README). Word-count, not character-count: a word is a maximal run of non-whitespace
-// characters, split on any whitespace run.
-const BIO_MIN_WORDS = 150;
-const BIO_MAX_WORDS = 200;
+// M2 F15 -- the bio's 150-200 word rule lives in lib/vendor-bio.ts, shared with the form.
 
 // Exported (not just module-private) so lib/vendor-applications.ts (mission
 // vendor-gated-registration-flow F1) can reuse the exact same patterns for its own
@@ -174,7 +175,7 @@ const FIELD_MAX_LENGTHS: Record<string, number> = {
   vehicleRegistrations: 150,
   loadInSlot: 100,
   loadOutSlot: 100,
-  bio: 1000,
+  bio: BIO_MAX_CHARACTERS,
   paymentReference: 200,
 
   // F1 (vendor-registration-form-rebuild) additions. See contract-f1.yaml.
@@ -693,9 +694,8 @@ function validateBioWordCount(value: unknown, errors: string[]): void {
   if (typeof value !== 'string' || value.trim() === '') {
     return;
   }
-  const wordCount = value.trim().split(/\s+/).length;
-  if (wordCount < BIO_MIN_WORDS || wordCount > BIO_MAX_WORDS) {
-    errors.push(`bio must be between ${BIO_MIN_WORDS} and ${BIO_MAX_WORDS} words`);
+  if (!isBioWordCountInBounds(value)) {
+    errors.push(BIO_WORD_COUNT_ERROR);
   }
 }
 

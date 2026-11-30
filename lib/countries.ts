@@ -257,6 +257,12 @@ export const COUNTRIES: readonly string[] = [
   'Zimbabwe',
 ];
 
+/** The list as shown unfiltered: South Africa first (the show is South African), then A-Z. */
+export const COUNTRIES_DISPLAY_ORDER: readonly string[] = [
+  'South Africa',
+  ...COUNTRIES.filter((name) => name !== 'South Africa'),
+];
+
 const COUNTRY_SET: ReadonlySet<string> = new Set(COUNTRIES);
 
 /** True only for an exact ISO short name from COUNTRIES (case and spelling must match). */
@@ -276,10 +282,10 @@ export function normaliseCountrySearch(input: string): string {
 /** Countries matching `query`: names that start with it first, then names containing it. */
 export function filterCountries(query: string): string[] {
   const needle = normaliseCountrySearch(query);
-  if (needle === '') return [...COUNTRIES];
+  if (needle === '') return [...COUNTRIES_DISPLAY_ORDER];
   const starts: string[] = [];
   const contains: string[] = [];
-  for (const name of COUNTRIES) {
+  for (const name of COUNTRIES_DISPLAY_ORDER) {
     const hay = normaliseCountrySearch(name);
     if (hay.startsWith(needle)) starts.push(name);
     else if (hay.includes(needle)) contains.push(name);

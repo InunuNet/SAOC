@@ -58,3 +58,11 @@ test('typing "sou" lists South Africa first; accents and case are ignored', () =
   assert.equal(filterCountries('').length, ISO_3166_1_ENTRY_COUNT);
   assert.equal(filterCountries('zzzz').length, 0);
 });
+
+test('unfiltered, South Africa is first and the rest follow A-Z', async () => {
+  const { COUNTRIES_DISPLAY_ORDER } = await import('../../../lib/countries.ts');
+  assert.equal(COUNTRIES_DISPLAY_ORDER[0], 'South Africa');
+  assert.equal(COUNTRIES_DISPLAY_ORDER.length, COUNTRIES.length);
+  assert.deepEqual(COUNTRIES_DISPLAY_ORDER.slice(1), COUNTRIES.filter((c) => c !== 'South Africa'));
+  assert.equal(filterCountries('')[0], 'South Africa');
+});
