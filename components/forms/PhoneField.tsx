@@ -35,9 +35,10 @@ interface PhoneFieldProps {
 }
 
 const DEFAULT_MAX_LENGTH = 30;
+const COUNTRY_CODE_SUFFIX = / \(\+\d+\)$/;
 const NUMBER_CHARACTERS = /[^\d\s().+-]/g;
 const PICKER_LIST_CLASS =
-  'absolute z-20 mt-1 max-h-60 w-72 max-w-[calc(100vw-2rem)] overflow-auto rounded-[8px] border border-muted bg-ivory py-1';
+  'absolute left-0 z-20 mt-1 max-h-60 w-72 max-w-[calc(100vw-2rem)] overflow-auto rounded-[8px] border border-muted bg-ivory py-1';
 
 function dialOf(label: string): string {
   return dialCodeForLabel(label) ?? DEFAULT_DIAL_CODE;
@@ -98,11 +99,12 @@ export function PhoneField({
   // The caller's input class is written for a full-width field; this row sizes its own widths.
   const fieldClass = inputClass.replace(/(^|\s)w-full(?=\s|$)/g, ' ').trim();
   return (
-    <div className="flex flex-col gap-2 sm:flex-row">
+    <div className="flex gap-2">
       <SearchableCombobox
         id={`${id}-country-code`}
         name={`${name}CountryCode`}
-        ariaLabel="Country code"
+        ariaLabel={`Country code: ${dialLabel.replace(COUNTRY_CODE_SUFFIX, '')} +${dialOf(dialLabel)}`}
+        closedDisplay={(label) => `+${dialOf(label)}`}
         inputClass={`${fieldClass} w-full`}
         options={DIAL_OPTION_LABELS}
         filter={filterDialOptions}
@@ -110,7 +112,7 @@ export function PhoneField({
         onChange={handleDialChange}
         disabled={disabled}
         nouns={['country code', 'country codes']}
-        wrapperClass="relative sm:w-56 sm:shrink-0"
+        wrapperClass="relative w-24 shrink-0"
         listClass={PICKER_LIST_CLASS}
       />
       <input

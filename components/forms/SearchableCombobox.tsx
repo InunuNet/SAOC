@@ -24,6 +24,8 @@ interface SearchableComboboxProps {
   placeholder?: string;
   /** Singular and plural noun for the screen-reader count, e.g. 'country', 'countries'. */
   nouns: readonly [string, string];
+  // Compact text shown while the list is closed (e.g. "+27"); the list keeps the full labels.
+  closedDisplay?: (value: string) => string;
   wrapperClass?: string;
   listClass?: string;
 }
@@ -47,6 +49,7 @@ export function SearchableCombobox({
   disabled,
   placeholder,
   nouns,
+  closedDisplay,
   wrapperClass = 'relative space-y-1.5',
   listClass = defaultListClass,
 }: SearchableComboboxProps) {
@@ -152,7 +155,7 @@ export function SearchableCombobox({
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        value={query}
+        value={!open && closedDisplay && value ? closedDisplay(value) : query}
         disabled={disabled}
         placeholder={placeholder}
         onChange={(e) => handleInput(e.target.value)}
