@@ -40,7 +40,7 @@ async function proveExactMatch(label, sendFnPath, sendFnName, baseInput) {
   // never the SAME import the sender module holds, so a mutation that tampers with the sender's
   // local `recipients` binding after the resolver call is still caught.
   const resolverMod = await freshImport('../../../lib/admin-recipients.ts');
-  const expected = resolverMod.resolveAdminNoticeRecipients();
+  const expected = resolverMod.resolveAdminNoticeRecipients('nos');
   if (!Array.isArray(expected) || expected.length === 0) {
     failures.push(`${label}: test setup error — expected a non-empty resolver result, got ${JSON.stringify(expected)}`);
     return;

@@ -41,7 +41,7 @@ export async function sendEventSubmissionAdminNotice(
   deps: SendEventSubmissionAdminNoticeDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients();
+  const recipients = resolveAdminNoticeRecipients('saoc');
 
   if (recipients.length === 0) {
     console.warn('[event-submission-admin-notice] No admin recipients configured — no notice sent.');

@@ -105,7 +105,7 @@ async function resolveRealAdminRecipients() {
   const mod = await import(
     `../../../lib/admin-recipients.ts?cb=${Date.now()}-${Math.random()}`
   );
-  return mod.resolveAdminNoticeRecipients();
+  return mod.resolveAdminNoticeRecipients('nos');
 }
 
 resetAllCollections();

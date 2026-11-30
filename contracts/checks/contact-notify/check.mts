@@ -18,7 +18,7 @@ const same = (label: string, actual: unknown, expected: unknown): void => {
 const SECRET = 're_SECRETKEY_abc123';
 const BODY_MARKER = 'BODYMARKER-private-words';
 const ALLOWLIST = 'Chair@Example.org, treasurer@example.org ,,';
-// lib/admin-recipients.ts always adds brad@inunu.net and info@saoc.co.za to the allowlist.
+// lib/admin-recipients.ts adds brad@inunu.net and, for a SAOC-site message, info@saoc.co.za to the allowlist.
 const EXPECTED_RECIPIENTS = [
   'brad@inunu.net',
   'chair@example.org',
