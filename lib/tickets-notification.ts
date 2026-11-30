@@ -5,6 +5,7 @@ import type { PaymentProvider } from '@/lib/payments';
 import {
   findReservedOrderByPaymentId,
   markOrderAndPositionPaidByPaymentId,
+  markOrderGatewayVerdictByPaymentId,
   markOrderPaymentPendingByPaymentId,
 } from '@/lib/orders';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
@@ -243,10 +244,31 @@ export async function POST(
     return acknowledge();
   }
 
-  // 8b. Only 'paid' may continue. cancelled / failed / abandoned / unknown write NOTHING: an
-  // immediate terminal write would make a late Complete un-settleable, and the seat already
-  // releases lazily at the original TTL. Money may still have moved, so this stays loud.
+  // 8b. Only 'paid' may continue. cancelled / failed / abandoned / unknown never change the order's
+  // `status`: a terminal status write would make a late Complete un-settleable, and the seat
+  // already releases lazily at the original TTL. Money may still have moved, so this stays loud.
+  // The one write is informational: a cancelled / failed / abandoned verdict is recorded beside
+  // the status (no extra read) so reconciliation does not alert on a buyer who walked away. A
+  // failure to record it never changes the response; the cost is only a noisy alert.
   if (status !== 'paid') {
+    try {
+      await markOrderGatewayVerdictByPaymentId({
+        orderId: lookup.orderId,
+        status,
+        now: Timestamp.now(),
+        expectedGateway: paymentProvider.id,
+        known: {
+          gateway: lookup.gateway,
+          gatewayReportedStatus: lookup.gatewayReportedStatus,
+        },
+      });
+    } catch (error) {
+      console.error('[tickets/itn] Could not record the gateway verdict -- order left untouched', {
+        provider: paymentProvider.id,
+        reference,
+        error: safeErrorType(error),
+      });
+    }
     console.error('[tickets/itn] Payment status is not paid -- leaving order reserved', {
       provider: paymentProvider.id,
       reference,

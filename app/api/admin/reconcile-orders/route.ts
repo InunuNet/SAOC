@@ -76,7 +76,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'Detection failed' }, { status: 500 });
   }
 
-  const needingAlert = filterOrdersNeedingAlert(stranded, now);
+  const needingAlert = filterOrdersNeedingAlert(stranded);
   const skippedRecentlyAlerted = stranded
     .filter((order) => !needingAlert.includes(order))
     .map((order) => order.orderId);
@@ -110,7 +110,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     now
   );
   // The email already sent successfully — a bookkeeping-write failure here means the next run
-  // may re-alert these orders sooner than RE_ALERT_WINDOW_MS. Not fatal: a duplicate alert
+  // may re-alert these orders on the next run. Not fatal: a duplicate alert
   // email is far preferable to a silently-dropped one. Deliberately NOT re-logged here: the
   // only useful information at THIS point is `alertBookkeepingFailed` (which order ids), and
   // the response body below already carries that to the caller. The actual failure REASON

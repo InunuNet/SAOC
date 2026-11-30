@@ -34,11 +34,13 @@ paid-but-stranded orders was withdrawn as a result.
 
 `POST /api/admin/reconcile-orders`, Cloud Scheduler-triggered (e.g. hourly):
 
-1. Queries `orders` for `status == 'reserved' AND expiresAt < now` (`findStrandedOrders`).
-2. Filters out anything already alerted within the last 6 hours (`RE_ALERT_WINDOW_MS`,
-   `filterOrdersNeedingAlert`) — so back-to-back runs don't spam one email per run for the same
-   still-broken order. An order alerted once and never fixed surfaces again once the window
-   elapses; it is a recurring reminder, not a one-shot silence.
+1. Queries `orders` for `status == 'reserved' AND expiresAt < now` (`findStrandedOrders`), then
+   skips, in memory, any order carrying `gatewayReportedStatus` (see "Gateway verdict" below):
+   the gateway itself said the buyer cancelled, failed or abandoned, so nothing is stranded.
+2. Filters out anything that already has `reconciliationAlertedAt` (`filterOrdersNeedingAlert`):
+   each order is alerted exactly once. This replaced a 6-hour re-alert window that sent about 28
+   emails for one abandoned checkout across the 7-day lookback. The stamp is only written after
+   a send succeeds, so a failed send still retries on the next run.
 3. Sends **one real email** via Resend (`sendReconciliationAlert`, reusing `lib/email.ts`) to a
    human, listing every order that needs review.
 4. Only after that send succeeds, stamps `reconciliationAlertedAt` on the order and every one of
@@ -72,11 +74,10 @@ credentials, before any auto-settle path is attempted.
 `markOrdersAlerted` (`lib/reconciliation.ts`) originally wrote the order's stamp and each of its
 positions' stamps as independent writes. Codex GPT-5.5's cross-model review flagged this: a
 half-landed write (order stamp lands, a position stamp throws) suppresses re-alerting on that
-order for the full 6-hour `RE_ALERT_WINDOW_MS`, while the un-stamped position — read by
+order permanently (alerts are once per order), while the un-stamped position — read by
 `stillHoldsSeat` in `lib/data/tickets.ts`, which reads the `tickets` collection, not `orders` —
 releases its seat anyway. That's a silent oversell: a stranded-but-still-possibly-paid buyer's
-seat gets resold, and the one signal that would have surfaced the problem is suppressed for six
-hours.
+seat gets resold, and the one signal that would have surfaced the problem is suppressed.
 
 The fix: every order's stamp and every one of its positions' stamps commit as a single
 `WriteBatch` — all or none. Failure is isolated **per order**, not across the whole call: each
@@ -107,10 +108,26 @@ on a read happening inside it.
   under the project's standing deploy authorization. Without it, the query fails with
   `FAILED_PRECONDITION`, not a defect in `findStrandedOrders` itself.
 
+## Gateway verdict: cancelled, failed and abandoned checkouts are not stranded
+
+When a verified payment notification maps (via `paymentProvider.mapStatus`) to `cancelled`,
+`failed` or `abandoned`, `lib/tickets-notification.ts` calls `markOrderGatewayVerdictByPaymentId`
+(`lib/orders.ts`), which writes `gatewayReportedStatus` and `gatewayReportedAt` (server time) on
+the order and nothing else. `status` stays `'reserved'`, so a later Complete still settles the
+order exactly as before and the seat still releases lazily at the original TTL.
+
+- No extra reads: the writer reuses the lookup the handler already performs, and the
+  reconciliation filter runs in memory on documents the existing query already returns.
+- Idempotent: a replayed verdict writes nothing; a different verdict overwrites. The write is a
+  plain field update with no `undefined` values (see `docs/firestore-undefined-write-safety.md`).
+- Failure-tolerant: if the write throws, the handler logs it and the response is unchanged. The
+  only cost is a single, once-only alert.
+- An order that was abandoned with no notification at all still alerts, once.
+
 ## Sequencing: depends on ticketing-position-expiry-write
 
 This feature's own negative control — "an expired-but-unalerted reservation must still release
-its seat, and an alerted-but-not-yet-6-hours-old one must not" — is what surfaced
+its seat, and an already-alerted one must not" — is what surfaced
 `ticketing-position-expiry-write`'s bug in the first place: every reserved position was already
 holding its seat forever, regardless of alert status, because positions never carried
 `expiresAt` at all. That fix shipped first; this feature's alert-stamp write on positions
@@ -124,7 +141,7 @@ can now read a real `expiresAt` off the position to compare against.
   Firestore-shaped store: detects a reserved+expired order; does **not** detect a
   reserved-but-not-yet-expired order (an ordinary in-progress checkout — the negative control
   that proves this isn't just "every reserved order"); does not detect a paid order with a stale
-  old `expiresAt`; excludes an order alerted moments ago; re-includes one alerted long enough ago.
+  old `expiresAt`; excludes an order that has been alerted, however long ago (once per order).
 - **A3** — read-only, against real Firestore: dynamically discovers stranded orders by running
   the actual composite query (no hardcoded ref list, so it can't go stale — a prior version
   hardcoded three refs transcribed from the backlog with the `SAOC-2027-` prefix accidentally

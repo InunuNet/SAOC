@@ -23,12 +23,6 @@ const TICKETS_COLLECTION = 'tickets';
  * goldens README's "Recovery — deliberately NOT built in this contract" for the full reasoning.
  */
 
-/** An order alerted within this window of `now` is excluded from needing a new alert, so
- *  back-to-back reconciliation runs (e.g. hourly) don't send one email per run for the same
- *  still-broken order. An order alerted once and never fixed surfaces again once the window
- *  elapses — this is a recurring reminder, not a permanent one-shot silence. */
-export const RE_ALERT_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours
-
 /** Only reservations that expired within this window are candidates. Older ones are abandoned
  *  carts, not stranded payments, and re-alerting them forever costs writes and buries the real
  *  signal. 7 days survives a multi-day outage of the cron without dropping a real stranded order. */
@@ -165,7 +159,11 @@ async function collectCandidates(
     const pageSize = Math.min(STRANDED_PAGE_SIZE, STRANDED_CANDIDATE_CEILING - found.length);
     const page = await (cursor ? query.startAfter(cursor) : query).limit(pageSize).get();
     for (const doc of page.docs) {
-      found.push({ ...(doc.data() as Omit<Order, 'id'>), orderId: doc.id });
+      const order = doc.data() as Omit<Order, 'id'>;
+      // The gateway itself said the buyer cancelled, failed or abandoned: nothing is stranded.
+      // Filtered in memory so the query, and its indexes, stay exactly as they were.
+      if (order.gatewayReportedStatus) continue;
+      found.push({ ...order, orderId: doc.id });
     }
     if (page.docs.length < pageSize) return found;
     cursor = page.docs[page.docs.length - 1];
@@ -181,20 +179,13 @@ async function collectCandidates(
 }
 
 /**
- * Excludes any order alerted within RE_ALERT_WINDOW_MS of `now` — the idempotency guard that
- * stops back-to-back reconciliation runs from spamming one email per run for the same
- * still-broken order, while re-surfacing it once the window elapses (never a permanent
- * one-shot silence). Pure — takes and returns plain data, no Firestore access.
+ * Excludes any order that already carries `reconciliationAlertedAt` — the idempotency guard:
+ * each stranded order is alerted exactly once, not again every few hours until the lookback
+ * window closes. The stamp is written only after the alert email sent, so a failed send still
+ * retries on the next run. Pure — takes and returns plain data, no Firestore access.
  */
-export function filterOrdersNeedingAlert(
-  orders: StrandedOrder[],
-  now: Timestamp
-): StrandedOrder[] {
-  return orders.filter((order) => {
-    const alertedAt = order.reconciliationAlertedAt;
-    if (!alertedAt) return true;
-    return now.toMillis() - alertedAt.toMillis() >= RE_ALERT_WINDOW_MS;
-  });
+export function filterOrdersNeedingAlert(orders: StrandedOrder[]): StrandedOrder[] {
+  return orders.filter((order) => !order.reconciliationAlertedAt);
 }
 
 /**
@@ -238,7 +229,7 @@ export class MarkOrdersAlertedError extends Error {
  * stamps commit as a single `WriteBatch`, so either all of them land or none do. Without this,
  * a partial failure (order write succeeds, a position write throws) leaves
  * `orders/{orderId}.reconciliationAlertedAt` set — which suppresses re-alerting for
- * `RE_ALERT_WINDOW_MS` — while the position never got its matching stamp, an inconsistent
+ * good (alerts are once per order) — while the position never got its matching stamp, an inconsistent
  * record independent of whether anything currently reads it: the order claims a human was
  * alerted about every one of its positions, and that would be false for this one. Batching, not
  * a transaction, is deliberate here: the position query result is read once, up front, outside
