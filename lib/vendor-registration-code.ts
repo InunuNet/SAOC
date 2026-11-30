@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 
 import { constantTimeEqual } from './recovery-token';
+import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits';
 import { VENDOR_REGISTRATION_TOKEN_DEFAULT_TTL_MS } from './vendor-registration-token';
 import type {
   ClaimDocumentRefLike,
@@ -21,11 +22,15 @@ import type {
  * redefined.
  */
 
-/** 5 failed attempts locks the application (per-application, not per-IP -- see the golden
- *  README's "Verification, rate limiting, and lockout thresholds" for the full reasoning: at
- *  5 attempts against a 10,000-value space, an attacker gets at most a 0.05% chance of success
- *  before locking). No auto-expiry -- only an operator reissue (F25) clears a lockout. */
-export const VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD = 5;
+/** Failed guesses allowed per application inside one rolling VENDOR_REGISTRATION_CODE_LOCK_MS
+ *  window; the next guess after the cap is blocked. Tuned in lib/vendor-lockout-limits.ts.
+ *  Was 5 failures with no auto-expiry (only an operator reissue cleared it), which kept locking
+ *  Brad and Lee-Ann out for hours during testing -- relaxed on Brad's request, 30 Nov 2026. */
+export const VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD = VENDOR_LIMIT_MAX_ATTEMPTS;
+
+/** A lock clears itself this long after the failure that caused it. Reissue still clears it
+ *  at once. A lock is never extended by further guesses made while it is active. */
+export const VENDOR_REGISTRATION_CODE_LOCK_MS = VENDOR_LIMIT_WINDOW_MS;
 
 /** Reuses the exact 14-day value already used for VENDOR_REGISTRATION_TOKEN_DEFAULT_TTL_MS --
  *  the vendor-facing TTL is unchanged by this mission; only what gets issued changes. */
@@ -84,6 +89,11 @@ export type VerifyVendorRegistrationCodeResult =
   | { ok: true; applicationId: string }
   | { ok: false };
 
+function isLockActive(lockedAt: Date | null | undefined, nowMs: number): boolean {
+  if (!lockedAt) return false;
+  return nowMs < lockedAt.getTime() + VENDOR_REGISTRATION_CODE_LOCK_MS;
+}
+
 function isEligibleCandidate(
   candidate: VendorRegistrationCodeCandidate,
   typedNameSlug: string,
@@ -91,7 +101,7 @@ function isEligibleCandidate(
 ): boolean {
   if (candidate.registrationCodeNameSlug !== typedNameSlug) return false;
   if (candidate.status !== 'approved') return false;
-  if (candidate.registrationCodeLockedAt) return false;
+  if (isLockActive(candidate.registrationCodeLockedAt, now.getTime())) return false;
   if (candidate.registrationCodeConsumedAt) return false;
   if (!candidate.registrationCodeExpiresAt) return false;
   if (now.getTime() >= candidate.registrationCodeExpiresAt.getTime()) return false;
@@ -129,25 +139,49 @@ export function verifyVendorRegistrationCode(
   return { ok: false };
 }
 
-/** The counter patch one failed guess produces: increments the count and, on reaching
- *  VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD, stamps the lock. Shared by the standalone counter and
- *  the atomic verification so the two can never disagree about the threshold. */
+/** Reads a stored lock/attempt time (Firestore Timestamp, Date or epoch ms) as epoch ms. */
+function toEpochMs(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'object' && value !== null) {
+    const withToDate = value as { toDate?: () => Date };
+    if (typeof withToDate.toDate === 'function') return withToDate.toDate().getTime();
+  }
+  return null;
+}
+
+/** The patch one failed guess produces, over a rolling window: keeps the epoch-ms times of the
+ *  last failures still inside VENDOR_REGISTRATION_CODE_LOCK_MS (at most the threshold), and
+ *  stamps the lock when the count reaches VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD. While a lock
+ *  is active it returns an empty patch -- no write, and no extension of the lock. Shared by the
+ *  standalone counter and the atomic verification so the two can never disagree. Never writes
+ *  an undefined value (docs/firestore-undefined-write-safety.md). */
 function failedAttemptPatch(
   data: Record<string, unknown>,
   attemptedAt: unknown,
+  now: Date,
 ): { patch: Record<string, unknown>; locked: boolean } {
-  const currentAttempts =
-    typeof data['registrationCodeFailedAttempts'] === 'number'
-      ? (data['registrationCodeFailedAttempts'] as number)
-      : 0;
-  const nextAttempts = currentAttempts + 1;
-  const locked = nextAttempts >= VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD;
-
-  const patch: Record<string, unknown> = { registrationCodeFailedAttempts: nextAttempts };
-  if (locked) {
-    patch['registrationCodeLockedAt'] = attemptedAt;
+  const nowMs = now.getTime();
+  const lockedAtMs = toEpochMs(data['registrationCodeLockedAt']);
+  if (lockedAtMs !== null && nowMs < lockedAtMs + VENDOR_REGISTRATION_CODE_LOCK_MS) {
+    return { patch: {}, locked: true };
   }
-  return { patch, locked };
+
+  const stored = data['registrationCodeFailedAttemptTimes'];
+  const recent = (Array.isArray(stored) ? stored : [])
+    .filter((t): t is number => typeof t === 'number' && Number.isFinite(t))
+    .filter((t) => nowMs - t < VENDOR_REGISTRATION_CODE_LOCK_MS);
+  const times = [...recent, nowMs].slice(-VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD);
+  const locked = times.length >= VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD;
+
+  return {
+    patch: {
+      registrationCodeFailedAttempts: times.length,
+      registrationCodeFailedAttemptTimes: times,
+      registrationCodeLockedAt: locked ? attemptedAt : null,
+    },
+    locked,
+  };
 }
 
 export interface RecordFailedVendorRegistrationCodeAttemptOptions {
@@ -156,6 +190,8 @@ export interface RecordFailedVendorRegistrationCodeAttemptOptions {
    *  uses -- this module never constructs a Timestamp itself, mirroring
    *  lib/vendor-registration-token-claim.ts's claimRegistrationToken() `consumedAt` option. */
   attemptedAt: unknown;
+  /** The same instant as `attemptedAt`, as a Date, for the rolling-window arithmetic. */
+  now: Date;
   onError?: (error: unknown) => void;
 }
 
@@ -182,9 +218,9 @@ export async function recordFailedVendorRegistrationCodeAttempt(
       const snapshot = await transaction.get(applicationRef);
       const data = snapshot.data() ?? {};
 
-      const { patch, locked } = failedAttemptPatch(data, options.attemptedAt);
+      const { patch, locked } = failedAttemptPatch(data, options.attemptedAt, options.now);
 
-      transaction.update(applicationRef, patch);
+      if (Object.keys(patch).length > 0) transaction.update(applicationRef, patch);
       return { locked };
     });
   } catch (error) {
@@ -243,7 +279,8 @@ export async function verifyVendorRegistrationCodeAtomically(
       if (verification.ok) return verification;
 
       for (const entry of fresh) {
-        transaction.update(entry.ref, failedAttemptPatch(entry.data, options.attemptedAt).patch);
+        const { patch } = failedAttemptPatch(entry.data, options.attemptedAt, now);
+        if (Object.keys(patch).length > 0) transaction.update(entry.ref, patch);
       }
       return verification;
     });

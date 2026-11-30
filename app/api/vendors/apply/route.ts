@@ -6,9 +6,9 @@ import { initAdmin } from '@/lib/firebase-admin';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import {
-  PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
-  PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
-} from '@/lib/public-form-rate-limit';
+  VENDOR_LIMIT_MAX_ATTEMPTS,
+  VENDOR_LIMIT_WINDOW_MS,
+} from '@/lib/vendor-lockout-limits';
 import { isDeclaredLengthWithinLimit, isHoneypotHit, readJsonBodyWithinLimit } from '@/lib/request-guards';
 import {
   VENDOR_APPLICATIONS_COLLECTION,
@@ -39,7 +39,7 @@ import { saocUrl } from '@/lib/site-hosts';
  * fails this route. See contracts/golden/vendor-flow-notifications/README.md.
  */
 
-const attempts = createAttemptStore(PUBLIC_FORM_RATE_LIMIT_WINDOW_MS);
+const attempts = createAttemptStore(VENDOR_LIMIT_WINDOW_MS);
 
 // Cap on the request body: a declared Content-Length over it is refused up front, and the
 // bytes actually read are counted as they stream in.
@@ -53,8 +53,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
     `vendor-apply:${ip ?? 'unknown'}`,
-    PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
-    PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
+    VENDOR_LIMIT_MAX_ATTEMPTS,
+    VENDOR_LIMIT_WINDOW_MS,
   );
   if (!limit.allowed) {
     return NextResponse.json(

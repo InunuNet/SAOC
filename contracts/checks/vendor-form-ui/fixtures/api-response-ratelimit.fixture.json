@@ -1,5 +1,5 @@
 {
-  "_comment": "The REAL 429 response body shape from handleVendorRegistration()'s rate-limit branch -- error plus retryAfterMs (VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS = 1 hour, so a fresh block reports close to 3600000ms).",
+  "_comment": "The REAL 429 response body shape from handleVendorRegistration()'s rate-limit branch -- error plus retryAfterMs (the window was 1 hour when this sample was captured, hence 3600000ms; since 30 Nov 2026 -- Brad -- VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS is 15 minutes, so a live block reports at most 900000ms; the sample stays a shape fixture).",
   "status": 429,
   "body": { "error": "Too many vendor registration attempts. Please try again later.", "retryAfterMs": 3421000 }
 }

@@ -30,6 +30,9 @@ const failures = [];
 const NOW = new Date('2027-02-01T00:00:00Z');
 const FUTURE = new Date('2027-06-01T00:00:00Z');
 const PAST = new Date('2026-01-01T00:00:00Z');
+// Locks now expire 15 minutes after they are stamped (Brad, 30 Nov 2026), so a locked candidate
+// must carry a lock stamped just before NOW.
+const LOCKED_JUST_NOW = new Date(NOW.getTime() - 60 * 1000);
 const SLUG = 'fynbospottery';
 const CODE = '4821';
 
@@ -63,7 +66,7 @@ const failureResults = [];
 
 failureResults.push(['no candidates at all (name slug matched nothing)', verify(CODE, [])]);
 failureResults.push(['wrong code against one eligible candidate', verify('0000', [baseCandidate()])]);
-failureResults.push(['locked candidate, correct code', verify(CODE, [baseCandidate({ registrationCodeLockedAt: PAST })])]);
+failureResults.push(['locked candidate, correct code', verify(CODE, [baseCandidate({ registrationCodeLockedAt: LOCKED_JUST_NOW })])]);
 failureResults.push(['already-consumed candidate, correct code', verify(CODE, [baseCandidate({ registrationCodeConsumedAt: PAST })])]);
 failureResults.push(['expired candidate, correct code', verify(CODE, [baseCandidate({ registrationCodeExpiresAt: PAST })])]);
 failureResults.push(['pending (not yet approved) candidate, correct code', verify(CODE, [baseCandidate({ status: 'pending' })])]);

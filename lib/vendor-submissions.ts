@@ -13,6 +13,7 @@
  * lib/admin-auth.ts or lib/admin-roles.ts here.
  */
 
+import { isKnownCountry } from './countries.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import type {
@@ -407,6 +408,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.countryOfBusinessRegistration,
   );
+  validateOptionalCountryOfBusinessRegistration(record.countryOfBusinessRegistration, errors);
   validateOptionalStringMaxLength(
     record,
     'postalAddress',
@@ -821,6 +823,18 @@ function requireNonEmptyString(
   }
   if (maxLength !== undefined && value.length > maxLength) {
     errors.push(`${field} must be at most ${maxLength} characters`);
+  }
+}
+
+// Country of business registration is a dropdown over the ISO 3166-1 short names
+// (lib/countries.ts), so when present it must be exactly one of them. Non-strings are already
+// reported by the max-length check above. Brad, 30 Nov 2026.
+function validateOptionalCountryOfBusinessRegistration(value: unknown, errors: string[]): void {
+  if (typeof value !== 'string' || value === '') {
+    return;
+  }
+  if (!isKnownCountry(value)) {
+    errors.push('countryOfBusinessRegistration must be a country from the list');
   }
 }
 
