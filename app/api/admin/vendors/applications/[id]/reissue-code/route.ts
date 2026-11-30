@@ -121,6 +121,8 @@ export async function POST(
       registrationCodeIssuedAt: Timestamp.fromDate(now),
       registrationCodeExpiresAt: Timestamp.fromDate(registrationCodeExpiresAt),
       registrationCodeFailedAttempts: 0,
+      registrationCodeFailedAttemptTimes: [],
+      registrationCodeDailyFailureTimes: [],
       registrationCodeLockedAt: null,
       // M4 fix pass -- REVOCATION, not just re-issuance. Bumping the generation invalidates
       // every vendor_registration_session cookie already minted against the OLD code: those

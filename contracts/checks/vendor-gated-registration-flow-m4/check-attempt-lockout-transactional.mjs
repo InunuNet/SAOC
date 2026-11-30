@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // vendor-gated-registration-flow M4/F22 — real, executed proof that
 // recordFailedVendorRegistrationCodeAttempt() (lib/vendor-registration-code.ts) locks a
-// VendorApplication after exactly VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD (5) failed code
-// attempts, and that the increment is ATOMIC under concurrency -- two simultaneous failed
-// guesses against an application already at count 4 must not both land as "not locked" (a lost
+// VendorApplication after exactly VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD (10) failed code
+// attempts inside the rolling 15-minute window (Brad, 30 Nov 2026: was 5 with no expiry), and that the increment is ATOMIC under concurrency -- two simultaneous failed
+// guesses against an application already at count 9 must not both land as "not locked" (a lost
 // update here would let concurrent guessing evade the lock indefinitely, defeating the whole
 // point of a per-application counter). Mirrors
 // contracts/checks/vendor-gated-registration-flow/check-single-use-claim-is-atomic.mjs's exact
@@ -21,8 +21,8 @@ import {
 const failures = [];
 const T0 = new Date('2027-02-01T00:00:00Z');
 
-if (VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD !== 5) {
-  failures.push(`VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD is ${VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD}, expected 5 (see the M4 golden README's threshold reasoning).`);
+if (VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD !== 10) {
+  failures.push(`VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD is ${VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD}, expected 10 (Brad, 30 Nov 2026: 10 failures per 15 minutes; see lib/vendor-lockout-limits.ts).`);
 }
 
 /** Minimal Firestore-like store with per-document versions -- same shape as the F1 claim check. */
@@ -64,16 +64,16 @@ function createDb(store, { beforeCommit } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sequential attempts 1-4 do not lock; attempt 5 locks and records registrationCodeLockedAt.
+// Sequential attempts 1-9 do not lock; attempt 10 locks and records registrationCodeLockedAt.
 // ---------------------------------------------------------------------------------------------
 {
   const store = createStore({ status: 'approved', registrationCodeFailedAttempts: 0 });
   const db = createDb(store);
   const ref = { update: async () => {} };
 
-  for (let i = 1; i <= 4; i += 1) {
+  for (let i = 1; i <= 9; i += 1) {
     // eslint-disable-next-line no-await-in-loop
-    const result = await recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0 });
+    const result = await recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0, now: T0 });
     if (result.locked) {
       failures.push(`Attempt ${i} locked the application; expected lock only at attempt ${VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD}.`);
     }
@@ -82,22 +82,22 @@ function createDb(store, { beforeCommit } = {}) {
     }
   }
 
-  const fifth = await recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0 });
-  if (!fifth.locked) {
-    failures.push(`Attempt 5 did not lock the application; expected locked:true at threshold ${VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD}.`);
+  const tenth = await recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0, now: T0 });
+  if (!tenth.locked) {
+    failures.push(`Attempt 10 did not lock the application; expected locked:true at threshold ${VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD}.`);
   }
   if (!store.data.registrationCodeLockedAt) {
-    failures.push('After the 5th failed attempt, registrationCodeLockedAt was not written.');
+    failures.push('After the 10th failed attempt, registrationCodeLockedAt was not written.');
   }
 }
 
 // ---------------------------------------------------------------------------------------------
 // CONTROL: an old read-check-then-later-write shape against the same fake must lose an update
-// (both callers read count=4, both compute 5, one write clobbers the other) -- proves the fake
+// (both callers read count=9, both compute 10, one write clobbers the other) -- proves the fake
 // can express the defect this feature must avoid.
 // ---------------------------------------------------------------------------------------------
 {
-  const store = createStore({ status: 'approved', registrationCodeFailedAttempts: 4 });
+  const store = createStore({ status: 'approved', registrationCodeFailedAttempts: 9 });
   const oldShapeIncrement = async () => {
     const current = store.data.registrationCodeFailedAttempts; // read outside any transaction
     await Promise.resolve();
@@ -107,18 +107,18 @@ function createDb(store, { beforeCommit } = {}) {
     return next;
   };
   await Promise.all([oldShapeIncrement(), oldShapeIncrement()]);
-  if (store.data.registrationCodeFailedAttempts === 6) {
-    failures.push('CONTROL: the pre-fix read-then-write shape was expected to LOSE an update under concurrency (ending at 5, not 6), but both increments landed. The harness is serialising callers and proves nothing.');
+  if (store.data.registrationCodeFailedAttempts === 11) {
+    failures.push('CONTROL: the pre-fix read-then-write shape was expected to LOSE an update under concurrency (ending at 10, not 11), but both increments landed. The harness is serialising callers and proves nothing.');
   }
 }
 
 // ---------------------------------------------------------------------------------------------
-// FIX: two concurrent failed attempts against an application already at count 4, forced to both
+// FIX: two concurrent failed attempts against an application already at count 9, forced to both
 // READ before either COMMITS. The final count must be exactly 6 (both increments preserved, no
 // lost update) and the application must end up locked.
 // ---------------------------------------------------------------------------------------------
 {
-  const store = createStore({ status: 'approved', registrationCodeFailedAttempts: 4 });
+  const store = createStore({ status: 'approved', registrationCodeFailedAttempts: 9, registrationCodeFailedAttemptTimes: Array(9).fill(T0.getTime()) });
   let bothHaveRead;
   const readBarrier = new Promise((resolve) => {
     bothHaveRead = resolve;
@@ -135,12 +135,12 @@ function createDb(store, { beforeCommit } = {}) {
   const ref = { update: async () => {} };
 
   const results = await Promise.all([
-    recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0 }),
-    recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0 }),
+    recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0, now: T0 }),
+    recordFailedVendorRegistrationCodeAttempt(db, ref, { attemptedAt: T0, now: T0 }),
   ]);
 
-  if (store.data.registrationCodeFailedAttempts !== 6) {
-    failures.push(`FIX: two concurrent failed attempts from count 4 should end at count 6 (no lost update); got ${store.data.registrationCodeFailedAttempts}.`);
+  if (store.data.registrationCodeFailedAttempts !== 10) {
+    failures.push(`FIX: two concurrent failed attempts from count 9 should end locked at count 10 (the loser retries, sees the lock, writes nothing); got ${store.data.registrationCodeFailedAttempts}.`);
   }
   if (!results.some((r) => r.locked)) {
     failures.push('FIX: neither concurrent attempt reported locked:true, even though the count crossed the threshold.');
