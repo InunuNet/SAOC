@@ -103,9 +103,9 @@ async function callItn(payload) {
 // (check-recipients-exact-match.mjs).
 async function resolveRealAdminRecipients() {
   const mod = await import(
-    `../../../lib/vendor-admin-notify-recipients.ts?cb=${Date.now()}-${Math.random()}`
+    `../../../lib/admin-recipients.ts?cb=${Date.now()}-${Math.random()}`
   );
-  return mod.getVendorAdminNotifyRecipients();
+  return mod.resolveAdminNoticeRecipients();
 }
 
 resetAllCollections();

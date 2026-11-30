@@ -18,7 +18,13 @@ const same = (label: string, actual: unknown, expected: unknown): void => {
 const SECRET = 're_SECRETKEY_abc123';
 const BODY_MARKER = 'BODYMARKER-private-words';
 const ALLOWLIST = 'Chair@Example.org, treasurer@example.org ,,';
-const EXPECTED_RECIPIENTS = ['chair@example.org', 'treasurer@example.org'];
+// lib/admin-recipients.ts always adds brad@inunu.net and info@saoc.co.za to the allowlist.
+const EXPECTED_RECIPIENTS = [
+  'brad@inunu.net',
+  'chair@example.org',
+  'info@saoc.co.za',
+  'treasurer@example.org',
+];
 const SUBMITTED_AT = new Date('2026-10-28T08:00:00.000Z');
 const INPUT = {
   submissionId: 'sub_1',
@@ -95,7 +101,7 @@ async function modeAdminRecipients(): Promise<void> {
   same('outcome on success', result, 'sent');
   process.env.ADMIN_EMAIL_ALLOWLIST = '';
   const empty = await mod.sendContactSubmissionAdminNotice(INPUT, { mailer });
-  same('outcome with empty allowlist', empty, 'no_recipients');
+  same('outcome with empty allowlist (required addresses still receive it)', empty, 'sent');
   const subjects = new Set(sent.map((s) => s.subject));
   same('subject restates nothing beyond the existing label', [...subjects], ['New contact message — SAOC']);
 }
@@ -199,7 +205,7 @@ async function modeRouteWiring(): Promise<void> {
   if (idxWrite < 0 || idxDeliver < idxWrite) fail('delivery must run strictly after the submission is stored');
   if (/getVendorAdminNotifyRecipients|process\.env/.test(route)) fail('route must not resolve recipients itself');
   const sender = strip(read('lib/contact-submission-admin-notice.ts'));
-  if (!/getAdminNotifyRecipients/.test(sender)) fail('admin notice must resolve recipients via the allowlist helper');
+  if (!/resolveAdminNoticeRecipients/.test(sender)) fail('admin notice must resolve recipients via the allowlist helper');
   const delivery = strip(read('lib/contact-delivery.ts'));
   if (/from ['"]firebase-admin/.test(delivery)) fail('contact-delivery must stay pure (no firebase-admin import)');
 }

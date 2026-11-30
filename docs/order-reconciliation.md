@@ -156,7 +156,7 @@ confirm one email and no duplicate) is documented step-by-step there.
 | Variable | Required | Purpose |
 |---|---|---|
 | `RECONCILIATION_CRON_SECRET` | Yes | Bearer secret Cloud Scheduler sends as `Authorization: Bearer <value>`. Missing/empty fails closed (401) — see `.env.local.example`. |
-| `RECONCILIATION_ALERT_EMAIL` | No | Alert recipient. Defaults to `info@saoc.co.za` (same default as `lib/email.ts`'s `resolveReplyTo()`) if unset. |
+| `RECONCILIATION_ALERT_EMAIL` | No | Optional extra alert recipient. The alert always goes to `brad@inunu.net` and `info@saoc.co.za` (`lib/admin-recipients.ts`); this adds one more. |
 
 ## Infra: Cloud Scheduler wiring
 

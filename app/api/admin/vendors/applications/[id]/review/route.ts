@@ -19,7 +19,7 @@ import {
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import type { VendorApplicationStatus } from '@/types/index';
-import { nosUrl } from '@/lib/site-hosts';
+import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 
 /**
  * POST /api/admin/vendors/applications/[id]/review -- admin-only status-transition action
@@ -209,7 +209,7 @@ export async function POST(
       // Captured into a const so the closure below keeps TypeScript's narrowing -- `minted`
       // itself is a `let`, which loses narrowing inside a nested function expression.
       const mintedCode = minted;
-      const registrationLink = nosUrl(`/vendors/register?name=${encodeURIComponent(String(data.businessName ?? ''))}&code=${mintedCode.codeId}`);
+      const registrationLink = buildVendorRegistrationLink(data.businessName, mintedCode.codeId);
 
       await deliverConfirmationEmailAfterCommit(
         () =>

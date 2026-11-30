@@ -125,7 +125,13 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
         method: 'POST',
       });
 
-      const body = (await res.json()) as { success?: boolean; registrationCodeId?: string; error?: string };
+      const body = (await res.json()) as {
+        success?: boolean;
+        registrationCodeId?: string;
+        emailSent?: boolean;
+        emailError?: string;
+        error?: string;
+      };
 
       if (!res.ok || !body.success || !body.registrationCodeId) {
         setError(body.error ?? 'Failed to reissue a registration code.');
@@ -140,6 +146,8 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
             : row,
         ),
       );
+      // The code IS reissued at this point; surface a failed vendor email in the same banner.
+      if (body.emailSent === false && body.emailError) setError(body.emailError);
     } catch {
       setError('Failed to reach the server. Please try again.');
     } finally {
