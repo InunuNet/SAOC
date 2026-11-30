@@ -197,3 +197,10 @@ test('registration submit: 10 allowed per IP, the 11th blocked, allowed again af
   const cleared = new Date(at(0).getTime() + VENDOR_LIMIT_WINDOW_MS + MINUTE_MS * 10);
   assert.equal(decideVendorRegistrationRateLimit(key, cleared, prior).allowed, true);
 });
+
+test('the short application route keeps an hourly cap of 10 per IP, apart from the code limits', async () => {
+  const limits = await import('../../../lib/vendor-lockout-limits.ts');
+  assert.equal(limits.VENDOR_APPLY_MAX_ATTEMPTS, 10);
+  assert.equal(limits.VENDOR_APPLY_WINDOW_MS, 60 * 60 * 1000);
+  assert.equal(limits.VENDOR_LIMIT_WINDOW_MS, 15 * 60 * 1000);
+});

@@ -292,3 +292,13 @@ export function filterCountries(query: string): string[] {
   }
   return [...starts, ...contains];
 }
+
+/** Highlighted option when the list opens: the chosen value's row, else none (-1). */
+export function initialActiveIndex(value: string): number {
+  return value ? COUNTRIES_DISPLAY_ORDER.indexOf(value) : -1;
+}
+
+/** What Enter picks: the highlighted option, or undefined when nothing is highlighted. */
+export function enterChoice(shown: readonly string[], activeIndex: number): string | undefined {
+  return activeIndex >= 0 ? shown[activeIndex] : undefined;
+}

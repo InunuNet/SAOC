@@ -1,8 +1,15 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
-import { COUNTRIES, COUNTRIES_DISPLAY_ORDER, filterCountries, normaliseCountrySearch } from '@/lib/countries';
+import {
+  COUNTRIES,
+  COUNTRIES_DISPLAY_ORDER,
+  enterChoice,
+  filterCountries,
+  initialActiveIndex,
+  normaliseCountrySearch,
+} from '@/lib/countries';
 import { vendorFieldInputClass, vendorFieldLabelClass } from './VendorFormField';
 
 // Searchable country dropdown (ARIA 1.2 editable combobox with a list popup). Type to filter,
@@ -36,11 +43,24 @@ export function VendorCountryField({
   const listId = `${useId()}-listbox`;
   const [query, setQuery] = useState(value);
   const [open, setOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  // -1 = no highlighted option. Opening highlights the chosen value (if any); typing or
+  // ArrowDown highlights the first match.
+  const [activeIndex, setActiveIndex] = useState(-1);
 
   // A query equal to the chosen value is "not filtering": open the full list again.
   const shown = open && query !== value ? filterCountries(query) : [...COUNTRIES_DISPLAY_ORDER];
   const activeId = open && shown[activeIndex] ? `${baseId}-option-${activeIndex}` : undefined;
+
+  function openList() {
+    if (open) return;
+    setActiveIndex(initialActiveIndex(value));
+    setOpen(true);
+  }
+
+  useEffect(() => {
+    if (!open || activeIndex < 0) return;
+    document.getElementById(`${baseId}-option-${activeIndex}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIndex, baseId]);
 
   function select(name: string) {
     setQuery(name);
@@ -62,15 +82,24 @@ export function VendorCountryField({
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      if (!open) setOpen(true);
-      else setActiveIndex((i) => Math.min(i + 1, shown.length - 1));
+      if (!open) {
+        openList();
+        if (!value) setActiveIndex(0);
+      } else {
+        setActiveIndex((i) => Math.min(i + 1, shown.length - 1));
+      }
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       if (open) setActiveIndex((i) => Math.max(i - 1, 0));
     } else if (event.key === 'Enter' && open) {
-      event.preventDefault();
-      const choice = shown[activeIndex];
-      if (choice) select(choice);
+      const choice = enterChoice(shown, activeIndex);
+      if (choice) {
+        event.preventDefault();
+        select(choice);
+      } else {
+        // No highlighted option: close and let the form submit normally.
+        closeAndReconcile();
+      }
     } else if (event.key === 'Escape' && open) {
       event.preventDefault();
       setOpen(false);
@@ -106,8 +135,8 @@ export function VendorCountryField({
         disabled={disabled}
         placeholder={placeholder}
         onChange={(e) => handleInput(e.target.value)}
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
+        onFocus={openList}
+        onClick={openList}
         onBlur={closeAndReconcile}
         onKeyDown={handleKeyDown}
         className={`${vendorFieldInputClass} w-full`}

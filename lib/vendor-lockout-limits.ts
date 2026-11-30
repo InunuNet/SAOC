@@ -25,3 +25,12 @@ export const VENDOR_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 export const VENDOR_DAILY_MAX_FAILURES = 30;
 
 export const VENDOR_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * The short vendor application route (/api/vendors/apply) sends an admin email on every
+ * accepted submit, so it keeps an hourly per-IP cap rather than the 15-minute rule: 10 per hour
+ * is enough for plus-address testing and limits an email flood.
+ */
+export const VENDOR_APPLY_MAX_ATTEMPTS = 10;
+
+export const VENDOR_APPLY_WINDOW_MS = 60 * 60 * 1000; // 1 hour

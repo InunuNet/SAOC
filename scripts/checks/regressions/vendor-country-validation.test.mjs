@@ -66,3 +66,12 @@ test('unfiltered, South Africa is first and the rest follow A-Z', async () => {
   assert.deepEqual(COUNTRIES_DISPLAY_ORDER.slice(1), COUNTRIES.filter((c) => c !== 'South Africa'));
   assert.equal(filterCountries('')[0], 'South Africa');
 });
+
+test('Enter never overwrites a chosen country, and an empty field has no highlighted option', async () => {
+  const { COUNTRIES_DISPLAY_ORDER, enterChoice, initialActiveIndex } = await import('../../../lib/countries.ts');
+  const zimbabwe = initialActiveIndex('Zimbabwe');
+  assert.equal(COUNTRIES_DISPLAY_ORDER[zimbabwe], 'Zimbabwe');
+  assert.equal(enterChoice(COUNTRIES_DISPLAY_ORDER, zimbabwe), 'Zimbabwe');
+  assert.equal(initialActiveIndex(''), -1);
+  assert.equal(enterChoice(COUNTRIES_DISPLAY_ORDER, initialActiveIndex('')), undefined);
+});
