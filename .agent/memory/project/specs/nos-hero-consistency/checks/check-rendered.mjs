@@ -81,7 +81,9 @@ function measureHero() {
   const hero = document.querySelector('[data-nos-hero="inner"]');
   if (!hero) return null;
   const r = hero.getBoundingClientRect();
-  const copy = [...hero.querySelectorAll('.nk-crumbs, h1, [data-nos-hero-lede], [data-hero-facts], .nos-hero-actions')];
+  // Rendered copy only: a hidden block (the /vendors and /sponsors hero actions are display: none from 1024) has no box.
+  const copy = [...hero.querySelectorAll('.nk-crumbs, h1, [data-nos-hero-lede], [data-hero-facts], .nos-hero-actions')]
+    .filter((e) => e.getClientRects().length > 0);
   const outside = copy
     .map((e) => ({ e, b: e.getBoundingClientRect() }))
     .filter(({ b }) => b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5)
