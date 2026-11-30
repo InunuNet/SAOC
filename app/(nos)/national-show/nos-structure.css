@@ -2528,7 +2528,8 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 /* Multi-line order (NOS Design TH-R1 follow-up): 56px between lines (40px on phone), 24px inside a
    line. The form's own 12px gap already applies between lines, so the margin adds the rest. At
    1024px and up the keepsake card and its stepper sit side by side, the stepper aligned to the
-   card's bottom; attendees and the rest stay below at column width. */
+   card's bottom; attendees and the rest span the full form column, so their right edge matches the
+   terms box and the Total/CTA row. */
 .nos-theme .nk-order-line {
   gap: 24px;
 }
@@ -2545,8 +2546,7 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 }
 @media (min-width: 1024px) {
   .nos-theme .nk-order-line {
-    grid-template-columns: minmax(0, 560px) auto;
-    justify-content: start;
+    grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
     column-gap: 24px;
   }
   .nos-theme .nk-order-line > * {
@@ -2560,6 +2560,7 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
     grid-column: 2;
     grid-row: 1;
     align-self: end;
+    justify-self: start;
   }
 }
 .nos-theme .nk-checkout-summary .nk-main {

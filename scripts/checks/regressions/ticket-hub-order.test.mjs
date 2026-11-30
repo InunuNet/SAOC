@@ -154,6 +154,8 @@ test('the multi-line order spaces lines 56/40px and pairs card and stepper from 
   const css = read('app/(nos)/national-show/nos-structure.css');
   assert.match(css, /\.nk-order-line \+ \.nk-order-line \{\s*margin-top: 44px/);
   assert.match(css, /\.nk-order-line \+ \.nk-order-line \{\s*margin-top: 28px/);
-  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.nos-theme \.nk-order-line \{\s*grid-template-columns: minmax\(0, 560px\) auto/);
+  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.nos-theme \.nk-order-line \{\s*grid-template-columns: minmax\(0, 560px\) minmax\(0, 1fr\)/);
+  // The second track is 1fr so attendee cards span the whole form column: right edge = terms/CTA.
+  assert.doesNotMatch(css, /\.nk-order-line \{[^}]*justify-content: start/);
   assert.match(css, /\.nk-order-line > \.nk-field \{[^}]*align-self: end/);
 });
