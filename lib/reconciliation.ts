@@ -406,9 +406,7 @@ export async function sendReconciliationAlert(orders: StrandedOrder[]): Promise<
       m_payment_id: order.m_payment_id,
     })),
   });
-  await Promise.all(
-    reconciliationAlertRecipients().map((to) =>
-      sendEmail({ to, subject, react, from: TICKETS_FROM_ADDRESS }),
-    ),
-  );
+  // ONE send to all recipients: a single accept/reject, so a partial failure cannot leave the
+  // orders unstamped and trigger a duplicate alert to everyone on the next run.
+  await sendEmail({ to: reconciliationAlertRecipients(), subject, react, from: TICKETS_FROM_ADDRESS });
 }

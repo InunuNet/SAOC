@@ -140,10 +140,12 @@ test('reconciliation alert goes to both addresses', async () => {
   await sendReconciliationAlert([
     { orderId: 'o1', buyerName: 'n', buyerEmail: 'b@example.com', amount: 1, m_payment_id: 'm' },
   ]);
-  assert.deepEqual(sent.map((mail) => mail.to).sort(), [...BOTH].sort());
+  assert.equal(sent.length, 1, 'one send for all recipients');
+  assert.deepEqual([...sent[0].to].sort(), [...BOTH].sort());
 });
 
-function loadReissueRoute({ sendFails = false, contactEmail = 'vendor@example.com' } = {}) {
+function loadReissueRoute({ sendFails = false, updateFails = false, contactEmail = 'vendor@example.com' } = {}) {
+  const events = [];
   const updates = [];
   const sentToVendor = [];
   const snapshot = {
@@ -155,7 +157,12 @@ function loadReissueRoute({ sendFails = false, contactEmail = 'vendor@example.co
       contactEmail,
     }),
   };
-  const ref = { get: async () => snapshot, update: async (patch) => void updates.push(patch) };
+  const ref = { get: async () => snapshot, update: async (patch) => {
+      if (updateFails) throw new Error('firestore down');
+      events.push('write');
+      updates.push(patch);
+    },
+  };
   const { load } = makeLoader({
     allowlist: undefined,
     extraStubs: {
@@ -196,12 +203,13 @@ function loadReissueRoute({ sendFails = false, contactEmail = 'vendor@example.co
       '@/lib/vendor-approval-confirmation': {
         sendVendorApprovalConfirmationEmail: async (input) => {
           if (sendFails) throw new Error('resend down');
+          events.push('email');
           sentToVendor.push(input);
         },
       },
     },
   });
-  return { route: load('app/api/admin/vendors/applications/[id]/reissue-code/route.ts'), updates, sentToVendor };
+  return { route: load('app/api/admin/vendors/applications/[id]/reissue-code/route.ts'), updates, sentToVendor, events };
 }
 
 const params = { params: Promise.resolve({ id: 'app1' }) };
@@ -235,4 +243,39 @@ test('a vendor with no contact email is reported as not emailed', async () => {
   const response = await route.POST({}, params);
   assert.equal(response.body.emailSent, false);
   assert.equal(sentToVendor.length, 0);
+});
+
+test('a malformed allowlist entry is dropped from the recipients', () => {
+  const { load } = makeLoader({ allowlist: 'not-an-email, ok@example.com, a@b' });
+  const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
+  assert.deepEqual([...resolveAdminNoticeRecipients()], [...BOTH, 'ok@example.com']);
+});
+
+test('one failing extra address does not fail the notice, a failing required one does', async () => {
+  const { load } = makeLoader({ allowlist: 'extra@example.com' });
+  const { sendToAllRecipients } = load('lib/admin-recipients.ts');
+  const recipients = [...BOTH, 'extra@example.com'];
+  await sendToAllRecipients(recipients, async (to) => {
+    if (to === 'extra@example.com') throw new Error('bounced');
+  });
+  await assert.rejects(
+    sendToAllRecipients(recipients, async (to) => {
+      if (to === 'info@saoc.co.za') throw new Error('rate limited');
+    }),
+    /rate limited/,
+  );
+});
+
+test('reissue sends no email when the Firestore write throws', async () => {
+  const { route, sentToVendor, events } = loadReissueRoute({ updateFails: true });
+  const response = await route.POST({}, params);
+  assert.equal(response.status, 500);
+  assert.equal(sentToVendor.length, 0);
+  assert.deepEqual([...events], []);
+});
+
+test('reissue emails the vendor only AFTER the write', async () => {
+  const { route, events } = loadReissueRoute();
+  await route.POST({}, params);
+  assert.deepEqual([...events], ['write', 'email']);
 });

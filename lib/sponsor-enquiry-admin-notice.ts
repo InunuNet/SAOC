@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
-import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
+import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import SponsorEnquiryAdminNotice from '@/emails/SponsorEnquiryAdminNotice';
 import { sponsorLevelLabel, type SponsorEnquiryDoc } from '@/lib/sponsor-enquiry';
 
@@ -60,14 +60,12 @@ export async function sendSponsorEnquiryAdminNotice(
     message: doc.message,
   });
 
-  await Promise.all(
-    recipients.map((to) =>
+  await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
         subject: `${SUBJECT_STEM} — ${siteLabel}`,
         react,
         from: FORMS_FROM_ADDRESS,
       }),
-    ),
   );
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
-import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
+import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import EventSubmissionAdminNotice from '@/emails/EventSubmissionAdminNotice';
 
 /**
@@ -62,14 +62,12 @@ export async function sendEventSubmissionAdminNotice(
     submittedAt: input.submittedAt,
   });
 
-  await Promise.all(
-    recipients.map((to) =>
+  await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
         subject: 'New event submission — SAOC',
         react,
         from: FORMS_FROM_ADDRESS,
       }),
-    ),
   );
 }

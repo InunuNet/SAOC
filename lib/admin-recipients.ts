@@ -23,11 +23,30 @@ export const REQUIRED_ADMIN_NOTICE_RECIPIENTS: readonly string[] = [
   'info@saoc.co.za',
 ];
 
+const SIMPLE_EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+
 export function resolveAdminNoticeRecipients(extra: readonly string[] = []): string[] {
   const merged = [
     ...REQUIRED_ADMIN_NOTICE_RECIPIENTS,
     ...getVendorAdminNotifyRecipients(),
-    ...extra.map((entry) => entry.trim().toLowerCase()).filter((entry) => entry.length > 0),
-  ];
+    ...extra.map((entry) => entry.trim().toLowerCase()),
+  ].filter((entry) => SIMPLE_EMAIL.test(entry));
   return [...new Set(merged)];
+}
+
+/**
+ * Sends one email per recipient without letting one bad or rate-limited address fail the rest.
+ * Rejects (with the first error) only when a REQUIRED address was not accepted; a failure for
+ * an extra allowlist address is ignored.
+ */
+export async function sendToAllRecipients(
+  recipients: readonly string[],
+  send: (to: string) => Promise<void>,
+): Promise<void> {
+  const results = await Promise.allSettled(recipients.map((to) => send(to)));
+  results.forEach((result, index) => {
+    if (result.status === 'rejected' && REQUIRED_ADMIN_NOTICE_RECIPIENTS.includes(recipients[index])) {
+      throw result.reason;
+    }
+  });
 }

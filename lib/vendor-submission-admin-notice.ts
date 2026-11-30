@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
-import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
+import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import VendorSubmissionAdminNotice from '@/emails/VendorSubmissionAdminNotice';
 
 /**
@@ -52,14 +52,12 @@ export async function sendVendorSubmissionAdminNoticeEmail(
     reviewUrl: input.reviewUrl,
   });
 
-  await Promise.all(
-    recipients.map((to) =>
+  await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
         subject: 'New vendor registration submitted — SAOC',
         react,
         from: FORMS_FROM_ADDRESS,
       }),
-    ),
   );
 }

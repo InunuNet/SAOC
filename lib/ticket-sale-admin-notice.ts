@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
-import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
+import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import TicketSaleAdminNotice from '@/emails/TicketSaleAdminNotice';
 import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
@@ -91,14 +91,12 @@ export async function sendTicketSaleAdminNotice(
     adminUrl: input.adminUrl,
   });
 
-  await Promise.all(
-    recipients.map((to) =>
+  await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
         subject: withTestSubjectPrefix('Ticket payment received — SAOC'),
         react,
         from: FORMS_FROM_ADDRESS,
       }),
-    ),
   );
 }

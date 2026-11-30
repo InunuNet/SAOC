@@ -77,14 +77,14 @@ export function buildEmailPayload({
   attachments,
   site,
 }: {
-  to: string;
+  to: string | string[];
   subject: string;
   react: JSX.Element;
   from: string;
   attachments?: EmailAttachment[];
   site?: Site;
 }): {
-  to: string;
+  to: string | string[];
   subject: string;
   react: JSX.Element;
   from: string;
@@ -109,7 +109,7 @@ export async function sendEmail({
   attachments,
   site,
 }: {
-  to: string;
+  to: string | string[];
   subject: string;
   react: JSX.Element;
   from: string;
