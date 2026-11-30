@@ -52,8 +52,8 @@ const VENUE_PARKING: readonly CopyBlock[] = [
 
 // Lee-Ann's "Copy Updates" doc, 30/11/2026, item 1 "Terms and conditions on Tickets Update"
 // (Drive 1dPWeem5GXBMQH6915A_Ss7y7LIi8Q_E0vHuHzZ5Nxw8). Her wording is verbatim. Her ## and ###
-// headings both map to the email's single heading level. The QR-code sentence after the transfer
-// text is the earlier approved line, which her update does not mention.
+// headings both map to the email's single heading level. Her text omits the earlier "Each QR code
+// is valid for one ticket entitlement only..." sentence, so it is removed.
 const TICKET_TRANSFERS: readonly CopyBlock[] = [
   { kind: 'heading', text: 'Ticket transfers' },
   { kind: 'text', lines: ['As an alternative to cancelling, you may transfer your ticket to another person, free of charge, up to 7 days before the event.'] },
@@ -61,7 +61,6 @@ const TICKET_TRANSFERS: readonly CopyBlock[] = [
   { kind: 'text', lines: ['SAOC will cancel the original ticket and its QR code and issue a new ticket to the new holder. Please do not give the new holder a copy of the original ticket, because its QR code will no longer work.'] },
   { kind: 'text', lines: ['A ticket for Sunset Cocktails may be transferred only to a person aged 18 or older.'] },
   { kind: 'text', lines: ['Conference tickets are issued to named registrants. The full name of the new registrant is required for a transfer.'] },
-  { kind: 'text', lines: ['Each QR code is valid for one ticket entitlement only and may not be used by more than one person.'] },
 ];
 
 const REFUND_POLICY: readonly CopyBlock[] = [
