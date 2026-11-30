@@ -14,6 +14,7 @@
  */
 
 import { isKnownCountry } from './countries.ts';
+import { E164_PATTERN } from './phone.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import {
@@ -149,7 +150,7 @@ const VENDOR_MARKETING_PERMISSIONS: readonly VendorMarketingPermission[] = ['ful
 // contactEmail/contactCellPhone validation, rather than redefining them -- see that module's
 // header comment.
 export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-export const PHONE_PATTERN = /^(?=.*[0-9])[0-9+\-() ]{7,20}$/;
+export const PHONE_PATTERN = E164_PATTERN;
 
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --

@@ -78,16 +78,16 @@ test('Enter never overwrites a chosen country, and an empty field has no highlig
 
 // Static guard on the component wiring: the pure helpers above are only safe if the component
 // uses them. Each assertion below fails if its wiring is mutated away.
-test('VendorCountryField wires the helpers: open highlight, Enter, scroll', async () => {
+test('SearchableCombobox wires the helpers: open highlight, Enter, scroll', async () => {
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(
-    new URL('../../../components/vendors/VendorCountryField.tsx', import.meta.url),
+    new URL('../../../components/forms/SearchableCombobox.tsx', import.meta.url),
     'utf8',
   );
   assert.match(source, /onFocus=\{openList\}/);
   assert.match(source, /onClick=\{openList\}/);
   const openList = source.match(/function openList\(\) \{[\s\S]*?\n  \}/)?.[0] ?? '';
-  assert.match(openList, /setActiveIndex\(initialActiveIndex\(value\)\)/);
+  assert.match(openList, /setActiveIndex\(initialActiveIndex\(value, options\)\)/);
   assert.doesNotMatch(openList, /setActiveIndex\(0\)/);
   assert.match(source, /useState\(-1\)/);
   const enterStart = source.indexOf("event.key === 'Enter'");

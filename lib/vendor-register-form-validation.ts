@@ -1,9 +1,10 @@
 import type { VendorRegisterFormState } from '@/lib/vendor-register-form-payload';
+import { E164_PATTERN } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-const PHONE_PATTERN = /^(?=.*[0-9])[0-9+\-() ]{7,20}$/;
+const PHONE_PATTERN = E164_PATTERN;
 
 /**
  * Pure client-side pre-submit validator. Mirrors validateVendorSubmissionInput()'s error
