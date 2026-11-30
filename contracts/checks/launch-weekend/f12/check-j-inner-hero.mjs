@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 // F12-A16 - inner hero, template-wide: on every NOS route whose hero is the inner kind, at >=1024 (1024, 1280, 1920, 2056).
-// Updated 27 Nov 2026 by nos-hero-consistency (Brad: one locked hero height per breakpoint, the SAOC PageHero system). Every
+// Updated 27 Nov 2026 by nos-hero-consistency, and on 30 Nov 2026 (Brad: "I still prefer the before page"; the locked box is withdrawn). Every
 // expected value is the CSS rule that wins the cascade, not a measurement:
-// - photo hero box: height clamp(268px, 20.8vw, 480px) (nos-structure.css, Inner hero sizing, grid-template-rows row 1);
-//   a typographic inner hero keeps its content-fit floor, min-height clamp(320px, 22vw, 380px).
+// - every inner hero (photo or typographic) is content-tall over the PG-1 floor, min-height clamp(320px, 22vw, 380px)
+//   (nos-theme.css), and at least that tall.
 // - h1 (nos-structure.css FQ-G1, after nos-theme.css R71): max-width 14ch, clamp(3rem, 1.8rem + 3.2vw, 4.75rem); a long title
 //   (.is-long, LT-1) max-width none, clamp(2.5rem, 1.6rem + 2.6vw, 4rem). text-wrap balance (nos-theme.css R71, never overridden).
-// - lede: a standfirst fills the copy column, max-width none (nos-theme.css R71); a theme-line lede ([data-nos-lede=theme]) keeps
+// - lede: a standfirst is R71's 46ch (nos-theme.css); a theme-line lede ([data-nos-lede=theme]) keeps
 //   R70's 30ch, and About's theme lede 20em (nos-structure.css .nos-hero-about).
 // - The tickets hub masthead (.nk-masthead, nos-structure.css Masthead) is not the NosHero: h1 max-width none,
 //   clamp(48px, 4.4vw, 88px), text-wrap balance, min-height 380px.
 // - The International Guests and About h1 are two lines or fewer at 1280.
-// R71's min-height 380 and clamp(48px,4.4vw,88px) h1, and the 46ch lede, are superseded.
+// R71's min-height 380 and clamp(48px,4.4vw,88px) h1 are superseded (FQ-G1 and PG-1 win the cascade).
 import { main, openPage, withBrowser, NOS_ROUTES, near } from './_lib.mjs';
 
 const WIDTHS = [1024, 1280, 1920, 2056];
 const MAX_TWO_LINES = ['/national-show/international-guests', '/national-show/about'];
 const ABOUT = '/national-show/about';
 const PX_TOLERANCE = 0.6;
-const BOX = { min: 268, vw: 0.208, max: 480 };
-const TYPO_FLOOR = { min: 320, vw: 0.22, max: 380 };
+const STANDFIRST_CAP = '46ch';
+const FLOOR = { min: 320, vw: 0.22, max: 380 };
 // clamp(min rem, base rem + vw, max rem) as [min, base, vw, max].
 const TITLE = { min: 3, base: 1.8, vw: 0.032, max: 4.75, cap: '14ch' };
 const TITLE_LONG = { min: 2.5, base: 1.6, vw: 0.026, max: 4, cap: 'none' };
@@ -47,7 +47,6 @@ function measure() {
   };
   const title = hero.querySelector('h1');
   const lede = hero.querySelector('[data-nos-hero-lede]');
-  const box = hero.querySelector('.nos-hero-box');
   const rg = document.createRange();
   rg.selectNodeContents(title);
   const lines = new Set([...rg.getClientRects()].map((x) => Math.round(x.top))).size;
@@ -55,10 +54,9 @@ function measure() {
   return {
     kind: 'inner',
     rem: parseFloat(cs(document.documentElement).fontSize),
-    photo: hero.classList.contains('nos-hero-photo'),
     masthead: Boolean(title.closest('.nk-masthead')),
     mastheadMinH: title.closest('.nk-masthead') ? parseFloat(cs(title.closest('.nk-masthead')).minHeight) : null,
-    boxH: box ? box.getBoundingClientRect().height : null,
+    heroH: hero.getBoundingClientRect().height,
     minH: parseFloat(cs(hero).minHeight),
     long: title.classList.contains('is-long'),
     title: {
@@ -68,7 +66,7 @@ function measure() {
     },
     lede: lede ? {
       theme, maxWidth: cs(lede).maxWidth,
-      ch30: resolve(lede, '30ch'), em20: resolve(lede, '20em'),
+      ch30: resolve(lede, '30ch'), ch46: resolve(lede, '46ch'), em20: resolve(lede, '20em'),
     } : null,
   };
 }
@@ -98,7 +96,7 @@ function checkTitle(r, tag, m, w) {
 function checkLede(r, tag, m, route) {
   if (!m.lede) return;
   if (!m.lede.theme) {
-    if (m.lede.maxWidth !== 'none') r.fail(`${tag}: lede max-width ${m.lede.maxWidth}, want none (fills the copy column)`);
+    if (!near(parseFloat(m.lede.maxWidth), m.lede.ch46, PX_TOLERANCE)) r.fail(`${tag}: lede max-width ${m.lede.maxWidth}, want ${STANDFIRST_CAP} = ${m.lede.ch46.toFixed(1)}px`);
     return;
   }
   const about = route === ABOUT;
@@ -110,15 +108,9 @@ function checkLede(r, tag, m, route) {
 }
 
 function checkHeight(r, tag, m, w) {
-  if (m.photo) {
-    const want = clampVw(BOX, w);
-    if (m.boxH === null || !near(m.boxH, want, 1)) {
-      r.fail(`${tag}: hero box ${m.boxH?.toFixed(1)}px, want clamp(268px, 20.8vw, 480px) = ${want.toFixed(1)}px`);
-    }
-    return;
-  }
-  const floor = clampVw(TYPO_FLOOR, w);
-  if (!near(m.minH, floor, 1)) r.fail(`${tag}: typographic hero min-height ${m.minH}px, want clamp(320px, 22vw, 380px) = ${floor.toFixed(1)}px`);
+  const floor = clampVw(FLOOR, w);
+  if (!near(m.minH, floor, 1)) r.fail(`${tag}: inner hero min-height ${m.minH}px, want clamp(320px, 22vw, 380px) = ${floor.toFixed(1)}px`);
+  if (m.heroH < floor - 1) r.fail(`${tag}: inner hero ${m.heroH.toFixed(1)}px tall, below its ${floor.toFixed(1)}px floor`);
 }
 
 await main('F12-A16 inner hero', async (r) => {

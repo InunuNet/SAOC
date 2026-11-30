@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // nos-hero-consistency (Brad, 25 Nov 2026): source checks, no server, no dependencies.
 //   node check-static.mjs nav   a one-link nav group renders as a plain link, in the top row and the menu panel
-//   node check-static.mjs css   the inner hero is the SAOC interior hero system (Brad, 26 Nov 2026): one locked
-//                               height per breakpoint, a full-bleed photo (no mask, no split panel), PageHero's
-//                               HeroPicture, and the shared scrim mirrored onto the copy column in the NOS ink
+//   node check-static.mjs css   the inner hero is the production layout, zoomed out (Brad, 30 Nov 2026): content-tall,
+//                               all copy inside, a 2:1 photo frame flush right from 1024 (a 2:1 band below), PageHero's
+//                               HeroPicture, and the eased copy scrim in the NOS ink
 // Exit 0 pass, 1 finding, 2 a file could not be read or an unknown mode.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,36 +43,30 @@ if (mode === 'nav') {
   const hero = read(HERO);
   const shared = read(SHARED);
   const pageHero = read(PAGE_HERO);
-  // Locked heights (Brad, 26 Nov 2026: "lock the height"): from 1024 the PageHero box as a fixed height, not a floor.
-  // Lead ruling, 27 Nov 2026: from 1024 the photo hero is two grid rows, the locked box (crumbs, h1, lede) and the
-  // facts and actions under it on the page ground.
-  if (!/\.nos-hero-inner\.nos-hero-photo \{\s*grid-template-columns:\s*minmax\(0, 1fr\);\s*grid-template-rows:\s*clamp\(268px,\s*20\.8vw,\s*480px\) auto;/.test(css)) fail(`${STRUCTURE}: from 1024 the photo hero's first grid row (the box) is locked at clamp(268px, 20.8vw, 480px) (Brad's reference), scoped to .nos-hero-photo`);
-  if (!/\.nos-hero-inner\.nos-hero-photo \.nos-hero-detail \{\s*grid-row:\s*2;/.test(css)) fail(`${STRUCTURE}: from 1024 the facts and actions sit in the second row, under the box`);
-  if (!/\.nos-hero-inner\.nos-hero-photo \.nos-hero-head \{[^}]*height:\s*268px;\s*min-height:\s*268px/.test(css)) fail(`${STRUCTURE}: from 768 to 1023 the photo hero box is locked at 268px`);
-  if (!/min-height:\s*calc\(124px \+ 2 \* max\(3rem, 1\.8rem \+ 3\.2vw\)\)/.test(css)) fail(`${STRUCTURE}: below 768 the title block holds the crumbs and a two-line h1`);
-  for (const h of ['268px', 'calc(124px + 2 * max(3rem, 1.8rem + 3.2vw))']) {
-    const decl = `min-height: ${h};`;
-    const selectors = [];
-    for (let at = css.indexOf(decl); at >= 0; at = css.indexOf(decl, at + 1)) selectors.push(css.slice(css.lastIndexOf('}', at), at));
-    const heads = selectors.filter((sel) => sel.includes('.nos-hero-head'));
-    if (!heads.length || !heads.every((sel) => sel.includes('.nos-hero-inner.nos-hero-photo .nos-hero-head'))) fail(`${STRUCTURE}: the title block's min-height ${h} must be scoped to .nos-hero-photo`);
-  }
-  if (/:not\(\.nos-hero-photo\) \.nos-hero-head/.test(css)) fail(`${STRUCTURE}: a typographic hero's title block must not be sized to the photo box`);
-  if (/\.nos-hero-inner\.nos-hero-photo::before/.test(css)) fail(`${STRUCTURE}: the old dark ramp over the photo (::before) must be gone`);
-  // The SAOC system (Brad, 26 Nov 2026): a full-bleed photo, no mask fading it into the ground, no split panel.
-  if (/--scrim-at|mask-image|mask-composite/.test(css.slice(css.indexOf('Inner hero sizing')))) fail(`${STRUCTURE}: the inner hero must not mask the photo into the ground (no mask-image, no --scrim-at)`);
-  if (!/\.nos-hero-inner\.nos-hero-photo \.nos-hero-media,\s*\.nos-theme \.nos-hero-inner\.nos-hero-photo \.nos-hero-copy-scrim \{\s*inset:\s*0;\s*grid-row:\s*1 \/ 2;/.test(css)) fail(`${STRUCTURE}: from 1024 the photo is full bleed across the box row (inset: 0, grid-row 1 / 2)`);
-  if (/grid-template-columns:\s*minmax\(0,\s*58fr\)\s*minmax\(0,\s*42fr\)/.test(css)) fail(`${STRUCTURE}: the 768-1023 58/42 split panel must be gone (the photo is full bleed)`);
-  if (!/\.nos-hero-photo \.nos-hero-media,\s*\.nos-theme \.nos-hero-inner \.nos-hero-copy-scrim \{\s*position:\s*absolute;\s*inset:\s*0;\s*grid-row:\s*1 \/ 2;\s*grid-column:\s*1 \/ -1;/.test(css)) fail(`${STRUCTURE}: from 768 to 1023 the photo and the scrim are bounded to the box row (grid-row: 1 / 2)`);
-  if (!/\.nos-hero-copy-scrim \{\s*display:\s*block;\s*position:\s*absolute;\s*inset:\s*0;\s*background-image:\s*var\(--scrim-gradient\)/.test(css)) fail(`${STRUCTURE}: from 768 the copy scrim is an overlay painting --scrim-gradient`);
-  if (!/--hero-copy-end:\s*48cqw/.test(css)) fail(`${STRUCTURE}: the copy column ends at 48% (PageHero's column, mirrored)`);
-  // The scrim is PageHero's, from the shared module, in the NOS ink.
+  // Brad, 30 Nov 2026 (rejecting the locked box of PR #260): "I still prefer the before page. The orchid image isn't
+  // overly zoomed in and all the text is on the hero and the breadcrumbs are just directly under the hero ... We need
+  // to zoom out so you see the flower." The production layout is back: a content-tall hero holding the crumbs, h1,
+  // lede, facts and actions, the sub-nav directly under it; the locked heights and the two-row grid are gone.
+  if (/clamp\(268px,\s*20\.8vw,\s*480px\)/.test(css)) fail(`${STRUCTURE}: the locked hero box clamp(268px, 20.8vw, 480px) must be gone (Brad, 30 Nov 2026)`);
+  if (/\.nos-hero-(box|head|detail)\b/.test(css + theme)) fail('nos CSS: the hero box / head / detail split must be gone (all copy sits in .nos-hero-copy)');
+  if (/data-nos-hero-(box|head|detail)/.test(hero)) fail(`${HERO}: the hero box / head / detail wrappers must be gone (all copy sits in .nos-hero-copy)`);
+  if (!/\.nos-theme \.nos-hero-inner \{\s*display:\s*grid;\s*align-content:\s*start;\s*min-height:\s*clamp\(320px,\s*22vw,\s*380px\);/.test(theme)) fail(`${THEME}: the inner hero is content-tall over the PG-1 floor clamp(320px, 22vw, 380px)`);
+  // Zoomed out: from 1024 a 2:1 photo frame flush right at full hero height, at most 62% wide and 1150px.
+  if (!/\.nos-hero-inner\.nos-hero-photo \.nos-hero-media \{\s*inset:\s*0 0 0 auto;\s*height:\s*100%;\s*width:\s*auto;\s*aspect-ratio:\s*2 \/ 1;\s*max-width:\s*min\(62%,\s*1150px\);/.test(css)) fail(`${STRUCTURE}: from 1024 the photo frame is 2:1, flush right at full hero height, max-width min(62%, 1150px)`);
+  if (!/mask-image:\s*linear-gradient\(90deg, transparent 0, black 22%\);/.test(css)) fail(`${STRUCTURE}: the frame's left 22% fades into the ink (production mask)`);
+  if (/\.nos-hero-inner\.nos-hero-photo::before/.test(css)) fail(`${STRUCTURE}: the old ramp over the whole frame (::before) must be gone; the eased copy scrim replaces it`);
+  // Below 1024 the photo is a full-width 2:1 band over the copy (768-1023 too: the 42% panel held only a fragment).
+  if (!/@media \(min-width: 768px\) and \(max-width: 1023px\) \{\s*\.nos-theme \.nos-hero-inner\.nos-hero-photo \{\s*min-height:\s*0;\s*padding-block:\s*0;\s*\}\s*\.nos-theme \.nos-hero-inner\.nos-hero-photo \.nos-hero-media \{\s*position:\s*relative;\s*inset:\s*auto;\s*width:\s*100%;\s*aspect-ratio:\s*2 \/ 1;/.test(theme)) fail(`${THEME}: from 768 to 1023 the photo hero stacks a full-width 2:1 band over the copy`);
+  if (/width:\s*42%/.test(theme)) fail(`${THEME}: the 768-1023 42% photo panel must be gone`);
+  if (!/\.nos-hero-inner \.nos-hero-img \{\s*object-position:\s*var\(--nos-hero-pos, 50% 50%\);/.test(theme)) fail(`${THEME}: the inner photo reads its crop's focal point (--nos-hero-pos)`);
+  // The eased copy scrim (PR #260, kept): an overlay from 1024, ending at the copy column's edge.
+  if (!/\.nos-hero-inner\.nos-hero-photo \.nos-hero-copy-scrim \{\s*display:\s*block;\s*position:\s*absolute;\s*inset:\s*0;\s*z-index:\s*1;\s*pointer-events:\s*none;\s*background-image:\s*var\(--scrim-gradient\);/.test(css)) fail(`${STRUCTURE}: from 1024 the copy scrim is an overlay painting --scrim-gradient`);
+  if (!/--hero-copy-end:\s*calc\(\s*max\(0px, \(100cqw - var\(--nos-axis-max\)\) \/ 2\) \+ var\(--nos-axis-pad\) \+\s*min\(1080px, 0\.62 \* \(min\(var\(--nos-axis-max\), 100cqw\) - 2 \* var\(--nos-axis-pad\)\)\)\s*\);/.test(css)) fail(`${STRUCTURE}: the copy scrim ends at the production copy column's edge (min(1080px, 62% of the content width))`);
   if (!/const INNER_SCRIM = mirroredCopyScrimGradient\('11 10 20', 'var\(--hero-copy-end\)'\);/.test(hero)) fail(`${HERO}: the inner scrim is mirroredCopyScrimGradient in the NOS ink (11 10 20) at --hero-copy-end`);
   if (!/data-hero-scrim="copy"[\s\S]{0,120}className="nos-hero-copy-scrim"[\s\S]{0,80}'--scrim-gradient': INNER_SCRIM/.test(hero)) fail(`${HERO}: the inner photo hero renders the copy scrim overlay`);
-  if (!/<HeroPicture[\s\S]{0,120}sizes=\{innerPhotoSizes\(photo\.src\)\}/.test(hero)) fail(`${HERO}: the inner photo is PageHero's HeroPicture with aspect-driven sizes`);
+  if (!/<HeroPicture[\s\S]{0,120}sizes=\{innerPhotoSizes\(photo\.src\)\}/.test(hero)) fail(`${HERO}: the inner photo is PageHero's HeroPicture with frame-driven sizes`);
   if (!/const SCRIM_BACKGROUND = copyScrimGradient\('34 40 31'\);/.test(pageHero)) fail(`${PAGE_HERO}: PageHero draws its scrim from the shared module`);
   if (!/\[0, 34\],\s*\[0\.06, 38\],\s*\[0\.16, 42\],\s*\[0\.32, 45\],\s*\[0\.52, 48\],\s*\[0\.7, 50\.5\],\s*\[0\.8, 52\],/.test(shared)) fail(`${SHARED}: the SCRIM_STOPS ramp is unchanged`);
-  if (/min-height:\s*clamp\(320px,\s*22vw,\s*380px\)/.test(theme)) fail(`${THEME}: the content-driven inner min-height must be gone`);
 } else {
   console.error(`INFRA: unknown mode '${mode}' (nav | css)`);
   process.exit(2);

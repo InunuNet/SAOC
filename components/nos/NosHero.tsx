@@ -2,10 +2,12 @@
 // NOS — components/nos/NosHero.tsx
 // Server Component. The NOS hero, in two kinds that share one DOM contract:
 //
-//   photo  the inner hero is the SAOC interior hero system (Brad, 26 Nov 2026, superseding NOS
-//          Design NH2's split panel): from 768px a full-bleed photograph, copy top-anchored in a
-//          left column on the mirrored PageHero scrim in the NOS ink (lib/interior-hero.ts), the
-//          bloom side bare; below 768px a 2/1 photo band leads and the copy sits under it. The hub
+//   photo  the inner hero is the production layout (Brad, 30 Nov 2026: "I still prefer the before
+//          page"): from 1024px the crumbs, h1, lede and facts sit top-anchored in the hero on the
+//          NOS ink, which sets its height; a 2:1 photo frame is flush right at full hero height
+//          (at most 62% of the width), its left edge faded into the ink, and the copy column sits
+//          on the eased copy scrim (lib/interior-hero.ts). Below 1024px a 2:1 photo band leads and
+//          the copy sits under it, so the whole flower shows at every width. The hub
 //          (`titleSize="display"`) keeps its full-bleed photograph under the 6-stop ramp. Only
 //          the rights-cleared production photographs may appear (components/nos/hero-photos.ts);
 //          the 13-photo Ormerod set in branding/ is NOT rights-cleared (guardrail D5). No
@@ -22,9 +24,6 @@
 //     h1                                     exactly one (a loading.tsx fallback passes titleAs="p")
 //     [data-nos-hero-lede]                   the lede / standfirst
 //
-// Inner heroes: [data-nos-hero-box] holds the crumbs, h1 and lede (the locked hero box from 1024 on a
-// photo hero); [data-nos-hero-detail] holds the facts and actions, under the box on the page ground.
-//
 // Directly after an inner hero comes the R27 group sub-nav (NosSubNav), except on the hub
 // and on tickets, which have none.
 // =============================================================
@@ -38,10 +37,7 @@ import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
 import type { ShowFact } from '@/lib/data/show-facts';
 import { type HeroFact, normaliseHeroFacts } from '@/lib/hero-facts';
 import heroSourceWidths from '@/lib/hero-source-widths.json';
-import {
-  fixedHeightCoverSize,
-  mirroredCopyScrimGradient,
-} from '@/lib/interior-hero';
+import { mirroredCopyScrimGradient } from '@/lib/interior-hero';
 
 import { heroCropFor, heroPhotoFor } from './hero-photos';
 import { NosSubNav } from './NosSubNav';
@@ -52,24 +48,24 @@ import { subNavGroupFor } from './nos-subnav-groups';
 // up to its native width (lib/image-loader.ts), so it is never stretched on a high-density screen.
 const FULL_BLEED_QUALITY = 88;
 
-// The inner photo hero is the SAOC interior hero system (lib/interior-hero.ts; Brad, 26 Nov 2026), mirrored: the
-// photograph is full bleed at every width from 768px, the copy column sits on the left on the NOS ink (--black,
-// rgb 11 10 20) eased scrim, and the bloom side is the bare photograph. Below 768px the photograph is a 2:1 band
-// above the title block, so no text sits over it. The box heights are in nos-structure.css (Inner hero sizing).
-// The locked box (Brad, 26 Nov 2026: about 268px at 1288): nos-structure.css `clamp(268px, 20.8vw, 480px)`.
-const INNER_TABLET_BOX_PX = 268;
-const INNER_DESKTOP_BOX = 'clamp(268px, 20.8vw, 480px)';
-const INNER_PHONE_BAND_VW = 50;
+// The inner photo hero (Brad, 30 Nov 2026: the production layout, zoomed out so the whole flower shows). Below
+// 1024px the photograph is a full-width 2:1 band above the copy, so no text sits over it. From 1024px it fills a
+// 2:1 frame flush right at the content-tall hero's height, never wider than INNER_FRAME_MAX_PX (Brad 18 Nov: never
+// upscale) or 62% of the width (nos-structure.css, DS-1 (c) .ihero, zoomed out). The copy column sits on the eased copy
+// scrim in the NOS ink (--black, rgb 11 10 20; lib/interior-hero.ts), clear over the frame's bloom side.
+const INNER_BAND_ASPECT = 2;
+const INNER_FRAME_MAX_PX = 1150;
 const INNER_SCRIM = mirroredCopyScrimGradient('11 10 20', 'var(--hero-copy-end)');
 
-/** The `sizes` of the inner photograph: a cover image is as wide as the larger of the box and box height x aspect. */
+/**
+ * The `sizes` of the inner photograph. A cover image paints at the larger of the box width and box height x its
+ * aspect: the band is 100vw wide and 50vw tall; from 1024 the frame is at most 1150px wide, and a 2:1 frame
+ * narrowed by the 62% cap is height-driven to its 2:1 width, which is also at most 1150px at the hero's height.
+ */
 function innerPhotoSizes(src: string): string {
   const aspect = heroSourceAspect(src);
-  return [
-    `(max-width: 767px) max(100vw, calc(${INNER_PHONE_BAND_VW}vw * ${aspect}))`,
-    `(max-width: 1023px) ${fixedHeightCoverSize(INNER_TABLET_BOX_PX, aspect)}`,
-    `max(100vw, calc(${INNER_DESKTOP_BOX} * ${aspect}))`,
-  ].join(', ');
+  const bandCover = aspect > INNER_BAND_ASPECT ? `max(100vw, calc(${100 / INNER_BAND_ASPECT}vw * ${aspect}))` : '100vw';
+  return `(min-width: 1024px) ${INNER_FRAME_MAX_PX}px, ${bandCover}`;
 }
 
 // HB-3: the hub photo's painted width per band, from the box it fills with object-fit: cover on the
@@ -215,7 +211,6 @@ export async function NosHero({
       ? 'nos-hero-title is-long'
       : 'nos-hero-title';
   const group = NO_SUBNAV_ROUTES.has(route) ? null : subNavGroupFor(route, await getVisibleNav());
-  const hasDetail = Boolean(heroFacts || actions);
   const head = (
     <>
       {eyebrow ? (
@@ -324,42 +319,34 @@ export async function NosHero({
             </>
           ) : (
             <>
-              <div data-nos-hero-box="" className="nos-hero-box">
-                <div data-nos-hero-head="" className="nos-hero-head">
-                  {head}
-                </div>
-                {lede ? (
-                  <p
-                    data-nos-hero-lede=""
-                    data-nos-hero-text="lede"
-                    data-nos-lede={ledeKind}
-                    className="nos-hero-lede"
-                  >
-                    {lede}
-                  </p>
-                ) : null}
-              </div>
-              {hasDetail ? (
-                <div data-nos-hero-detail="" className="nos-hero-detail">
-                  {heroFacts ? (
-                    <dl data-hero-facts="" data-fact-count={heroFacts.length} className="hero-facts">
-                      {heroFacts.map((fact) => (
-                        <div key={fact.term} data-hero-fact="">
-                          <dt>{fact.term}</dt>
-                          <dd>
-                            {factLinks?.[fact.term] ? (
-                              <a href={factLinks[fact.term]}>{fact.value}</a>
-                            ) : (
-                              fact.value
-                            )}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : null}
-                  {actions ? <div className="nos-hero-actions">{actions}</div> : null}
-                </div>
+              {head}
+              {lede ? (
+                <p
+                  data-nos-hero-lede=""
+                  data-nos-hero-text="lede"
+                  data-nos-lede={ledeKind}
+                  className="nos-hero-lede"
+                >
+                  {lede}
+                </p>
               ) : null}
+              {heroFacts ? (
+                <dl data-hero-facts="" data-fact-count={heroFacts.length} className="hero-facts">
+                  {heroFacts.map((fact) => (
+                    <div key={fact.term} data-hero-fact="">
+                      <dt>{fact.term}</dt>
+                      <dd>
+                        {factLinks?.[fact.term] ? (
+                          <a href={factLinks[fact.term]}>{fact.value}</a>
+                        ) : (
+                          fact.value
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+              {actions ? <div className="nos-hero-actions">{actions}</div> : null}
             </>
           )}
         </div>

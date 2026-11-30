@@ -278,12 +278,10 @@ check('StatusMarker.tsx untouched', git(['diff', '--name-only', 'origin/main', '
 // added CSS: the craft-floor bans and the token rule
 const added = git(['diff', '-U0', 'origin/main', '--', 'app/(nos)/national-show/nos-structure.css', 'app/(nos)/national-show/nos-theme.css']).split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).map((l) => l.slice(1));
 const SANCTIONED_VARS = ['--doc-aside-top', '--doc-index-top', '--doc-scroll-margin']; // the three .nos-theme values SAOC's shared CSS reads
-// nos-hero-consistency (25-26 Nov 2026): one geometry helper scoped to .nos-hero-inner (the copy edge; a length, no colour), and the
-// existing on-light re-point (`--x: var(--x-on-light)`, as nos-theme.css already does for --ring-focus) on the below-1024 hero detail
-// that sits on the page ground. Neither adds a design token.
+// nos-hero-consistency (25-30 Nov 2026): one geometry helper scoped to .nos-hero-inner.nos-hero-photo (the copy column's edge, where the
+// copy scrim reaches clear; a length, no colour). It adds no design token.
 const HERO_GEOMETRY_VARS = ['--hero-copy-end'];
-const onLightRepoint = (l) => /^\s*(--[a-z-]+)\s*:\s*var\(\1-on-light\)\s*;/.test(l);
-const badVar = added.find((l) => { const m = l.match(/^\s*(--[a-z0-9-]+)\s*:/); return m && !SANCTIONED_VARS.includes(m[1]) && !HERO_GEOMETRY_VARS.includes(m[1]) && !onLightRepoint(l); });
+const badVar = added.find((l) => { const m = l.match(/^\s*(--[a-z0-9-]+)\s*:/); return m && !SANCTIONED_VARS.includes(m[1]) && !HERO_GEOMETRY_VARS.includes(m[1]); });
 check('added CSS declares no custom property beyond --doc-aside-top, --doc-index-top and --doc-scroll-margin', !badVar, badVar);
 check('added CSS has no raw hex', !added.some((l) => /#[0-9a-fA-F]{3,8}\b/.test(l)), added.find((l) => /#[0-9a-fA-F]{3,8}\b/.test(l)));
 check('added CSS adds no @font-face or literal font-family', !added.some((l) => /@font-face|font-family\s*:\s*(?![\s]|var\()/.test(l)));
@@ -302,9 +300,10 @@ check('added CSS has no dashed 2px rail', !added.some((l) => /border[a-z-]*\s*:\
   check('RB-1: components/nos/Button.tsx cites R17 / 10px, not R2 2px', !/R2[^\n]*2px|2px[^\n]*R2/.test(read('components/nos/Button.tsx')));
 }
 // HR-1, superseded on 25 Nov 2026 by nos-hero-consistency and again on 26 Nov 2026 (Brad: "Where is the same system we use to fix the
-// heroes on SAOC?"): the inner photo hero is the SAOC interior hero system. The photo is full bleed with no mask; the copy column sits on
+// heroes on SAOC?"), kept on 30 Nov 2026 under the production layout (Brad: "I still prefer the before page"): the copy column sits on
 // an overlay scrim from lib/interior-hero.ts (PageHero's 0.8 over the copy, the home hero's eased tail to clear), in the NOS ink, drawn
-// by NosHero. No NOS CSS lays the old dark ramp or masks the inner photo into the ground. The computed scrim is gated in gate-standard.
+// by NosHero, in place of production's ramp over the whole photo frame. The frame keeps production's 22% edge mask. No NOS CSS lays the
+// old dark ramp. The computed scrim is gated in gate-standard.
 {
   const norm = (t) => t.replace(/\s+/g, '');
   const OLD_RAMP = norm('rgba(11, 10, 20, 0.92) 0%, rgba(11, 10, 20, 0.88) 38%, rgba(11, 10, 20, 0.45) 56%');

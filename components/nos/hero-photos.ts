@@ -16,8 +16,8 @@
 // 2:1 cuts of their originals at native resolution (Hendrik Schoeman's 3000x4000 originals, the Commons
 // originals in stock-photos/, and the 3000x2000 home sources for the two phalaenopsis), S3a and D1 mirrored
 // so the bloom sits right of the copy. H4b, PK3 and Y1 are their own originals, used whole.
-// Variant A (Brad, 26 Nov 2026: lock the height near 268px at 1288): the box is about 4.8:1, so it shows the
-// full width and about 42% of each 2:1 file's height; objectPosition puts that band on the bloom.
+// Variant A's locked 4.8:1 box (26 Nov) is withdrawn (Brad, 30 Nov 2026): it showed only the middle 37-42% of
+// each file's height, so the flowers became fragments. See HERO_CROPS for the 2:1 frame.
 // Photo test (Brad, 27 Nov 2026, on the About comparisons): a sharp photograph with a flower, not a single
 // petal or a leaf, on the right and darker on the left behind the copy. S1b, S2c, H4b, PK3 and Y1 failed it
 // (H4b, PK3 and Y1 also upscaled) and are retired here; HB1 (Hendrik's Habenaria, mirrored, cut on a flower)
@@ -28,7 +28,7 @@ export interface NosHeroPhoto {
   src: string;
   /**
    * The photograph's focal point (NosHero passes it to the CSS as `--nos-hero-pos`). The hub's
-   * mock `object-position: 68% 50%` lives in the hero CSS; inner crops sit at 50% 50%.
+   * mock `object-position: 68% 50%` lives in the hero CSS; inner crops centre their flower.
    */
   objectPosition?: string;
 }
@@ -40,16 +40,28 @@ export const HERO_PHOTOS: Readonly<Record<string, NosHeroPhoto>> = {
 export type NosCropCode = 'S3a' | 'S3b' | 'S2a' | 'H4a' | 'D1' | 'PK1' | 'HB1' | 'PH1';
 
 export const HERO_CROPS: Readonly<Record<NosCropCode, NosHeroPhoto>> = {
-  S3a: { src: '/images/heroes/hero-nos-about-colmanara-hendrik.jpg', objectPosition: '50% 50%' },
-  S3b: { src: '/images/heroes/hero-nos-programme-dendrobium-hendrik.jpg', objectPosition: '50% 50%' },
-  S2a: { src: '/images/heroes/hero-nos-conferences-purple-phalaenopsis.jpg', objectPosition: '50% 25%' },
-  H4a: { src: '/images/heroes/hero-nos-faq-pink-phalaenopsis.jpg', objectPosition: '50% 40%' },
-  D1: { src: '/images/heroes/hero-nos-symposium-paphiopedilum-rust.jpg', objectPosition: '50% 55%' },
-  PK1: { src: '/images/heroes/hero-nos-expect-zygopetalum-hendrik.jpg', objectPosition: '50% 50%' },
-  // Cut centred at 48% of the original's height, so a whole flower sits at the band's centre-right.
+  // Zoomed out (Brad, 30 Nov 2026: "zoom out so you see the flower"). The hero frame is 2:1 (the band below
+  // 1024, the photo frame from 1024: nos-structure.css), so a 2:1 file shows whole wherever the frame is 2:1.
+  // Where 62% of the hero is narrower (1024 to about 1400) the frame keeps about 75% of the file's width at
+  // least; the x of each objectPosition centres that window on the flower, measured on the file's pixels
+  // (flower span as a share of the width in the comment), so the whole flower stays in it.
+  // Colmanara, the upper flower 33-82%.
+  S3a: { src: '/images/heroes/hero-nos-about-colmanara-hendrik.jpg', objectPosition: '70% 50%' },
+  // Dendrobium, the front flower 13-60%.
+  S3b: { src: '/images/heroes/hero-nos-programme-dendrobium-hendrik.jpg', objectPosition: '30% 50%' },
+  // Phalaenopsis, both open flowers 38-95%.
+  S2a: { src: '/images/heroes/hero-nos-conferences-purple-phalaenopsis.jpg', objectPosition: '85% 50%' },
+  // Phalaenopsis, the centre flower 34-73%.
+  H4a: { src: '/images/heroes/hero-nos-faq-pink-phalaenopsis.jpg', objectPosition: '55% 50%' },
+  // Paphiopedilum, petal tip to petal tip 19-88%, the dorsal sepal and pouch on the full height.
+  D1: { src: '/images/heroes/hero-nos-symposium-paphiopedilum-rust.jpg', objectPosition: '64% 50%' },
+  // Zygopetalum, the front flower 21-74%.
+  PK1: { src: '/images/heroes/hero-nos-expect-zygopetalum-hendrik.jpg', objectPosition: '40% 50%' },
+  // Habenaria, cut centred at 48% of the original's height; the centre flower 40-70%.
   HB1: { src: '/images/heroes/hero-nos-wosa-habenaria-hendrik.jpg', objectPosition: '50% 50%' },
-  // The 3456x5184 original whole: 36% puts the band on the top bloom's column and lip, right of the copy.
-  PH1: { src: '/images/orchid-pink.jpg', objectPosition: '50% 36%' },
+  // The 3456x5184 portrait original whole: a 2:1 frame shows a third of its height, and 22% puts that
+  // window on the top bloom (17-45% of the height), whole.
+  PH1: { src: '/images/orchid-pink.jpg', objectPosition: '50% 22%' },
 };
 
 export const ROUTE_CROPS: Readonly<Record<string, NosCropCode>> = {

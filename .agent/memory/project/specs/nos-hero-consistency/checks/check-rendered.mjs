@@ -4,9 +4,14 @@
 //   NOS_BASE=http://nos.localhost:<port> node check-rendered.mjs <heights|contrast|nav|motion>
 // Exit 0 pass, 1 finding, 2 infrastructure (no NOS_BASE, unreachable server, unknown mode).
 //
-//   heights   every inner photo route's hero box is the same height at 1440, 1024, 768 and 390, equal to
-//             the breakpoint's formula, and its copy fits inside it.
-//   contrast  at 900, 1024, 1440 and 2056 every hero text run clears WCAG AA (4.5:1, 3:1 for the large h1) against the
+//   heights   the production layout (Brad, 30 Nov 2026: "I still prefer the before page"), at 2560, 1440, 1288, 1024,
+//             820, 768 and 390 on every inner photo route: the hero is content-tall (from 1024 its min-height is the PG-1
+//             floor clamp(320px, 22vw, 380px)), the crumbs, h1, lede, facts and actions all sit inside it, the group
+//             sub-nav starts at its bottom edge, and nothing scrolls sideways. The photo is zoomed out: from 1024 its
+//             frame is flush right at full hero height and min(2 x height, 62% of the width, 1150px) wide; below 1024
+//             it is a full-width 2:1 band. A 2:1 file then shows its full height everywhere and at least 72% of its
+//             width, so the whole flower stays in it.
+//   contrast  at 1024, 1280, 1440 and 2056 every hero text run clears WCAG AA (4.5:1, 3:1 for the large h1) against the
 //             brightest pixel behind it, measured with the text hidden.
 //   motion    at 1440 and 390 the NOS hub hero runs the SAOC home drift (none under reduced motion); no NOS
 //             inner hero and no SAOC PageHero (SAOC_BASE, default NOS_BASE without "nos.") animates anything.
@@ -18,34 +23,27 @@ const ROUTES = [
   '/symposium', '/wosa-conference', '/conferences', '/plant-entry', '/vendors',
   '/vendors/apply', '/sponsors', '/contact', '/photo-credits', '/tickets/early-bird', '/tickets/vip',
 ];
-// Outside the equal-height rule (lead rulings, 25 Nov 2026), so never listed in ROUTES:
+// Outside the photo-hero rule (lead rulings, 25 Nov 2026), so never listed in ROUTES:
 //   /                 the hub keeps its own full-bleed hero.
-//   /tickets          the tickets landing page keeps its approved fan masthead (TicketsMasthead), like the hub,
-//                     days before the 1 Dec go-live.
-//   typographic       a hero with no photograph (404, /tickets/recover, /archive) keeps its content-fit height:
-//                     an equal-height box would be mostly an empty near-black block at 390.
+//   /tickets          the tickets landing page keeps its approved fan masthead (TicketsMasthead), like the hub.
+//   typographic       a hero with no photograph (404, /tickets/recover, /archive) has no photo frame.
 //   /media-kit        follows the rule through NosHero, but is admin-gated, so this check cannot reach it.
 const EXEMPT = ['/', '/tickets', '/tickets/recover', '/archive', '/media-kit'];
-const WIDTHS = [2056, 1440, 1288, 1024, 768, 390];
-// From 768 the crumbs and h1 sit over the full-bleed photo on the copy scrim (26 Nov 2026); below 768 the title block is on the
-// solid ground under the photo band, so contrast is measured from 768 up (900 stands for the 768-1023 band).
-const CONTRAST_WIDTHS = [2056, 1440, 1024, 900];
+const WIDTHS = [2560, 1440, 1288, 1024, 820, 768, 390];
+// From 1024 the copy sits over the photo frame's masked edge on the eased copy scrim; below 1024 the copy is on the solid
+// ink under the photo band, so contrast is measured from 1024 up.
+const CONTRAST_WIDTHS = [2056, 1440, 1280, 1024];
 const DESKTOP_MIN = 1024;
-const TABLET_MIN = 768;
-// Brad's reference (26 Nov 2026): about 268px at a 1288px viewport; clamp(268px, 20.8vw, 480px).
-const DESKTOP_FLOOR_PX = 268;
-const DESKTOP_HEIGHT_VW = 20.8;
-const DESKTOP_CEILING_PX = 480;
-const TABLET_HEIGHT_PX = 268;
-// Phone: the 2:1 band plus the title block (padding 32 + 32, crumbs 44, gap 16, two h1 lines).
-const PHONE_BLOCK_PX = 124;
-const PHONE_TITLE_FLOOR_PX = 48;
-const ROOT_PX = 16;
+// The PG-1 floor from 1024: clamp(320px, 22vw, 380px).
+const FLOOR = { min: 320, vw: 0.22, max: 380 };
+// The photo frame from 1024: 2:1, at most 62% of the hero and 1150px wide (Brad 18 Nov: never upscale). Below 1024 the
+// photo is a full-width 2:1 band.
+const FRAME_ASPECT = 2;
+const FRAME_MAX_SHARE = 0.62;
+const FRAME_MAX_PX = 1150;
+// The narrowest window a capped frame leaves of a 2:1 file's width (62% of 1024 at the tallest copy is about 0.74).
+const MIN_VISIBLE_WIDTH = 0.72;
 const TOLERANCE_PX = 1;
-// How far the last line may run into the box's bottom padding (never past the box). Brad approved the subtext
-// trims on 27 Nov 2026 knowing that a two-line ticket title over a one-line subtext ends 2px into the 36px
-// padding at 1280-1288 (scratch subtext-trims.md): the subtext is already one line, so no trim removes it.
-const PADDING_RUN_IN_PX = 2;
 const AA_TEXT = 4.5;
 const AA_LARGE = 3;
 
@@ -64,14 +62,7 @@ const saocBase = process.env.SAOC_BASE ?? base.replace('//nos.', '//');
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
-for (const route of ROUTES.filter((r) => EXEMPT.includes(r))) fail(`${route} is both exempt and listed for the equal-height rule`);
-
-function expectedHeight(width) {
-  if (width >= DESKTOP_MIN) return Math.min(DESKTOP_CEILING_PX, Math.max(DESKTOP_FLOOR_PX, (DESKTOP_HEIGHT_VW / 100) * width));
-  if (width >= TABLET_MIN) return TABLET_HEIGHT_PX;
-  const title = Math.max(PHONE_TITLE_FLOOR_PX, 1.8 * ROOT_PX + 0.032 * width);
-  return width / 2 + PHONE_BLOCK_PX + 2 * title;
-}
+for (const route of ROUTES.filter((r) => EXEMPT.includes(r))) fail(`${route} is both exempt and listed for the photo-hero rule`);
 
 async function open(browser, width, route) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -86,37 +77,79 @@ async function open(browser, width, route) {
   return { page, status: res?.status() ?? 0 };
 }
 
-function measureBox() {
+function measureHero() {
   const hero = document.querySelector('[data-nos-hero="inner"]');
   if (!hero) return null;
   const r = hero.getBoundingClientRect();
-  const head = hero.querySelector('[data-nos-hero-head]');
-  const stacked = window.innerWidth < 1024;
-  // From 1024 the box is [data-nos-hero-box] (crumbs, h1, lede; lead ruling 27 Nov 2026: the facts and actions
-  // sit under it on the page ground). Below 1024 it is the head.
-  const frame = stacked ? head : hero.querySelector('[data-nos-hero-box]');
-  const box = frame.getBoundingClientRect().bottom - r.top;
-  const inner = stacked ? [...head.children] : [...frame.querySelectorAll('*')];
-  const bottom = Math.max(...inner.map((e) => e.getBoundingClientRect().bottom));
-  const padBottom = parseFloat(getComputedStyle(frame).paddingBottom);
-  const crumbs = hero.querySelector('.nk-crumbs');
-  const crumbTop = crumbs ? crumbs.getBoundingClientRect().top - r.top : null;
-  return { variant: hero.getAttribute('data-nos-hero-variant'), box, crumbTop, overflow: bottom - (r.top + box - padBottom) };
+  const copy = [...hero.querySelectorAll('.nk-crumbs, h1, [data-nos-hero-lede], [data-hero-facts], .nos-hero-actions')];
+  const outside = copy
+    .map((e) => ({ e, b: e.getBoundingClientRect() }))
+    .filter(({ b }) => b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5)
+    .map(({ e }) => e.className || e.tagName.toLowerCase());
+  const subnav = hero.nextElementSibling?.matches('.nos-subnav') ? hero.nextElementSibling.getBoundingClientRect() : null;
+  const media = hero.querySelector('[data-nos-hero-media]')?.getBoundingClientRect() ?? null;
+  const img = hero.querySelector('[data-nos-hero-media] img');
+  let visible = null;
+  if (img?.naturalWidth) {
+    const b = img.getBoundingClientRect();
+    const scale = Math.max(b.width / img.naturalWidth, b.height / img.naturalHeight);
+    visible = {
+      w: Math.min(1, b.width / (img.naturalWidth * scale)),
+      h: Math.min(1, b.height / (img.naturalHeight * scale)),
+      aspect: img.naturalWidth / img.naturalHeight,
+    };
+  }
+  return {
+    variant: hero.getAttribute('data-nos-hero-variant'),
+    h: r.height,
+    minH: parseFloat(getComputedStyle(hero).minHeight) || 0,
+    outside,
+    subnavGap: subnav ? subnav.top - r.bottom : null,
+    media: media ? { right: media.right, top: media.top - r.top, w: media.width, h: media.height } : null,
+    visible,
+    hscroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  };
 }
 
 async function heights(browser) {
   for (const width of WIDTHS) {
-    const want = expectedHeight(width);
     for (const route of ROUTES) {
       const { page, status } = await open(browser, width, route);
-      const m = await page.evaluate(measureBox);
+      const m = await page.evaluate(measureHero);
       await page.close();
       const tag = `${route} @${width}`;
       if (status !== 200) { fail(`${tag}: HTTP ${status}`); continue; }
       if (!m) { fail(`${tag}: no inner hero`); continue; }
       if (m.variant !== 'photo') { fail(`${tag}: hero variant ${m.variant}, want photo`); continue; }
-      if (Math.abs(m.box - want) > TOLERANCE_PX) fail(`${tag}: hero box ${m.box.toFixed(1)}px, want ${want.toFixed(1)}px`);
-      if (m.overflow > PADDING_RUN_IN_PX) fail(`${tag}: copy runs ${m.overflow.toFixed(1)}px past the box's padding`);
+      if (m.outside.length) fail(`${tag}: copy outside the hero: ${m.outside.join(', ')}`);
+      if (m.subnavGap !== null && Math.abs(m.subnavGap) > TOLERANCE_PX) {
+        fail(`${tag}: sub-nav starts ${m.subnavGap.toFixed(1)}px from the hero's bottom, want 0`);
+      }
+      if (m.hscroll > 0) fail(`${tag}: the page scrolls ${m.hscroll}px sideways`);
+      if (!m.media || !m.visible) { fail(`${tag}: no photo`); continue; }
+      if (width >= DESKTOP_MIN) {
+        const floor = Math.min(FLOOR.max, Math.max(FLOOR.min, FLOOR.vw * width));
+        if (Math.abs(m.minH - floor) > TOLERANCE_PX) {
+          fail(`${tag}: hero min-height ${m.minH}px, want clamp(320px, 22vw, 380px) = ${floor.toFixed(1)}px`);
+        }
+        const frameW = Math.min(FRAME_ASPECT * m.h, FRAME_MAX_SHARE * width, FRAME_MAX_PX);
+        if (Math.abs(m.media.w - frameW) > TOLERANCE_PX) {
+          fail(`${tag}: photo frame ${m.media.w.toFixed(1)}px wide, want min(2 x ${m.h.toFixed(1)}, 62%, 1150px) = ${frameW.toFixed(1)}px`);
+        }
+        if (Math.abs(m.media.right - width) > TOLERANCE_PX || Math.abs(m.media.h - m.h) > TOLERANCE_PX || Math.abs(m.media.top) > TOLERANCE_PX) {
+          fail(`${tag}: the photo frame is not flush right at full hero height`);
+        }
+      } else if (Math.abs(m.media.w - width) > TOLERANCE_PX || Math.abs(m.media.h - width / FRAME_ASPECT) > TOLERANCE_PX) {
+        fail(`${tag}: photo band ${m.media.w.toFixed(1)}x${m.media.h.toFixed(1)}, want the full-width 2:1 band`);
+      }
+      // Zoomed out: a 2:1 file shows its full height and at least MIN_VISIBLE_WIDTH of its width; a portrait file its width.
+      if (m.visible.aspect >= FRAME_ASPECT - 0.01) {
+        if (m.visible.h < 0.999 || m.visible.w < MIN_VISIBLE_WIDTH) {
+          fail(`${tag}: photo shows ${(m.visible.w * 100).toFixed(0)}% x ${(m.visible.h * 100).toFixed(0)}% of the file, want its full height and >= ${MIN_VISIBLE_WIDTH * 100}% of its width`);
+        }
+      } else if (m.visible.w < 0.999) {
+        fail(`${tag}: a portrait file must show its full width (shows ${(m.visible.w * 100).toFixed(0)}%)`);
+      }
     }
   }
 }

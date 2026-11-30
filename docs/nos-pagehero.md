@@ -61,6 +61,31 @@ Brad's ruling replaces the content-driven height and the 46% panel above. Spec a
 - `NosHeader`: a nav group with exactly one link (Vendors today) renders as a plain link to that page, labelled
   with the group heading, in the top row and the menu panel.
 
+## The production layout, zoomed out (Brad, 30 Nov 2026)
+
+Brad rejected the locked box above: "I still prefer the before page. The orchid image isn't overly zoomed in and
+all the text is on the hero and the breadcrumbs are just directly under the hero ... We need to zoom out so you
+see the flower." This section replaces the height, box and full-bleed bullets above.
+
+- Layout is production's again. The inner hero is content-tall over the PG-1 floor `clamp(320px, 22vw, 380px)`.
+  The crumbs, h1, lede, facts and actions all sit in one `.nos-hero-copy`, inside the hero, and the group sub-nav
+  sits directly under it. The `.nos-hero-box`, `.nos-hero-head` and `.nos-hero-detail` split is gone.
+- From 1024px the photograph fills a 2:1 frame flush right at full hero height, never wider than 62% of the hero
+  (as in production) or 1150px (never upscale). Its left 22% fades into the ink, as in production. Where 62% is
+  narrower than 2:1 (1024 to about 1400px), the frame crops the sides only, and each crop's `objectPosition` x
+  (`components/nos/hero-photos.ts`) keeps the flower in the window.
+- Below 1024px the photograph is a full-width 2:1 band and the copy follows on the ink, still inside the hero. This
+  now includes 768-1023px: the old 42% side panel was about 1:1 there and could only hold a fragment of a 2:1 photo.
+- The 2:1 files show their full height at every width, so the whole flower shows. The portrait `orchid-pink.jpg`
+  (PH1) shows a third of its height, placed on the top bloom (`50% 22%`).
+- The copy sits on the eased copy scrim kept from PR #260 (`lib/interior-hero.ts`, NOS ink): 0.8 to the copy
+  column's edge (`min(1080px, 62%` of the content width), then the home hero's eased tail to clear over 22% of the
+  width. It replaces production's ramp over the whole frame, so the flower right of the copy is not darkened.
+- The kept PR #260 parts: one-link nav groups, the eased scrim, the zoomed-out 2:1 source files and HeroPicture,
+  the photo choices, the Contact facts, the hub's slow pan, and the e2e and test updates.
+- Checks: `.agent/memory/project/specs/nos-hero-consistency/checks/` (`check-static.mjs css`, and
+  `check-rendered.mjs heights` against a NOS server you start yourself).
+
 ## Known measurement limits (preview mode only)
 
 The geometry gate measures the first text element after the sub-nav. In preview mode the first block of several pages is a padded placeholder box or marker chip (for example `.nos-surface`, the AI-placeholder notice, `inline-flex` status chips), so the measured gap is 64px plus that box's own padding. The block itself starts at 64px.
