@@ -20,9 +20,9 @@ const failures = [];
 const EXACT_ERROR = 'contactCellPhone must be a valid phone number';
 
 // Brad, 30 Nov 2026: every phone field stores the E.164 form from lib/phone.ts, so the golden's
-// free-text regex is replaced by the shared E164_PATTERN.
-if (!/const PHONE_PATTERN = E164_PATTERN;/.test(source) || !source.includes("from '@/lib/phone'")) {
-  failures.push(`FAIL: PHONE_PATTERN is not the shared E164_PATTERN from lib/phone in ${TARGET}.`);
+// free-text regex is replaced by the one shared isValidPhone from lib/phone.
+if (!/import \{ isValidPhone \} from '@\/lib\/phone';/.test(source) || !/!isValidPhone\(/.test(source)) {
+  failures.push(`FAIL: the phone check is not the shared isValidPhone from lib/phone in ${TARGET}.`);
 }
 
 if (!source.includes(EXACT_ERROR)) {

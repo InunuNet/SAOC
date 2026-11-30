@@ -32,6 +32,14 @@ interface SearchableComboboxProps {
 
 const optionClass = 'min-h-[44px] cursor-pointer px-3.5 py-2.5 font-sans text-[15px] text-ink';
 const optionActiveClass = 'bg-ink/10';
+const LIST_RESET_STYLE: React.CSSProperties = {
+  listStyle: 'none',
+  marginBlock: 0,
+  marginBlockStart: '0.25rem',
+  paddingInline: 0,
+};
+// ".doc-prose li + li" adds a gap between items; the options sit flush.
+const OPTION_RESET_STYLE: React.CSSProperties = { marginBlock: 0 };
 const defaultListClass =
   'absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-[8px] border border-muted bg-ivory py-1';
 
@@ -177,6 +185,9 @@ export function SearchableCombobox({
         aria-label={label ?? ariaLabel}
         hidden={!open}
         className={listClass}
+        // Inline so a page's prose rules (".doc-prose ul": bullets, indent, margins) cannot reach
+        // the popup, whatever stylesheet layer they live in.
+        style={LIST_RESET_STYLE}
       >
         {open
           ? shown.map((option, index) => (
@@ -185,6 +196,7 @@ export function SearchableCombobox({
                 id={`${baseId}-option-${index}`}
                 role="option"
                 aria-selected={option === value}
+                style={OPTION_RESET_STYLE}
                 className={`${optionClass} ${index === activeIndex ? optionActiveClass : ''}`}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => select(option)}

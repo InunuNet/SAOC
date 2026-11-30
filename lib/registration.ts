@@ -2,8 +2,8 @@
 // form per ticket. Client-bundle-safe (no firebase-admin): the browser and the checkout route run
 // the same rules. Option lists and labels come from Lee-Ann's sheet with Brad's typo fixes; see
 // .agent/memory/project/specs/registration-forms/goldens/registration-fields.json.
-import { isE164Phone } from '@/lib/phone';
-import { MAX_LINE_ITEMS } from '@/lib/tickets-constants';
+import { isValidPhone } from './phone.ts';
+import { MAX_LINE_ITEMS } from './tickets-constants.ts';
 
 const JUDGE_ORGANISATIONS = ['SAOC', 'AOS', 'Not applicable'] as const;
 
@@ -372,12 +372,11 @@ export function isValidEmail(value: string): boolean {
   return email.length <= EMAIL_MAX_LENGTH && local.length <= 64 && EMAIL_PATTERN.test(email);
 }
 
-// A mobile number is the normalised "+<dial><digits>" form the PhoneField submits (E.164); a
-// South African number must also have the full nine digits after +27.
+// A mobile number is the normalised "+<dial><digits>" form the PhoneField submits; the shared
+// isValidPhone rules (lib/phone.ts) apply, the same as on every other form.
 export function isValidMobile(value: string): boolean {
   const mobile = value.trim();
-  if (mobile.length > MOBILE_MAX_LENGTH || !isE164Phone(mobile)) return false;
-  return !mobile.startsWith('+27') || /^\+27[1-9]\d{8}$/.test(mobile);
+  return mobile.length <= MOBILE_MAX_LENGTH && isValidPhone(mobile);
 }
 
 export function formatDietary(registration: { dietary?: string; dietaryOther?: string | null }): string {

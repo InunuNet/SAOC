@@ -91,6 +91,14 @@ export function PhoneField({
   function handleNumberChange(raw: string) {
     const text = raw.replace(NUMBER_CHARACTERS, '');
     const parsed = interpretTyped(text, dialOf(dialLabel));
+    if (parsed.unknownCode !== null) {
+      // An unassigned code is kept as typed, never swapped for the picker's: the invalid value
+      // makes the field's own validation error show.
+      setNational(text);
+      setSeenValue(parsed.unknownCode);
+      onChange(parsed.unknownCode);
+      return;
+    }
     if (parsed.dial !== dialOf(dialLabel)) setDialLabel(dialLabelForCode(parsed.dial));
     setNational(parsed.national);
     emit(parsed.dial, parsed.national);

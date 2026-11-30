@@ -1,10 +1,9 @@
 import type { VendorRegisterFormState } from '@/lib/vendor-register-form-payload';
-import { E164_PATTERN } from '@/lib/phone';
+import { isValidPhone } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-const PHONE_PATTERN = E164_PATTERN;
 
 /**
  * Pure client-side pre-submit validator. Mirrors validateVendorSubmissionInput()'s error
@@ -32,7 +31,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   const contactCellPhone = state.contactCellPhone.trim();
   if (contactCellPhone === '') {
     errors.push('contactCellPhone is required and must be a non-empty string');
-  } else if (!PHONE_PATTERN.test(contactCellPhone)) {
+  } else if (!isValidPhone(contactCellPhone)) {
     errors.push('contactCellPhone must be a valid phone number');
   }
   const contactEmail = state.contactEmail.trim();
@@ -42,7 +41,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
     errors.push('contactEmail must be a valid email address');
   }
   const alternativeContactNumber = state.alternativeContactNumber.trim();
-  if (alternativeContactNumber !== '' && !PHONE_PATTERN.test(alternativeContactNumber)) {
+  if (alternativeContactNumber !== '' && !isValidPhone(alternativeContactNumber)) {
     errors.push('alternativeContactNumber must be a valid phone number');
   }
   const accountsContactEmail = state.accountsContactEmail.trim();
@@ -56,7 +55,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   const emergencyContactCellPhone = state.emergencyContactCellPhone.trim();
   if (emergencyContactCellPhone === '') {
     errors.push('emergencyContactCellPhone is required and must be a non-empty string');
-  } else if (!PHONE_PATTERN.test(emergencyContactCellPhone)) {
+  } else if (!isValidPhone(emergencyContactCellPhone)) {
     errors.push('emergencyContactCellPhone must be a valid phone number');
   }
   if (state.productDescription.trim() === '') {

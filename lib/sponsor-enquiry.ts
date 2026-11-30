@@ -4,7 +4,7 @@
  * The levels are Lee-Ann's Website Development Specification V3, line 484; the level is optional.
  */
 
-import { isE164Phone } from './phone.ts';
+import { isValidPhone } from './phone.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 
 export const SPONSOR_LEVELS = [
@@ -119,7 +119,7 @@ function parseEmail(raw: unknown): Parsed<string> {
 function parsePhone(raw: unknown): Parsed<string | null> {
   const text = optionalText(raw, PHONE_MAX_LENGTH);
   if (!text.ok || text.value === null) return text;
-  if (!isE164Phone(text.value)) {
+  if (!isValidPhone(text.value)) {
     return { ok: false, error: FIELD_INVALID };
   }
   return text;

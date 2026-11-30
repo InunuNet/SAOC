@@ -15,6 +15,13 @@ export const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
 const PHONE_INPUT_CHARACTERS = /^[+\d\s().-]*$/;
 const DIGITS_ONLY = /^\d+$/;
 const MAX_DIAL_CODE_LENGTH = 4;
+const SA_NATIONAL_LENGTH = 9;
+const SA_NATIONAL_PATTERN = /^[1-9]\d{8}$/;
+const NANP_NATIONAL_LENGTH = 10;
+const NANP_TERRITORY_NATIONAL_LENGTH = 7;
+// A North American territory with an area code of its own (Jamaica 1876): "1" and three digits.
+const NANP_TERRITORY_DIAL = /^1\d{3}$/;
+const MIN_REPEAT_REMAINDER = 7;
 // Italy and the Holy See keep the leading 0 of the national number in international form.
 const KEEPS_LEADING_ZERO: ReadonlySet<string> = new Set(['39']);
 // Several countries share a dial code; this is the one shown when only the code is known.
@@ -58,8 +65,41 @@ export function dialCodeForLabel(label: string): string | undefined {
   return country === undefined ? undefined : COUNTRY_DIAL_CODES[country];
 }
 
-/** Picker labels matching `query` (name or code): prefix matches first, then the rest. */
+const DIGIT_QUERY = /^\+?\d+$/;
+
+/** Labels whose dial code equals `digits`, the preferred country for a shared code first. */
+function exactDialMatches(digits: string): string[] {
+  const exact = DIAL_COUNTRIES.filter((name) => COUNTRY_DIAL_CODES[name] === digits);
+  const preferred = PREFERRED_COUNTRY_FOR_DIAL[digits];
+  const ordered =
+    preferred !== undefined && exact.includes(preferred)
+      ? [preferred, ...exact.filter((name) => name !== preferred)]
+      : exact;
+  return ordered.map(dialOptionLabel);
+}
+
+/** Labels for a digit query: the exact code first, then codes it is a prefix of, then names. */
+function filterByDigits(digits: string): string[] {
+  const exact = exactDialMatches(digits);
+  const seen = new Set(exact);
+  const byCode = DIAL_OPTION_LABELS.filter(
+    (label) => !seen.has(label) && (dialCodeForLabel(label) ?? '').startsWith(digits),
+  );
+  byCode.forEach((label) => seen.add(label));
+  const rest = DIAL_OPTION_LABELS.filter(
+    (label) => !seen.has(label) && normaliseCountrySearch(label).includes(digits),
+  );
+  return [...exact, ...byCode, ...rest];
+}
+
+/**
+ * Picker labels matching `query` (name or code). A digit query ("+1", "44") ranks the exact dial
+ * code first (a shared code shows its preferred country), then codes it prefixes, then names.
+ * A name query ranks prefix matches before the rest.
+ */
 export function filterDialOptions(query: string): string[] {
+  const trimmed = query.trim();
+  if (DIGIT_QUERY.test(trimmed)) return filterByDigits(trimmed.replace('+', ''));
   const needle = normaliseCountrySearch(query);
   if (needle === '') return [...DIAL_OPTION_LABELS];
   const starts: string[] = [];
@@ -96,7 +136,47 @@ export function composePhone(dial: string, national: string): string {
   const digits = national.replace(/\D/g, '');
   if (digits === '') return '';
   const trimmed = digits.startsWith('0') && !KEEPS_LEADING_ZERO.has(dial) ? digits.slice(1) : digits;
-  return `+${dial}${trimmed}`;
+  return `+${dial}${trimmed.slice(repeatedPrefixLength(dial, trimmed))}`;
+}
+
+/** Digits that follow the dial code for countries with a fixed national length, else null. */
+function expectedNationalLength(dial: string): number | null {
+  if (dial === '27') return SA_NATIONAL_LENGTH;
+  if (dial === '1') return NANP_NATIONAL_LENGTH;
+  if (NANP_TERRITORY_DIAL.test(dial)) return NANP_TERRITORY_NATIONAL_LENGTH;
+  return null;
+}
+
+/**
+ * How many leading digits of `national` repeat the dial code (27 then "27821234567", +1 then
+ * "1212...", Jamaica +1876 then "876..."), or 0. With a fixed national length the repeat is
+ * recognised by the length it leaves; otherwise by a plausible remainder of 7 or more digits.
+ */
+function repeatedPrefixLength(dial: string, national: string): number {
+  const expected = expectedNationalLength(dial);
+  const candidates = NANP_TERRITORY_DIAL.test(dial) ? [dial, dial.slice(1)] : [dial];
+  for (const candidate of candidates) {
+    if (!national.startsWith(candidate)) continue;
+    const remainder = national.length - candidate.length;
+    const repeats = expected === null ? remainder >= MIN_REPEAT_REMAINDER : remainder === expected;
+    if (repeats) return candidate.length;
+  }
+  return 0;
+}
+
+/**
+ * The one server-side phone check, used by registration, vendor apply, vendor register and the
+ * sponsor form: E.164, a known dial code, the fixed national length where there is one (South
+ * Africa 9 digits after +27, the NANP 10 or 7), and no national part that repeats the dial code.
+ */
+export function isValidPhone(value: unknown): value is string {
+  if (!isE164Phone(value)) return false;
+  const split = splitPhone(value);
+  if (split === null) return false;
+  const expected = expectedNationalLength(split.dial);
+  if (expected !== null && split.national.length !== expected) return false;
+  if (split.dial === '27' && !SA_NATIONAL_PATTERN.test(split.national)) return false;
+  return repeatedPrefixLength(split.dial, split.national) === 0;
 }
 
 /** Splits international digits (no "+") at the longest known dial code. */
@@ -137,21 +217,26 @@ export function normalisePhoneInput(raw: string, defaultDial: string = DEFAULT_D
   return isE164Phone(composed) ? composed : null;
 }
 
+export interface TypedPhone {
+  dial: string;
+  national: string;
+  /** Set when the text starts "+" or "00" but its code is not a known one: kept, not replaced. */
+  unknownCode: string | null;
+}
+
 /**
  * Reads what a person typed or pasted into the number box. A "+" or "00" start means a full
  * international number: the dial code is taken from it and the rest is the national part.
- * Anything else stays national under `currentDial`.
+ * Anything else stays national under `currentDial`. An international number whose code is not
+ * known is never read as `currentDial`'s: `unknownCode` carries the compact text so the caller
+ * can submit it as typed and let the field's own validation error show.
  */
-export function interpretTyped(
-  text: string,
-  currentDial: string,
-): { dial: string; national: string } {
+export function interpretTyped(text: string, currentDial: string): TypedPhone {
   const compact = text.trim().replace(/[\s().-]/g, '');
   const international = compact.startsWith('+') || compact.startsWith('00');
-  if (international) {
-    const digits = compact.replace(/^(\+|00)/, '');
-    const split = DIGITS_ONLY.test(digits) ? splitDigits(digits) : null;
-    if (split !== null) return split;
-  }
-  return { dial: currentDial, national: text };
+  if (!international) return { dial: currentDial, national: text, unknownCode: null };
+  const digits = compact.replace(/^(\+|00)/, '');
+  const split = DIGITS_ONLY.test(digits) ? splitDigits(digits) : null;
+  if (split !== null) return { ...split, unknownCode: null };
+  return { dial: currentDial, national: text, unknownCode: compact.replace(/^00/, '+') };
 }

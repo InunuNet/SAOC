@@ -1,13 +1,15 @@
 // Regression test: every phone field stores one normalised "+<dial><digits>" value (E.164) and
 // every server validator accepts only that form. Brad, 30 Nov 2026: add the country code to every
 // phone field. No network, Firestore or secret is touched.
-//   pnpm exec tsx --test scripts/checks/regressions/phone-country-code.test.mjs
+//   node --test scripts/checks/regressions/phone-country-code.test.mjs   (plain node, as CI runs it)
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { COUNTRIES } from '../../../lib/countries.ts';
 import { COUNTRIES_WITHOUT_DIAL_CODE, COUNTRY_DIAL_CODES } from '../../../lib/country-dial-codes.ts';
 import {
+  DEFAULT_DIAL_CODE,
+  DEFAULT_DIAL_LABEL,
   DIAL_OPTION_LABELS,
   composePhone,
   dialCodeForLabel,
@@ -15,6 +17,7 @@ import {
   filterDialOptions,
   interpretTyped,
   isE164Phone,
+  isValidPhone,
   normalisePhoneInput,
   splitPhone,
 } from '../../../lib/phone.ts';
@@ -94,8 +97,16 @@ test('compose and split round-trip, and the longest dial code wins', () => {
   assert.deepEqual(splitPhone(SA_MOBILE), { dial: '27', national: '821234567' });
   assert.deepEqual(splitPhone('+18761234567'), { dial: '1876', national: '1234567' });
   assert.equal(splitPhone('082 123 4567'), null);
-  assert.deepEqual(interpretTyped('+44 7911 123456', '27'), { dial: '44', national: '7911123456' });
-  assert.deepEqual(interpretTyped('082 123 4567', '27'), { dial: '27', national: '082 123 4567' });
+  assert.deepEqual(interpretTyped('+44 7911 123456', '27'), {
+    dial: '44',
+    national: '7911123456',
+    unknownCode: null,
+  });
+  assert.deepEqual(interpretTyped('082 123 4567', '27'), {
+    dial: '27',
+    national: '082 123 4567',
+    unknownCode: null,
+  });
 });
 
 test('isE164Phone accepts + and 8 to 15 digits, nothing else', () => {
@@ -142,4 +153,80 @@ test('sponsor enquiry server: phone is optional, and when given must be normalis
   assert.equal(phoneError(''), undefined);
   for (const good of GOOD_PHONES) assert.equal(phoneError(good), undefined, good);
   for (const bad of BAD_PHONES.filter((b) => b !== '')) assert.ok(phoneError(bad), bad);
+});
+
+test('defaults: the picker starts on South Africa (+27)', () => {
+  assert.equal(DEFAULT_DIAL_CODE, '27');
+  assert.equal(DEFAULT_DIAL_LABEL, 'South Africa (+27)');
+  assert.equal(normalisePhoneInput('0821234567', undefined), SA_MOBILE);
+  assert.equal(interpretTyped('0821234567', DEFAULT_DIAL_CODE).dial, '27');
+});
+
+test('E.164 length: 8 digits is the shortest, 15 the longest', () => {
+  assert.equal(isE164Phone('+1234567'), false);
+  assert.equal(isE164Phone('+12345678'), true);
+  assert.equal(isE164Phone('+123456789012345'), true);
+  assert.equal(isE164Phone('+1234567890123456'), false);
+});
+
+test('Italy keeps the leading 0, other countries drop the trunk 0', () => {
+  assert.equal(composePhone('39', '06 1234 5678'), '+390612345678');
+  assert.equal(normalisePhoneInput('+39 06 1234 5678'), '+390612345678');
+  assert.equal(composePhone('44', '020 7946 0958'), '+442079460958');
+  assert.equal(composePhone('27', '027 123 4567'), '+27271234567');
+});
+
+test('search: an exact dial code ranks first, shared codes show their preferred country', () => {
+  const first = (q) => filterDialOptions(q)[0];
+  assert.equal(first('+1'), 'United States of America (+1)');
+  assert.equal(first('1'), 'United States of America (+1)');
+  assert.equal(first('+7'), 'Russian Federation (+7)');
+  assert.equal(first('+44'), 'United Kingdom of Great Britain and Northern Ireland (+44)');
+  assert.equal(first('+61'), 'Australia (+61)');
+  assert.equal(first('27'), 'South Africa (+27)');
+  assert.equal(first('+1876'), 'Jamaica (+1876)');
+  // Codes the digits prefix come after the exact code, then names that contain them.
+  const plusOne = filterDialOptions('+1');
+  assert.ok(plusOne.indexOf('Jamaica (+1876)') > 0);
+  assert.ok(plusOne.indexOf('Canada (+1)') < plusOne.indexOf('Jamaica (+1876)'));
+});
+
+test('a repeated dial code is stripped on entry and rejected by the shared validator', () => {
+  assert.equal(composePhone('27', '27821234567'), SA_MOBILE);
+  assert.equal(composePhone('27', '27 82 123 4567'), SA_MOBILE);
+  assert.equal(composePhone('1', '1 212 555 0123'), '+12125550123');
+  assert.equal(composePhone('1876', '876 555 1234'), '+18765551234');
+  assert.equal(composePhone('1876', '1 876 555 1234'), '+18765551234');
+  assert.equal(composePhone('44', '44 7911 123456'), '+447911123456');
+  const doubled = ['+2727821234567', '+18768765551234', '+1121255501234', '+444407911123456'];
+  for (const bad of doubled) assert.equal(isValidPhone(bad), false, bad);
+  // +1684 (American Samoa) takes 7 digits, never a 10-digit US number; +1 needs exactly 10.
+  assert.equal(isValidPhone('+16842125550123'), false);
+  assert.equal(isValidPhone('+1212555012'), false);
+  assert.equal(isValidPhone('+16845551234'), true);
+  assert.equal(isValidPhone('+27271234567'), true);
+  assert.equal(isValidPhone('+999123456789'), false);
+});
+
+test('an unknown pasted code is kept, never swapped for the picker code', () => {
+  assert.deepEqual(interpretTyped('+999 123', '27'), {
+    dial: '27',
+    national: '+999 123',
+    unknownCode: '+999123',
+  });
+  assert.equal(interpretTyped('00999 123', '27').unknownCode, '+999123');
+  assert.equal(isValidPhone(interpretTyped('+999 123 4567', '27').unknownCode), false);
+  assert.equal(interpretTyped('+27 82 123 4567', '44').unknownCode, null);
+});
+
+test('all four server paths share the one validator: doubled and unknown codes fail everywhere', () => {
+  const base = { contactName: 'A', email: 'a@example.com', message: 'A long enough message.', consent: true };
+  for (const bad of ['+2727821234567', '+18768765551234', '+999123456789', '+16842125550123']) {
+    assert.equal(isValidMobile(bad), false, bad);
+    assert.ok(phoneErrors(validateVendorApplicationInput, { contactCellPhone: bad }, 'contactCellPhone').length >= 1, bad);
+    for (const field of ['contactCellPhone', 'alternativeContactNumber', 'emergencyContactCellPhone']) {
+      assert.ok(phoneErrors(validateVendorSubmissionInput, { [field]: bad }, field).length >= 1, `${field} ${bad}`);
+    }
+    assert.ok(validateSponsorEnquiry({ ...base, phone: bad }).fieldErrors?.phone, bad);
+  }
 });

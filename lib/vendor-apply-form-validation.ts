@@ -1,10 +1,9 @@
-import { E164_PATTERN } from '@/lib/phone';
+import { isValidPhone } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 import { humaniseFieldError } from '@/lib/vendor-register-response';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-const PHONE_PATTERN = E164_PATTERN;
 
 // Mirrors FIELD_MAX_LENGTHS in lib/vendor-applications.ts (the server is the authority).
 const MAX_LENGTHS = {
@@ -63,7 +62,7 @@ export function validateVendorApplyFormClientSide(state: VendorApplyFormValues):
 
   const contactCellPhone = state.contactCellPhone.trim();
   if (requireText(contactCellPhone, 'contactCellPhone', MAX_LENGTHS.contactCellPhone, errors)) {
-    if (!PHONE_PATTERN.test(contactCellPhone)) {
+    if (!isValidPhone(contactCellPhone)) {
       errors.push('contactCellPhone must be a valid phone number');
     }
   }
