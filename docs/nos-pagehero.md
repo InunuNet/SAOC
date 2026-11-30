@@ -81,6 +81,9 @@ see the flower." This section replaces the height, box and full-bleed bullets ab
 - The copy sits on the eased copy scrim kept from PR #260 (`lib/interior-hero.ts`, NOS ink): 0.8 to the copy
   column's edge (`min(1080px, 62%` of the content width), then the home hero's eased tail to clear over 22% of the
   width. It replaces production's ramp over the whole frame, so the flower right of the copy is not darkened.
+- The 27 Nov copy trims are reverted to main's exact text, since they only existed to fit the locked box (lead,
+  30 Nov 2026: Lee-Ann's copy stays verbatim). That covers the four vendor page ledes, the Speakers Partner
+  `GATE_LEDE` and the NOS `/refunds` short title. The NOS `/refunds` hero carries the document's full title again.
 - The kept PR #260 parts: one-link nav groups, the eased scrim, the zoomed-out 2:1 source files and HeroPicture,
   the photo choices, the Contact facts, the hub's slow pan, and the e2e and test updates.
 - Height rule (Brad, 30 Nov 2026: "keep it as narrow as possible, but still also fit all the text in"): the hero is
