@@ -26,6 +26,7 @@ import {
   type OrderItem,
 } from '@/lib/cart';
 import { TICKET_COPY } from '@/lib/data/ticket-presentation';
+import { inFlowBarIsBelow, STICKY_BAR_HEIGHT, stickyBarShown } from '@/lib/hub-sticky-bar';
 
 import { ArrowIcon } from './parts';
 
@@ -115,36 +116,47 @@ function selectedTotal(lines: Record<string, OrderLine>): number {
 // Marks <html> while the sticky bar can show, so the page keeps a bar's height of room at the foot.
 const STICKY_ROOT_ATTR = 'data-hub-sticky';
 
-/** True while the in-flow order bar is on screen (unknown, so true, until the observer reports). */
-function useInFlowBarVisible(target: RefObject<HTMLElement | null>): boolean {
-  const [visible, setVisible] = useState(true);
+/** True while the in-flow order bar lies below the viewport (false until the observer reports). */
+function useInFlowBarBelow(target: RefObject<HTMLElement | null>): boolean {
+  const [below, setBelow] = useState(false);
   useEffect(() => {
     const node = target.current;
     if (!node || typeof IntersectionObserver === 'undefined') return undefined;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    const observer = new IntersectionObserver(
+      ([entry]) =>
+        setBelow(
+          inFlowBarIsBelow({
+            isIntersecting: entry.isIntersecting,
+            top: entry.boundingClientRect.top,
+            rootBottom: entry.rootBounds?.bottom ?? window.innerHeight,
+          })
+        ),
+      { rootMargin: `0px 0px -${STICKY_BAR_HEIGHT}px 0px` }
+    );
     observer.observe(node);
     return () => observer.disconnect();
   }, [target]);
-  return visible;
+  return below;
 }
 
 /**
  * The sticky order bar (NOS Design TH-R1): the checkout total row compacted to one line, fixed to
- * the foot of the hub. It shows once the total is above 0 and hides while the in-flow bar is on
- * screen. The in-flow total already announces every change, so this one stays silent for readers.
+ * the foot of the hub. It shows once the total is above 0 while the in-flow bar is still below the
+ * viewport, and stays hidden once that bar has been reached or passed. The in-flow total already announces every change, so this one stays
+ * silent for readers.
  */
 function HubStickyBar({
   total,
   active,
-  inFlowVisible,
+  inFlowBelow,
   cta,
 }: {
   total: number;
   active: boolean;
-  inFlowVisible: boolean;
+  inFlowBelow: boolean;
   cta: ReactNode;
 }) {
-  const shown = active && !inFlowVisible;
+  const shown = stickyBarShown(active, inFlowBelow);
   useEffect(() => {
     const root = document.documentElement;
     if (active) root.setAttribute(STICKY_ROOT_ATTR, '');
@@ -168,7 +180,7 @@ export function HubOrderBar() {
   const [hintRequested, setHintRequested] = useState(false);
   const hintRef = useRef<HTMLParagraphElement>(null);
   const inFlowRef = useRef<HTMLElement>(null);
-  const inFlowVisible = useInFlowBarVisible(inFlowRef);
+  const inFlowBelow = useInFlowBarBelow(inFlowRef);
   if (!order) return null;
 
   const selected = Object.fromEntries(
@@ -216,7 +228,7 @@ export function HubOrderBar() {
       <HubStickyBar
         total={total}
         active={order.ticketCount > 0}
-        inFlowVisible={inFlowVisible}
+        inFlowBelow={inFlowBelow}
         cta={cta}
       />
     </>
