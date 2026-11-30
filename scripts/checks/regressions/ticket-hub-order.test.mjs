@@ -134,7 +134,7 @@ test('the sticky bar (NOS Design TH-R1) is the compacted checkout total row, hub
   assert.match(block, /height: calc\(48px \+ env\(safe-area-inset-bottom/);
   assert.match(block, /border-top: 1px solid var\(--rule\)/);
   assert.match(block, /prefers-reduced-motion: no-preference/);
-  assert.match(css, /html\[data-hub-sticky\] body \{\s*padding-bottom: calc\(48px/);
+  assert.doesNotMatch(css, /html\[data-hub-sticky\] body/);
   assert.match(css, /scroll-padding-bottom: calc\(48px/);
   // The order page and checkout form stay un-sticky: the CTA sits below the terms.
   assert.doesNotMatch(read('components/tickets/TicketPurchaseForm.tsx'), /nk-order-sticky/);
@@ -148,4 +148,12 @@ test('a multi-line order puts each summary card at the head of its own line sect
   assert.match(page, /\{multi \? null : summaries\[lines\[0\]\.doc\.slug\]\}/);
   assert.match(form, /multi && lineSummaries\?\.\[slug\] \? lineSummaries\[slug\] : null/);
   assert.match(read('app/(nos)/national-show/nos-structure.css'), /\.nk-order-line \+ \.nk-order-line/);
+});
+
+test('the multi-line order spaces lines 56/40px and pairs card and stepper from 1024px', () => {
+  const css = read('app/(nos)/national-show/nos-structure.css');
+  assert.match(css, /\.nk-order-line \+ \.nk-order-line \{\s*margin-top: 44px/);
+  assert.match(css, /\.nk-order-line \+ \.nk-order-line \{\s*margin-top: 28px/);
+  assert.match(css, /@media \(min-width: 1024px\) \{\s*\.nos-theme \.nk-order-line \{\s*grid-template-columns: minmax\(0, 560px\) auto/);
+  assert.match(css, /\.nk-order-line > \.nk-field \{[^}]*align-self: end/);
 });

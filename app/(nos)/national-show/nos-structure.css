@@ -2525,10 +2525,42 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 .nos-theme .nk-checkout-summary {
   margin-bottom: 12px;
 }
-/* Multi-line order (NOS Design TH-R1): one section per line, spaced with the hub grid gap (28px;
-   the form's own 12px gap already applies, so the section adds the rest). */
+/* Multi-line order (NOS Design TH-R1 follow-up): 56px between lines (40px on phone), 24px inside a
+   line. The form's own 12px gap already applies between lines, so the margin adds the rest. At
+   1024px and up the keepsake card and its stepper sit side by side, the stepper aligned to the
+   card's bottom; attendees and the rest stay below at column width. */
+.nos-theme .nk-order-line {
+  gap: 24px;
+}
+.nos-theme .nk-order-line > .nk-checkout-summary {
+  margin-bottom: 0;
+}
 .nos-theme .nk-order-line + .nk-order-line {
-  margin-top: 16px;
+  margin-top: 28px;
+}
+@media (min-width: 701px) {
+  .nos-theme .nk-order-line + .nk-order-line {
+    margin-top: 44px;
+  }
+}
+@media (min-width: 1024px) {
+  .nos-theme .nk-order-line {
+    grid-template-columns: minmax(0, 560px) auto;
+    justify-content: start;
+    column-gap: 24px;
+  }
+  .nos-theme .nk-order-line > * {
+    grid-column: 1 / -1;
+  }
+  .nos-theme .nk-order-line > .nk-checkout-summary {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .nos-theme .nk-order-line > .nk-field {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+  }
 }
 .nos-theme .nk-checkout-summary .nk-main {
   padding-block: 16px;
@@ -2668,7 +2700,8 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 }
 /* Sticky order bar on the tickets hub (NOS Design TH-R1): the checkout total row compacted to one
    48px line, fixed to the foot, parchment with the header's 1px --rule top border. No new tokens.
-   The page keeps a bar's height of room at the foot so the bar never covers focus or the footer. */
+   scroll-padding-bottom keeps focus clear of the bar; the bar hides while the in-flow bar is on
+   screen, so it never covers the footer (NOS Design TH-R1 follow-up). */
 .nos-theme .nk-order-sticky {
   position: fixed;
   inset: auto 0 0;
@@ -2705,9 +2738,6 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 }
 html[data-hub-sticky] {
   scroll-padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
-}
-html[data-hub-sticky] body {
-  padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
 }
 /* Attendees section subhead: the NOS section-subhead size, not the display h2. */
 .nos-theme .nk-attendees-title {

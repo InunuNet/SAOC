@@ -364,7 +364,7 @@ export function TicketPurchaseForm({
             key={slug}
             role={multi ? 'group' : undefined}
             aria-label={multi ? ticketType.name : undefined}
-            className={multi ? 'nk-order-line grid gap-3' : 'contents'}
+            className={multi ? 'nk-order-line grid' : 'contents'}
           >
             {multi && lineSummaries?.[slug] ? lineSummaries[slug] : null}
             {multi && !lineSummaries?.[slug] ? (
