@@ -307,7 +307,7 @@ validation), [`lib/tickets-notification.ts`](../lib/tickets-notification.ts) (sh
 [`app/api/tickets/ozow-itn/route.ts`](../app/api/tickets/ozow-itn/route.ts) (new Ozow thin route),
 [`lib/checkout-reservation.ts`](../lib/checkout-reservation.ts) (order.gateway field),
 [`components/tickets/ProviderChoice.tsx`](../components/tickets/ProviderChoice.tsx) (buyer-facing
-radio control), [`lib/payments-ui.ts`](../lib/payments-ui.ts) (provider-neutral UI helpers).
+radio control).
 
 ### The provider registry — replacing a hardcoded const with a map
 
@@ -383,12 +383,12 @@ handler refuses with a non-2xx response and logs the incident. This prevents a c
 replay attack where an attacker captures an Ozow ITN and replays it against a PayFast order (or
 vice versa).
 
-### Provider-neutral UI helpers — `lib/payments-ui.ts`
+### No gateway names in buyer-facing copy
 
-`providerLabel(providerId: string): string` returns a display-friendly name for a provider:
-`'payfast'` → `'PayFast'`, `'ozow'` → `'Ozow'`, anything else → `'Unknown provider'` (fail-closed).
-Used in UI copy like `"Redirecting to {providerLabel}…"` instead of hardcoded `"Redirecting to PayFast…"`.
-The checkout response now includes a provider-neutral `amount` field (number, in ZAR) so the
+`lib/payments-ui.ts` (`providerLabel`) was removed on 2026-11-30: no people-facing text names the
+payment gateway, so the checkout notice reads "You're about to pay R{amount}…" and
+`scripts/checks/regressions/gateway-neutral-copy.test.mjs` forbids importing a provider-label
+helper into buyer-facing files. The checkout response now includes a provider-neutral `amount` field (number, in ZAR) so the
 redirect notice displays correctly regardless of each provider's internal field-casing convention
 (PayFast: `fields.amount`; Ozow: `fields.Amount`).
 

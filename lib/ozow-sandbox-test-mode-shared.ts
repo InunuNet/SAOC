@@ -8,7 +8,7 @@ export const OZOW_SANDBOX_TEST_MODE_COLLECTION = 'adminSettings';
 export const OZOW_SANDBOX_TEST_MODE_DOC_ID = 'ozowSandboxTestMode';
 
 export const OZOW_SANDBOX_TEST_MODE_BANNER_TEXT =
-  'TEST MODE — Ozow charges R0.01 instead of the displayed price';
+  'TEST MODE — R0.01 is charged instead of the displayed price';
 
 const OZOW_SANDBOX_TEST_AMOUNT = '0.01';
 

@@ -13,8 +13,15 @@
  * lib/admin-auth.ts or lib/admin-roles.ts here.
  */
 
+import { isKnownCountry } from './countries.ts';
+import { isValidPhone } from './phone.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import {
+  BIO_MAX_CHARACTERS,
+  BIO_WORD_COUNT_ERROR,
+  isBioWordCountInBounds,
+} from './vendor-bio.ts';
 import type {
   VendorBoothType,
   VendorBusinessEntityType,
@@ -136,18 +143,13 @@ const VENDOR_FOOD_CERTIFICATIONS: readonly VendorFoodCertification[] = [
 
 const VENDOR_MARKETING_PERMISSIONS: readonly VendorMarketingPermission[] = ['full', 'listing-only'];
 
-// M2 F15 -- the 26 Aug source doc's "150 to 200 words" bio requirement (see the M2 golden
-// README). Word-count, not character-count: a word is a maximal run of non-whitespace
-// characters, split on any whitespace run.
-const BIO_MIN_WORDS = 150;
-const BIO_MAX_WORDS = 200;
+// M2 F15 -- the bio's 150-200 word rule lives in lib/vendor-bio.ts, shared with the form.
 
 // Exported (not just module-private) so lib/vendor-applications.ts (mission
 // vendor-gated-registration-flow F1) can reuse the exact same patterns for its own
 // contactEmail/contactCellPhone validation, rather than redefining them -- see that module's
 // header comment.
 export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-export const PHONE_PATTERN = /^(?=.*[0-9])[0-9+\-() ]{7,20}$/;
 
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --
@@ -173,7 +175,7 @@ const FIELD_MAX_LENGTHS: Record<string, number> = {
   vehicleRegistrations: 150,
   loadInSlot: 100,
   loadOutSlot: 100,
-  bio: 1000,
+  bio: BIO_MAX_CHARACTERS,
   paymentReference: 200,
 
   // F1 (vendor-registration-form-rebuild) additions. See contract-f1.yaml.
@@ -292,7 +294,7 @@ export function validateVendorSubmissionInput(input: unknown): {
   if (
     typeof record.contactCellPhone === 'string' &&
     record.contactCellPhone.length > 0 &&
-    !PHONE_PATTERN.test(record.contactCellPhone)
+    !isValidPhone(record.contactCellPhone)
   ) {
     errors.push('contactCellPhone must be a valid phone number');
   }
@@ -407,6 +409,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.countryOfBusinessRegistration,
   );
+  validateOptionalCountryOfBusinessRegistration(record.countryOfBusinessRegistration, errors);
   validateOptionalStringMaxLength(
     record,
     'postalAddress',
@@ -425,13 +428,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.alternativeContactNumber,
   );
-  validateOptionalPattern(
-    record,
-    'alternativeContactNumber',
-    errors,
-    PHONE_PATTERN,
-    'alternativeContactNumber must be a valid phone number',
-  );
+  validateOptionalPhone(record, 'alternativeContactNumber', errors);
   validateOptionalStringMaxLength(
     record,
     'accountsContactName',
@@ -457,13 +454,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.emergencyContactRelationship,
   );
-  validateOptionalPattern(
-    record,
-    'emergencyContactCellPhone',
-    errors,
-    PHONE_PATTERN,
-    'emergencyContactCellPhone must be a valid phone number',
-  );
+  validateOptionalPhone(record, 'emergencyContactCellPhone', errors);
   validateOptionalStringMaxLength(
     record,
     'livePlantTypesOther',
@@ -691,9 +682,8 @@ function validateBioWordCount(value: unknown, errors: string[]): void {
   if (typeof value !== 'string' || value.trim() === '') {
     return;
   }
-  const wordCount = value.trim().split(/\s+/).length;
-  if (wordCount < BIO_MIN_WORDS || wordCount > BIO_MAX_WORDS) {
-    errors.push(`bio must be between ${BIO_MIN_WORDS} and ${BIO_MAX_WORDS} words`);
+  if (!isBioWordCountInBounds(value)) {
+    errors.push(BIO_WORD_COUNT_ERROR);
   }
 }
 
@@ -824,6 +814,18 @@ function requireNonEmptyString(
   }
 }
 
+// Country of business registration is a dropdown over the ISO 3166-1 short names
+// (lib/countries.ts), so when present it must be exactly one of them. Non-strings are already
+// reported by the max-length check above. Brad, 30 Nov 2026.
+function validateOptionalCountryOfBusinessRegistration(value: unknown, errors: string[]): void {
+  if (typeof value !== 'string' || value === '') {
+    return;
+  }
+  if (!isKnownCountry(value)) {
+    errors.push('countryOfBusinessRegistration must be a country from the list');
+  }
+}
+
 function validateOptionalStringMaxLength(
   record: Record<string, unknown>,
   field: string,
@@ -856,6 +858,20 @@ function validateOptionalPattern(
   }
   if (!pattern.test(value)) {
     errors.push(message);
+  }
+}
+
+function validateOptionalPhone(
+  record: Record<string, unknown>,
+  field: string,
+  errors: string[],
+): void {
+  const value = record[field];
+  if (typeof value !== 'string' || value.length === 0) {
+    return;
+  }
+  if (!isValidPhone(value)) {
+    errors.push(`${field} must be a valid phone number`);
   }
 }
 

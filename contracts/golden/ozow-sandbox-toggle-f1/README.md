@@ -114,7 +114,7 @@ mid-checkout.
 `OZOW_SANDBOX_TEST_MODE_BANNER_TEXT` is exported from `lib/ozow-sandbox-test-mode.ts`:
 
 ```
-TEST MODE — Ozow charges R0.01 instead of the displayed price
+TEST MODE — R0.01 is charged instead of the displayed price
 ```
 
 The checkout UI component (file left to @dev — likely `components/tickets/` or

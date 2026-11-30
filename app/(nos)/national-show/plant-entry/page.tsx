@@ -38,11 +38,6 @@ const AWARD_SECTIONS = [
     heading: 'National Orchid Show Awards',
     lede: "Orchids submitted for judging in the National Orchid Show's competitive classes.",
   },
-  {
-    awardType: 'saoc',
-    heading: 'SAOC Awards',
-    lede: 'Orchids submitted for consideration for formal SAOC awards, according to the applicable judging rules.',
-  },
 ] as const;
 
 const AWARD_PENDING_LABEL = 'Awaiting official SAOC committee copy';

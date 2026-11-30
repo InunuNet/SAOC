@@ -1,5 +1,5 @@
 // A3 — structural. Proves lib/vendor-register-form-validation.ts defines a phone-format check
-// matching the golden's ^[0-9+\-() ]{7,20}$ pattern and that validateVendorRegisterFormClientSide
+// using the shared E.164 pattern (lib/phone.ts) and that validateVendorRegisterFormClientSide
 // pushes the exact error string 'contactCellPhone must be a valid phone number' when
 // contactCellPhone is non-empty and fails that check -- wired into the SAME function/errors
 // array as the existing checks, only when the field is non-empty (no double-error on empty).
@@ -19,10 +19,10 @@ const failures = [];
 
 const EXACT_ERROR = 'contactCellPhone must be a valid phone number';
 
-if (!source.includes('[0-9+\\-() ]{7,20}')) {
-  failures.push(
-    `FAIL: no phone-format regex matching the golden's ^[0-9+\\-() ]{7,20}$ pattern found in ${TARGET}.`,
-  );
+// Brad, 30 Nov 2026: every phone field stores the E.164 form from lib/phone.ts, so the golden's
+// free-text regex is replaced by the one shared isValidPhone from lib/phone.
+if (!/import \{ isValidPhone \} from '@\/lib\/phone';/.test(source) || !/!isValidPhone\(/.test(source)) {
+  failures.push(`FAIL: the phone check is not the shared isValidPhone from lib/phone in ${TARGET}.`);
 }
 
 if (!source.includes(EXACT_ERROR)) {
@@ -86,7 +86,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'PASS: lib/vendor-register-form-validation.ts defines the golden phone regex and pushes the ' +
+  'PASS: lib/vendor-register-form-validation.ts uses the shared E.164 phone pattern and pushes the ' +
     'exact error string from within validateVendorRegisterFormClientSide, guarded to only fire ' +
     'on a non-empty, malformed contactCellPhone.',
 );

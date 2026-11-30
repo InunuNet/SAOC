@@ -3,8 +3,8 @@
  * vendor-gated-registration-flow, M4/F23). A NEW sibling module to
  * lib/vendor-registration-rate-limit.ts, not a mutation of it -- that limiter guards the
  * one-shot full registration submission; this one guards the human-readable code guessing
- * surface and needs its own key namespace and tuning (10 attempts/hour, per the M4 golden
- * README's "Verification, rate limiting, and lockout thresholds"). Deliberately thin: delegates
+ * surface and needs its own key namespace. Tuning lives in lib/vendor-lockout-limits.ts (10 failed attempts
+ * per 15 minutes; was 10 per hour, counting successes too). Deliberately thin: delegates
  * to the REAL decideRateLimit() (lib/resend-rate-limit.ts) -- no sliding-window arithmetic is
  * reimplemented here.
  *
@@ -14,11 +14,12 @@
  * lib/vendor-registration-code.ts, which this limiter does not replace.
  */
 
-import { decideRateLimit, type RateLimitDecision } from '@/lib/resend-rate-limit';
+import { decideRateLimit, type RateLimitDecision } from './resend-rate-limit.ts';
+import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits.ts';
 
-export const VENDOR_REGISTER_CODE_VERIFY_RATE_LIMIT_MAX_ATTEMPTS = 10;
+export const VENDOR_REGISTER_CODE_VERIFY_RATE_LIMIT_MAX_ATTEMPTS = VENDOR_LIMIT_MAX_ATTEMPTS;
 
-export const VENDOR_REGISTER_CODE_VERIFY_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+export const VENDOR_REGISTER_CODE_VERIFY_RATE_LIMIT_WINDOW_MS = VENDOR_LIMIT_WINDOW_MS;
 
 export interface VendorRegistrationCodeVerifyAttemptRecord {
   key: string;

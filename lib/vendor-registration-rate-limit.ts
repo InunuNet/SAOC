@@ -10,14 +10,14 @@
  * (those are tuned for a resend-my-tickets flow, not a one-shot public registration form).
  */
 
-import { decideRateLimit, type RateLimitDecision } from '@/lib/resend-rate-limit';
+import { decideRateLimit, type RateLimitDecision } from './resend-rate-limit.ts';
+import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits.ts';
 
-/** Deliberately tighter than F6's resend-my-tickets 5/hour -- a vendor registration is
- *  normally a one-shot act per business, not a repeatable low-value action. Placeholder, not a
- *  Council-approved value -- see the golden README's "Judgement calls". */
-export const VENDOR_REGISTER_RATE_LIMIT_MAX_ATTEMPTS = 3;
+/** Tuned in lib/vendor-lockout-limits.ts (was 3 per hour; relaxed to the shared short rolling
+ *  window on Brad's request, 30 Nov 2026, after testing locked Lee-Ann out). */
+export const VENDOR_REGISTER_RATE_LIMIT_MAX_ATTEMPTS = VENDOR_LIMIT_MAX_ATTEMPTS;
 
-export const VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+export const VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS = VENDOR_LIMIT_WINDOW_MS;
 
 export interface VendorRegistrationAttemptRecord {
   key: string;
