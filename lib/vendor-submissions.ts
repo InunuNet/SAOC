@@ -14,6 +14,7 @@
  */
 
 import { isKnownCountry } from './countries.ts';
+import { isValidPhone } from './phone.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import {
@@ -149,7 +150,6 @@ const VENDOR_MARKETING_PERMISSIONS: readonly VendorMarketingPermission[] = ['ful
 // contactEmail/contactCellPhone validation, rather than redefining them -- see that module's
 // header comment.
 export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-export const PHONE_PATTERN = /^(?=.*[0-9])[0-9+\-() ]{7,20}$/;
 
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --
@@ -294,7 +294,7 @@ export function validateVendorSubmissionInput(input: unknown): {
   if (
     typeof record.contactCellPhone === 'string' &&
     record.contactCellPhone.length > 0 &&
-    !PHONE_PATTERN.test(record.contactCellPhone)
+    !isValidPhone(record.contactCellPhone)
   ) {
     errors.push('contactCellPhone must be a valid phone number');
   }
@@ -428,13 +428,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.alternativeContactNumber,
   );
-  validateOptionalPattern(
-    record,
-    'alternativeContactNumber',
-    errors,
-    PHONE_PATTERN,
-    'alternativeContactNumber must be a valid phone number',
-  );
+  validateOptionalPhone(record, 'alternativeContactNumber', errors);
   validateOptionalStringMaxLength(
     record,
     'accountsContactName',
@@ -460,13 +454,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.emergencyContactRelationship,
   );
-  validateOptionalPattern(
-    record,
-    'emergencyContactCellPhone',
-    errors,
-    PHONE_PATTERN,
-    'emergencyContactCellPhone must be a valid phone number',
-  );
+  validateOptionalPhone(record, 'emergencyContactCellPhone', errors);
   validateOptionalStringMaxLength(
     record,
     'livePlantTypesOther',
@@ -870,6 +858,20 @@ function validateOptionalPattern(
   }
   if (!pattern.test(value)) {
     errors.push(message);
+  }
+}
+
+function validateOptionalPhone(
+  record: Record<string, unknown>,
+  field: string,
+  errors: string[],
+): void {
+  const value = record[field];
+  if (typeof value !== 'string' || value.length === 0) {
+    return;
+  }
+  if (!isValidPhone(value)) {
+    errors.push(`${field} must be a valid phone number`);
   }
 }
 

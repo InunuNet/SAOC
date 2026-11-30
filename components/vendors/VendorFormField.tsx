@@ -2,10 +2,15 @@
 // Mirrors components/tickets/TicketFormField.tsx's existing convention (label + input classes,
 // focus-visible ring) rather than inventing a new one. id contract: id="vendor-register-<key>".
 //
+// htmlType 'tel' renders the shared PhoneField (country-code picker + number); the value is the
+// normalised "+<dial><digits>" form.
+//
 // Opt-in accessibility props (the vendor application form uses them; VendorRegisterForm does not,
 // so its labels do not change): `showRequirement` swaps the label to the shared `.nos-form-label` class and
 // puts aria-required on a required input (R82: no visible suffix; the one optional field's label
 // says so in its own text), `error` renders a linked inline message (aria-describedby + aria-invalid).
+import { PhoneField } from '@/components/forms/PhoneField';
+
 interface VendorFormFieldProps {
   fieldKey: string;
   label: string;
@@ -63,7 +68,21 @@ export function VendorFormField({
       <label htmlFor={id} className={showRequirement ? requirementLabelClass : vendorFieldLabelClass}>
         {label}
       </label>
-      {htmlType === 'textarea' ? (
+      {htmlType === 'tel' ? (
+        <PhoneField
+          id={id}
+          name={fieldKey}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          required={required}
+          maxLength={maxLength}
+          inputClass={baseClass}
+          invalid={Boolean(error)}
+          describedBy={describedBy}
+          placeholder={placeholder}
+        />
+      ) : htmlType === 'textarea' ? (
         <textarea
           id={id}
           name={fieldKey}

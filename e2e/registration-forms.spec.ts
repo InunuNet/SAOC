@@ -324,7 +324,7 @@ test.describe('registration form, flagged ticket', () => {
     await expect(page.locator('#registration-1-mobile-error')).toBeVisible();
     expect(bodies).toHaveLength(0);
     await field(page, 1, 'email').fill('a@b.c'); // one-letter top level domain
-    await field(page, 1, 'mobile').fill('27820000000'); // no plus or 00
+    await field(page, 1, 'mobile').fill('82000'); // too short for a +27 number
     await page.getByRole('button', { name: SUBMIT }).click();
     await expect(page.locator('#registration-1-email-error')).toBeVisible();
     await expect(page.locator('#registration-1-mobile-error')).toBeVisible();
@@ -394,7 +394,7 @@ test.describe('registration form, flagged ticket', () => {
       judgeCommunication: 'No',
       judgeForum: 'Yes',
       dietary: 'Other',
-      mobile: '082 000 0000',
+      mobile: '+27820000000', // the picker stores E.164
     });
     expect((reg.dietaryOther as string).trim()).toBe('No shellfish');
   });

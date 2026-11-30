@@ -6,7 +6,7 @@ import { validateRegistrationGroup } from '../lib/registration';
 
 const BASE = {
   title: 'Ms', firstName: 'Test', surname: 'Person', preferredName: 'T', email: 'p@example.invalid',
-  mobile: '+27 11 000 0000', country: 'South Africa', province: 'Western Cape',
+  mobile: '+27110000000', country: 'South Africa', province: 'Western Cape',
   societies: ['Cape Orchid Society'], attending: 'SAOC Symposium Normal Ticket',
   judgeAccredited: 'No', judgeOrganisation: 'Not applicable', judgeAvailable: 'No', judgeDate: 'None',
   judgeCommunication: 'No', judgeForum: 'No', dietary: 'None', dietaryOther: null, sameAsAttendee1: [],
