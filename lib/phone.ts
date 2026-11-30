@@ -21,7 +21,6 @@ const NANP_NATIONAL_LENGTH = 10;
 const NANP_TERRITORY_NATIONAL_LENGTH = 7;
 // A North American territory with an area code of its own (Jamaica 1876): "1" and three digits.
 const NANP_TERRITORY_DIAL = /^1\d{3}$/;
-const MIN_REPEAT_REMAINDER = 7;
 // Italy and the Holy See keep the leading 0 of the national number in international form.
 const KEEPS_LEADING_ZERO: ReadonlySet<string> = new Set(['39']);
 // Several countries share a dial code; this is the one shown when only the code is known.
@@ -148,18 +147,20 @@ function expectedNationalLength(dial: string): number | null {
 }
 
 /**
- * How many leading digits of `national` repeat the dial code (27 then "27821234567", +1 then
- * "1212...", Jamaica +1876 then "876..."), or 0. With a fixed national length the repeat is
- * recognised by the length it leaves; otherwise by a plausible remainder of 7 or more digits.
+ * How many leading digits of `national` repeat the dial code, or 0. Only where the national
+ * length is fixed, so the repeat is unambiguous: South Africa (+27 then "27821234567"), the NANP
+ * (+1 then "1212...") and a territory with its own area code (Jamaica +1876 then "876...").
+ * Everywhere else a national number may legitimately begin with the dial code's digits
+ * (Kazakhstan +7 701..., India +91 91..., Lucerne +41 41...), so nothing is stripped or rejected.
  */
 function repeatedPrefixLength(dial: string, national: string): number {
   const expected = expectedNationalLength(dial);
+  if (expected === null) return 0;
   const candidates = NANP_TERRITORY_DIAL.test(dial) ? [dial, dial.slice(1)] : [dial];
   for (const candidate of candidates) {
-    if (!national.startsWith(candidate)) continue;
-    const remainder = national.length - candidate.length;
-    const repeats = expected === null ? remainder >= MIN_REPEAT_REMAINDER : remainder === expected;
-    if (repeats) return candidate.length;
+    if (national.startsWith(candidate) && national.length - candidate.length === expected) {
+      return candidate.length;
+    }
   }
   return 0;
 }

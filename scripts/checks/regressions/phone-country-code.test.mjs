@@ -197,8 +197,7 @@ test('a repeated dial code is stripped on entry and rejected by the shared valid
   assert.equal(composePhone('1', '1 212 555 0123'), '+12125550123');
   assert.equal(composePhone('1876', '876 555 1234'), '+18765551234');
   assert.equal(composePhone('1876', '1 876 555 1234'), '+18765551234');
-  assert.equal(composePhone('44', '44 7911 123456'), '+447911123456');
-  const doubled = ['+2727821234567', '+18768765551234', '+1121255501234', '+444407911123456'];
+  const doubled = ['+2727821234567', '+18768765551234', '+1121255501234'];
   for (const bad of doubled) assert.equal(isValidPhone(bad), false, bad);
   // +1684 (American Samoa) takes 7 digits, never a 10-digit US number; +1 needs exactly 10.
   assert.equal(isValidPhone('+16842125550123'), false);
@@ -206,6 +205,18 @@ test('a repeated dial code is stripped on entry and rejected by the shared valid
   assert.equal(isValidPhone('+16845551234'), true);
   assert.equal(isValidPhone('+27271234567'), true);
   assert.equal(isValidPhone('+999123456789'), false);
+});
+
+test('a number that merely starts with its dial code digits is never stripped or rejected', () => {
+  const real = ['+77011234567', '+919123456789', '+41411234567', '+4849123456', '+5555123456789', '+393912345678'];
+  for (const good of real) assert.equal(isValidPhone(good), true, good);
+  assert.equal(composePhone('7', '701 123 4567'), '+77011234567');
+  assert.equal(composePhone('91', '91234 56789'), '+919123456789');
+  assert.equal(composePhone('41', '41 123 45 67'), '+41411234567');
+  assert.equal(composePhone('41', '041 123 45 67'), '+41411234567');
+  assert.equal(composePhone('48', '48 912 3456'), '+48489123456');
+  assert.equal(normalisePhoneInput('+7 701 123 4567'), '+77011234567');
+  assert.equal(normalisePhoneInput('+91 91234 56789'), '+919123456789');
 });
 
 test('an unknown pasted code is kept, never swapped for the picker code', () => {
