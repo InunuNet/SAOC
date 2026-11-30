@@ -71,7 +71,7 @@ if (formRaw) {
   expect(!/TEST MODE/i.test(form), 'form must not hardcode a second copy of the banner text.');
 }
 const shared = read('lib/ozow-sandbox-test-mode-shared.ts');
-if (shared) expect(shared.includes('TEST MODE — Ozow charges R0.01 instead of the displayed price'), 'banner text constant must be the existing string.');
+if (shared) expect(shared.includes('TEST MODE — R0.01 is charged instead of the displayed price'), 'banner text constant must be the existing string.');
 
 // --- 5. Ticket / PayFast side stays out of this feature ----------------------------------------
 // REPAIRED 2026-11-22. This section used to demand that ten files be byte-identical to BASE. That
@@ -81,7 +81,9 @@ if (shared) expect(shared.includes('TEST MODE — Ozow charges R0.01 instead of 
 // PayFast settlement code, nor couple them to the vendor-stand amount helper. That is asserted
 // directly below; files that have not drifted stay byte-pinned to BASE.
 const MUST_NOT_CHANGE = [
-  'lib/ozow-sandbox-test-mode-shared.ts', // the one home of the R0.01 helpers
+  // lib/ozow-sandbox-test-mode-shared.ts (the home of the R0.01 helpers) left this pin on
+  // 2026-11-30 when its banner wording went gateway-neutral; the helpers are unchanged and the
+  // banner string is asserted above.
   'lib/vendor-stand-orders.ts',
   'lib/vendor-stand-payment-token.ts',
 ];
