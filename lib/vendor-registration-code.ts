@@ -1,12 +1,12 @@
 import { randomInt } from 'node:crypto';
 
-import { constantTimeEqual } from './recovery-token';
-import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits';
-import { VENDOR_REGISTRATION_TOKEN_DEFAULT_TTL_MS } from './vendor-registration-token';
+import { constantTimeEqual } from './recovery-token.ts';
+import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits.ts';
+import { VENDOR_REGISTRATION_TOKEN_DEFAULT_TTL_MS } from './vendor-registration-token.ts';
 import type {
   ClaimDocumentRefLike,
   ClaimRunnerLike,
-} from './vendor-registration-token-claim';
+} from './vendor-registration-token-claim.ts';
 
 /**
  * Human-readable vendor registration code (mission vendor-gated-registration-flow, M4/F22).

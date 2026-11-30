@@ -10,8 +10,8 @@
  * (those are tuned for a resend-my-tickets flow, not a one-shot public registration form).
  */
 
-import { decideRateLimit, type RateLimitDecision } from '@/lib/resend-rate-limit';
-import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits';
+import { decideRateLimit, type RateLimitDecision } from './resend-rate-limit.ts';
+import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits.ts';
 
 /** Tuned in lib/vendor-lockout-limits.ts (was 3 per hour; relaxed to the shared short rolling
  *  window on Brad's request, 30 Nov 2026, after testing locked Lee-Ann out). */

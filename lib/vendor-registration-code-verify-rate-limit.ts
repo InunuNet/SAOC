@@ -14,8 +14,8 @@
  * lib/vendor-registration-code.ts, which this limiter does not replace.
  */
 
-import { decideRateLimit, type RateLimitDecision } from '@/lib/resend-rate-limit';
-import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits';
+import { decideRateLimit, type RateLimitDecision } from './resend-rate-limit.ts';
+import { VENDOR_LIMIT_MAX_ATTEMPTS, VENDOR_LIMIT_WINDOW_MS } from './vendor-lockout-limits.ts';
 
 export const VENDOR_REGISTER_CODE_VERIFY_RATE_LIMIT_MAX_ATTEMPTS = VENDOR_LIMIT_MAX_ATTEMPTS;
 

@@ -12,12 +12,12 @@
  * the route layer is responsible for setting it as an HttpOnly cookie.
  */
 
-import { normalizeVendorCodeName, verifyVendorRegistrationCode } from './vendor-registration-code';
+import { normalizeVendorCodeName, verifyVendorRegistrationCode } from './vendor-registration-code.ts';
 import type {
   VendorRegistrationCodeCandidate,
   VerifyVendorRegistrationCodeResult,
-} from './vendor-registration-code';
-import { decideVendorRegistrationCodeVerifyRateLimit } from './vendor-registration-code-verify-rate-limit';
+} from './vendor-registration-code.ts';
+import { decideVendorRegistrationCodeVerifyRateLimit } from './vendor-registration-code-verify-rate-limit.ts';
 
 /** Deliberately generic: no such name slug, wrong 4 digits, locked, consumed, expired, or
  *  not-approved all funnel into this ONE message, at the same 403 status -- see the golden
