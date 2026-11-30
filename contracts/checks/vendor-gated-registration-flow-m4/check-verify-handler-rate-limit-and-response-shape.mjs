@@ -68,7 +68,7 @@ function makeDeps({ priorAttempts = [], candidates = [] } = {}) {
 const failureCases = [
   ['no candidates for this name slug', []],
   ['wrong code against the real candidate', [REAL_CANDIDATE]],
-  ['locked candidate, correct code', [{ ...REAL_CANDIDATE, registrationCodeLockedAt: new Date('2027-01-01T00:00:00Z') }]],
+  ['locked candidate, correct code', [{ ...REAL_CANDIDATE, registrationCodeLockedAt: new Date('2027-01-31T23:55:00Z') }]],
 ];
 const failureBodies = [];
 for (const [label, candidates] of failureCases) {

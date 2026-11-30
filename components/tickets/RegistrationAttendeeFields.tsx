@@ -1,6 +1,6 @@
 import { fieldId, isAccreditedJudge, type DraftTextField, type RegistrationDraft, type RegistrationErrors } from '@/components/tickets/registrationDraft';
 import { SocietyDropdown } from '@/components/tickets/SocietyDropdown';
-import { TicketFieldAlert, TicketFormField, TicketSelectField } from '@/components/tickets/TicketFormField';
+import { TicketFieldAlert, TicketFormField, TicketPhoneField, TicketSelectField } from '@/components/tickets/TicketFormField';
 import { JUDGE_DATE_LABELS, REGISTRATION_LABELS, REGISTRATION_OPTIONS, REGISTRATION_SECTION_HEADINGS, SAME_AS_ABOVE_LABEL, SOUTH_AFRICA, type RegistrationShareSection } from '@/lib/registration';
 
 export interface RegistrationAttendeeFieldsProps {
@@ -41,7 +41,7 @@ export function RegistrationAttendeeFields({ attendee, draft, errors, disabled, 
     <div className="grid gap-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)] sm:items-end">{select('title', REGISTRATION_OPTIONS.title)}{text('firstName', 'text', 100)}{text('surname', 'text', 100)}</div>
     <div className="grid gap-3 sm:grid-cols-2 sm:items-end">{text('preferredName', 'text', 100)}{text('email', 'email', 254)}</div>
     {later ? <SameAsAbove id={fieldId(attendee, 'same-contact')} covers={[REGISTRATION_LABELS.mobile, REGISTRATION_LABELS.country, REGISTRATION_LABELS.province].join(', ')} checked={draft.sameContact} disabled={disabled} onChange={(checked) => onShared(attendee, 'contact', checked)} /> : null}
-    {!draft.sameContact ? <>{text('mobile', 'tel', 30)}<div className="grid gap-3 sm:grid-cols-2 sm:items-end">{select('country', REGISTRATION_OPTIONS.country)}{draft.country === SOUTH_AFRICA ? select('province', REGISTRATION_OPTIONS.province) : null}</div></> : null}
+    {!draft.sameContact ? <><TicketPhoneField id={fieldId(attendee, 'mobile')} label={REGISTRATION_LABELS.mobile} maxLength={30} value={draft.mobile} onChange={(value) => onField(attendee, 'mobile', value)} disabled={disabled} error={errors.mobile} /><div className="grid gap-3 sm:grid-cols-2 sm:items-end">{select('country', REGISTRATION_OPTIONS.country)}{draft.country === SOUTH_AFRICA ? select('province', REGISTRATION_OPTIONS.province) : null}</div></> : null}
     <h3 className={`${HEADING_CLASS} mt-8`}>{REGISTRATION_SECTION_HEADINGS.membership}</h3>
     {later ? <SameAsAbove id={fieldId(attendee, 'same-membership')} covers={REGISTRATION_LABELS.societies} checked={draft.sameMembership} disabled={disabled} onChange={(checked) => onShared(attendee, 'membership', checked)} /> : null}
     {!draft.sameMembership ? <SocietyDropdown id={fieldId(attendee, 'societies')} value={draft.societies} error={errors.societies} disabled={disabled} onChange={(option, checked) => onSociety(attendee, option, checked)} /> : null}

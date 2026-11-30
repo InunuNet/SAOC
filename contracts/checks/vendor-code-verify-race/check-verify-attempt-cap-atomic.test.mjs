@@ -9,6 +9,9 @@
 // every read version and the loser of a contention is retried with fresh reads. Each read yields
 // to the event loop so parallel transactions genuinely interleave.
 //
+// Updated for Brad's 30 Nov 2026 request: the cap is now 10 failures per rolling 15 minutes, kept
+// as `registrationCodeFailedAttemptTimes`, so seeded prior failures are seeded as times.
+//
 // Run as: npx tsx --test --experimental-test-module-mocks \
 //   contracts/checks/vendor-code-verify-race/check-verify-attempt-cap-atomic.test.mjs
 
@@ -26,6 +29,11 @@ const MAX_RETRIES = 500;
 const PARALLEL_GUESSES = 50;
 const SLUG = 'orchidsbyann';
 const CODE = '4821';
+
+const priorFailures = (n) => ({
+  registrationCodeFailedAttempts: n,
+  registrationCodeFailedAttemptTimes: Array(n).fill(NOW.getTime()),
+});
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -151,7 +159,7 @@ test('parallel wrong guesses compare at most the remaining attempts, and the cou
 
 test('with 2 attempts left, only 2 parallel guesses are compared', async () => {
   const { db, stats } = createFirestore({
-    app1: baseDoc({ registrationCodeFailedAttempts: VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD - 2 }),
+    app1: baseDoc(priorFailures(VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD - 2)),
   });
   await Promise.all(Array.from({ length: PARALLEL_GUESSES }, () => guess(db, '0000')));
   assert.equal(stats.comparedAtCommit, 2);
@@ -159,7 +167,7 @@ test('with 2 attempts left, only 2 parallel guesses are compared', async () => {
 
 test('a correct guess racing wrong ones can never succeed after the lock', async () => {
   for (let trial = 0; trial < 40; trial += 1) {
-    const { db, stats } = createFirestore({ app1: baseDoc({ registrationCodeFailedAttempts: 3 }) });
+    const { db, stats } = createFirestore({ app1: baseDoc(priorFailures(3)) });
     const guesses = [];
     for (let i = 0; i < 10; i += 1) guesses.push(guess(db, i === trial % 10 ? CODE : '0000'));
     await Promise.all(guesses);
@@ -186,7 +194,7 @@ test('sequential behaviour is unchanged: correct code verifies and writes nothin
   assert.equal(docs.get('app1').data.registrationCodeFailedAttempts, 0);
 });
 
-test('sequential behaviour is unchanged: wrong guesses count 1..4, lock exactly at 5', async () => {
+test('sequential behaviour is unchanged: wrong guesses count up, lock exactly at the threshold (10)', async () => {
   const { db, docs } = createFirestore({ app1: baseDoc() });
   for (let i = 1; i <= VENDOR_REGISTRATION_CODE_LOCK_THRESHOLD; i += 1) {
     assert.deepEqual(await guess(db, '0000'), { ok: false });

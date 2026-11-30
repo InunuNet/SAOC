@@ -1,0 +1,36 @@
+/**
+ * The ONE place the vendor-flow attempt limits are tuned. Brad, 30 Nov 2026: testing with
+ * Lee-Ann kept locking them out for hours, so every vendor limit is now a short rolling window
+ * that clears itself -- never an escalating or hours-long lock. Change the two numbers below
+ * to retune; every limiter in the vendor flow reads them.
+ *
+ *   - Registration-code verification: failures only (a correct code never counts), per
+ *     application (Firestore) and per IP (in-memory).
+ *   - Full registration submit and short application submit: every submit counts, per IP.
+ *
+ * The 4-digit code space is 10,000 values, so 10 failures per 15 minutes per application is
+ * the floor to keep: raising either number weakens brute-force protection.
+ */
+export const VENDOR_LIMIT_MAX_ATTEMPTS = 10;
+
+export const VENDOR_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+
+/**
+ * Daily brute-force ceiling, per application (never per IP): at most this many failed codes in
+ * any rolling 24 hours, on top of the 15-minute rule above. Normal testing never reaches it;
+ * it exists because 10 per 15 minutes alone would allow about 960 guesses a day against a
+ * 4-digit code (Brad, 30 Nov 2026). Once reached, guesses are refused and write nothing until
+ * the oldest failure leaves the window.
+ */
+export const VENDOR_DAILY_MAX_FAILURES = 30;
+
+export const VENDOR_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * The short vendor application route (/api/vendors/apply) sends an admin email on every
+ * accepted submit, so it keeps an hourly per-IP cap rather than the 15-minute rule: 10 per hour
+ * is enough for plus-address testing and limits an email flood.
+ */
+export const VENDOR_APPLY_MAX_ATTEMPTS = 10;
+
+export const VENDOR_APPLY_WINDOW_MS = 60 * 60 * 1000; // 1 hour

@@ -43,8 +43,9 @@ assertions:
         store: a reserved+expired order is detected; a reserved-but-not-yet-expired order
         (abandoned-checkout negative control) is NOT detected; a paid order with a stale
         old expiresAt is NOT detected; an order alerted moments ago is excluded from
-        needing a new alert; an order alerted long ago (past RE_ALERT_WINDOW_MS) is
-        re-included. False-pass risk: a stub that returns a hardcoded order list would
+        needing a new alert, and so is an order alerted long ago (each order is alerted
+        exactly once); an order the gateway reported as cancelled is NOT detected.
+        False-pass risk: a stub that returns a hardcoded order list would
         fail every negative-control case here (this is not merely "the function exists"
         — see check-detects-stranded-orders.mjs's own header for the full defeating-
         mutation table).
@@ -115,7 +116,7 @@ manual_only:
       Firestore composite index on orders(status, expiresAt)
       (firestore.indexes.json) to be deployed — without it this fails with
       FAILED_PRECONDITION, not a defect in the detection logic itself. Safe to
-      re-run repeatedly, including back-to-back within RE_ALERT_WINDOW_MS: if every
+      re-run repeatedly, including back-to-back (an order is alerted only once): if every
       known order was already alerted by an earlier run, no new write happens and the
       check instead verifies the already-alerted state is real (each known order
       genuinely has reconciliationAlertedAt on record) rather than treating "nothing

@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-import { constantTimeEqual, isWellFormedHexDigest } from './recovery-token';
+import { constantTimeEqual, isWellFormedHexDigest } from './recovery-token.ts';
 
 /**
  * Signed, single-application-scoped vendor registration token (mission

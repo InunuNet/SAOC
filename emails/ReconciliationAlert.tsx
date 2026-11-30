@@ -26,17 +26,17 @@ export default function ReconciliationAlert({ orders }: ReconciliationAlertProps
       <ShellHeading>Stranded ticket orders need review</ShellHeading>
       <ShellText>
         The following order(s) are still marked <strong>reserved</strong> even though their
-        reservation window has expired. This can happen when a PayFast notification fails
+        reservation window has expired. This can happen when a payment notification fails
         to arrive or fails validation. Nothing has been changed automatically — please
-        investigate each order below and confirm with PayFast directly before taking any
-        action.
+        investigate each order below and confirm with the payment provider directly before
+        taking any action.
       </ShellText>
       <ShellRule />
       {orders.map((order) => (
         <ShellText key={order.orderId} size="small">
           Order <strong>{order.orderId}</strong> — {order.buyerName} ({order.buyerEmail}) —
           R{order.amount.toFixed(2)}
-          {order.m_payment_id ? ` — m_payment_id: ${order.m_payment_id}` : ''}
+          {order.m_payment_id ? ` — Payment reference: ${order.m_payment_id}` : ''}
         </ShellText>
       ))}
     </EmailShell>

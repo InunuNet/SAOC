@@ -220,7 +220,6 @@ export function TicketPurchaseForm({
         processUrl={cart.redirect.processUrl}
         fields={cart.redirect.fields}
         amount={cart.redirect.amount}
-        providerId={cart.redirect.providerId}
       />
     );
   }
