@@ -914,6 +914,8 @@ export interface VendorApplication {
   // ref.update() -- never present on a freshly-submitted document.
   reviewedBy?: string | null;
   reviewedAt?: Date | null;
+  /** Status held before the decline; set on decline, cleared by undo-decline. */
+  declinedFromStatus?: VendorApplicationStatus | null;
 
   // F3 (vendor-gated-registration-flow) -- single-use registration token bookkeeping. The
   // token itself is never stored (it is a stateless, self-verifying HMAC) -- only these
