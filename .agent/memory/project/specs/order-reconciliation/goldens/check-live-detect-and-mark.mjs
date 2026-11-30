@@ -198,9 +198,9 @@ const needingAlert1 = filterOrdersNeedingAlert(stranded1, now);
 // before the write call is the actual leash.
 const needingAlertIds1 = needingAlert1.map((o) => o.orderId).filter((id) => ALLOWED_ORDER_IDS.includes(id));
 
-// This script is expected to be safe to run repeatedly — including twice in a row within
-// RE_ALERT_WINDOW_MS, which is exactly what a gate re-run does. So `needingAlertIds1` being
-// empty (every known order was already alerted by an earlier run, inside the window) is a
+// This script is expected to be safe to run repeatedly — including twice in a row,
+// which is exactly what a gate re-run does. So `needingAlertIds1` being
+// empty (every known order was already alerted by an earlier run) is a
 // VALID outcome, not a failure — it's the idempotency guarantee already holding. What must
 // never happen is BOTH "nothing needs alerting" AND "some known order has no
 // reconciliationAlertedAt on record" at the same time — that combination would mean
@@ -214,7 +214,7 @@ if (needingAlertIds1.length > 0) {
   }
 } else {
   console.log(
-    'INFO: all known stranded orders were already alerted within RE_ALERT_WINDOW_MS (likely ' +
+    'INFO: all known stranded orders were already alerted (likely ' +
       'by an earlier run of this same check) — verifying the already-alerted state is real ' +
       'rather than performing a new write.'
   );
@@ -230,7 +230,7 @@ if (needingAlertIds1.length > 0) {
 }
 
 // --- Run 2, immediately after: proves idempotency. The orders just marked must now be
-// EXCLUDED from filterOrdersNeedingAlert (inside RE_ALERT_WINDOW_MS), so a reconciliation run
+// EXCLUDED from filterOrdersNeedingAlert (each order is alerted once), so a reconciliation run
 // seconds apart never re-alerts on the same still-unresolved order every single time.
 const now2 = Timestamp.now();
 const stranded2 = await findStrandedOrders(now2);
@@ -302,8 +302,8 @@ for (const positionId of knownPositionIds) {
 
 // --- FORCED WRITE-PATH SENTINEL --------------------------------------------------------------
 // Everything above can go fully green while never actually calling markOrdersAlerted() in
-// anger: if the four known orders were already alerted by an earlier run within
-// RE_ALERT_WINDOW_MS, `needingAlertIds1` above is empty and Run 1 takes the "verify
+// anger: if the four known orders were already alerted by an earlier run,
+// `needingAlertIds1` above is empty and Run 1 takes the "verify
 // already-alerted state" branch — a documented-valid outcome, but one where the before/after
 // money-state comparisons above are trivially true because nothing was written THIS run. On a
 // machine where this gate is re-run more often than the 6-hour window elapses (exactly what a
@@ -319,7 +319,7 @@ const sentinelSuffix = `recon-write-path-${Date.now()}`;
 const sentinelOrderId = `sentinel-order-${sentinelSuffix}`;
 const sentinelPositionId = `sentinel-pos-${sentinelSuffix}`;
 const sentinelBuyerEmail = sentinelEmail(sentinelSuffix);
-// 24h ago — well clear of RE_ALERT_WINDOW_MS (6h), so there is no ambiguity about whether this
+// 24h ago — so there is no ambiguity about whether this
 // fresh reservation "needs" an alert.
 const sentinelExpiry = Timestamp.fromMillis(Date.now() - 24 * 60 * 60 * 1000);
 

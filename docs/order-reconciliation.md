@@ -35,8 +35,9 @@ paid-but-stranded orders was withdrawn as a result.
 `POST /api/admin/reconcile-orders`, Cloud Scheduler-triggered (e.g. hourly):
 
 1. Queries `orders` for `status == 'reserved' AND expiresAt < now` (`findStrandedOrders`), then
-   skips, in memory, any order carrying `gatewayReportedStatus` (see "Gateway verdict" below):
-   the gateway itself said the buyer cancelled, failed or abandoned, so nothing is stranded.
+   skips, in memory, any order whose `gatewayReportedStatus` is `'cancelled'` (see "Gateway
+   verdict" below): the buyer explicitly cancelled, so nothing is stranded. Skipped documents
+   still count towards the 500-document read ceiling, so reads stay capped.
 2. Filters out anything that already has `reconciliationAlertedAt` (`filterOrdersNeedingAlert`):
    each order is alerted exactly once. This replaced a 6-hour re-alert window that sent about 28
    emails for one abandoned checkout across the 7-day lookback. The stamp is only written after
@@ -108,7 +109,7 @@ on a read happening inside it.
   under the project's standing deploy authorization. Without it, the query fails with
   `FAILED_PRECONDITION`, not a defect in `findStrandedOrders` itself.
 
-## Gateway verdict: cancelled, failed and abandoned checkouts are not stranded
+## Gateway verdict: a cancelled checkout is not stranded
 
 When a verified payment notification maps (via `paymentProvider.mapStatus`) to `cancelled`,
 `failed` or `abandoned`, `lib/tickets-notification.ts` calls `markOrderGatewayVerdictByPaymentId`
@@ -122,6 +123,9 @@ order exactly as before and the seat still releases lazily at the original TTL.
   plain field update with no `undefined` values (see `docs/firestore-undefined-write-safety.md`).
 - Failure-tolerant: if the write throws, the handler logs it and the response is unchanged. The
   only cost is a single, once-only alert.
+- All three verdicts are recorded, but only `cancelled` suppresses the alert. `failed` and
+  `abandoned` (the gateway does not document abandoned as terminal) still alert, once per order,
+  because a later Complete may still arrive and the one-shot rule bounds the noise to one email.
 - An order that was abandoned with no notification at all still alerts, once.
 
 ## Sequencing: depends on ticketing-position-expiry-write
@@ -218,7 +222,7 @@ The route's success path (`needingAlert.length > 0`) returns:
 {
   "alertedNow": ["SAOC-2027-..."],
   "alertBookkeepingFailed": [],
-  "skippedRecentlyAlerted": ["SAOC-2027-..."],
+  "skippedAlreadyAlerted": ["SAOC-2027-..."],
   "strandedCount": 4
 }
 ```
@@ -278,7 +282,7 @@ message *text itself* is the coupling to watch.
 ### Known inconsistency, decision already made, not yet implemented
 
 The `needingAlert.length === 0` early return in `route.ts` (no stranded orders currently need
-alerting) returns `{ alertedNow: [], skippedRecentlyAlerted, strandedCount }` **without** an
+alerting) returns `{ alertedNow: [], skippedAlreadyAlerted, strandedCount }` **without** an
 `alertBookkeepingFailed` field — `markOrdersAlertedForResponse` is never called on that path, so
 there's nothing to report yet. This isn't a contract violation, but it breaks the "always
 present, never omitted" shape the rest of this section establishes, and a caller doing a blind

@@ -78,12 +78,12 @@ reconciliation, no alert" (`.agent/memory/project/backlog.md`). See
 5. **Idempotency**: `reconciliationAlertedAt` (new field, `orders/{orderId}`) is set only AFTER
    a real alert email successfully sends (never before — if the send throws, nothing is marked,
    so the next run retries rather than silently marking-without-sending).
-   `filterOrdersNeedingAlert(orders, now)` excludes any order alerted within
-   `RE_ALERT_WINDOW_MS` of `now`, so back-to-back runs (e.g. every hour) don't spam one email
-   per run for the same still-broken order — but an order alerted once and never fixed
-   surfaces AGAIN once the window elapses, rather than being silenced forever after the first
-   email. `check-detects-stranded-orders.mjs` (A2) proves both the exclusion and the
-   re-inclusion halves against a fake store; `check-live-detect-and-mark.mjs` (A4) proves the
+   `filterOrdersNeedingAlert(orders)` excludes any order that already carries
+   `reconciliationAlertedAt`, so each order is alerted exactly once and hourly runs don't spam
+   one email per run for the same still-broken order (the old 6-hour re-alert window was
+   removed after one abandoned checkout sent about 28 emails). An order the gateway reported as
+   cancelled is never flagged. `check-detects-stranded-orders.mjs` (A2) proves the detection,
+   the once-only exclusion and the cancelled skip against a fake store; `check-live-detect-and-mark.mjs` (A4) proves the
    exclusion half against real Firestore with a real write.
 
 ## A3 is dynamic; A4's write leash is not (on purpose)
@@ -159,10 +159,10 @@ because it's unimportant, but because only a human can judge "yes, send this rea
 2. Set `RECONCILIATION_CRON_SECRET` in the deployed environment's secrets.
 3. `curl -X POST -H "Authorization: Bearer $RECONCILIATION_CRON_SECRET" https://<dev-host>/api/admin/reconcile-orders`
 4. Confirm one email arrives at the configured recipient, listing the four known stranded
-   orders (or fewer, if `reconciliationAlertedAt` was already set by A4's most recent run and
-   the re-alert window hasn't elapsed — check the response JSON's `skippedRecentlyAlerted`).
+   orders (or fewer, if `reconciliationAlertedAt` was already set by A4's most recent run —
+   check the response JSON's `skippedAlreadyAlerted`).
 5. Run the same `curl` again immediately — confirm the response JSON shows `alertedNow: []` and
-   the just-alerted order IDs in `skippedRecentlyAlerted` (no second email).
+   the just-alerted order IDs in `skippedAlreadyAlerted` (no second email).
 6. Re-run `verify_stranded_orders_live.py` (A3) — the orders must still show
    `status == 'reserved'` (never auto-settled).
 

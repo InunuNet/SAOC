@@ -233,17 +233,80 @@ test('a replayed cancel does not error and writes the verdict once', async () =>
   assert.equal(store.orders.get(ORDER_ID).gatewayReportedStatus, 'cancelled');
 });
 
+// Absolute read budget for one non-paid notification: the handler's own order lookup (one query)
+// and nothing else. Counted absolutely so a verdict write that adds a read fails even if the
+// already-recorded path were to add the same read.
+const READS_PER_NON_PAID_NOTIFICATION = 1;
+
 test('a verdict write adds no read beyond the handler lookup', async () => {
   resetOrder();
   store.reads = 0;
   await POST(providerFor('Error'), request);
-  const readsWithVerdictWrite = store.reads;
   assert.equal(store.verdictWrites, 1, 'control: the verdict was written');
+  assert.equal(store.reads, READS_PER_NON_PAID_NOTIFICATION, 'absolute reads for a recorded verdict');
   resetOrder({ gatewayReportedStatus: 'failed' });
   store.reads = 0;
   await POST(providerFor('Error'), request);
   assert.equal(store.verdictWrites, 0, 'control: nothing written when already recorded');
-  assert.equal(readsWithVerdictWrite, store.reads, 'recording the verdict costs no extra read');
+  assert.equal(store.reads, READS_PER_NON_PAID_NOTIFICATION, 'absolute reads for a replay');
+});
+
+test('an unknown or pending status records no verdict', async () => {
+  for (const [raw, mapped] of [['Whatever', 'unknown'], ['Pending', 'pending']]) {
+    resetOrder();
+    const provider = providerFor(raw);
+    provider.mapStatus = () => mapped;
+    const response = await POST(provider, request);
+    assert.equal(response.status, 200);
+    assert.equal(store.verdictWrites, 0, `${mapped} must not write a verdict`);
+    assert.equal(store.orders.get(ORDER_ID).gatewayReportedStatus, undefined);
+    if (mapped === 'unknown') {
+      assert.equal((await strandedNow()).length, 1, 'unknown leaves the order stranded');
+    }
+  }
+});
+
+test('only a cancel suppresses the alert: failed and abandoned still alert, once', async () => {
+  for (const [raw, expected] of [['Error', 'failed'], ['Abandoned', 'abandoned']]) {
+    resetOrder();
+    await POST(providerFor(raw), request);
+    assert.equal(store.orders.get(ORDER_ID).gatewayReportedStatus, expected, 'verdict is recorded');
+    const stranded = await strandedNow();
+    assert.equal(stranded.length, 1, `${expected} is still reported as stranded`);
+    await markOrdersAlerted(stranded.map((o) => o.orderId), Timestamp.now(), { db: fakeDb });
+    assert.equal(filterOrdersNeedingAlert(await strandedNow()).length, 0, 'second run is silent');
+  }
+});
+
+test('the candidate ceiling counts skipped documents, so reads stay capped', async () => {
+  const { STRANDED_CANDIDATE_CEILING, STRANDED_PAGE_SIZE } = await import(
+    '../../../lib/reconciliation.ts'
+  );
+  const total = STRANDED_CANDIDATE_CEILING + 200;
+  const docs = Array.from({ length: total }, (_, index) => ({
+    id: `c-${index}`,
+    data: () => ({ status: 'reserved', gatewayReportedStatus: 'cancelled' }),
+  }));
+  let docsServed = 0;
+  const pager = (offset, size) => ({
+    startAfter: (cursor) => pager(docs.findIndex((d) => d.id === cursor.id) + 1, size),
+    limit: (count) => pager(offset, count),
+    get: async () => {
+      const page = docs.slice(offset, offset + size);
+      docsServed += page.length;
+      return { empty: page.length === 0, docs: page };
+    },
+  });
+  const pagedDb = {
+    collection: () => ({
+      where: () => ({
+        where: () => ({ where: () => ({ orderBy: () => pager(0, STRANDED_PAGE_SIZE) }) }),
+      }),
+    }),
+  };
+  const found = await findStrandedOrders(Timestamp.now(), { db: pagedDb });
+  assert.equal(found.length, 0, 'every cancelled order is skipped');
+  assert.equal(docsServed, STRANDED_CANDIDATE_CEILING, 'reads stop at the ceiling, skips included');
 });
 
 test('a verdict from a different gateway than the order is ignored', async () => {

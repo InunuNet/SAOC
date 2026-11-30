@@ -77,7 +77,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const needingAlert = filterOrdersNeedingAlert(stranded);
-  const skippedRecentlyAlerted = stranded
+  const skippedAlreadyAlerted = stranded
     .filter((order) => !needingAlert.includes(order))
     .map((order) => order.orderId);
 
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       {
         alertedNow: [],
         alertBookkeepingFailed: [],
-        skippedRecentlyAlerted,
+        skippedAlreadyAlerted,
         strandedCount: stranded.length,
       },
       { status: 200 }
@@ -122,7 +122,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // with the half that actually explains WHY discarded before either could log it.
 
   return NextResponse.json(
-    { alertedNow, alertBookkeepingFailed, skippedRecentlyAlerted, strandedCount: stranded.length },
+    { alertedNow, alertBookkeepingFailed, skippedAlreadyAlerted, strandedCount: stranded.length },
     { status: reconcileStatusFor(alertBookkeepingFailed) }
   );
 }

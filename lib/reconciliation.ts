@@ -124,7 +124,7 @@ export async function findStrandedOrders(
   } catch (error) {
     if (!isMissingIndexError(error)) throw error;
     // The descending composite index is not deployed (or still building). Fall back to the
-    // ascending order the original (status, expiresAt) index serves, so the 6-hourly check keeps
+    // ascending order the original (status, expiresAt) index serves, so the hourly check keeps
     // running instead of failing outright. Same window, same paging and ceiling.
     console.warn(
       '[reconciliation] Descending (status, expiresAt) index unavailable; using ascending order',
@@ -155,14 +155,18 @@ async function collectCandidates(
 ): Promise<StrandedOrder[]> {
   const found: StrandedOrder[] = [];
   let cursor: ReconciliationDocSnapshotLike | null = null;
-  while (found.length < STRANDED_CANDIDATE_CEILING) {
-    const pageSize = Math.min(STRANDED_PAGE_SIZE, STRANDED_CANDIDATE_CEILING - found.length);
+  // Every document read counts towards the ceiling, skipped ones included, so reads stay capped.
+  let docsRead = 0;
+  while (docsRead < STRANDED_CANDIDATE_CEILING) {
+    const pageSize = Math.min(STRANDED_PAGE_SIZE, STRANDED_CANDIDATE_CEILING - docsRead);
     const page = await (cursor ? query.startAfter(cursor) : query).limit(pageSize).get();
+    docsRead += page.docs.length;
     for (const doc of page.docs) {
       const order = doc.data() as Omit<Order, 'id'>;
-      // The gateway itself said the buyer cancelled, failed or abandoned: nothing is stranded.
-      // Filtered in memory so the query, and its indexes, stay exactly as they were.
-      if (order.gatewayReportedStatus) continue;
+      // Only an explicit buyer cancellation clears an order. 'failed' and 'abandoned' (not
+      // documented as terminal by the gateway) still alert, once per order. Filtered in memory
+      // so the query, and its indexes, stay exactly as they were.
+      if (order.gatewayReportedStatus === 'cancelled') continue;
       found.push({ ...order, orderId: doc.id });
     }
     if (page.docs.length < pageSize) return found;
@@ -180,7 +184,7 @@ async function collectCandidates(
 
 /**
  * Excludes any order that already carries `reconciliationAlertedAt` — the idempotency guard:
- * each stranded order is alerted exactly once, not again every few hours until the lookback
+ * each stranded order is alerted exactly once, not again on every run until the lookback
  * window closes. The stamp is written only after the alert email sent, so a failed send still
  * retries on the next run. Pure — takes and returns plain data, no Firestore access.
  */

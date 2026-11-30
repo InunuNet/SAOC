@@ -19,7 +19,7 @@
 //       order (the 6-hour re-alert window was removed: one abandoned checkout used to send ~28
 //       emails across the 7-day lookback).
 //   (6) reserved + expired + gatewayReportedStatus set -> MUST NOT be detected by
-//       findStrandedOrders: the gateway said the buyer cancelled/failed/abandoned.
+//       findStrandedOrders: the gateway said the buyer cancelled. (failed and abandoned still alert, once.)
 //
 // Run as: npx tsx .agent/memory/project/specs/order-reconciliation/goldens/check-detects-stranded-orders.mjs
 
