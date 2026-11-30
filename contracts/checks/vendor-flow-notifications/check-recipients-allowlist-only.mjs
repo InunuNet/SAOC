@@ -65,15 +65,15 @@ for (const rel of ADMIN_NOTICE_MODULES) {
 
   // Presence: must import and call the real resolver.
   const importsResolver =
-    /import\s*\{[^}]*\bgetVendorAdminNotifyRecipients\b[^}]*\}\s*from\s*['"]@\/lib\/vendor-admin-notify-recipients['"]/.test(
+    /import\s*\{[^}]*\bresolveAdminNoticeRecipients\b[^}]*\}\s*from\s*['"]@\/lib\/admin-recipients['"]/.test(
       source,
     );
   if (!importsResolver) {
-    failures.push(`${rel}: does not import getVendorAdminNotifyRecipients from @/lib/vendor-admin-notify-recipients`);
+    failures.push(`${rel}: does not import resolveAdminNoticeRecipients from @/lib/admin-recipients`);
   }
-  const callsResolver = /getVendorAdminNotifyRecipients\s*\(\s*\)/.test(source);
+  const callsResolver = /resolveAdminNoticeRecipients\s*\(\s*\)/.test(source);
   if (!callsResolver) {
-    failures.push(`${rel}: never calls getVendorAdminNotifyRecipients()`);
+    failures.push(`${rel}: never calls resolveAdminNoticeRecipients()`);
   }
   if (!/mailer\.send\s*\(/.test(source)) {
     failures.push(`${rel}: never calls mailer.send(...) at all`);
@@ -105,7 +105,7 @@ for (const rel of ADMIN_NOTICE_MODULES) {
     if (toMatch) {
       for (const identifier of bannedIdentifiers) {
         if (new RegExp(`\\b${identifier}\\b`).test(toMatch[1])) {
-          failures.push(`${rel}: a mailer.send(...) call's \`to:\` field references '${identifier}' — recipients must resolve exclusively from getVendorAdminNotifyRecipients()`);
+          failures.push(`${rel}: a mailer.send(...) call's \`to:\` field references '${identifier}' — recipients must resolve exclusively from resolveAdminNoticeRecipients()`);
         }
       }
     }

@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
-import { getAdminNotifyRecipients } from '@/lib/admin-notify-recipients';
+import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
 import EventSubmissionAdminNotice from '@/emails/EventSubmissionAdminNotice';
 
 /**
@@ -41,7 +41,7 @@ export async function sendEventSubmissionAdminNotice(
   deps: SendEventSubmissionAdminNoticeDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = getAdminNotifyRecipients();
+  const recipients = resolveAdminNoticeRecipients();
 
   if (recipients.length === 0) {
     console.warn('[event-submission-admin-notice] No admin recipients configured — no notice sent.');

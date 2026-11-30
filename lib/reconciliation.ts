@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
+import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
 import { sendEmail, TICKETS_FROM_ADDRESS } from '@/lib/email';
 import ReconciliationAlert from '@/emails/ReconciliationAlert';
 import { ORDERS_COLLECTION } from '@/lib/orders';
@@ -377,11 +378,11 @@ export function reconcileStatusFor(alertBookkeepingFailed: string[]): 200 | 207 
   return alertBookkeepingFailed.length > 0 ? 207 : 200;
 }
 
-const DEFAULT_RECONCILIATION_ALERT_EMAIL = 'info@saoc.co.za';
-
-function resolveReconciliationAlertEmail(): string {
-  const raw = process.env.RECONCILIATION_ALERT_EMAIL?.trim();
-  return raw ? raw : DEFAULT_RECONCILIATION_ALERT_EMAIL;
+/** RECONCILIATION_ALERT_EMAIL stays as an optional EXTRA recipient; the shared admin list
+ *  (lib/admin-recipients.ts) is always included. */
+function reconciliationAlertRecipients(): string[] {
+  const extra = process.env.RECONCILIATION_ALERT_EMAIL?.trim();
+  return resolveAdminNoticeRecipients(extra ? [extra] : []);
 }
 
 /**
@@ -395,18 +396,19 @@ function resolveReconciliationAlertEmail(): string {
  */
 export async function sendReconciliationAlert(orders: StrandedOrder[]): Promise<void> {
   if (orders.length === 0) return;
-  await sendEmail({
-    to: resolveReconciliationAlertEmail(),
-    subject: `${orders.length} stranded ticket order${orders.length === 1 ? '' : 's'} need review — SAOC`,
-    react: ReconciliationAlert({
-      orders: orders.map((order) => ({
-        orderId: order.orderId,
-        buyerName: order.buyerName,
-        buyerEmail: order.buyerEmail,
-        amount: order.amount,
-        m_payment_id: order.m_payment_id,
-      })),
-    }),
-    from: TICKETS_FROM_ADDRESS,
+  const subject = `${orders.length} stranded ticket order${orders.length === 1 ? '' : 's'} need review — SAOC`;
+  const react = ReconciliationAlert({
+    orders: orders.map((order) => ({
+      orderId: order.orderId,
+      buyerName: order.buyerName,
+      buyerEmail: order.buyerEmail,
+      amount: order.amount,
+      m_payment_id: order.m_payment_id,
+    })),
   });
+  await Promise.all(
+    reconciliationAlertRecipients().map((to) =>
+      sendEmail({ to, subject, react, from: TICKETS_FROM_ADDRESS }),
+    ),
+  );
 }

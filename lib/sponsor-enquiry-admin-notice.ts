@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
-import { getAdminNotifyRecipients } from '@/lib/admin-notify-recipients';
+import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
 import SponsorEnquiryAdminNotice from '@/emails/SponsorEnquiryAdminNotice';
 import { sponsorLevelLabel, type SponsorEnquiryDoc } from '@/lib/sponsor-enquiry';
 
@@ -39,7 +39,7 @@ export async function sendSponsorEnquiryAdminNotice(
   deps: SendSponsorEnquiryAdminNoticeDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = getAdminNotifyRecipients();
+  const recipients = resolveAdminNoticeRecipients();
 
   if (recipients.length === 0) {
     console.warn('[sponsor-enquiry-admin-notice] No admin recipients configured — no notice sent.');

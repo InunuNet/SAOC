@@ -3,7 +3,7 @@ import React from 'react';
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { SHOW_TITLE } from '@/lib/show-title';
 import type { Site } from '@/lib/site-hosts';
-import { getAdminNotifyRecipients } from '@/lib/admin-notify-recipients';
+import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
 import ContactSubmissionAdminNotice from '@/emails/ContactSubmissionAdminNotice';
 
 /**
@@ -43,7 +43,7 @@ export async function sendContactSubmissionAdminNotice(
   deps: SendContactSubmissionAdminNoticeDeps = {},
 ): Promise<'sent' | 'no_recipients'> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = getAdminNotifyRecipients();
+  const recipients = resolveAdminNoticeRecipients();
 
   if (recipients.length === 0) {
     console.warn('[contact-submission-admin-notice] No admin recipients configured — no notice sent.');
