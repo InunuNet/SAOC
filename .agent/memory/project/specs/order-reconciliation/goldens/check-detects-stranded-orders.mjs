@@ -51,29 +51,46 @@ class FakeFirestore {
   }
 }
 
-function makeQuery(docs, filters) {
+function makeQuery(docs, filters, state = {}) {
+  const ms = (v) => (v instanceof Timestamp ? v.toMillis() : v);
   return {
     where(field, op, value) {
-      return makeQuery(docs, [...filters, { field, op, value }]);
+      return makeQuery(docs, [...filters, { field, op, value }], state);
+    },
+    orderBy(field, dir = 'asc') {
+      return makeQuery(docs, filters, { ...state, orderBy: { field, dir } });
+    },
+    startAfter(snapshot) {
+      return makeQuery(docs, filters, { ...state, after: snapshot.id });
+    },
+    limit(n) {
+      return makeQuery(docs, filters, { ...state, limit: n });
     },
     async get() {
-      const matched = docs.filter((doc) =>
+      let matched = docs.filter((doc) =>
         filters.every(({ field, op, value }) => {
-          const actual = doc[field];
-          const actualMs = actual instanceof Timestamp ? actual.toMillis() : actual;
-          const expectedMs = value instanceof Timestamp ? value.toMillis() : value;
+          const actualMs = ms(doc[field]);
+          const expectedMs = ms(value);
           if (op === '==') return actualMs === expectedMs;
           if (op === '<') return actualMs < expectedMs;
+          if (op === '>') return actualMs > expectedMs;
           throw new Error(`FakeFirestore does not model op '${op}'`);
         })
       );
+      if (state.orderBy) {
+        const { field, dir } = state.orderBy;
+        const sign = dir === 'desc' ? -1 : 1;
+        matched = [...matched].sort(
+          (x, y) => sign * (ms(x[field]) - ms(y[field])) || x.id.localeCompare(y.id)
+        );
+      }
+      if (state.after !== undefined) {
+        matched = matched.slice(matched.findIndex((d) => d.id === state.after) + 1);
+      }
+      if (state.limit !== undefined) matched = matched.slice(0, state.limit);
       return {
         empty: matched.length === 0,
-        docs: matched.map((doc) => ({
-          id: doc.id,
-          exists: true,
-          data: () => doc,
-        })),
+        docs: matched.map((doc) => ({ id: doc.id, exists: true, data: () => doc })),
       };
     },
   };
