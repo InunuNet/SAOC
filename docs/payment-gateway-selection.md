@@ -86,14 +86,14 @@ This is the same replay guard that already existed when the gateway was client-s
 
 **Before F1:** POST body included `providerId: unknown`.
 
-**After F1:** POST body is `{ showId, lineItems }` — no `providerId` field. Checkout response still echoes `providerId` for display (e.g., in the `CheckoutRedirectNotice` "paying via {providerLabel}" copy) — this is a server-derived value from the active gateway setting, not a customer choice.
+**After F1:** POST body is `{ showId, lineItems }` — no `providerId` field. Checkout response still echoes `providerId` (a server-derived value from the active gateway setting, not a customer choice). It is not shown to buyers: the `CheckoutRedirectNotice` copy does not name the gateway.
 
 If a client sends a `providerId` field in the POST body (e.g., from a stale cached bundle), it is ignored — the server-resolved gateway takes precedence, always.
 
 ## Out of Scope
 
 - `lib/payments/index.ts` (`paymentProviders`, `resolveProvider`) — unchanged. The gateway registry concept is still correct; only *who supplies the ID* changes (server, not client).
-- `lib/payments-ui.ts` (`providerLabel`) — unchanged, still used for post-submit display.
+- `lib/payments-ui.ts` (`providerLabel`) — removed 2026-11-30; buyer-facing copy no longer names the gateway.
 - `lib/payments/payfast.ts`, `lib/payments/ozow.ts` — unchanged.
 - Sandbox test mode toggle (`lib/ozow-sandbox-test-mode*.ts`) — independent, unchanged.
 - Ticket type / quantity / attendee / day-selection UI and logic — unchanged.

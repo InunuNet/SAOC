@@ -1,5 +1,5 @@
 // F3-T (NOS Site beta critique, 2026-10-16): the shared ticket UI as it renders on /national-show/conferences, /workshops and /tickets.
-//  1. [F16 re-pin: public never sees it; admin-only] The "TEST MODE — Ozow charges R0.01" banner (components/tickets/OzowSandboxTestModeBanner.tsx) is gated on PAYMENT MODE only (NOS Design
+//  1. [F16 re-pin: public never sees it; admin-only] The "TEST MODE — R0.01 is charged" banner (components/tickets/OzowSandboxTestModeBanner.tsx) is gated on PAYMENT MODE only (NOS Design
 //     ruling): driven by /api/tickets/ozow-sandbox-test-mode, never on hostname or NODE_ENV. Proven by mocking that status route:
 //       enabled:false -> no banner at all; enabled:true -> a thin full-width bar in flow (not fixed/sticky/absolute), Karla 700 12px uppercase,
 //       ink (royal) text on gold-100, 1px --line rule, covering no content.

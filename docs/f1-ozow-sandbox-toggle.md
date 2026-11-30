@@ -27,7 +27,7 @@ Visit `/admin/settings` (login required, owner-only access):
 2. Tick it to enable; untick to disable.
 3. The change takes effect immediately on next Ozow checkout.
 
-The checkout page displays a visible **"TEST MODE — Ozow charges R0.01 instead of the displayed price"** banner whenever the flag is on, so you know mode is active.
+The checkout page displays a visible **"TEST MODE — R0.01 is charged instead of the displayed price"** banner whenever the flag is on, so you know mode is active.
 
 ---
 
