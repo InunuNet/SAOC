@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { inFlowBarIsBelow, stickyBarShown } from '../../../lib/hub-sticky-bar.ts';
+import { stickyBarShown } from '../../../lib/hub-sticky-bar.ts';
 import {
   buildLineItemsFromCart,
   failedSlugsFromKeys,
@@ -124,9 +124,9 @@ const read = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url)
 test('the sticky bar (NOS Design TH-R1) is the compacted checkout total row, hub only', () => {
   const hub = read('components/tickets/keepsake/HubOrder.tsx');
   const css = read('app/(nos)/national-show/nos-structure.css');
-  assert.match(hub, /new IntersectionObserver/);
-  assert.match(hub, /stickyBarShown\(active, inFlowBelow\)/);
-  assert.match(hub, /rootMargin: `0px 0px -\$\{STICKY_BAR_HEIGHT\}px 0px`/);
+  assert.match(hub, /stickyBarShown\(active, node\.getBoundingClientRect\(\)\.bottom, window\.innerHeight\)/);
+  assert.doesNotMatch(hub, /IntersectionObserver/);
+  assert.match(hub, /addEventListener\('scroll', schedule, \{ passive: true \}\)/);
   assert.match(hub, /active=\{order\.ticketCount > 0\}/);
   assert.match(hub, /role="status" aria-live="off"/);
   assert.match(hub, /className="nk-order-sticky"/);
@@ -162,17 +162,15 @@ test('the multi-line order spaces lines 56/40px and pairs card and stepper from 
   assert.match(css, /\.nk-order-line > \.nk-field \{[^}]*align-self: end/);
 });
 
-test('the sticky bar shows only while the in-flow bar is below the viewport', () => {
-  const root = 700; // observed viewport bottom, already inset by the bar height
-  const below = { isIntersecting: false, top: 900, rootBottom: root };
-  const inView = { isIntersecting: true, top: 400, rootBottom: root };
-  const above = { isIntersecting: false, top: -200, rootBottom: root };
-  assert.equal(stickyBarShown(true, inFlowBarIsBelow(below)), true);
-  assert.equal(stickyBarShown(true, inFlowBarIsBelow(inView)), false);
-  assert.equal(stickyBarShown(true, inFlowBarIsBelow(above)), false, 'passed: never over the footer');
-  assert.equal(stickyBarShown(false, inFlowBarIsBelow(below)), false, 'total 0: hidden');
-  // Hand-off: the in-flow bar just under the inset edge is still "below", so the sticky bar covers
-  // that strip; one pixel higher it is in view and the sticky bar is gone. Never both, never neither.
-  assert.equal(inFlowBarIsBelow({ isIntersecting: false, top: root, rootBottom: root }), true);
-  assert.equal(inFlowBarIsBelow({ isIntersecting: true, top: root - 1, rootBottom: root }), false);
+test('the sticky bar shows until the in-flow bar is fully in view, from geometry alone', () => {
+  const vh = 800;
+  assert.equal(stickyBarShown(true, 1200, vh), true, 'in-flow bar below the fold');
+  assert.equal(stickyBarShown(true, 842, vh), true, 'phone gap: CTA partly below the fold');
+  assert.equal(stickyBarShown(true, 800, vh), false, 'bottom edge exactly on the fold: fully in');
+  assert.equal(stickyBarShown(true, 400, vh), false, 'in view');
+  assert.equal(stickyBarShown(true, -300, vh), false, 'passed: never over the footer');
+  assert.equal(stickyBarShown(false, 1200, vh), false, 'total 0: hidden');
+  // One-step jumps need no intermediate state: the answer depends only on where the bar is now.
+  assert.equal(stickyBarShown(true, -3000, vh), false, 'jump to the bottom');
+  assert.equal(stickyBarShown(true, 3400, vh), true, 'jump back to the top');
 });

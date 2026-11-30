@@ -26,7 +26,7 @@ import {
   type OrderItem,
 } from '@/lib/cart';
 import { TICKET_COPY } from '@/lib/data/ticket-presentation';
-import { inFlowBarIsBelow, STICKY_BAR_HEIGHT, stickyBarShown } from '@/lib/hub-sticky-bar';
+import { stickyBarShown } from '@/lib/hub-sticky-bar';
 
 import { ArrowIcon } from './parts';
 
@@ -116,54 +116,70 @@ function selectedTotal(lines: Record<string, OrderLine>): number {
 // Marks <html> while the sticky bar can show, so the page keeps a bar's height of room at the foot.
 const STICKY_ROOT_ATTR = 'data-hub-sticky';
 
-/** True while the in-flow order bar lies below the viewport (false until the observer reports). */
-function useInFlowBarBelow(target: RefObject<HTMLElement | null>): boolean {
-  const [below, setBelow] = useState(false);
+/**
+ * True while the sticky bar should show: the total is above 0 and the in-flow order bar is not yet
+ * fully in view. Computed from the bar's geometry on scroll, resize and layout change (passive
+ * listeners throttled with rAF), so a one-step jump in either direction lands on the right state.
+ */
+function useStickyShown(target: RefObject<HTMLElement | null>, active: boolean): boolean {
+  const [shown, setShown] = useState(false);
   useEffect(() => {
     const node = target.current;
-    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
-    const observer = new IntersectionObserver(
-      ([entry]) =>
-        setBelow(
-          inFlowBarIsBelow({
-            isIntersecting: entry.isIntersecting,
-            top: entry.boundingClientRect.top,
-            rootBottom: entry.rootBounds?.bottom ?? window.innerHeight,
-          })
-        ),
-      { rootMargin: `0px 0px -${STICKY_BAR_HEIGHT}px 0px` }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [target]);
-  return below;
+    if (!node) return undefined;
+    let frame = 0;
+    const compute = () => {
+      frame = 0;
+      setShown(stickyBarShown(active, node.getBoundingClientRect().bottom, window.innerHeight));
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(compute);
+    };
+    compute();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
+    resizeObserver?.observe(document.documentElement);
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      resizeObserver?.disconnect();
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [target, active]);
+  return shown;
 }
 
 /**
  * The sticky order bar (NOS Design TH-R1): the checkout total row compacted to one line, fixed to
- * the foot of the hub. It shows once the total is above 0 while the in-flow bar is still below the
- * viewport, and stays hidden once that bar has been reached or passed. The in-flow total already announces every change, so this one stays
- * silent for readers.
+ * the foot of the hub. It shows once the total is above 0 while the in-flow bar is not yet fully
+ * in view, and stays hidden once that bar is fully in view or has been passed. The in-flow total
+ * already announces every change, so this one stays silent for readers.
  */
 function HubStickyBar({
   total,
   active,
-  inFlowBelow,
+  shown,
   cta,
 }: {
   total: number;
   active: boolean;
-  inFlowBelow: boolean;
+  shown: boolean;
   cta: ReactNode;
 }) {
-  const shown = stickyBarShown(active, inFlowBelow);
   useEffect(() => {
     const root = document.documentElement;
     if (active) root.setAttribute(STICKY_ROOT_ATTR, '');
     return () => root.removeAttribute(STICKY_ROOT_ATTR);
   }, [active]);
   return (
-    <div className="nk-order-sticky" data-hub-order-sticky="" data-shown={shown ? '' : undefined} inert={!shown}>
+    <div
+      className="nk-order-sticky"
+      data-hub-order-sticky=""
+      data-shown={shown ? '' : undefined}
+      aria-hidden={shown ? undefined : true}
+      inert={!shown}
+    >
       <div data-nos-wrap="" className="nk-checkout-total">
         <p role="status" aria-live="off">
           Total <strong data-hub-order-sticky-total="">{formatRand(total)}</strong>
@@ -179,8 +195,8 @@ export function HubOrderBar() {
   const order = useHubOrder();
   const [hintRequested, setHintRequested] = useState(false);
   const hintRef = useRef<HTMLParagraphElement>(null);
-  const inFlowRef = useRef<HTMLElement>(null);
-  const inFlowBelow = useInFlowBarBelow(inFlowRef);
+  const inFlowRef = useRef<HTMLDivElement>(null);
+  const shown = useStickyShown(inFlowRef, (order?.ticketCount ?? 0) > 0);
   if (!order) return null;
 
   const selected = Object.fromEntries(
@@ -212,9 +228,9 @@ export function HubOrderBar() {
 
   return (
     <>
-      <section className="nk-section" data-hub-order="" ref={inFlowRef}>
+      <section className="nk-section" data-hub-order="">
         <div data-nos-wrap="">
-          <div data-catalogue-total="" className="nk-checkout-total">
+          <div data-catalogue-total="" className="nk-checkout-total" ref={inFlowRef}>
             <p aria-live="polite" aria-atomic="true">
               Total <strong data-hub-order-total="">{formatRand(total)}</strong>
             </p>
@@ -228,7 +244,7 @@ export function HubOrderBar() {
       <HubStickyBar
         total={total}
         active={order.ticketCount > 0}
-        inFlowBelow={inFlowBelow}
+        shown={shown}
         cta={cta}
       />
     </>
