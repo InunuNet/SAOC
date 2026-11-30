@@ -185,6 +185,10 @@ test('search: an exact dial code ranks first, shared codes show their preferred 
   assert.equal(first('+61'), 'Australia (+61)');
   assert.equal(first('27'), 'South Africa (+27)');
   assert.equal(first('+1876'), 'Jamaica (+1876)');
+  // Spaces in a digit query are ignored.
+  assert.equal(first('+1 684'), 'American Samoa (+1684)');
+  assert.deepEqual(filterDialOptions('+1 684'), filterDialOptions('+1684'));
+  assert.equal(first(' + 4 4 '), 'United Kingdom of Great Britain and Northern Ireland (+44)');
   // Codes the digits prefix come after the exact code, then names that contain them.
   const plusOne = filterDialOptions('+1');
   assert.ok(plusOne.indexOf('Jamaica (+1876)') > 0);

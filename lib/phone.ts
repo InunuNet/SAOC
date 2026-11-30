@@ -97,8 +97,8 @@ function filterByDigits(digits: string): string[] {
  * A name query ranks prefix matches before the rest.
  */
 export function filterDialOptions(query: string): string[] {
-  const trimmed = query.trim();
-  if (DIGIT_QUERY.test(trimmed)) return filterByDigits(trimmed.replace('+', ''));
+  const compact = query.replace(/\s+/g, '');
+  if (DIGIT_QUERY.test(compact)) return filterByDigits(compact.replace('+', ''));
   const needle = normaliseCountrySearch(query);
   if (needle === '') return [...DIAL_OPTION_LABELS];
   const starts: string[] = [];
