@@ -242,6 +242,13 @@ export interface Order {
    *  PendingInvestigation. Informational: the order stays 'reserved' and only a hash-verified,
    *  confirmed Complete ever makes it paid. */
   gatewayPending?: { rawStatus: string; at: Timestamp } | null;
+  /** The gateway's own terminal "not paid" verdict (provider-neutral vocabulary), written only by
+   *  markOrderGatewayVerdictByPaymentId when a verified notification reports cancelled, failed or
+   *  abandoned. Informational: the order stays 'reserved' and a later Complete still settles it.
+   *  lib/reconciliation.ts skips an order that carries one (the buyer walked away; nothing is
+   *  stranded). `gatewayReportedAt` is the server time it was recorded. */
+  gatewayReportedStatus?: 'cancelled' | 'failed' | 'abandoned' | null;
+  gatewayReportedAt?: Timestamp | null;
   /** Written only by markOrderAndPositionPaidByPaymentId, and only when the payment settled after
    *  the reservation hold had expired. `overCapacity` is true when the live sold count then
    *  exceeded capacity with this order counted, false when capacity was fine, null when capacity
