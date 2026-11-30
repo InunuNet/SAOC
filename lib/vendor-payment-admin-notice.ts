@@ -8,7 +8,7 @@ import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 /**
  * G1 (vendor-flow-notifications) -- admin notice fired when a vendor's stand payment settles as
  * 'paid'. Identical shape to lib/vendor-application-admin-notice.ts. Recipients resolve
- * EXCLUSIVELY via `resolveAdminNoticeRecipients()` -- never from the vendor's own submitted
+ * EXCLUSIVELY via `resolveAdminNoticeRecipients('nos')` -- never from the vendor's own submitted
  * contactEmail/businessName/contactPersonName.
  *
  * The ONLY `console.*` call permitted in this file is a single, non-PII `console.warn` fired
@@ -37,7 +37,7 @@ export async function sendVendorPaymentAdminNoticeEmail(
   deps: SendVendorPaymentAdminNoticeDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients();
+  const recipients = resolveAdminNoticeRecipients('nos');
 
   if (recipients.length === 0) {
     console.warn(

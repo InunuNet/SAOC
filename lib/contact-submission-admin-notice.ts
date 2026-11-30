@@ -43,7 +43,7 @@ export async function sendContactSubmissionAdminNotice(
   deps: SendContactSubmissionAdminNoticeDeps = {},
 ): Promise<'sent' | 'no_recipients'> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients();
+  const recipients = resolveAdminNoticeRecipients(input.site ?? 'both');
 
   if (recipients.length === 0) {
     console.warn('[contact-submission-admin-notice] No admin recipients configured — no notice sent.');

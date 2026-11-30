@@ -71,9 +71,9 @@ for (const rel of ADMIN_NOTICE_MODULES) {
   if (!importsResolver) {
     failures.push(`${rel}: does not import resolveAdminNoticeRecipients from @/lib/admin-recipients`);
   }
-  const callsResolver = /resolveAdminNoticeRecipients\s*\(\s*\)/.test(source);
+  const callsResolver = /=\s*resolveAdminNoticeRecipients\s*\(\s*'nos'\s*\)/.test(source);
   if (!callsResolver) {
-    failures.push(`${rel}: never calls resolveAdminNoticeRecipients()`);
+    failures.push(`${rel}: never calls resolveAdminNoticeRecipients('nos') (vendor notices go to the NOS recipients)`);
   }
   if (!/mailer\.send\s*\(/.test(source)) {
     failures.push(`${rel}: never calls mailer.send(...) at all`);
