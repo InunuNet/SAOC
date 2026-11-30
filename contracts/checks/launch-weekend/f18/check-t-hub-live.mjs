@@ -96,7 +96,7 @@ function measure({ a, K }) {
     bracket: bracket ? { shown: getComputedStyle(bracket).display !== 'none' && rc(bracket).height > 0 } : null,
     visit: visit ? [...visit.querySelectorAll('a')].map((x) => x.getAttribute('href')) : null,
     groups: K.keptGroups.map((g) => !!document.getElementById(g)), exhibit, ledes, progCards,
-    order: { ctas: [...document.querySelectorAll('[data-order-cta]')].map((e) => ({ h: rc(e).height, text: (e.textContent ?? '').replace(/\s+/g, ' ').trim() })) },
+    order: { ctas: [...document.querySelectorAll('[data-hub-order] [data-order-cta]')].map((e) => ({ h: rc(e).height, text: (e.textContent ?? '').replace(/\s+/g, ' ').trim() })) },
     text: document.body.innerText,
   };
 }
@@ -319,7 +319,7 @@ await main('F18-A29 v13 tickets hub', async (r) => {
           if (f.top !== null && (f.top < 0 || f.top > 400)) r.fail(`${tag}: the target card is at y=${Math.round(f.top)} after the jump, want it in view under the header`);
         }
         const more = page.locator(`${H.card}:not([data-ticket-state="soldOut"]):not([data-ticket-state="pricePending"]):not([data-ticket-state="earlyBirdSoldOut"]):not([data-ticket-state="salesClosed"]):not(:has(input[type="radio"])) button[aria-label="One more"]`).first();
-        const orderCta = page.locator('[data-order-cta]').first();
+        const orderCta = page.locator('[data-hub-order] [data-order-cta]').first();
         if (await more.count()) {
           const slug = await more.locator('xpath=ancestor::*[@data-ticket-card][1]').getAttribute('data-ticket-slug');
           await more.click();

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 
 import { formatRand } from '@/components/nos/cheapest-admission';
 import {
@@ -67,6 +67,9 @@ interface TicketPurchaseFormProps {
   showProvisional?: boolean;
   // One ticket per order (the hidden Speakers Partner ticket): no quantity stepper is shown.
   fixedQuantity?: boolean;
+  // A multi-line order shows each line's summary card at the head of its own section: card, then
+  // stepper, then attendees (NOS Design TH-R1, ruling 2). A line without one keeps its heading.
+  lineSummaries?: Record<string, ReactNode>;
 }
 
 interface SummaryInput {
@@ -177,6 +180,7 @@ export function TicketPurchaseForm({
   dayCountsBySlug = {},
   showProvisional = false,
   fixedQuantity = false,
+  lineSummaries,
 }: TicketPurchaseFormProps) {
   const hydrated = useHydrated();
   const multi = ticketTypes.length > 1;
@@ -360,9 +364,12 @@ export function TicketPurchaseForm({
             key={slug}
             role={multi ? 'group' : undefined}
             aria-label={multi ? ticketType.name : undefined}
-            className={multi ? 'grid gap-3' : 'contents'}
+            className={multi ? 'nk-order-line grid gap-3' : 'contents'}
           >
-            {multi ? <h2 className="nk-attendees-title">{ticketType.name}</h2> : null}
+            {multi && lineSummaries?.[slug] ? lineSummaries[slug] : null}
+            {multi && !lineSummaries?.[slug] ? (
+              <h2 className="nk-attendees-title">{ticketType.name}</h2>
+            ) : null}
             {failedLine ? <TicketFieldAlert spaced>{cart.errorMessage}</TicketFieldAlert> : null}
 
             {ticketType.requiresDaySelection ? (

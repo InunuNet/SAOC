@@ -10,10 +10,12 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react';
 
 import { formatRand } from '@/components/nos/cheapest-admission';
@@ -110,50 +112,113 @@ function selectedTotal(lines: Record<string, OrderLine>): number {
   );
 }
 
+// Marks <html> while the sticky bar can show, so the page keeps a bar's height of room at the foot.
+const STICKY_ROOT_ATTR = 'data-hub-sticky';
+
+/** True while the in-flow order bar is on screen (unknown, so true, until the observer reports). */
+function useInFlowBarVisible(target: RefObject<HTMLElement | null>): boolean {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const node = target.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [target]);
+  return visible;
+}
+
+/**
+ * The sticky order bar (NOS Design TH-R1): the checkout total row compacted to one line, fixed to
+ * the foot of the hub. It shows once the total is above 0 and hides while the in-flow bar is on
+ * screen. The in-flow total already announces every change, so this one stays silent for readers.
+ */
+function HubStickyBar({
+  total,
+  active,
+  inFlowVisible,
+  cta,
+}: {
+  total: number;
+  active: boolean;
+  inFlowVisible: boolean;
+  cta: ReactNode;
+}) {
+  const shown = active && !inFlowVisible;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (active) root.setAttribute(STICKY_ROOT_ATTR, '');
+    return () => root.removeAttribute(STICKY_ROOT_ATTR);
+  }, [active]);
+  return (
+    <div className="nk-order-sticky" data-hub-order-sticky="" data-shown={shown ? '' : undefined} inert={!shown}>
+      <div data-nos-wrap="" className="nk-checkout-total">
+        <p role="status" aria-live="off">
+          Total <strong data-hub-order-sticky-total="">{formatRand(total)}</strong>
+        </p>
+        {cta}
+      </div>
+    </div>
+  );
+}
+
 /** The one order bar: total and the one CTA, built only from the existing checkout total row. */
 export function HubOrderBar() {
   const order = useHubOrder();
   const [hintRequested, setHintRequested] = useState(false);
   const hintRef = useRef<HTMLParagraphElement>(null);
+  const inFlowRef = useRef<HTMLElement>(null);
+  const inFlowVisible = useInFlowBarVisible(inFlowRef);
   if (!order) return null;
 
   const selected = Object.fromEntries(
     Object.entries(order.lines).filter(([, line]) => line.quantity > 0)
   );
   const empty = order.ticketCount < 1 || order.ticketCount > MAX_TICKETS_PER_BOOKING;
+  const total = selectedTotal(selected);
+
+  const cta = empty ? (
+    <button
+      type="button"
+      data-order-cta=""
+      className="nk-btn nk-cta"
+      aria-describedby="hub-order-hint"
+      onClick={() => {
+        setHintRequested(true);
+        hintRef.current?.focus();
+      }}
+    >
+      {TICKET_COPY.buy}
+      <ArrowIcon />
+    </button>
+  ) : (
+    <Link data-order-cta="" className="nk-btn nk-cta" href={orderHref(selected)}>
+      {TICKET_COPY.buy}
+      <ArrowIcon />
+    </Link>
+  );
 
   return (
-    <section className="nk-section" data-hub-order="">
-      <div data-nos-wrap="">
-        <div data-catalogue-total="" className="nk-checkout-total">
-          <p aria-live="polite" aria-atomic="true">
-            Total <strong data-hub-order-total="">{formatRand(selectedTotal(selected))}</strong>
+    <>
+      <section className="nk-section" data-hub-order="" ref={inFlowRef}>
+        <div data-nos-wrap="">
+          <div data-catalogue-total="" className="nk-checkout-total">
+            <p aria-live="polite" aria-atomic="true">
+              Total <strong data-hub-order-total="">{formatRand(total)}</strong>
+            </p>
+            {cta}
+          </div>
+          <p id="hub-order-hint" ref={hintRef} tabIndex={-1} role="status" className="nk-hint">
+            {hintRequested && order.ticketCount < 1 ? TICKET_COPY.buyHint : ''}
           </p>
-          {empty ? (
-            <button
-              type="button"
-              data-order-cta=""
-              className="nk-btn nk-cta"
-              aria-describedby="hub-order-hint"
-              onClick={() => {
-                setHintRequested(true);
-                hintRef.current?.focus();
-              }}
-            >
-              {TICKET_COPY.buy}
-              <ArrowIcon />
-            </button>
-          ) : (
-            <Link data-order-cta="" className="nk-btn nk-cta" href={orderHref(selected)}>
-              {TICKET_COPY.buy}
-              <ArrowIcon />
-            </Link>
-          )}
         </div>
-        <p id="hub-order-hint" ref={hintRef} tabIndex={-1} role="status" className="nk-hint">
-          {hintRequested && order.ticketCount < 1 ? TICKET_COPY.buyHint : ''}
-        </p>
-      </div>
-    </section>
+      </section>
+      <HubStickyBar
+        total={total}
+        active={order.ticketCount > 0}
+        inFlowVisible={inFlowVisible}
+        cta={cta}
+      />
+    </>
   );
 }

@@ -2525,6 +2525,11 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 .nos-theme .nk-checkout-summary {
   margin-bottom: 12px;
 }
+/* Multi-line order (NOS Design TH-R1): one section per line, spaced with the hub grid gap (28px;
+   the form's own 12px gap already applies, so the section adds the rest). */
+.nos-theme .nk-order-line + .nk-order-line {
+  margin-top: 16px;
+}
 .nos-theme .nk-checkout-summary .nk-main {
   padding-block: 16px;
 }
@@ -2660,6 +2665,49 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
   .nos-theme .nk-checkout-total .nk-cta {
     width: 100%;
   }
+}
+/* Sticky order bar on the tickets hub (NOS Design TH-R1): the checkout total row compacted to one
+   48px line, fixed to the foot, parchment with the header's 1px --rule top border. No new tokens.
+   The page keeps a bar's height of room at the foot so the bar never covers focus or the footer. */
+.nos-theme .nk-order-sticky {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  box-sizing: border-box;
+  height: calc(48px + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
+  background: var(--parchment);
+  border-top: 1px solid var(--rule);
+  transform: translateY(100%);
+  visibility: hidden;
+}
+.nos-theme .nk-order-sticky[data-shown] {
+  transform: none;
+  visibility: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nos-theme .nk-order-sticky {
+    transition:
+      transform 200ms ease-out,
+      visibility 200ms;
+  }
+}
+.nos-theme .nk-order-sticky .nk-checkout-total {
+  display: flex;
+  flex-wrap: nowrap;
+  height: 48px;
+  gap: 16px;
+}
+.nos-theme .nk-order-sticky .nk-checkout-total .nk-cta {
+  width: auto;
+  min-height: 44px;
+  padding-block: 0;
+}
+html[data-hub-sticky] {
+  scroll-padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+}
+html[data-hub-sticky] body {
+  padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
 }
 /* Attendees section subhead: the NOS section-subhead size, not the display h2. */
 .nos-theme .nk-attendees-title {

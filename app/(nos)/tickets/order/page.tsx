@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 
 import { NosHero } from '@/components/nos/NosHero';
 import { SalesClosedNotice, TicketPurchaseForm } from '@/components/tickets';
@@ -185,6 +186,35 @@ export default async function TicketOrderPage({ searchParams }: Props) {
     })
   );
   const showProvisional = !withholdPlaceholderProse();
+  // One summary card per line. A single line keeps it above the form; several lines put each card
+  // at the head of its own section (NOS Design TH-R1).
+  const multi = lines.length > 1;
+  const summaries: Record<string, ReactNode> = {};
+  for (const line of lines) {
+    const productId = productIdForSlug(line.doc.slug);
+    if (!productId) continue;
+    summaries[line.doc.slug] = (
+      <div key={line.doc.slug} className="nk-wrap nk-checkout-summary lg:max-w-[560px]">
+        <TicketCard
+          productId={productId}
+          variant="summary"
+          headingLevel="p"
+          day={line.card.requiresDaySelection ? initialLines[line.doc.slug].day : null}
+          provisionalPrice={line.card.provisional}
+          name={line.doc.name}
+          vm={{
+            slug: line.doc.slug,
+            name: line.doc.name,
+            state: 'available',
+            price: line.card.price,
+            regularPrice: null,
+            scarcity: null,
+            days: null,
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <>
@@ -209,32 +239,10 @@ export default async function TicketOrderPage({ searchParams }: Props) {
             </p>
           ) : (
             <>
-              {lines.map((line) => {
-                const productId = productIdForSlug(line.doc.slug);
-                return productId ? (
-                  <div key={line.doc.slug} className="nk-wrap nk-checkout-summary lg:max-w-[560px]">
-                    <TicketCard
-                      productId={productId}
-                      variant="summary"
-                      headingLevel="p"
-                      day={line.card.requiresDaySelection ? initialLines[line.doc.slug].day : null}
-                      provisionalPrice={line.card.provisional}
-                      name={line.doc.name}
-                      vm={{
-                        slug: line.doc.slug,
-                        name: line.doc.name,
-                        state: 'available',
-                        price: line.card.price,
-                        regularPrice: null,
-                        scarcity: null,
-                        days: null,
-                      }}
-                    />
-                  </div>
-                ) : null;
-              })}
+              {multi ? null : summaries[lines[0].doc.slug]}
               <TicketPurchaseForm
                 ticketTypes={lines.map((line) => line.card)}
+                lineSummaries={multi ? summaries : undefined}
                 showDays={[]}
                 showDaysBySlug={showDaysBySlug}
                 initialLines={initialLines}

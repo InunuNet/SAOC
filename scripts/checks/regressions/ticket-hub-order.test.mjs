@@ -117,3 +117,35 @@ test('the day error is flagged only for a bought day product, derived on every r
   assert.match(definition, /cart\.quantities\[slug\] \?\? 0\) > 0/);
   assert.match(definition, /requiresDaySelection/);
 });
+
+const read = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+
+test('the sticky bar (NOS Design TH-R1) is the compacted checkout total row, hub only', () => {
+  const hub = read('components/tickets/keepsake/HubOrder.tsx');
+  const css = read('app/(nos)/national-show/nos-structure.css');
+  assert.match(hub, /new IntersectionObserver/);
+  assert.match(hub, /const shown = active && !inFlowVisible/);
+  assert.match(hub, /active=\{order\.ticketCount > 0\}/);
+  assert.match(hub, /role="status" aria-live="off"/);
+  assert.match(hub, /className="nk-order-sticky"/);
+  assert.match(hub, /nk-checkout-total/);
+  const block = css.slice(css.indexOf('.nos-theme .nk-order-sticky {'));
+  assert.match(block, /position: fixed/);
+  assert.match(block, /height: calc\(48px \+ env\(safe-area-inset-bottom/);
+  assert.match(block, /border-top: 1px solid var\(--rule\)/);
+  assert.match(block, /prefers-reduced-motion: no-preference/);
+  assert.match(css, /html\[data-hub-sticky\] body \{\s*padding-bottom: calc\(48px/);
+  assert.match(css, /scroll-padding-bottom: calc\(48px/);
+  // The order page and checkout form stay un-sticky: the CTA sits below the terms.
+  assert.doesNotMatch(read('components/tickets/TicketPurchaseForm.tsx'), /nk-order-sticky/);
+});
+
+test('a multi-line order puts each summary card at the head of its own line section', () => {
+  const page = read('app/(nos)/tickets/order/page.tsx');
+  const form = read('components/tickets/TicketPurchaseForm.tsx');
+  assert.match(page, /const multi = lines\.length > 1/);
+  assert.match(page, /lineSummaries=\{multi \? summaries : undefined\}/);
+  assert.match(page, /\{multi \? null : summaries\[lines\[0\]\.doc\.slug\]\}/);
+  assert.match(form, /multi && lineSummaries\?\.\[slug\] \? lineSummaries\[slug\] : null/);
+  assert.match(read('app/(nos)/national-show/nos-structure.css'), /\.nk-order-line \+ \.nk-order-line/);
+});
