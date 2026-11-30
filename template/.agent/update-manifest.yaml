@@ -241,6 +241,17 @@ retractions:
     writes, so the harness value could never be overridden; any other value
     is the operator's and is kept.
   issue: "autocompact-user-control"
+- path: .claude/settings.json
+  key_path: permissions.deny
+  bad_value: "Bash(rm -rf *)"
+  action: remove_item
+  replacement: null
+  reason: >
+    3.8.179 rm-deny-redundant floor change: the floor hook now judges deletes,
+    and the native deny blocked in-project regenerable deletes. deep_merge
+    unions lists, so the dropped deny item never left a project's settings.
+    Only this exact item is removed; every other deny/allow entry is kept.
+  issue: "rm-deny-redundant"
 retired_paths:
 - path: .agent/providers/gemini-cli.json  # RETIRED
   reason: RETIRED - Gemini CLI retired in v3.8.14; its stale provider JSON made make sync fail (sync_autonomy BROKEN gemini-cli)

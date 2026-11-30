@@ -2271,7 +2271,9 @@ def apply_retractions(
     Runs as its own pass, AFTER the normal manifest loop (same shape as
     apply_missing_file_backstop). Reads manifest["retractions"] -- an
     optional list of {path, key_path, bad_value (optional), action,
-    replacement, reason, issue} entries (see .agent/update-manifest.yaml).
+    replacement, reason, issue} entries; action "remove_item" drops each
+    element JSON-equal to the (required) bad_value from the list at key_path,
+    for list items deep_merge's union can never retract (see .agent/update-manifest.yaml).
     For each entry: load `path` (workspace-relative) as JSON, resolve the
     dotted `key_path`, and act on the CURRENT value there. `bad_value` is
     OPTIONAL: when present, act ONLY if the current value is JSON-equal to
@@ -2357,7 +2359,24 @@ def apply_retractions(
             continue
 
         current_value = parent[leaf]
-        if has_bad_value and current_value != bad_value:
+        if action == "remove_item":
+            if not has_bad_value:
+                print(
+                    f"  WARN  retraction {rel_path}::{key_path}: remove_item requires "
+                    "bad_value — skipping this entry",
+                    file=sys.stderr,
+                )
+                continue
+            # JSON identity, not Python ==, so true never matches 1.
+            bad_key = json.dumps(bad_value, sort_keys=True)
+            if not isinstance(current_value, list) or not any(
+                    json.dumps(item, sort_keys=True) == bad_key for item in current_value):
+                print(
+                    f"  retraction SKIP   {rel_path}::{key_path} "
+                    "(no list element matches bad_value -- left untouched)"
+                )
+                continue
+        elif has_bad_value and current_value != bad_value:
             print(
                 f"  retraction SKIP   {rel_path}::{key_path} (current value "
                 "differs from known-bad signature -- left untouched)"
@@ -2377,7 +2396,12 @@ def apply_retractions(
             backup_path.parent.mkdir(parents=True, exist_ok=True)
             _copy2_nofollow(dst, backup_path, f"{rel_path} backup target", stop_at=project_root)
 
-        if action == "remove":
+        if action == "remove_item":
+            bad_key = json.dumps(bad_value, sort_keys=True)
+            parent[leaf] = [item for item in current_value
+                            if json.dumps(item, sort_keys=True) != bad_key]
+            new_value = parent[leaf]
+        elif action == "remove":
             del parent[leaf]
             new_value = "removed"
         elif action == "replace":
