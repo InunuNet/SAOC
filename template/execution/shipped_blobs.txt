@@ -168,6 +168,10 @@
 0833a98f1405167316da97ef9843d8bfad51edf5 .agent/version
 0845b87dece7811821e6c58f1dff56407dc4733a .agent/skills/heartbeat-wrap.md
 08517bf739cbcdffc34b2efb187656bfda797fb0 execution/skills/lib/secret_guard.py
+08535b7bd09acb9c2363d41210e3c989cf98a13b .agent/rules/_core/sandbox.md
+08535b7bd09acb9c2363d41210e3c989cf98a13b .claude/rules/sandbox.md
+08535b7bd09acb9c2363d41210e3c989cf98a13b .grok/rules/sandbox.md
+08535b7bd09acb9c2363d41210e3c989cf98a13b template/.agent/rules/_core/sandbox.md
 08617290a848407e727bf681d1fe8d175ef4ce2e execution/tests/ghost-project/herald/tests/test_herald.py
 088c2e52acfbff2a0321a0a19ab29cc3a9bc43b4 .agent/version
 088c2e52acfbff2a0321a0a19ab29cc3a9bc43b4 template/.agent/version
@@ -355,6 +359,8 @@
 1018c12bebbc37746dba8a74b06369620b628c9b .agent/schemas/handoff.v1-lite.json
 103166ce05bcdd82dc6224e7da9e659950ddcecd execution/contract.py
 10455d3292244a0a1f2256db07f961c57b6405ad .agent/rules/_core/behavior.md
+10455d3292244a0a1f2256db07f961c57b6405ad .claude/rules/behavior.md
+10455d3292244a0a1f2256db07f961c57b6405ad .grok/rules/behavior.md
 10455d3292244a0a1f2256db07f961c57b6405ad template/.agent/rules/_core/behavior.md
 104cc2b09336be020193a9e7e11fff5d38f995ed execution/capture_pain.py
 104cc2b09336be020193a9e7e11fff5d38f995ed template/execution/capture_pain.py
@@ -894,6 +900,8 @@
 26233aee3c08b9cd7cb765ddce5d163aee747b37 execution/tests/check_no_broad_gh_issue.py
 263ad53d40e87743f181aea109f1826be48cbcc6 .agent/workflows/onboard.md
 265ba36bdee0a0a7c5dceb816e68e94a54b1db44 init.sh
+267c7c49dbe78ac709efcfc3bb0c48e3c001e406 execution/tests/merge_fallback_no_payload_test.py
+267c7c49dbe78ac709efcfc3bb0c48e3c001e406 template/execution/tests/merge_fallback_no_payload_test.py
 267fee03da13f4489f9d3eb964a4f00b18de452e execution/hooks/check_autonomy.sh
 267fee03da13f4489f9d3eb964a4f00b18de452e template/execution/hooks/check_autonomy.sh
 269aa9c86de7dc77e2318c699297b92342c63779 .agent/version
@@ -1408,6 +1416,8 @@
 3d08882f555b654ca5d957f0e90ef07431d22f89 execution/checks/test_force_path_traversal.sh
 3d1af1175d71a1fa6ddb854d05c8ca9fc7ef9b56 execution/tests/ghost-project/watchdog/watchdog.py
 3d3289728b2e7e100aa45f27754b32f68e00149b execution/sync_agents.sh
+3d34f556ec9b48d4609a24e9e0101f3397e5dbd8 execution/hooks/check_autonomy.sh
+3d34f556ec9b48d4609a24e9e0101f3397e5dbd8 template/execution/hooks/check_autonomy.sh
 3d6e5e055e5dbb994f03230122c826f081ad8cff execution/checks/verify_skill_drift.py
 3da5c0b9f674128b0b54de70b55db3064b991874 execution/update_template.sha256.json
 3da5c0b9f674128b0b54de70b55db3064b991874 template/execution/update_template.sha256.json
@@ -1735,6 +1745,8 @@
 4a3539b6149ce0569a366b8b40f4b1eae49ee4a4 execution/pulse_runner.sh
 4a3539b6149ce0569a366b8b40f4b1eae49ee4a4 template/execution/pulse_runner.sh
 4a3b6d051affd7e72922e73626c7e08d878b0c16 template/execution/contract.py
+4a3c5e1f2ab7227ce39ab274640016df64c24a38 execution/tests/merge_source_missing_test.py
+4a3c5e1f2ab7227ce39ab274640016df64c24a38 template/execution/tests/merge_source_missing_test.py
 4a45c1c6ccaabf56a0e1edd4ae31174c59954fae .agent/version
 4a6518b9ff62043779baa29dd1283d2f090abefd execution/migrations/migrate_to_manifest.py
 4a788a01dad42913228f213ad78fbb1fb8cb0928 .agent/version
@@ -2275,6 +2287,8 @@
 63fcc80377ae6ac1f44948a1b3033933895ca82f .agent/version
 63fcc80377ae6ac1f44948a1b3033933895ca82f template/.agent/version
 64375e3938afd7742b8ff1fbc7e4cbe09c662454 execution/tests/ghost-project/barrier/tests/fixtures/barrier_basic.txt
+644715cb52374283a9b1488fb84124f889a52177 execution/tests/compact_due_test.py
+644715cb52374283a9b1488fb84124f889a52177 template/execution/tests/compact_due_test.py
 64529351f1e64cdf262580f9b776a7c4e2ed3549 execution/shipped_blobs.txt
 64529351f1e64cdf262580f9b776a7c4e2ed3549 template/execution/shipped_blobs.txt
 6463edcea8490d2762df0754fa3c3e86148cd0fb execution/checks/fixtures/browser_qa_sample.html
@@ -2409,6 +2423,8 @@
 6aa351ab782ba5f5cca197074c539fd3d0674dc4 Makefile
 6ad674b895556647c6258b70ca4c9c308b0a1f84 execution/hooks/turn_end_stamp.sh
 6ad674b895556647c6258b70ca4c9c308b0a1f84 template/execution/hooks/turn_end_stamp.sh
+6ad92bf84a0a58731cacde9bc205987d905b3673 execution/friction_scribe.py
+6ad92bf84a0a58731cacde9bc205987d905b3673 template/execution/friction_scribe.py
 6add6f371227cda229aefd7547f49cbfa94460ca execution/workspace_state.py
 6add6f371227cda229aefd7547f49cbfa94460ca template/execution/workspace_state.py
 6ade5ac7f686bdc58a901a99277a0b1408ac560b execution/checks/_archive/verify_init_idempotent.sh
@@ -2898,6 +2914,8 @@
 8047c6ae148e743ee6bd95cfd54bb37572e303d8 execution/tests/layer2_fixture/fixtures/handoff_malformed.txt
 804c2479bb228a51defa4b1125594ea529485a55 .agent/skills/onboard.md
 804cbd0971bfc00654a2b2cef4a5dd871f10427b template/Makefile
+8064c5a905ca29eec6d76c1c9f243bd5be297f82 execution/statusline.py
+8064c5a905ca29eec6d76c1c9f243bd5be297f82 template/execution/statusline.py
 80854841e70a765aacc467da77c8b5bd9e2cc68e template/AGENTS.md
 808fa8afba314ccad9ea508db720ba6c76f20323 .agent/version
 80902a6744eef698963a47a26a26719b520a192f execution/pulse_mission_loop.sh
@@ -3014,6 +3032,8 @@
 85b321878952f59566fd1e514beb663b2fa37dbf .claude/rules/token-budget.md
 85b321878952f59566fd1e514beb663b2fa37dbf .grok/rules/token-budget.md
 85b321878952f59566fd1e514beb663b2fa37dbf template/.agent/rules/_core/token-budget.md
+85b8f7d1f8dcd1f476395b121abbe27eb36bd33a execution/hooks/lib/target_resolve.sh
+85b8f7d1f8dcd1f476395b121abbe27eb36bd33a template/execution/hooks/lib/target_resolve.sh
 85bdf67f57c6bc50a251cd26349f44dd720fb086 execution/tests/ghost-project/cipher/tests/run_tests.sh
 85caa884439af558bcb7a60016a8c97ea0042142 template/.agent/profile.json
 85ce9afc55b6884cbde4b46a8894b860c9f127e2 execution/update_template.sha256.json
@@ -3178,6 +3198,7 @@
 8d28ea32c98a8b6953eb1b83a8e99c8653de2c6b .agent/version
 8d28ea32c98a8b6953eb1b83a8e99c8653de2c6b template/.agent/version
 8d3b42526e8b45bc4fbabb88ef4fe548cf132830 execution/tests/ghost-project/triage/tests/fixtures/expected.stderr
+8d46ae71bb43aca8b8c344c3fea67cb72ede01de template/.claude/settings.json
 8d57cac10a06e7bbd19cbcc21b2eb85b5a1aea9c template/.agent/identity/soul.md
 8d5f7e45fb520b5ac1edb9d6080507667fa72b6c .agent/rules/_core/alembic.md
 8d5f7e45fb520b5ac1edb9d6080507667fa72b6c .claude/rules/alembic.md
@@ -3376,6 +3397,8 @@
 9686d8afc57172119683e8a6a0053d167262e9bd execution/checks/verify_browser_qa_fixture.sh
 9686d8afc57172119683e8a6a0053d167262e9bd template/execution/checks/verify_browser_qa_fixture.sh
 969c6a424ec1ea8d5f230a2b5450282be15656e1 execution/tests/ghost-project/resume/tests/run_tests.sh
+969d1d9e2c18c3373678a5990137d0d64ad29936 execution/friction_scan.py
+969d1d9e2c18c3373678a5990137d0d64ad29936 template/execution/friction_scan.py
 96b7f91ffbdd8ca5d9236652edf8a4db7108498c .agent/version
 96b7f91ffbdd8ca5d9236652edf8a4db7108498c template/.agent/version
 96bc5e29ffc8e4ec08fccb480a95e5adcd7eca9f .agent/version
@@ -3961,6 +3984,8 @@ b111eed42a232891bab1e1423b936d6a1521cded .agent/rules/_core/alembic.md
 b111eed42a232891bab1e1423b936d6a1521cded .claude/rules/alembic.md
 b111eed42a232891bab1e1423b936d6a1521cded template/.agent/rules/_core/alembic.md
 b112db54c44d2ff0258fa0b0b13e6f72b58b742c execution/tests/ghost-project/mirror/tests/fixtures/mirror_basic_expected.txt
+b1378e0398e6ab4142c2cffbacb5ff0e2e17ef54 execution/update_template.sha256.json
+b1378e0398e6ab4142c2cffbacb5ff0e2e17ef54 template/execution/update_template.sha256.json
 b14d996d83164820d222d51982e8ad090febcf19 execution/checks/_archive/verify_f2_token_report.sh
 b14d996d83164820d222d51982e8ad090febcf19 execution/checks/verify_f2_token_report.sh
 b158fae1cee773f6d8330013a2c191b6cd68aad1 execution/checks/verify_mirror_sync.py
@@ -4122,6 +4147,8 @@ b793ac46e731625251c55d57a4cff15ccd66ecb3 execution/bump_version.sh
 b793ac46e731625251c55d57a4cff15ccd66ecb3 template/execution/bump_version.sh
 b7afc30016a4db4859f7c7485ac2950f7b944676 execution/tests/ghost-project/transcript/SPEC.md
 b7b6412e2d544a55a2818df94b2ac7da1d385d9c execution/mission.py
+b7ccae68de5316d6d3452d8a14f20d89299a0735 execution/shipped_blobs.txt
+b7ccae68de5316d6d3452d8a14f20d89299a0735 template/execution/shipped_blobs.txt
 b7cf8f29fb7b0aa74c777d43a7010824fe50e6c2 execution/tests/ghost-project/dispatch/tests/fixtures/dispatch_basic_expected.txt
 b7d1779b48629910030339f762f609a31efa0ff0 init.sh
 b7d3e40069ba921299a832060a3375f1103372da .agent/agents/qa-apex.md
@@ -4600,6 +4627,8 @@ ccaad62f92ea003208f4580144aedb055c3aa786 template/execution/update_template.py
 ccb6e96cd32bdb9051b77045d7d4e15fe458a2d8 .agent/version
 ccb6e96cd32bdb9051b77045d7d4e15fe458a2d8 template/.agent/version
 ccbccc3dc62631f22ff358ac418e52401ec770b4 .agent/version
+ccd889d33e2bb5628d1eaca08c1691bedae83628 execution/tests/stale_baseline_shipped_test.py
+ccd889d33e2bb5628d1eaca08c1691bedae83628 template/execution/tests/stale_baseline_shipped_test.py
 cce79dd522e173715143210d7601157864e88e38 execution/tests/stress_test_log.txt
 ccfd05779c4a09200649e781dd451e831fb30522 execution/handoff_check.py
 ccfd05779c4a09200649e781dd451e831fb30522 template/execution/handoff_check.py
@@ -4661,6 +4690,8 @@ cf504d5d3cddd862c6c83135590e7766ae509227 execution/contract.py
 cf824ffc08fd5843e230464b21461a06cee5bcde execution/tests/ghost-project/tristate/tests/fixtures/tristate_boundary.txt
 cf88d7a3eb695b7531aa2c73611f7fd461dd5f46 execution/tests/ghost-project/cairn/tests/fixtures/expected_state_c.json
 cf9a7cc20299e33fb7f97eabfd3ee24258b72344 template/AGENTS.md
+cfc0734f5d2ff91a1ba40b3d29ef20d6f9b2c62e .agent/version
+cfc0734f5d2ff91a1ba40b3d29ef20d6f9b2c62e template/.agent/version
 cfc487692ad7727ee09d272331d8ed3f5de3f7df execution/statusline.py
 cfc487692ad7727ee09d272331d8ed3f5de3f7df template/execution/statusline.py
 cfe258e2880136a313eed5d3fe6266ad60c5e4e2 execution/shipped_blobs.txt

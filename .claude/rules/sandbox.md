@@ -23,7 +23,10 @@ autonomous missions.
 - Never put a variable in an `rm` argument: Claude Code scans for it ahead of the permission
   system. Delete computed paths with `python3 execution/safe_delete.py <paths>` (refuses
   anything outside `.tmp/sandbox`); a literal like `rm -f .tmp/sandbox/a/probe.toml` is fine.
-  The floor denies `rm -rf` and `find ... -delete` outright.
+  `rm -rf` and `find ... -delete` work on literal paths inside the project (`rm -rf build`,
+  `rm -rf ".tmp/sandbox/a b"`); the floor denies them on the project root, `.agent`, `.claude`,
+  `.git`, the home directory, anything outside the project, a `~user` or backslash-escaped
+  path, and operands it cannot see (`$(...)`, backticks, `<(...)`, `xargs rm -rf`).
 - Quote every glob argument (`--include='*.sh'`): zsh expands an unquoted glob first and
   aborts on no match.
 - Needing to write outside the project is stop and ask (`scope.md`).

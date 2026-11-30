@@ -193,6 +193,15 @@ fi
 UW_WRAPPERS=" env command builtin exec nice nohup time timeout stdbuf ionice chrt taskset setsid xargs busybox flock watch caffeinate "
 UW_MAX_DEPTH=12
 FL_UW_N=0
+FL_XARGS=0
+# An ln and a recursive delete in one command line: the link does not exist yet when the floor
+# resolves the delete's operands, so either one following the other denies (QA 2, 2026-11-25).
+FL_LINKED=0; FL_RDEL=0
+FL_LN_WHY="a recursive delete in the same command as ln cannot be checked (the link does not exist yet when the floor looks); run the ln and the delete as separate commands"
+# A cwd change (cd, pushd, popd, env -C) in the same command line moves where a relative
+# operand lands after the floor has resolved it against the session cwd (QA 3, 2026-11-25).
+FL_CHDIR=0
+FL_CD_WHY="a recursive delete in the same command as a cwd change (cd, pushd, popd, env -C) cannot be checked; run cd and the delete as separate commands"
 UW_REM=(); UW_STR=""; UW_FUZZY=0
 uw_valopts() {
   case "$1" in
@@ -216,7 +225,8 @@ uw_split() {
   [ "$#" -eq 0 ] && return 1
   local -a w=("$@")
   local n=${#w[@]} i=1 name="${w[0]##*/}" a vo letter k bad
-  while [ "${name#\\}" != "$name" ]; do name="${name#\\}"; done
+  # bash drops every backslash of an unquoted word: `\xargs` and `x\args` both run xargs
+  name="${name//\\/}"
   [[ "$UW_WRAPPERS" == *" $name "* ]] || return 1
   vo=$(uw_valopts "$name")
   local posn=0
@@ -2739,6 +2749,82 @@ if [ -n "$COMMAND" ]; then
   # command name or a subcommand. Same guard scan_read_token uses for paths.
   fl_word() { case "$1" in *[[:space:]]*) return 1 ;; esac; return 0; }
 
+  # fl_blind_text <text> — 0 when <text> reads as a recursive `rm` (or a `find -delete`) whose
+  # operands include a command/process substitution: cmdsub_scan erases that span, so the
+  # delete would look operand-less to the zone check.
+  fl_blind_text() {
+    local t="$1" nl=$'\n'
+    local re='(^|[^[:alnum:]_.-])(rm|find)[[:space:]]([^;&|'"$nl"']*)'
+    while [[ "$t" =~ $re ]]; do
+      t="${t#*"${BASH_REMATCH[0]}"}"
+      fl_blind_seg "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" && return 0
+    done
+    return 1
+  }
+
+  # fl_blind_seg <rm|find> <operands> — 0 when the operands of one rm/find make it a
+  # recursive delete fed by a substitution. fl_blind_cmd calls it on a lexed command's
+  # words directly: joined back to text, a quoted `;` (`rm -rf "a;b" $(…)`) would cut it.
+  fl_blind_seg() {
+    local seg="$2"
+    case "$seg" in *'$('*|*'`'*|*'<('*|*'>('*) ;; *) return 1 ;; esac
+    if [ "$1" = rm ]; then
+      # `\-rf` is `-rf` once bash drops the backslash
+      [[ "${seg//\\/}" =~ (^|[[:space:]])(-[A-Za-z]*[Rr][A-Za-z]*|--recursive)([[:space:]]|$) ]]
+    else
+      [[ "$seg" == *-delete* ]]
+    fi
+  }
+
+  # fl_blind_delete <token> … — the tokens of a command BEFORE cmdsub_scan erases its
+  # substitutions. 0 when a simple command whose own name is rm or find (wrappers stepped
+  # over) is such a delete, or a shell or eval whose program text is. Prose in a quoted
+  # argument or a heredoc body never sits in a command-name position, so it never matches.
+  fl_blind_delete() {
+    local tok g="" drop=0
+    local -a cw=()
+    for tok in "$@" "OP:;"; do
+      case "$tok" in
+        # a redirect glues to the next word, so `<(cmd)` reaches the segment whole
+        "OP:<"|"OP:>"|"OP:>>") if [ "${#cw[@]}" -gt 0 ]; then g="${tok#OP:}"; else drop=1; fi ;;
+        W:*)
+          if [ "$drop" = 1 ]; then drop=0; continue; fi
+          cw+=("$g${tok#W:}"); g="" ;;
+        *)
+          [ "${#cw[@]}" -gt 0 ] && fl_blind_cmd "${cw[@]}" && return 0
+          cw=(); g=""; drop=0 ;;
+      esac
+    done
+    return 1
+  }
+
+  # fl_blind_cmd <word> … — one simple command for fl_blind_delete. Assignments and wrappers
+  # with their own options and values (`timeout 10`, `nice -n 5`, `env -u FOO`, sudo) are
+  # stepped over by uw_split; an option it cannot parse makes every later word a candidate name.
+  fl_blind_cmd() {
+    local -a w=("$@")
+    local cmd k fz=0
+    for ((k = 0; k <= UW_MAX_DEPTH; k++)); do
+      while [ "${#w[@]}" -gt 0 ] && [[ "${w[0]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do w=("${w[@]:1}"); done
+      [ "${#w[@]}" -eq 0 ] && return 1
+      cmd="${w[0]##*/}"; cmd="${cmd//\\/}"
+      if [ "$cmd" = sudo ]; then w=("${w[@]:1}"); continue; fi
+      uw_split "${w[@]}" || break
+      [ -n "$UW_STR" ] && fl_blind_text "$UW_STR" && return 0
+      [ "$UW_FUZZY" = 1 ] && fz=1
+      w=("${UW_REM[@]}")
+    done
+    for ((k = 0; k < ${#w[@]}; k++)); do
+      cmd="${w[$k]##*/}"; cmd="${cmd//\\/}"
+      case "$cmd" in
+        rm|find) fl_blind_seg "$cmd" "${w[*]:$((k + 1))}" && return 0 ;;
+        sh|bash|zsh|dash|ksh|eval) fl_blind_text "$cmd ${w[*]:$((k + 1))}" && return 0 ;;
+      esac
+      [ "$fz" = 1 ] || break
+    done
+    return 1
+  }
+
   # fl_find_exec_ok <chmod-ok> <word> … — the words after one find
   # -exec/-execdir, up to its `;`/`+` terminator. True only when the exec'd
   # command is a harmless, non-destructive one (a fixed allowlist; cat is
@@ -3106,20 +3192,29 @@ if [ -n "$COMMAND" ]; then
   # its .tmp, below ~/.athanor or the temp dir), 2 elsewhere (a live operator path grant is
   # needed), 0 never deletable (unresolvable, /, the home dir or an ancestor, a project root).
   # <glob>=1 judges the literal directory of a wildcard or a find start path, so the project
-  # root itself passes there. FL_DEL_R is the resolved path.
+  # root itself passes there. FL_DEL_R is the resolved path. Every ancestor is resolved through
+  # its symlinks; the last component is too only with a trailing slash (rm and find follow
+  # `link/`), so deleting a link itself is judged where the link sits, not where it points.
   fl_del_zone() {
-    local p="$1" glob="$2" r prev k z home tmpd
+    local p="$1" glob="$2" r prev k z home tmpd base="" slash=0
     local VARS_OFF=1
     FL_DEL_ZONE=0; FL_DEL_R=""
     [ "$FL_CWD_OK" = 1 ] && [ -n "$TR_CWD" ] && [ -n "$TR_PROJECT_ROOT" ] || return
-    case "$p" in *'$'*|*'`'*) return ;; esac
+    case "$p" in *'$'*|*'`'*|*'\'*) return ;; esac
+    case "$p" in "~"|"~/"*) ;; "~"*) return ;; esac
+    [[ "$p" == */ && "$p" != / ]] && slash=1
     while [[ "$p" == */ && "$p" != / ]]; do p="${p%/}"; done
     case "$p" in /*|"~"|"~/"*) r="$p" ;; *) r="${TR_CWD}/${p}" ;; esac
+    if [ "$slash" = 0 ] && [[ "$r" == */* ]]; then
+      base="${r##*/}"
+      case "$base" in .|..) base="" ;; *) r="${r%/*}"; [ -z "$r" ] && r=/ ;; esac
+    fi
     for ((k = 0; k < FL_ROOT_HOPS; k++)); do
       prev="$r"; r=$(expand_target "$r")
       [ "$r" = "$prev" ] && break
     done
     [ "$r" = "$prev" ] || return
+    [ -n "$base" ] && r="${r%/}/$base"
     FL_DEL_R="$r"
     home=$(expand_target "$HOME")
     [ "$r" = "/" ] && return
@@ -3137,16 +3232,23 @@ if [ -n "$COMMAND" ]; then
     FL_DEL_ZONE=2
   }
 
-  # fl_reaches_machinery <resolved path> <glob 0|1> — 0 when a recursive delete of the path would
-  # take floor machinery with it: the path equals or is an ancestor of one, filters or not.
+  # fl_reaches_machinery <resolved path> <kids 0|1> — 0 when a recursive delete of the path would
+  # take floor machinery with it: the path equals, is an ancestor of, or lies inside one, filters
+  # or not (`.git/objects`, also reached through an in-project symlink, empties the repository).
+  # An entry below a disposable tree (finished agent worktrees, scratch) may go; the tree may not.
+  # <kids>=1: the path is the directory of a wildcard in the last component, which expands to its
+  # direct children only, so `.claude/worktrees/*` passes where `.claude/worktrees` does not.
   fl_reaches_machinery() {
-    local r="$1" m
-    for m in .agent/autonomy_matrix.json .agent/enforcement_breakglass.json \
-             .agent/enforcement_emergency.json .agent/privilege_permit.json \
-             .agent/cred_sync_hosts.json execution/hooks execution/escalate.py .claude .git; do
+    local r="$1" kids="${2:-0}" m
+    for m in .claude/worktrees .agent/memory/scratch; do
+      [[ "$r" == "$TR_PROJECT_ROOT/$m"/?* ]] && return 1
+      [ "$kids" = 1 ] && [ "$r" = "$TR_PROJECT_ROOT/$m" ] && return 1
+    done
+    for m in .agent execution/hooks execution/escalate.py .claude .git; do
       m="$TR_PROJECT_ROOT/$m"
       [ "$r" = "$m" ] && return 0
       [[ "$m" == "$r"/* ]] && return 0
+      [[ "$r" == "$m"/* ]] && return 0
     done
     return 1
   }
@@ -3154,26 +3256,29 @@ if [ -n "$COMMAND" ]; then
   # fl_delete_ok <rm|find> <operand> … — 0 when every operand may be deleted; sets FL_DEL_WHY
   # otherwise. An operand outside the allowed trees needs a live operator path grant covering it.
   fl_delete_ok() {
-    local mode="$1" a pre glob cmd
+    local mode="$1" a pre glob kids cmd
     local -a outside=()
     shift
     FL_DEL_WHY=""
     for a in "$@"; do
-      glob=0; pre="$a"
+      glob=0; kids=0; pre="$a"
       [ "$mode" = find ] && glob=1
       case "$a" in
         *[\*\?\[\{]*)
           case "$a" in *..*) FL_DEL_WHY="a wildcard that climbs with .. cannot be checked"; return 1 ;; esac
           glob=1; pre="${a%%[\*\?\[\{]*}"
+          case "${a#*[\*\?\[\{]}" in */*) ;; *) kids=1 ;; esac
           case "$pre" in
             */) ;;
             */*) pre="${pre%/*}" ;;
             *) pre="." ;;
-          esac ;;
+          esac
+          # the shell expands through the directory, so a symlink as its last component counts
+          pre="${pre%/}/" ;;
       esac
       fl_del_zone "$pre" "$glob"
-      if [ "$FL_DEL_ZONE" != 0 ] && fl_reaches_machinery "$FL_DEL_R"; then
-        FL_DEL_WHY="delete of '$a' is or contains floor machinery (.agent, .claude, .git, execution/hooks, escalate.py)"
+      if [ "$FL_DEL_ZONE" != 0 ] && fl_reaches_machinery "$FL_DEL_R" "$kids"; then
+        FL_DEL_WHY="delete of '$a' is, contains or lies inside floor machinery (.agent, .claude, .git, execution/hooks, escalate.py)"
         return 1
       fi
       if [ "$FL_DEL_ZONE" != 0 ]; then
@@ -3265,6 +3370,18 @@ if [ -n "$COMMAND" ]; then
       local uw_str="$UW_STR" uw_fuzzy="$UW_FUZZY" uw_i
       FL_TWO=0
       FL_UW_N=$((FL_UW_N + 1))
+      local uw_xprev="$FL_XARGS" uw_name="${w[$i]##*/}" uw_own
+      uw_name="${uw_name//\\/}"
+      [ "$uw_name" = xargs ] && FL_XARGS=1
+      if [ "$uw_name" = env ]; then
+        # env -C DIR / --chdir moves the cwd exactly as cd does; judge only env's own words
+        uw_own=$((n - i - 1 - ${#uw_rem[@]}))
+        { [ "$uw_fuzzy" = 1 ] || [ "$uw_own" -lt 0 ]; } && uw_own=$((n - i - 1))
+        for a in "${w[@]:$((i + 1)):$uw_own}"; do
+          case "${a//\\/}" in --chdir|--chdir=*|-C*|-[!-]*C*) FL_CHDIR=1 ;; esac
+        done
+        [ "$FL_CHDIR" = 1 ] && [ "$FL_RDEL" = 1 ] && { _blk=1; _why="env -C: $FL_CD_WHY"; }
+      fi
       if [ "$FL_UW_N" -gt "$UW_MAX_DEPTH" ]; then
         _blk=1; _why="wrapper nesting exceeded depth limit ($UW_MAX_DEPTH)"
       else
@@ -3280,11 +3397,14 @@ if [ -n "$COMMAND" ]; then
         done
       fi
       FL_UW_N=$((FL_UW_N - 1))
+      FL_XARGS="$uw_xprev"
       return
     fi
 
     name="${w[$i]##*/}"
     while [ "${name#\\}" != "$name" ] || [ "${name#\$}" != "$name" ]; do name="${name#?}"; done
+    # bash drops every backslash of an unquoted word: `r\m` runs rm
+    name="${name//\\/}"
     # `(rm -rf /)` glues the paren to the name — the lexer has no reason to
     # split it, so strip it here rather than let punctuation hide a command.
     while [ -n "$name" ]; do
@@ -3356,27 +3476,39 @@ if [ -n "$COMMAND" ]; then
 
     case "$name" in
       rm)
+        # Recursive is enough: without a tty rm -r deletes read-only files without prompting.
+        # Flags are read as bash passes them (`\-rf`, `-\rf` are -rf); a word holding an
+        # unexpanded $VAR, or ANSI-C quoting anywhere, may be a recursive flag: assume it is.
+        local b
+        [[ "$COMMAND" == *'$'\'* ]] && rec=1
         for a in "${args[@]}"; do
           fl_word "$a" || continue
-          case "$a" in
+          b="${a//\\/}"
+          case "$b" in
             --recursive) rec=1 ;;
-            --force) frc=1 ;;
+            *'$'*) rec=1 ;;
             --*) ;;
-            -*)
-              [[ "$a" =~ ^-[A-Za-z]*[Rr] ]] && rec=1
-              [[ "$a" =~ ^-[A-Za-z]*f ]] && frc=1 ;;
+            -*) [[ "$b" =~ ^-[A-Za-z]*[Rr] ]] && rec=1 ;;
           esac
         done
-        if [ "$rec" = 1 ] && [ "$frc" = 1 ]; then
+        if [ "$rec" = 1 ]; then
+          [ "$FL_LINKED" = 1 ] && { _blk=1; _why="rm recursive: $FL_LN_WHY"; return; }
+          [ "$FL_CHDIR" = 1 ] && { _blk=1; _why="rm recursive: $FL_CD_WHY"; return; }
+          FL_RDEL=1
           local -a rmops=(); local dd=0
           for a in "${args[@]}"; do
-            fl_word "$a" || continue
-            if [ "$dd" = 0 ] && [ "$a" = "--" ]; then dd=1; continue; fi
-            case "$a" in -*) [ "$dd" = 0 ] && continue ;; esac
+            # a spaced word is a quoted path, never a flag: judge it, do not skip it
+            fl_word "$a" || { rmops+=("$a"); continue; }
+            b="${a//\\/}"
+            if [ "$dd" = 0 ] && [ "$b" = "--" ]; then dd=1; continue; fi
+            case "$b" in -*) [ "$dd" = 0 ] && continue ;; esac
             rmops+=("$a")
           done
+          if [ "$FL_XARGS" = 1 ]; then
+            _blk=1; _why="rm recursive: operands fed by xargs cannot be checked; name the paths literally or use python3 execution/safe_delete.py"; return
+          fi
           if [ "${#rmops[@]}" -gt 0 ] && ! fl_delete_ok rm "${rmops[@]}"; then
-            _blk=1; _why="rm recursive+force: $FL_DEL_WHY"; return
+            _blk=1; _why="rm recursive: $FL_DEL_WHY"; return
           fi
         fi ;;
       git)
@@ -3436,7 +3568,10 @@ if [ -n "$COMMAND" ]; then
         fi
         FL_DEL_OK=0
         for a in "${args[@]}"; do
-          if [ "$a" = "-delete" ]; then
+          if [ "${a//\\/}" = "-delete" ]; then
+            [ "$FL_LINKED" = 1 ] && { _blk=1; _why="find -delete: $FL_LN_WHY"; return; }
+            [ "$FL_CHDIR" = 1 ] && { _blk=1; _why="find -delete: $FL_CD_WHY"; return; }
+            FL_RDEL=1
             if fl_delete_ok find "${fstarts[@]}"; then FL_DEL_OK=1
             else _blk=1; _why="find -delete: $FL_DEL_WHY"; return; fi
             break
@@ -3455,7 +3590,12 @@ if [ -n "$COMMAND" ]; then
         # never allowed, and the segment must carry its own -type f/-type d.
         FL_DEL_OK=0
         fl_find_tail 0 "$name" "${args[@]}" ;;
+      cd|pushd|popd)
+        [ "$FL_RDEL" = 1 ] && { _blk=1; _why="$name: $FL_CD_WHY"; return; }
+        FL_CHDIR=1 ;;
       ln)
+        [ "$FL_RDEL" = 1 ] && { _blk=1; _why="ln: $FL_LN_WHY"; return; }
+        FL_LINKED=1
         # Linking to a verb binary mints an alias that no later name check could see.
         for a in "${args[@]}"; do
           fl_elev_verb "$a"
@@ -3475,16 +3615,31 @@ if [ -n "$COMMAND" ]; then
         # `sh -c "rm -rf …"` hides a whole program inside one word. D8/D9: a
         # classifier that stops at the outer vector sees `sh`, `-c` and some
         # prose-shaped word, and the floor is disarmed. Classify the blob.
+        # Option words between -c and the script (`-c -- "…"`, `-c -e "…"`, `-c -o x "…"`)
+        # are still options: the script is the first word after them.
+        local sh_dd=0 sh_skip=0
         for a in "${args[@]}"; do
-          if [ "$seen_c" = 1 ]; then fl_classify "$a" $((FL_DEPTH + 1)); return; fi
+          if [ "$seen_c" = 1 ]; then
+            if [ "$sh_skip" = 1 ]; then sh_skip=0; continue; fi
+            if [ "$sh_dd" = 0 ] && fl_word "$a"; then
+              case "$a" in
+                --) sh_dd=1; continue ;;
+                -o|+o) sh_skip=1; continue ;;
+                -*|+*) continue ;;
+              esac
+            fi
+            fl_classify "$a" $((FL_DEPTH + 1)); return
+          fi
           case "$a" in -c|-[!-]*c*) seen_c=1 ;; esac
         done ;;
       eval)
         # `eval "rm -rf /"` builds its program out of its own arguments. The
         # outer vector shows `eval` and one prose-shaped word, which disarms a
         # classifier that stops there exactly as `sh -c` does.
-        local joined=""
-        for a in "${args[@]}"; do joined="${joined:+$joined }$a"; done
+        # `eval -- "…"`: the leading -- ends eval's options and is not part of the program.
+        local joined="" ev_i=0
+        [ "${args[0]:-}" = "--" ] && ev_i=1
+        for a in "${args[@]:$ev_i}"; do joined="${joined:+$joined }$a"; done
         [ -n "$joined" ] && fl_classify "$joined" $((FL_DEPTH + 1))
         return ;;
       echo|printf)
@@ -3545,7 +3700,7 @@ if [ -n "$COMMAND" ]; then
       _blk=1; _why="destructive-command recursion exceeded depth limit ($FL_MAXDEPTH)"
       return
     fi
-    local stripped code tok sep="" redir=0 amp=0 wv
+    local stripped code tok sep="" redir=0 amp=0 wv pw po pc
     local -a toks words=()
 
     # A heredoc fed to cat or `git commit -F -` is DATA and is dropped — that
@@ -3560,6 +3715,16 @@ if [ -n "$COMMAND" ]; then
     local CMDSUB_ERASED=""
     local -a CMDSUB_PAYLOADS=()
     cmdsub_scan "$stripped"
+    local -a pretoks=()
+    if [ "${#CMDSUB_PAYLOADS[@]}" -gt 0 ]; then
+      while IFS= read -r _ln || [ -n "$_ln" ]; do pretoks+=("$_ln"); done \
+        < <(printf '%s\n' "$stripped" | awk -v oldlex="$(tr_oldlex_flag "$src")" "$TOKENIZE_AWK")
+      pretoks=("${pretoks[@]//$'\001'/$'\n'}")
+    fi
+    if [ "${#pretoks[@]}" -gt 0 ] && fl_blind_delete "${pretoks[@]}"; then
+      _blk=1; _why="recursive delete whose operands come from a substitution cannot be checked; name the paths literally or use python3 execution/safe_delete.py"
+      return
+    fi
     stripped="$CMDSUB_ERASED"
     local csp
     for csp in "${CMDSUB_PAYLOADS[@]}"; do
@@ -3628,6 +3793,16 @@ if [ -n "$COMMAND" ]; then
           elif [ "$redir" = 1 ]; then redir=0
           else
             wv="${tok#W:}"
+            # `(rm -rf .git)` and `rm -rf .git&`: the lexer glues a closing paren or a
+            # backgrounding `&` to the last word. Peel them so the operand is judged bare;
+            # a `)` closing a `(` inside the word (`$((1))`) stays.
+            pw=""
+            while [ "$pw" != "$wv" ]; do
+              pw="$wv"
+              [[ "$wv" == ?*"&" ]] && { wv="${wv%&}"; amp=1; }
+              po="${wv//[!(]/}"; pc="${wv//[!)]/}"
+              [[ "$wv" == ?*")" ]] && [ "${#pc}" -gt "${#po}" ] && wv="${wv%)}"
+            done
             if [ "$wv" = "&" ]; then amp=1
             elif [[ "$wv" == "&"[!0-9\&\>-]* ]]; then
               # `ls &rm -rf /`: the lexer glued the next command to the ampersand.
