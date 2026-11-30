@@ -23,7 +23,8 @@ import { useDrawerParam } from './useDrawerParam';
 // the record's actions moved from the row into the detail drawer's sticky footer.
 
 // A pending application offers both actions; approved/declined are terminal in
-// lib/vendor-application-review.ts's closed transition machine and offer none.
+// lib/vendor-application-review.ts's closed transition machine and offer none. A declined
+// application gets "Undo decline" instead (separate route; see handleUndoDecline).
 const AVAILABLE_ACTIONS: Record<string, VendorApplicationReviewAction[]> = {
   pending: ['approve', 'decline'],
 };
@@ -42,6 +43,8 @@ const STATUS_OPTIONS: readonly FilterOption[] = [
   { value: 'declined', label: 'Declined' },
 ];
 
+const UNDO_DECLINE_CONFIRM =
+  'Undo this decline? The application goes back to pending. The vendor is not emailed.';
 const EMPTY_TEXT = 'No vendor applications have been submitted yet.';
 const NOT_PROVIDED = '—';
 
@@ -105,6 +108,39 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
         current.map((row) => (row.id === id ? { ...row, status: nextStatus } : row)),
       );
       // The sidebar's pending badge is server-rendered in the shell layout.
+      router.refresh();
+    } catch {
+      setError('Failed to reach the server. Please try again.');
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  async function handleUndoDecline(id: string) {
+    if (!window.confirm(UNDO_DECLINE_CONFIRM)) return;
+    setPendingId(id);
+    setError(null);
+
+    try {
+      const res = await fetch(`/api/admin/vendors/applications/${id}/undo-decline`, {
+        method: 'POST',
+      });
+      const parsed: unknown = await res.json().catch(() => null);
+      const body = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as {
+        success?: boolean;
+        status?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !body.success || !body.status) {
+        setError(body.error ?? 'Failed to reinstate vendor application.');
+        return;
+      }
+
+      const nextStatus = body.status as VendorApplicationStatus;
+      setRows((current) =>
+        current.map((row) => (row.id === id ? { ...row, status: nextStatus } : row)),
+      );
       router.refresh();
     } catch {
       setError('Failed to reach the server. Please try again.');
@@ -280,6 +316,16 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
                     {pendingId === selected.id ? 'Saving…' : ACTION_LABELS[action]}
                   </button>
                 ))}
+                {selected.status === 'declined' ? (
+                  <button
+                    type="button"
+                    disabled={pendingId === selected.id}
+                    onClick={() => handleUndoDecline(selected.id)}
+                    className={BUTTON_SECONDARY}
+                  >
+                    {pendingId === selected.id ? 'Saving…' : 'Undo decline'}
+                  </button>
+                ) : null}
                 {selected.status === 'approved' ? (
                   <button
                     type="button"
