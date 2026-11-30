@@ -75,3 +75,33 @@ test('Enter never overwrites a chosen country, and an empty field has no highlig
   assert.equal(initialActiveIndex(''), -1);
   assert.equal(enterChoice(COUNTRIES_DISPLAY_ORDER, initialActiveIndex('')), undefined);
 });
+
+// Static guard on the component wiring: the pure helpers above are only safe if the component
+// uses them. Each assertion below fails if its wiring is mutated away.
+test('VendorCountryField wires the helpers: open highlight, Enter, scroll', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(
+    new URL('../../../components/vendors/VendorCountryField.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /onFocus=\{openList\}/);
+  assert.match(source, /onClick=\{openList\}/);
+  const openList = source.match(/function openList\(\) \{[\s\S]*?\n  \}/)?.[0] ?? '';
+  assert.match(openList, /setActiveIndex\(initialActiveIndex\(value\)\)/);
+  assert.doesNotMatch(openList, /setActiveIndex\(0\)/);
+  assert.match(source, /useState\(-1\)/);
+  const enterStart = source.indexOf("event.key === 'Enter'");
+  const enterEnd = source.indexOf("event.key === 'Escape'");
+  assert.ok(enterStart > 0 && enterEnd > enterStart, 'Enter branch not found');
+  const enter = source.slice(enterStart, enterEnd);
+  assert.match(enter, /enterChoice\(shown, activeIndex\)/);
+  const prevent = [...enter.matchAll(/preventDefault\(\)/g)];
+  assert.equal(prevent.length, 1, 'Enter calls preventDefault exactly once');
+  const ifChoice = enter.indexOf('if (choice) {');
+  const elseAt = enter.indexOf('} else {');
+  assert.ok(
+    ifChoice >= 0 && prevent[0].index > ifChoice && prevent[0].index < elseAt,
+    'preventDefault only inside the if (choice) branch',
+  );
+  assert.match(source, /scrollIntoView\(\{ block: 'nearest' \}\)/);
+});
