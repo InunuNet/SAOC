@@ -242,3 +242,73 @@ export function expandAttendeesByDayToLineItems(input: {
   }
   return lineItems;
 }
+
+/**
+ * The most tickets one booking may hold, across every type. One named constant, so a business
+ * cap (Lee-Ann's spec asks for 5 per booking contact; Brad has not ruled) is a one-line change.
+ * Today it is the server's own ceiling (UX pre-check only; the route stays authoritative).
+ */
+export const MAX_TICKETS_PER_BOOKING = CART_MAX_LINE_ITEMS;
+
+/** The most of one ticket type the hub stepper offers. */
+export const MAX_PER_TYPE_ON_HUB = 10;
+
+/** One line of a hub order: a ticket type, its chosen day (day products only) and quantity. */
+export interface OrderItem {
+  slug: string;
+  day: string | null;
+  quantity: number;
+}
+
+const ORDER_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+const ORDER_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const ORDER_ITEM_PATTERN = /^([^@:]+)(?:@([^:]+))?:(\d+)$/;
+
+/**
+ * Parses the `items` query value (`vip:2,day-visitor@2027-09-25:3`) into order lines. A malformed
+ * entry, a repeated slug, a quantity outside 1..MAX_PER_TYPE_ON_HUB and anything past
+ * MAX_TICKETS_PER_BOOKING tickets in total are dropped, never repaired. The URL is untrusted:
+ * the page re-checks every slug against the CMS and the route re-checks everything.
+ */
+export function parseOrderItems(raw: string | string[] | null | undefined): OrderItem[] {
+  if (typeof raw !== 'string' || raw.length === 0) return [];
+  const items: OrderItem[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  for (const part of raw.split(',')) {
+    const match = ORDER_ITEM_PATTERN.exec(part);
+    if (!match) continue;
+    const [, slug, day, qty] = match;
+    const quantity = Number.parseInt(qty, 10);
+    if (!ORDER_SLUG_PATTERN.test(slug) || seen.has(slug)) continue;
+    if (day !== undefined && !ORDER_DAY_PATTERN.test(day)) continue;
+    if (quantity < 1 || quantity > MAX_PER_TYPE_ON_HUB) continue;
+    if (total + quantity > MAX_TICKETS_PER_BOOKING) continue;
+    seen.add(slug);
+    total += quantity;
+    items.push({ slug, day: day ?? null, quantity });
+  }
+  return items;
+}
+
+/** The inverse of parseOrderItems: lines with no tickets are left out. */
+export function serialiseOrderItems(items: OrderItem[]): string {
+  return items
+    .filter((item) => item.quantity > 0)
+    .map((item) => `${item.slug}${item.day ? `@${item.day}` : ''}:${item.quantity}`)
+    .join(',');
+}
+
+/**
+ * The idempotency key a submit posts. The route binds a key to the payload it first reserved, so
+ * a changed order must not reuse it (the route answers 409): the key is kept only while the
+ * payload is byte-identical to the last attempt, which keeps a re-post of the same order a safe
+ * replay.
+ */
+export function resolveIdempotencyKey(
+  previous: { key: string; payload: string } | null,
+  payload: string,
+  makeKey: () => string
+): string {
+  return previous !== null && previous.payload === payload ? previous.key : makeKey();
+}

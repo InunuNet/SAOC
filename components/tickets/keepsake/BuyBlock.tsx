@@ -7,11 +7,13 @@
 // real limits and the stepper here is presentational.
 
 import Link from 'next/link';
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 
 import { formatRand } from '@/components/nos/cheapest-admission';
+import { MAX_TICKETS_PER_BOOKING } from '@/lib/cart';
 import { TICKET_COPY, type TicketProduct } from '@/lib/data/ticket-presentation';
 
+import { useHubOrder } from './HubOrder';
 import { ArrowIcon, MinusIcon, PlusIcon, TicketPrice } from './parts';
 import type { KeepsakeCardVm } from './types';
 
@@ -51,7 +53,16 @@ export function BuyBlock({
   regularName = null,
   onMissingDay,
 }: BuyBlockProps) {
-  const [quantity, setQuantity] = useState(MIN_QUANTITY);
+  // On the hub a shared selection exists (HubOrderProvider): the stepper writes into it, starts at
+  // 0 and the one order bar carries the CTA. Without it (the programme page) the card links itself.
+  const order = useHubOrder();
+  const ordering = order !== null;
+  const [quantity, setQuantity] = useState(ordering ? 0 : MIN_QUANTITY);
+  const setOrderDay = order?.setDay;
+  const slug = vm.slug;
+  useEffect(() => {
+    if (setOrderDay) setOrderDay(slug, day);
+  }, [setOrderDay, slug, day]);
 
   if (vm.state === 'salesClosed') return null;
 
@@ -115,7 +126,17 @@ export function BuyBlock({
     !isPass && scarcity
       ? Math.max(MIN_QUANTITY, Math.min(MAX_QUANTITY, scarcity.remaining))
       : MAX_QUANTITY;
-  const current = Math.min(quantity, max);
+  const floor = ordering ? 0 : MIN_QUANTITY;
+  // The booking's ceiling bounds the hub as a whole, not one card.
+  const roomLeft = order
+    ? MAX_TICKETS_PER_BOOKING - (order.ticketCount - order.quantityOf(vm.slug))
+    : max;
+  const top = Math.max(floor, Math.min(max, roomLeft));
+  const current = Math.min(quantity, top);
+  function choose(next: number) {
+    setQuantity(next);
+    order?.setQuantity(vm.slug, next, vm.price ?? 0);
+  }
   const earlyBirdLine =
     (isPass && vm.slug.endsWith('early-bird')) || (!isPass && vm.regularPrice !== null)
       ? vm.regularPrice !== null
@@ -131,7 +152,7 @@ export function BuyBlock({
       </div>
       <div
         data-ticket-stepper=""
-        data-max={max}
+        data-max={top}
         className="nk-stepper"
         role="group"
         aria-label={`${name} ${TICKET_COPY.stepperLabelSuffix}`}
@@ -139,8 +160,8 @@ export function BuyBlock({
         <button
           type="button"
           aria-label={TICKET_COPY.fewer}
-          disabled={current <= MIN_QUANTITY}
-          onClick={() => setQuantity(Math.max(MIN_QUANTITY, current - 1))}
+          disabled={current <= floor}
+          onClick={() => choose(Math.max(floor, current - 1))}
         >
           <MinusIcon />
         </button>
@@ -148,29 +169,31 @@ export function BuyBlock({
         <button
           type="button"
           aria-label={TICKET_COPY.more}
-          disabled={current >= max}
-          onClick={() => setQuantity(Math.min(max, current + 1))}
+          disabled={current >= top}
+          onClick={() => choose(Math.min(top, current + 1))}
         >
           <PlusIcon />
         </button>
       </div>
-      <Link
-        data-ticket-cta=""
-        className="nk-btn nk-cta"
-        href={checkoutHref(vm.slug, current, day)}
-        onClick={
-          onMissingDay && !day
-            ? (event) => {
-                if (!isPlainClick(event)) return;
-                event.preventDefault();
-                onMissingDay();
-              }
-            : undefined
-        }
-      >
-        {TICKET_COPY.buy}
-        <ArrowIcon />
-      </Link>
+      {ordering ? null : (
+        <Link
+          data-ticket-cta=""
+          className="nk-btn nk-cta"
+          href={checkoutHref(vm.slug, current, day)}
+          onClick={
+            onMissingDay && !day
+              ? (event) => {
+                  if (!isPlainClick(event)) return;
+                  event.preventDefault();
+                  onMissingDay();
+                }
+              : undefined
+          }
+        >
+          {TICKET_COPY.buy}
+          <ArrowIcon />
+        </Link>
+      )}
     </div>
   );
 }

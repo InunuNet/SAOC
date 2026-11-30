@@ -70,9 +70,9 @@ const wiring = [
   [hook, 'const [blurErrors, setBlurErrors] = useState<AttendeeFieldErrors>({});'],
   [
     hook,
-    `function blurAttendeeEmail(_slug: string, index: number) {
-    const key = attendeeRowKey(ticketType.slug, index);
-    setBlurErrors((prev) => nextBlurErrors(prev, attendees, index, key));
+    `function blurAttendeeEmail(slug: string, index: number) {
+    const key = attendeeRowKey(slug, index);
+    setBlurErrors((prev) => nextBlurErrors(prev, attendees[slug] ?? [], index, key));
   }`,
   ],
 ];

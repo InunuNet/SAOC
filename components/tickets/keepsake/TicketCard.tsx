@@ -123,11 +123,14 @@ export function TicketCard({
   useEffect(() => {
     if (!summary) return undefined;
     function follow(event: Event) {
-      setDay((event as CustomEvent<string>).detail);
+      const { slug, day: followed } = (event as CustomEvent<{ slug: string; day: string | null }>)
+        .detail;
+      // Several lines can share the page: a card follows only its own line's day.
+      if (slug === vm.slug) setDay(followed);
     }
     window.addEventListener(CHECKOUT_DAY_EVENT, follow);
     return () => window.removeEventListener(CHECKOUT_DAY_EVENT, follow);
-  }, [summary]);
+  }, [summary, vm.slug]);
 
   const dayStub = day ? showDayStub(day) : null;
   const numeral = dayStub ? dayStub.numeral : product.numeral;

@@ -1,0 +1,97 @@
+// Regression test: the tickets hub is the order form (Brad, 30 Nov 2026, Option H). Covers the
+// order link (parse and serialise), the idempotency-key rotation, the multi-line expansion of the
+// checkout payload and the route's mixed-order rules. No network, Firestore or secret is touched.
+//   npx tsx --test scripts/checks/regressions/ticket-hub-order.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import {
+  buildLineItemsFromCart,
+  MAX_PER_TYPE_ON_HUB,
+  MAX_TICKETS_PER_BOOKING,
+  parseOrderItems,
+  resolveIdempotencyKey,
+  serialiseOrderItems,
+} from '../../../lib/cart.ts';
+
+const ROUTE = readFileSync(
+  new URL('../../../app/api/tickets/checkout/route.ts', import.meta.url),
+  'utf8',
+);
+const DAY = '2027-09-25';
+
+test('parse reads typed lines with an optional day, in order', () => {
+  assert.deepEqual(parseOrderItems(`vip:2,day-visitor@${DAY}:3`), [
+    { slug: 'vip', day: null, quantity: 2 },
+    { slug: 'day-visitor', day: DAY, quantity: 3 },
+  ]);
+});
+
+test('parse drops what it cannot trust, never repairs it', () => {
+  assert.deepEqual(parseOrderItems(undefined), []);
+  assert.deepEqual(parseOrderItems(['vip:1']), []);
+  assert.deepEqual(parseOrderItems('vip:0,vip:x,:2,VIP:1,a b:1,vip@bad:1'), []);
+  assert.deepEqual(parseOrderItems('vip:1,vip:2'), [{ slug: 'vip', day: null, quantity: 1 }]);
+  assert.deepEqual(parseOrderItems(`vip:${MAX_PER_TYPE_ON_HUB + 1}`), []);
+});
+
+test('parse keeps the booking within the one named per-booking cap', () => {
+  const raw = Array.from({ length: 6 }, (_, i) => `t${i}:${MAX_PER_TYPE_ON_HUB}`).join(',');
+  const total = parseOrderItems(raw).reduce((sum, item) => sum + item.quantity, 0);
+  assert.ok(total <= MAX_TICKETS_PER_BOOKING, `total ${total}`);
+  assert.equal(total, MAX_TICKETS_PER_BOOKING);
+});
+
+test('serialise is the inverse of parse and leaves empty lines out', () => {
+  const items = [
+    { slug: 'vip', day: null, quantity: 2 },
+    { slug: 'sunset', day: null, quantity: 0 },
+    { slug: 'day-visitor', day: DAY, quantity: 3 },
+  ];
+  const text = serialiseOrderItems(items);
+  assert.equal(text, `vip:2,day-visitor@${DAY}:3`);
+  assert.deepEqual(parseOrderItems(text), [items[0], items[2]]);
+});
+
+test('the idempotency key rotates when a line changes and holds on a replay', () => {
+  let n = 0;
+  const make = () => `key-${(n += 1)}`;
+  const first = resolveIdempotencyKey(null, 'order-a', make);
+  assert.equal(first, 'key-1');
+  assert.equal(resolveIdempotencyKey({ key: first, payload: 'order-a' }, 'order-a', make), first);
+  assert.equal(resolveIdempotencyKey({ key: first, payload: 'order-a' }, 'order-b', make), 'key-2');
+});
+
+test('several lines expand to one line item per ticket, in line order, each with its day', () => {
+  const row = (name) => ({ attendeeName: name, attendeeEmail: `${name}@example.com` });
+  const items = buildLineItemsFromCart(
+    { vip: 1, 'day-visitor': 2 },
+    { vip: [row('a')], 'day-visitor': [row('b'), row('c')] },
+    ['vip', 'day-visitor'],
+    { 'day-visitor': [DAY, DAY] },
+  );
+  assert.deepEqual(
+    items.map((i) => [i.ticketType, i.attendeeName, i.chosenDay]),
+    [
+      ['vip', 'a', undefined],
+      ['day-visitor', 'b', DAY],
+      ['day-visitor', 'c', DAY],
+    ],
+  );
+  assert.throws(() => buildLineItemsFromCart({ vip: 2 }, { vip: [row('a')] }, ['vip']));
+});
+
+test('the route names the failing ticket types on both 409s (additive)', () => {
+  assert.match(ROUTE, /ticketTypes: \[slug\]/);
+  assert.match(ROUTE, /ticketTypes: outcome\.ticketTypes/);
+});
+
+test('the route refuses Speakers Partner in any mix and has no rule against other mixes', () => {
+  assert.match(ROUTE, /one ticket per order, on its own/);
+  assert.match(
+    ROUTE,
+    /parsedLineItems\.every\(\(lineItem\) => isRestrictedTicketSlug\(lineItem\.ticketType\)\)/,
+  );
+  assert.doesNotMatch(ROUTE, /cannot be combined|one ticket type per order/i);
+});

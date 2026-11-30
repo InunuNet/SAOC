@@ -800,7 +800,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
     if (effectivePrice === null) {
       return NextResponse.json(
-        { error: 'Early-bird pricing for this ticket type has closed.' },
+        // `ticketTypes` names the failing type so a multi-line order can mark its line.
+        { error: 'Early-bird pricing for this ticket type has closed.', ticketTypes: [slug] },
         { status: 409 }
       );
     }
@@ -1092,7 +1093,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   if (outcome.kind === 'over-capacity') {
     console.error('[tickets/checkout] over-capacity for types:', outcome.ticketTypes);
-    return NextResponse.json({ error: await fetchSoldOutMessage() }, { status: 409 });
+    return NextResponse.json(
+      { error: await fetchSoldOutMessage(), ticketTypes: outcome.ticketTypes },
+      { status: 409 }
+    );
   }
 
   // Refusals carry no bookingRef and no hand-off fields: leaking the original buyer's

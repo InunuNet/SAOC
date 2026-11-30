@@ -31,7 +31,12 @@ const FIXTURE_TICKET_TYPES = [
 // ?type=day swaps in a day-selection product (two show days, no default day) so the checkout's
 // day-required alert can be exercised beside the attendee fields.
 const FIXTURE_DAY_TICKET_TYPES = [
-  { ...FIXTURE_TICKET_TYPES[0], slug: 'fixture-day-ticket', name: 'Fixture day ticket', requiresDaySelection: true },
+  {
+    ...FIXTURE_TICKET_TYPES[0],
+    slug: 'fixture-day-ticket',
+    name: 'Fixture day ticket',
+    requiresDaySelection: true,
+  },
 ];
 // ?type=registration swaps in a flagged product (the real symposium slug, so the locked Attending
 // value resolves; no day), so the registration forms can be
@@ -44,6 +49,18 @@ const FIXTURE_REGISTRATION_TICKET_TYPES = [
     requiresRegistration: true,
   },
 ];
+// ?type=mixed is the hub order's details step: an ordinary ticket, a day product and a flagged
+// registration product in one form.
+const FIXTURE_MIXED_TICKET_TYPES = [
+  ...FIXTURE_TICKET_TYPES,
+  ...FIXTURE_DAY_TICKET_TYPES,
+  ...FIXTURE_REGISTRATION_TICKET_TYPES,
+];
+const FIXTURE_MIXED_LINES = {
+  'fixture-ticket': { quantity: 2, day: null },
+  'fixture-day-ticket': { quantity: 1, day: null },
+  'saoc-symposium': { quantity: 1, day: null },
+};
 const FIXTURE_SHOW_DAYS = ['2027-03-12', '2027-03-13'];
 
 export default async function TicketBuyFixturePage({
@@ -55,6 +72,7 @@ export default async function TicketBuyFixturePage({
   const { type } = await searchParams;
   const dayProduct = type === 'day';
   const registrationProduct = type === 'registration';
+  const mixed = type === 'mixed';
   return (
     <NosThemeScope>
       <main>
@@ -62,13 +80,16 @@ export default async function TicketBuyFixturePage({
           <div className="max-w-[560px]">
             <TicketPurchaseForm
               ticketTypes={
-                registrationProduct
-                  ? FIXTURE_REGISTRATION_TICKET_TYPES
-                  : dayProduct
-                    ? FIXTURE_DAY_TICKET_TYPES
-                    : FIXTURE_TICKET_TYPES
+                mixed
+                  ? FIXTURE_MIXED_TICKET_TYPES
+                  : registrationProduct
+                    ? FIXTURE_REGISTRATION_TICKET_TYPES
+                    : dayProduct
+                      ? FIXTURE_DAY_TICKET_TYPES
+                      : FIXTURE_TICKET_TYPES
               }
-              showDays={dayProduct ? FIXTURE_SHOW_DAYS : []}
+              showDays={dayProduct || mixed ? FIXTURE_SHOW_DAYS : []}
+              initialLines={mixed ? FIXTURE_MIXED_LINES : undefined}
             />
           </div>
         </div>

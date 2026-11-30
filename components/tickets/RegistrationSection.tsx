@@ -11,19 +11,22 @@ import {
   RegistrationAttendeeFields,
   type RegistrationAttendeeFieldsProps,
 } from '@/components/tickets/RegistrationAttendeeFields';
-import type { useRegistrationForm } from '@/components/tickets/useRegistrationForm';
+import type { RegistrationFormState } from '@/components/tickets/useRegistrationForm';
 
 interface RegistrationSectionProps {
-  form: ReturnType<typeof useRegistrationForm>;
+  form: RegistrationFormState;
   ticketSlug: string;
   disabled: boolean;
+  // Set when several flagged ticket types share the page: unique ids and a titled heading.
+  scope?: { name: string };
 }
 
 const CARD_CLASS = 'rounded-[12px] border border-rule/60';
 const HEADER_CLASS =
   'flex min-h-11 w-full items-center justify-between gap-3 rounded-[12px] px-4 py-3 text-left outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]';
 
-export function RegistrationSection({ form, ticketSlug, disabled }: RegistrationSectionProps) {
+export function RegistrationSection({ form, ticketSlug, disabled, scope }: RegistrationSectionProps) {
+  const idScope = scope ? ticketSlug : undefined;
   const [openAttendee, setOpenAttendee] = useState<number | null>(1);
   const { attempts, errors } = form;
 
@@ -51,14 +54,15 @@ export function RegistrationSection({ form, ticketSlug, disabled }: Registration
     <div className="space-y-6">
       {form.drafts.map((draft, index) => {
         const attendee = index + 1;
-        const label = `Attendee ${attendee}`;
+        const label = scope ? `Attendee ${attendee} — ${scope.name}` : `Attendee ${attendee}`;
         const open = !several || openAttendee === attendee;
-        const panelId = `registration-${attendee}-panel`;
-        const buttonId = `registration-${attendee}-toggle`;
+        const panelId = `registration-${idScope ? `${idScope}-` : ''}${attendee}-panel`;
+        const buttonId = `registration-${idScope ? `${idScope}-` : ''}${attendee}-toggle`;
         const fields = (
           <RegistrationAttendeeFields
             attendee={attendee}
             ticketSlug={ticketSlug}
+            idScope={idScope}
             draft={draft}
             errors={form.errors[index] ?? {}}
             disabled={disabled}
