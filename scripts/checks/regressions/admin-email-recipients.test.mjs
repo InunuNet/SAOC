@@ -146,11 +146,53 @@ test('the ADMIN_EMAIL_ALLOWLIST override still adds recipients', () => {
 });
 
 test('a request host only counts as NOS when it is exactly the configured NOS host', () => {
-  const { load } = makeLoader({ allowlist: undefined, env: { NEXT_PUBLIC_NOS_SITE_URL: 'https://nos.example' }, realSiteHosts: true });
+  const { load } = makeLoader({
+    allowlist: undefined,
+    env: { NEXT_PUBLIC_NOS_SITE_URL: 'https://nos.saoc.co.za' },
+    realSiteHosts: true,
+  });
   const { siteForHost } = load('lib/site-hosts.ts');
-  assert.equal(siteForHost('nos.example'), 'nos');
-  assert.equal(siteForHost('nos.attacker.example'), 'saoc');
-  assert.equal(siteForHost(null), 'saoc');
+  const cases = [
+    ['nos.saoc.co.za', 'nos'],
+    ['NOS.SAOC.CO.ZA', 'nos'],
+    ['nos.saoc.co.za:443', 'nos'],
+    ['nos.saoc.co.za, evil.example', 'nos'],
+    ['evil.example, nos.saoc.co.za', 'saoc'],
+    ['xnos.saoc.co.za', 'saoc'],
+    ['nos.saoc.co.za.evil.example', 'saoc'],
+    ['nos.attacker.example', 'saoc'],
+    ['saoc.co.za', 'saoc'],
+    ['', 'saoc'],
+    [null, 'saoc'],
+  ];
+  for (const [host, expected] of cases) assert.equal(siteForHost(host), expected, String(host));
+});
+
+test('the allowlist can never put the other site\'s Lee-Ann address on a notice', () => {
+  const { load } = makeLoader({ allowlist: '2027national@gmail.com, INFO@saoc.co.za, extra@example.com' });
+  const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
+  assert.deepEqual([...resolveAdminNoticeRecipients('nos')], [...NOS_TO, 'extra@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], [...SAOC_TO, 'extra@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('both')], [...EVERYONE, 'extra@example.com']);
+  assert.deepEqual(
+    [...resolveAdminNoticeRecipients('nos', ['info@saoc.co.za'])],
+    [...NOS_TO, 'extra@example.com'],
+  );
+});
+
+test('contact and sponsor routes derive the site from the forwarded host, never a literal or the body', () => {
+  const HOST_EXPR = /siteForHost\(\s*request\.headers\.get\('x-forwarded-host'\)\s*\?\?\s*request\.headers\.get\('host'\)\s*\)/;
+  const contact = readFileSync(path.join(ROOT, 'app/api/contact/route.ts'), 'utf8');
+  assert.match(contact, HOST_EXPR);
+  assert.match(contact, /const site = siteForHost/);
+  assert.match(contact, /sendContactSubmissionAdminNotice\(\{[^}]*\bsite,?\s*\}\)/s);
+  assert.doesNotMatch(contact, /site:\s*['"](nos|saoc)['"]/);
+  assert.doesNotMatch(contact, /body\.site|value\.site|validation\.value\.site/);
+  const sponsor = readFileSync(path.join(ROOT, 'app/api/sponsors/enquire/route.ts'), 'utf8');
+  assert.match(sponsor, HOST_EXPR);
+  assert.match(sponsor, /const site = siteForHost/);
+  assert.match(sponsor, /handleSponsorEnquiry\(\s*\{[^;]*?,\s*site\s*\},/s);
+  assert.doesNotMatch(sponsor, /\bsite\s*[:=]\s*['"](nos|saoc)['"]/);
 });
 
 for (const [file, exportName, override, expected] of ADMIN_NOTICE_SENDERS) {

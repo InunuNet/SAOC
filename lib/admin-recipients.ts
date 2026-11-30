@@ -10,8 +10,9 @@
  *
  * Resolution: the site's required addresses, plus every address in ADMIN_EMAIL_ALLOWLIST (so
  * the env/secret override keeps working and an extra admin still gets the notices), deduplicated.
- * The required addresses can never be dropped by an empty or edited secret. A notice whose site
- * cannot be told apart (`'both'`) goes to every required address of both sites.
+ * The OTHER site's Lee-Ann address is removed from those extras, because the allowlist is also the
+ * /admin login list and may hold her login for either site. The required addresses can never be
+ * dropped by an empty or edited secret. A notice whose site cannot be told apart (`'both'`) goes to every required address of both sites.
  *
  * This is a notification list only. It has zero authorization meaning and is never consulted
  * by the /admin login boundary.
@@ -43,15 +44,24 @@ export function requiredAdminNoticeRecipients(site: AdminNoticeSite): readonly s
   return ALL_REQUIRED_ADMIN_NOTICE_RECIPIENTS;
 }
 
+/** The other site's Lee-Ann address, which an env extra must never smuggle into this site's mail. */
+function otherSiteAddresses(site: AdminNoticeSite): readonly string[] {
+  if (site !== 'nos' && site !== 'saoc') return [];
+  const own = REQUIRED_ADMIN_NOTICE_RECIPIENTS_BY_SITE[site];
+  const other = REQUIRED_ADMIN_NOTICE_RECIPIENTS_BY_SITE[site === 'nos' ? 'saoc' : 'nos'];
+  return other.filter((address) => !own.includes(address));
+}
+
 export function resolveAdminNoticeRecipients(
   site: AdminNoticeSite,
   extra: readonly string[] = [],
 ): string[] {
-  const merged = [
-    ...requiredAdminNoticeRecipients(site),
-    ...getVendorAdminNotifyRecipients(),
-    ...extra.map((entry) => entry.trim().toLowerCase()),
-  ].filter((entry) => SIMPLE_EMAIL.test(entry));
+  const excluded = otherSiteAddresses(site);
+  const optional = [...getVendorAdminNotifyRecipients(), ...extra.map((entry) => entry.trim().toLowerCase())]
+    .filter((entry) => !excluded.includes(entry));
+  const merged = [...requiredAdminNoticeRecipients(site), ...optional].filter((entry) =>
+    SIMPLE_EMAIL.test(entry),
+  );
   return [...new Set(merged)];
 }
 
