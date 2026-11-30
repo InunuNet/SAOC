@@ -155,12 +155,18 @@ export function SearchableCombobox({
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        value={!open && closedDisplay && value ? closedDisplay(value) : query}
+        value={closedDisplay && value && (!open || query === value) ? closedDisplay(value) : query}
         disabled={disabled}
         placeholder={placeholder}
         onChange={(e) => handleInput(e.target.value)}
-        onFocus={openList}
-        onClick={openList}
+        onFocus={(e) => {
+          openList();
+          if (closedDisplay) e.currentTarget.select();
+        }}
+        onClick={(e) => {
+          openList();
+          if (closedDisplay && query === value) e.currentTarget.select();
+        }}
         onBlur={closeAndReconcile}
         onKeyDown={handleKeyDown}
         className={inputClass}

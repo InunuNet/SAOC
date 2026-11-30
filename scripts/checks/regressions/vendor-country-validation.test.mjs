@@ -84,8 +84,8 @@ test('SearchableCombobox wires the helpers: open highlight, Enter, scroll', asyn
     new URL('../../../components/forms/SearchableCombobox.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(source, /onFocus=\{openList\}/);
-  assert.match(source, /onClick=\{openList\}/);
+  assert.match(source, /onFocus=\{\(e\) => \{\s*openList\(\);/);
+  assert.match(source, /onClick=\{\(e\) => \{\s*openList\(\);/);
   const openList = source.match(/function openList\(\) \{[\s\S]*?\n  \}/)?.[0] ?? '';
   assert.match(openList, /setActiveIndex\(initialActiveIndex\(value, options\)\)/);
   assert.doesNotMatch(openList, /setActiveIndex\(0\)/);
