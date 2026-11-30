@@ -12,7 +12,10 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const GATEWAY_WORDS = /payfast|ozow|m_payment_id/i;
+const GATEWAY_WORDS = /pay\s?fast|ozow|m_payment_id/i;
+// A gateway name can reach the screen through a value returned by a helper, which the literal scan
+// cannot see. No scanned file may import a provider-label helper.
+const FORBIDDEN_IMPORT = /payments-ui|provider-?label/i;
 
 // Directories and files whose rendered strings reach buyers, vendors or admin inboxes.
 // /admin/settings (components/admin/PaymentSettingsPanel.tsx) is deliberately NOT scanned: choosing
@@ -49,7 +52,16 @@ export function findGatewayText(sourceText, fileName = 'file.tsx') {
     hits.push({ line: line + 1, text: text.trim() });
   };
   const visit = (node) => {
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
+    if (ts.isImportDeclaration(node)) {
+      const specifier = node.moduleSpecifier.text;
+      const importedNames = node.importClause?.getText(source) ?? '';
+      if (FORBIDDEN_IMPORT.test(specifier) || FORBIDDEN_IMPORT.test(importedNames)) {
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+        hits.push({ line: line + 1, text: `import of a provider-label helper: ${specifier}` });
+      }
+      return;
+    }
+    if (ts.isExportDeclaration(node)) return;
     if (ts.isJsxText(node)) record(node, node.text);
     else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) record(node, node.text);
     else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
@@ -89,6 +101,8 @@ test('the detector flags JSX text, string and template literals but not identifi
     'const c = <p>Ozow is down</p>;',
     "const d = fetch('/api/tickets/ozow-sandbox-test-mode');",
     'const e = { m_payment_id: null };',
+    "const f = 'Pay Fast';",
+    "import { providerLabel } from '@/lib/payments-ui';",
   ].join('\n');
-  assert.deepEqual(findGatewayText(sample).map((hit) => hit.line), [3, 4, 5]);
+  assert.deepEqual(findGatewayText(sample).map((hit) => hit.line), [3, 4, 5, 8, 9]);
 });

@@ -8,6 +8,7 @@
 // Run as: node contracts/checks/vendor-stand-sandbox-amount/check-static-wiring.mjs
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
 const BASE = 'a42694dc';
@@ -81,15 +82,24 @@ if (shared) expect(shared.includes('TEST MODE — R0.01 is charged instead of th
 // PayFast settlement code, nor couple them to the vendor-stand amount helper. That is asserted
 // directly below; files that have not drifted stay byte-pinned to BASE.
 const MUST_NOT_CHANGE = [
-  // lib/ozow-sandbox-test-mode-shared.ts (the home of the R0.01 helpers) left this pin on
-  // 2026-11-30 when its banner wording went gateway-neutral; the helpers are unchanged and the
-  // banner string is asserted above.
   'lib/vendor-stand-orders.ts',
   'lib/vendor-stand-payment-token.ts',
 ];
 for (const f of MUST_NOT_CHANGE) {
   try { execFileSync('git', ['diff', '--quiet', BASE, '--', f], { stdio: 'ignore' }); }
   catch { failures.push(`${f} must be byte-identical to base ${BASE}.`); }
+}
+
+// lib/ozow-sandbox-test-mode-shared.ts (the home of the R0.01 helpers) is re-pinned to the content
+// reviewed on 2026-11-30. Reviewed diff BASE..fb98cf1f: only the banner wording changed, to the
+// gateway-neutral "TEST MODE — R0.01 is charged instead of the displayed price"; the amount
+// helpers are untouched. Pinned by content hash (not a commit) so a squash merge cannot orphan it.
+// A later change fails here on purpose: re-read the diff for amount/sandbox logic, then advance
+// SHARED_HELPER_REVIEWED_SHA256.
+const SHARED_HELPER_REVIEWED_SHA256 = '52a87f8e2b1cbe5eace75abf41f3e54eb501cd5206363a3ed9dca6576593bf3f';
+if (shared) {
+  const actual = createHash('sha256').update(shared).digest('hex');
+  expect(actual === SHARED_HELPER_REVIEWED_SHA256, `lib/ozow-sandbox-test-mode-shared.ts changed since it was reviewed (sha256 ${actual}); review the diff for amount/sandbox logic, then advance SHARED_HELPER_REVIEWED_SHA256.`);
 }
 
 // lib/payments/payfast.ts is re-pinned to the content reviewed on 2026-11-22 (origin/main 5fb1250d).
