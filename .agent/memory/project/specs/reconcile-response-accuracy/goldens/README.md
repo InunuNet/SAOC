@@ -115,7 +115,7 @@ into that documentation, not just this design record).
 ### 3a. Decided, not yet implemented: the empty-needingAlert early return should also carry `alertBookkeepingFailed: []`
 
 @qa flagged that `route.ts`'s `needingAlert.length === 0` early return (no stranded orders need
-alerting) returns `{ alertedNow: [], skippedRecentlyAlerted, strandedCount }` with NO
+alerting) returns `{ alertedNow: [], skippedAlreadyAlerted, strandedCount }` with NO
 `alertBookkeepingFailed` field at all — not a contract violation (`markOrdersAlertedForResponse`
 is never called on that path, so there is nothing to report), but it breaks the "always present,
 never omitted" shape principle §2/§3 above establish for every other path, and a caller doing a

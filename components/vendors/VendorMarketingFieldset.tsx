@@ -2,6 +2,13 @@ import type {
   VendorRegisterFieldChangeHandler,
   VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import {
+  BIO_MAX_CHARACTERS,
+  BIO_MAX_WORDS,
+  BIO_MIN_WORDS,
+  countBioWords,
+  isBioWordCountInBounds,
+} from '@/lib/vendor-bio';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 
@@ -17,11 +24,6 @@ interface VendorMarketingFieldsetProps {
   disabled: boolean;
 }
 
-// Mirrors BIO_MIN_WORDS/BIO_MAX_WORDS in lib/vendor-submissions.ts -- kept as separate
-// UI-local constants (not imported) since that module is server-only (Firestore imports).
-const BIO_MIN_WORDS = 150;
-const BIO_MAX_WORDS = 200;
-
 const MARKETING_PERMISSION_OPTIONS = [
   {
     value: 'full',
@@ -34,14 +36,9 @@ const MARKETING_PERMISSION_OPTIONS = [
   },
 ];
 
-function countWords(value: string): number {
-  const trimmed = value.trim();
-  return trimmed === '' ? 0 : trimmed.split(/\s+/).length;
-}
-
 export function VendorMarketingFieldset({ state, onFieldChange, disabled }: VendorMarketingFieldsetProps) {
-  const bioWordCount = countWords(state.bio);
-  const bioInBounds = bioWordCount >= BIO_MIN_WORDS && bioWordCount <= BIO_MAX_WORDS;
+  const bioWordCount = countBioWords(state.bio);
+  const bioInBounds = isBioWordCountInBounds(state.bio);
 
   return (
     <div className="space-y-5">
@@ -55,7 +52,7 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
         onChange={(v) => onFieldChange('bio', v)}
         disabled={disabled}
         required={false}
-        maxLength={2000}
+        maxLength={BIO_MAX_CHARACTERS}
       />
       <p
         aria-live="polite"

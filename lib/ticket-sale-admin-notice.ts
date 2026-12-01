@@ -1,14 +1,14 @@
 import React from 'react';
 
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
-import { getAdminNotifyRecipients } from '@/lib/admin-notify-recipients';
+import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import TicketSaleAdminNotice from '@/emails/TicketSaleAdminNotice';
 import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
  * Admin notice fired once when a ticket order settles as 'paid' (Brad via SAOC: "Admin emails
  * must also get sent to Lee-Ann for tickets"). Same shape as lib/vendor-payment-admin-notice.ts.
- * Recipients resolve EXCLUSIVELY via `getAdminNotifyRecipients()` (ADMIN_EMAIL_ALLOWLIST) --
+ * Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos')` (ADMIN_EMAIL_ALLOWLIST) --
  * never from the buyer's own submitted details.
  *
  * Exactly-once: the settlement handler (lib/tickets-notification.ts) calls this only after
@@ -73,7 +73,7 @@ export async function sendTicketSaleAdminNotice(
   deps: SendTicketSaleAdminNoticeDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = getAdminNotifyRecipients();
+  const recipients = resolveAdminNoticeRecipients('nos');
 
   if (recipients.length === 0) {
     console.warn(
@@ -91,14 +91,12 @@ export async function sendTicketSaleAdminNotice(
     adminUrl: input.adminUrl,
   });
 
-  await Promise.all(
-    recipients.map((to) =>
+  await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
         subject: withTestSubjectPrefix('Ticket payment received — SAOC'),
         react,
         from: FORMS_FROM_ADDRESS,
       }),
-    ),
   );
 }

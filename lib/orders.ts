@@ -2,6 +2,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
 import { PENDING_PAYMENT_HOLD_MINUTES } from '@/lib/payments/pending-hold';
+import type { PaymentStatus } from '@/lib/payments/types';
 import type { OrderRecoveryRecord } from '@/lib/recovery-access';
 import { generateBookingRefQrDataUri } from '@/lib/qr';
 import { isIssuanceTestMode } from '@/lib/ticket-issuance-mode';
@@ -71,6 +72,7 @@ export interface CreateOrderPositionResult {
 export interface OrdersDocRefLike {
   id: string;
   get?(): Promise<OrdersDocSnapshotLike>;
+  update?(data: Record<string, unknown>): Promise<unknown>;
 }
 
 export interface OrdersCollectionLike {
@@ -224,9 +226,24 @@ export interface OrdersFirestoreRwLike {
   runTransaction<T>(fn: (transaction: OrdersTransactionRwLike) => Promise<T> | T): Promise<T>;
 }
 
+/** The provider-neutral "buyer did not pay" verdicts a gateway notification can report. */
+export type GatewayVerdictStatus = Extract<PaymentStatus, 'cancelled' | 'failed' | 'abandoned'>;
+
+const GATEWAY_VERDICT_STATUSES: ReadonlySet<string> = new Set<GatewayVerdictStatus>([
+  'cancelled',
+  'failed',
+  'abandoned',
+]);
+
 export type FindReservedOrderResult =
   | { status: 'not-found' }
-  | { status: 'already-settled'; orderStatus: OrderStatus }
+  | {
+      status: 'already-settled';
+      orderStatus: OrderStatus;
+      /** The gateway payment id stored when the order was settled, null when none was stored. */
+      gatewayPaymentId: string | null;
+      orderId: string;
+    }
   | {
       status: 'reserved';
       amount: number;
@@ -235,6 +252,12 @@ export type FindReservedOrderResult =
       /** The hold's expiry as this (already-made) read saw it; the notification handler uses it
        *  after the commit to tell whether the payment landed late. */
       expiresAt: Timestamp | null;
+      /** The gateway the order was created under, from this same read (no extra Firestore read),
+       *  so the verdict writer can refuse a notification arriving on another gateway's route. */
+      gateway: string | null;
+      /** A terminal verdict already recorded on the order, so a replayed notification can skip
+       *  the write. */
+      gatewayReportedStatus: GatewayVerdictStatus | null;
     };
 
 /**
@@ -266,7 +289,12 @@ export async function findReservedOrderByPaymentId(
   const order = orderDoc.data() as Partial<Order> | undefined;
   const orderStatus = order?.status;
   if (orderStatus !== 'reserved') {
-    return { status: 'already-settled', orderStatus: orderStatus as OrderStatus };
+    return {
+      status: 'already-settled',
+      orderStatus: orderStatus as OrderStatus,
+      gatewayPaymentId: order?.gatewayPaymentId ?? null,
+      orderId: orderDoc.id,
+    };
   }
 
   return {
@@ -275,6 +303,8 @@ export async function findReservedOrderByPaymentId(
     orderId: orderDoc.id,
     expectedGatewayAmount: order?.expectedGatewayAmount ?? null,
     expiresAt: order?.expiresAt instanceof Timestamp ? order.expiresAt : null,
+    gateway: order?.gateway ?? null,
+    gatewayReportedStatus: order?.gatewayReportedStatus ?? null,
   };
 }
 
@@ -581,6 +611,57 @@ export async function markOrderPaymentPendingByPaymentId(
 
     return { committed: true, orderId: orderRef.id, expiresAt };
   });
+}
+
+export interface MarkOrderGatewayVerdictInput {
+  orderId: string;
+  /** The provider-neutral status from PaymentProvider.mapStatus. */
+  status: PaymentStatus;
+  now: Timestamp;
+  /** The provider processing this notification. */
+  expectedGateway: string;
+  /** What findReservedOrderByPaymentId already read on this same notification, passed in so the
+   *  writer needs no read of its own. */
+  known: { gateway: string | null; gatewayReportedStatus: GatewayVerdictStatus | null };
+}
+
+export type MarkOrderGatewayVerdictOutcome =
+  | { recorded: true; orderId: string }
+  | { recorded: false; reason: 'unsupported-status' | 'order-gateway-mismatch' | 'already-recorded' };
+
+/**
+ * Records a gateway's terminal "not paid" verdict (cancelled, failed, abandoned) on a still
+ * 'reserved' order WITHOUT changing `status`, so a later Complete settles it exactly as before and
+ * the reconciliation cron stops treating the buyer walking away as a stranded payment. One blind
+ * field update, no read and no transaction: the order was read by the caller's lookup (which only
+ * returns 'reserved' orders), and the paid writer never looks at these fields. Idempotent: a
+ * replay of the same verdict writes nothing; a different verdict simply overwrites. If a Complete
+ * lands between the lookup and this write the order is paid and carries a harmless informational
+ * field (reconciliation only ever scans 'reserved').
+ */
+export async function markOrderGatewayVerdictByPaymentId(
+  input: MarkOrderGatewayVerdictInput,
+  deps: { db?: OrdersFirestoreRwLike } = {}
+): Promise<MarkOrderGatewayVerdictOutcome> {
+  if (!GATEWAY_VERDICT_STATUSES.has(input.status)) {
+    return { recorded: false, reason: 'unsupported-status' };
+  }
+  if (input.known.gateway !== input.expectedGateway) {
+    return { recorded: false, reason: 'order-gateway-mismatch' };
+  }
+  if (input.known.gatewayReportedStatus === input.status) {
+    return { recorded: false, reason: 'already-recorded' };
+  }
+  const db: OrdersFirestoreRwLike = deps.db ?? (getFirestore(initAdmin()) as unknown as OrdersFirestoreRwLike);
+  const orderRef = db.collection(ORDERS_COLLECTION).doc(input.orderId);
+  if (!orderRef.update) {
+    throw new Error('orders doc reference cannot update');
+  }
+  await orderRef.update({
+    gatewayReportedStatus: input.status,
+    gatewayReportedAt: input.now,
+  });
+  return { recorded: true, orderId: input.orderId };
 }
 
 // ---------------------------------------------------------------------------------------------

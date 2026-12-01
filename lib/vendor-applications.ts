@@ -15,7 +15,8 @@
  */
 
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
-import { EMAIL_PATTERN, PHONE_PATTERN } from '@/lib/vendor-submissions';
+import { isValidPhone } from './phone.ts';
+import { EMAIL_PATTERN } from './vendor-submissions.ts';
 import type {
   VendorApplication,
   VendorApplicationCategory,
@@ -91,7 +92,7 @@ export function validateVendorApplicationInput(input: unknown): {
   if (
     typeof record.contactCellPhone === 'string' &&
     record.contactCellPhone.length > 0 &&
-    !PHONE_PATTERN.test(record.contactCellPhone)
+    !isValidPhone(record.contactCellPhone)
   ) {
     errors.push('contactCellPhone must be a valid phone number');
   }

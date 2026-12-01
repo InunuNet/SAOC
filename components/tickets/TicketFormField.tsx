@@ -2,6 +2,7 @@
 // TicketPurchaseForm. No hooks of its own; inherits the client boundary from its
 // parent form.
 import type { ReactNode } from 'react';
+import { PhoneField } from '@/components/forms/PhoneField';
 import { SELECT_CLASS, SelectChevron } from '@/components/forms/select-class';
 
 // nos-ticket-day-stub F3 (Codi): the ticket forms' required-field alert, defined once here. Text and
@@ -132,6 +133,48 @@ export function TicketSelectField({
       </select>
       <SelectChevron />
       </div>
+      {error ? <TicketFieldAlert id={`${id}-error`}>{error}</TicketFieldAlert> : null}
+    </div>
+  );
+}
+
+interface TicketPhoneFieldProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  error?: string;
+  maxLength?: number;
+}
+
+// The same label, input class and alert as TicketFormField, over the shared phone field.
+export function TicketPhoneField({
+  id,
+  label,
+  value,
+  onChange,
+  disabled,
+  error,
+  maxLength,
+}: TicketPhoneFieldProps) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className={LABEL_CLASS}>
+        {label}
+      </label>
+      <PhoneField
+        id={id}
+        name={id}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        required
+        maxLength={maxLength}
+        inputClass={INPUT_CLASS}
+        invalid={Boolean(error)}
+        describedBy={error ? `${id}-error` : undefined}
+      />
       {error ? <TicketFieldAlert id={`${id}-error`}>{error}</TicketFieldAlert> : null}
     </div>
   );

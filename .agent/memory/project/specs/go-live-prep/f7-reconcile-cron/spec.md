@@ -45,7 +45,7 @@ One job, not one per environment. Beta and production are the same backend and t
 | Target | HTTP, `POST` | the route exports only POST |
 | URL, now | `https://beta.saoc.co.za/api/admin/reconcile-orders` | `SITE_URL` in apphosting.yaml; the custom domain, not a `*.hosted.app` origin (project rule: those origins do not appear in anything that may be copied around) |
 | URL, after the apex DNS migration | `https://saoc.co.za/api/admin/reconcile-orders` | one `gcloud scheduler jobs update http` at cutover; add to the cutover checklist. Until then do NOT use the bare apex: its nameservers still point at the old host |
-| Schedule | `7 * * * *`, time zone `Africa/Johannesburg` | hourly, off the top of the hour. Re-alert suppression is 6 h per order (`RE_ALERT_WINDOW_MS`), so hourly detection never means hourly emails for the same order |
+| Schedule | `7 * * * *`, time zone `Africa/Johannesburg` | hourly, off the top of the hour. Each order is alerted exactly once (`reconciliationAlertedAt`), so hourly detection never means hourly emails for the same order |
 | Authorization header | `Authorization: Bearer <RECONCILIATION_CRON_SECRET value>` | the only credential the route accepts. OIDC is not usable: the route reads the same `Authorization` header and the backend is publicly invokable |
 | Attempt deadline | `180s` | detection plus one email plus batched writes |
 | Retry | max 3 attempts, min backoff 30 s, max backoff 300 s, max doublings 3, max retry duration 600 s | covers transient 5xx and the 502 email failure. Safe: stamping happens only after a successful send, so a retry cannot double-stamp. Worst case is one duplicate alert email if a response is lost after the email sent (the route's own stated preference: a duplicate beats a dropped alert). A 401 burns the retries and fails, which is correct |
@@ -71,7 +71,7 @@ Cloud Scheduler treats every 2xx, including 207, as success, and never looks at 
 
 Three Cloud Monitoring alert policies, all notifying a channel Brad owns:
 
-1. Partial failure (207): log-based alert on the backend's request logs, filter `httpRequest.requestUrl:"/api/admin/reconcile-orders" AND httpRequest.status=207`. Any single match alerts. Meaning: the email went out but a stamp did not commit; the order will re-alert sooner than 6 h.
+1. Partial failure (207): log-based alert on the backend's request logs, filter `httpRequest.requestUrl:"/api/admin/reconcile-orders" AND httpRequest.status=207`. Any single match alerts. Meaning: the email went out but a stamp did not commit; the order may be alerted a second time on the next run.
 2. Hard failure: log-based alert, same URL, `httpRequest.status>=400`. 401 means secret mismatch or corruption; 500 means detection failed (most often a missing index); 502 means the alert email could not be sent, so humans are NOT being told about stranded orders. Also a Scheduler-side policy: `resource.type="cloud_scheduler_job" AND resource.labels.job_id="saoc-reconcile-orders" AND severity>=ERROR`, which fires when all retries are exhausted or the request never reached the app.
 3. Dead-man (absence): a log-based counter metric of `httpRequest.status=200` on the same URL, plus a metric-absence policy with a 3 h duration. Catches a paused or removed job, a disabled API, or a backend that stopped answering, none of which produce a 4xx or 5xx line.
 

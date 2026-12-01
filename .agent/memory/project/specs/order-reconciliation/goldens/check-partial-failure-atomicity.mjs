@@ -5,7 +5,7 @@
 // cross-model review FAIL: the original implementation wrote an order's
 // `reconciliationAlertedAt` and its position(s)' stamp as two INDEPENDENT `doc().update()`
 // calls inside a bare `Promise.all`, so an order-write-succeeds/ticket-write-fails split left
-// the order stamp suppressing re-alerting for RE_ALERT_WINDOW_MS while the un-stamped ticket
+// the order stamp suppressing any further alert for that order while the un-stamped ticket
 // still released the seat via `stillHoldsSeat` (lib/data/tickets.ts) — a silent oversell with
 // no second alert to catch it. See lib/reconciliation.ts's markOrdersAlerted header
 // ("PER-ORDER ATOMICITY") for the fix.

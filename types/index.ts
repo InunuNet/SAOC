@@ -242,6 +242,13 @@ export interface Order {
    *  PendingInvestigation. Informational: the order stays 'reserved' and only a hash-verified,
    *  confirmed Complete ever makes it paid. */
   gatewayPending?: { rawStatus: string; at: Timestamp } | null;
+  /** The gateway's own terminal "not paid" verdict (provider-neutral vocabulary), written only by
+   *  markOrderGatewayVerdictByPaymentId when a verified notification reports cancelled, failed or
+   *  abandoned. Informational: the order stays 'reserved' and a later Complete still settles it.
+   *  lib/reconciliation.ts skips an order that carries one (the buyer walked away; nothing is
+   *  stranded). `gatewayReportedAt` is the server time it was recorded. */
+  gatewayReportedStatus?: 'cancelled' | 'failed' | 'abandoned' | null;
+  gatewayReportedAt?: Timestamp | null;
   /** Written only by markOrderAndPositionPaidByPaymentId, and only when the payment settled after
    *  the reservation hold had expired. `overCapacity` is true when the live sold count then
    *  exceeded capacity with this order counted, false when capacity was fine, null when capacity
@@ -907,6 +914,8 @@ export interface VendorApplication {
   // ref.update() -- never present on a freshly-submitted document.
   reviewedBy?: string | null;
   reviewedAt?: Date | null;
+  /** Status held before the decline; set on decline, cleared by undo-decline. */
+  declinedFromStatus?: VendorApplicationStatus | null;
 
   // F3 (vendor-gated-registration-flow) -- single-use registration token bookkeeping. The
   // token itself is never stored (it is a stateless, self-verifying HMAC) -- only these

@@ -6,6 +6,7 @@ import {
 } from '@/lib/vendor-register-form-payload';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 import { VendorCheckboxField } from './VendorCheckboxField';
+import { VendorCountryField } from './VendorCountryField';
 import { VendorFormField } from './VendorFormField';
 
 // VAT/registration-country/address fields, extracted out of VendorBusinessIdentityFieldset.tsx
@@ -52,15 +53,12 @@ export function VendorBusinessAddressFieldset({
           maxLength={50}
         />
       ) : null}
-      <VendorFormField
+      <VendorCountryField
         fieldKey="countryOfBusinessRegistration"
         label="Country of business registration"
-        htmlType="text"
         value={state.countryOfBusinessRegistration}
         onChange={(v) => onFieldChange('countryOfBusinessRegistration', v)}
         disabled={disabled}
-        required={false}
-        maxLength={100}
       />
       <VendorFormField
         fieldKey="physicalAddress"

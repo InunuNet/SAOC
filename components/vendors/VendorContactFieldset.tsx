@@ -129,7 +129,6 @@ export function VendorContactFieldset({ state, onFieldChange, disabled }: Vendor
         disabled={disabled}
         required
         maxLength={30}
-        pattern="^(?=.*[0-9])[0-9+\-() ]{7,20}$"
       />
     </div>
   );

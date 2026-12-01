@@ -78,6 +78,9 @@ function candidateFromData(id: string, data: FirebaseFirestore.DocumentData): Ve
     registrationCodeConsumedAt:
       data.registrationTokenConsumedAt?.toDate?.() ?? data.registrationCodeConsumedAt?.toDate?.() ?? null,
     registrationCodeLockedAt: data.registrationCodeLockedAt?.toDate?.() ?? null,
+    registrationCodeDailyFailureTimes: Array.isArray(data.registrationCodeDailyFailureTimes)
+      ? data.registrationCodeDailyFailureTimes
+      : null,
   };
 }
 

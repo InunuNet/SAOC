@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
+import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
 import { sendEmail, TICKETS_FROM_ADDRESS } from '@/lib/email';
 import ReconciliationAlert from '@/emails/ReconciliationAlert';
 import { ORDERS_COLLECTION } from '@/lib/orders';
@@ -21,12 +22,6 @@ const TICKETS_COLLECTION = 'tickets';
  * PayFast HTTP call. It flags stranded orders for a human; it never auto-settles one. See the
  * goldens README's "Recovery — deliberately NOT built in this contract" for the full reasoning.
  */
-
-/** An order alerted within this window of `now` is excluded from needing a new alert, so
- *  back-to-back reconciliation runs (e.g. hourly) don't send one email per run for the same
- *  still-broken order. An order alerted once and never fixed surfaces again once the window
- *  elapses — this is a recurring reminder, not a permanent one-shot silence. */
-export const RE_ALERT_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 /** Only reservations that expired within this window are candidates. Older ones are abandoned
  *  carts, not stranded payments, and re-alerting them forever costs writes and buries the real
@@ -129,7 +124,7 @@ export async function findStrandedOrders(
   } catch (error) {
     if (!isMissingIndexError(error)) throw error;
     // The descending composite index is not deployed (or still building). Fall back to the
-    // ascending order the original (status, expiresAt) index serves, so the 6-hourly check keeps
+    // ascending order the original (status, expiresAt) index serves, so the hourly check keeps
     // running instead of failing outright. Same window, same paging and ceiling.
     console.warn(
       '[reconciliation] Descending (status, expiresAt) index unavailable; using ascending order',
@@ -160,11 +155,19 @@ async function collectCandidates(
 ): Promise<StrandedOrder[]> {
   const found: StrandedOrder[] = [];
   let cursor: ReconciliationDocSnapshotLike | null = null;
-  while (found.length < STRANDED_CANDIDATE_CEILING) {
-    const pageSize = Math.min(STRANDED_PAGE_SIZE, STRANDED_CANDIDATE_CEILING - found.length);
+  // Every document read counts towards the ceiling, skipped ones included, so reads stay capped.
+  let docsRead = 0;
+  while (docsRead < STRANDED_CANDIDATE_CEILING) {
+    const pageSize = Math.min(STRANDED_PAGE_SIZE, STRANDED_CANDIDATE_CEILING - docsRead);
     const page = await (cursor ? query.startAfter(cursor) : query).limit(pageSize).get();
+    docsRead += page.docs.length;
     for (const doc of page.docs) {
-      found.push({ ...(doc.data() as Omit<Order, 'id'>), orderId: doc.id });
+      const order = doc.data() as Omit<Order, 'id'>;
+      // Only an explicit buyer cancellation clears an order. 'failed' and 'abandoned' (not
+      // documented as terminal by the gateway) still alert, once per order. Filtered in memory
+      // so the query, and its indexes, stay exactly as they were.
+      if (order.gatewayReportedStatus === 'cancelled') continue;
+      found.push({ ...order, orderId: doc.id });
     }
     if (page.docs.length < pageSize) return found;
     cursor = page.docs[page.docs.length - 1];
@@ -180,20 +183,13 @@ async function collectCandidates(
 }
 
 /**
- * Excludes any order alerted within RE_ALERT_WINDOW_MS of `now` — the idempotency guard that
- * stops back-to-back reconciliation runs from spamming one email per run for the same
- * still-broken order, while re-surfacing it once the window elapses (never a permanent
- * one-shot silence). Pure — takes and returns plain data, no Firestore access.
+ * Excludes any order that already carries `reconciliationAlertedAt` — the idempotency guard:
+ * each stranded order is alerted exactly once, not again on every run until the lookback
+ * window closes. The stamp is written only after the alert email sent, so a failed send still
+ * retries on the next run. Pure — takes and returns plain data, no Firestore access.
  */
-export function filterOrdersNeedingAlert(
-  orders: StrandedOrder[],
-  now: Timestamp
-): StrandedOrder[] {
-  return orders.filter((order) => {
-    const alertedAt = order.reconciliationAlertedAt;
-    if (!alertedAt) return true;
-    return now.toMillis() - alertedAt.toMillis() >= RE_ALERT_WINDOW_MS;
-  });
+export function filterOrdersNeedingAlert(orders: StrandedOrder[]): StrandedOrder[] {
+  return orders.filter((order) => !order.reconciliationAlertedAt);
 }
 
 /**
@@ -237,7 +233,7 @@ export class MarkOrdersAlertedError extends Error {
  * stamps commit as a single `WriteBatch`, so either all of them land or none do. Without this,
  * a partial failure (order write succeeds, a position write throws) leaves
  * `orders/{orderId}.reconciliationAlertedAt` set — which suppresses re-alerting for
- * `RE_ALERT_WINDOW_MS` — while the position never got its matching stamp, an inconsistent
+ * good (alerts are once per order) — while the position never got its matching stamp, an inconsistent
  * record independent of whether anything currently reads it: the order claims a human was
  * alerted about every one of its positions, and that would be false for this one. Batching, not
  * a transaction, is deliberate here: the position query result is read once, up front, outside
@@ -377,11 +373,11 @@ export function reconcileStatusFor(alertBookkeepingFailed: string[]): 200 | 207 
   return alertBookkeepingFailed.length > 0 ? 207 : 200;
 }
 
-const DEFAULT_RECONCILIATION_ALERT_EMAIL = 'info@saoc.co.za';
-
-function resolveReconciliationAlertEmail(): string {
-  const raw = process.env.RECONCILIATION_ALERT_EMAIL?.trim();
-  return raw ? raw : DEFAULT_RECONCILIATION_ALERT_EMAIL;
+/** RECONCILIATION_ALERT_EMAIL stays as an optional EXTRA recipient; the shared admin list
+ *  (lib/admin-recipients.ts) is always included. */
+function reconciliationAlertRecipients(): string[] {
+  const extra = process.env.RECONCILIATION_ALERT_EMAIL?.trim();
+  return resolveAdminNoticeRecipients('nos', extra ? [extra] : []);
 }
 
 /**
@@ -395,18 +391,17 @@ function resolveReconciliationAlertEmail(): string {
  */
 export async function sendReconciliationAlert(orders: StrandedOrder[]): Promise<void> {
   if (orders.length === 0) return;
-  await sendEmail({
-    to: resolveReconciliationAlertEmail(),
-    subject: `${orders.length} stranded ticket order${orders.length === 1 ? '' : 's'} need review — SAOC`,
-    react: ReconciliationAlert({
-      orders: orders.map((order) => ({
-        orderId: order.orderId,
-        buyerName: order.buyerName,
-        buyerEmail: order.buyerEmail,
-        amount: order.amount,
-        m_payment_id: order.m_payment_id,
-      })),
-    }),
-    from: TICKETS_FROM_ADDRESS,
+  const subject = `${orders.length} stranded ticket order${orders.length === 1 ? '' : 's'} need review — SAOC`;
+  const react = ReconciliationAlert({
+    orders: orders.map((order) => ({
+      orderId: order.orderId,
+      buyerName: order.buyerName,
+      buyerEmail: order.buyerEmail,
+      amount: order.amount,
+      m_payment_id: order.m_payment_id,
+    })),
   });
+  // ONE send to all recipients: a single accept/reject, so a partial failure cannot leave the
+  // orders unstamped and trigger a duplicate alert to everyone on the next run.
+  await sendEmail({ to: reconciliationAlertRecipients(), subject, react, from: TICKETS_FROM_ADDRESS });
 }

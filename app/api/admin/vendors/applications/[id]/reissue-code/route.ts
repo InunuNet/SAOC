@@ -6,7 +6,10 @@ import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
+import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
+import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 import {
   generateVendorRegistrationCodeId,
   normalizeVendorCodeName,
@@ -30,7 +33,15 @@ import {
  * It ALSO bumps registrationCodeGeneration, which is what makes a reissue an actual
  * revocation of any session already minted from the previous code -- see the field's comment
  * in the patch below.
+ *
+ * After the write commits, the vendor is emailed the new code and link with the SAME
+ * approval email the original approval sent (sendVendorApprovalConfirmationEmail). A send
+ * failure never undoes the reissue: the response still has success: true, with emailSent: false
+ * and an emailError the admin UI shows, so the operator can pass the code on by hand.
  */
+const REISSUE_EMAIL_FAILED_MESSAGE =
+  'The code was reissued, but the email to the vendor could not be sent. Please send them the new code yourself.';
+
 export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -110,6 +121,8 @@ export async function POST(
       registrationCodeIssuedAt: Timestamp.fromDate(now),
       registrationCodeExpiresAt: Timestamp.fromDate(registrationCodeExpiresAt),
       registrationCodeFailedAttempts: 0,
+      registrationCodeFailedAttemptTimes: [],
+      registrationCodeDailyFailureTimes: [],
       registrationCodeLockedAt: null,
       // M4 fix pass -- REVOCATION, not just re-issuance. Bumping the generation invalidates
       // every vendor_registration_session cookie already minted against the OLD code: those
@@ -127,5 +140,33 @@ export async function POST(
     return NextResponse.json({ error: 'Failed to reissue a registration code.' }, { status: 500 });
   }
 
-  return NextResponse.json({ success: true, registrationCodeId });
+  let emailSent = false;
+  const contactEmail = typeof data.contactEmail === 'string' ? data.contactEmail.trim() : '';
+  if (contactEmail) {
+    await deliverConfirmationEmailAfterCommit(
+      async () => {
+        await sendVendorApprovalConfirmationEmail({
+          businessName: String(data.businessName ?? ''),
+          contactPersonName: String(data.contactPersonName ?? ''),
+          contactEmail,
+          registrationCode: registrationCodeId,
+          registrationLink: buildVendorRegistrationLink(data.businessName, registrationCodeId),
+        });
+        emailSent = true;
+      },
+      (error) => {
+        console.error(
+          '[admin/vendors/applications/reissue-code] Failed to send reissued-code email:',
+          error instanceof Error ? error.message : 'unknown error',
+        );
+      },
+    );
+  }
+
+  return NextResponse.json({
+    success: true,
+    registrationCodeId,
+    emailSent,
+    ...(emailSent ? {} : { emailError: REISSUE_EMAIL_FAILED_MESSAGE }),
+  });
 }

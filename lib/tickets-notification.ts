@@ -5,9 +5,11 @@ import type { PaymentProvider } from '@/lib/payments';
 import {
   findReservedOrderByPaymentId,
   markOrderAndPositionPaidByPaymentId,
+  markOrderGatewayVerdictByPaymentId,
   markOrderPaymentPendingByPaymentId,
 } from '@/lib/orders';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
+import { describeDuplicatePayment } from '@/lib/duplicate-payment';
 import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
 import { recordReceiptOutcome } from '@/lib/receipt-record';
@@ -182,6 +184,20 @@ export async function POST(
         status: lookup.orderStatus,
       });
     }
+    const duplicate = describeDuplicatePayment({
+      paymentProvider,
+      orderStatus: lookup.orderStatus,
+      orderId: lookup.orderId,
+      settledPaymentId: lookup.gatewayPaymentId ?? null,
+      notificationPaymentId: notification.gatewayPaymentId ?? null,
+      rawStatus: notification.rawStatus,
+    });
+    if (duplicate) {
+      // Kept as a 200 so the gateway stops retrying, but never silent: a second payment on a
+      // paid order is money taken that nothing else records. No admin screen lists these, so
+      // this log line is the only record; refund by order id.
+      console.error('[tickets/itn] Second payment on an already-paid order — refund review needed', duplicate);
+    }
     return acknowledge();
   }
 
@@ -243,10 +259,31 @@ export async function POST(
     return acknowledge();
   }
 
-  // 8b. Only 'paid' may continue. cancelled / failed / abandoned / unknown write NOTHING: an
-  // immediate terminal write would make a late Complete un-settleable, and the seat already
-  // releases lazily at the original TTL. Money may still have moved, so this stays loud.
+  // 8b. Only 'paid' may continue. cancelled / failed / abandoned / unknown never change the order's
+  // `status`: a terminal status write would make a late Complete un-settleable, and the seat
+  // already releases lazily at the original TTL. Money may still have moved, so this stays loud.
+  // The one write is informational: a cancelled / failed / abandoned verdict is recorded beside
+  // the status (no extra read) so reconciliation does not alert on a buyer who walked away. A
+  // failure to record it never changes the response; the cost is only a noisy alert.
   if (status !== 'paid') {
+    try {
+      await markOrderGatewayVerdictByPaymentId({
+        orderId: lookup.orderId,
+        status,
+        now: Timestamp.now(),
+        expectedGateway: paymentProvider.id,
+        known: {
+          gateway: lookup.gateway,
+          gatewayReportedStatus: lookup.gatewayReportedStatus,
+        },
+      });
+    } catch (error) {
+      console.error('[tickets/itn] Could not record the gateway verdict -- order left untouched', {
+        provider: paymentProvider.id,
+        reference,
+        error: safeErrorType(error),
+      });
+    }
     console.error('[tickets/itn] Payment status is not paid -- leaving order reserved', {
       provider: paymentProvider.id,
       reference,
