@@ -46,16 +46,18 @@ export const HOME_HERO_SLIDES: readonly HomeHeroSlide[] = [
     alt: 'Paphiopedilum orchid',
     position: '50% 45%',
   },
+  // Slides 7 and 8 name the flowers Brad picked in the Hero Studio (studioHomeSlides matches picks by index): a pink
+  // Vanda (U14) and a pale pink Phalaenopsis with buds (U35), read 2 Dec 2026. `src` stays the no-studio fallback.
   {
-    key: 'phalaenopsis-pink',
+    key: 'vanda-pink',
     src: '/images/heroes/hero-home-7-phalaenopsis-pink.jpg',
-    alt: 'Phalaenopsis orchid',
+    alt: 'Vanda orchid',
     position: '55% 45%',
   },
   {
-    key: 'oncidium-yellow',
+    key: 'phalaenopsis-pink-buds',
     src: '/images/heroes/hero-home-8-yellow-oncidium.jpg',
-    alt: 'Oncidium orchid',
+    alt: 'Phalaenopsis orchid with buds',
     position: '50% 45%',
   },
 ];
