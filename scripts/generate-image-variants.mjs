@@ -71,7 +71,10 @@ const ALL_WIDTHS = [...new Set([...deviceSizes, ...imageSizes])].sort((a, b) => 
 const WIDTHS = ALL_WIDTHS.filter((width) => width <= STANDARD_MAX_WIDTH);
 const NATIVE_WIDTHS = JSON.parse(await readFile('lib/hero-source-widths.json', 'utf8'));
 // Only hero sources the site code mentions get the large q88 WebP and AVIF set (scripts/lib/referenced-hero-sources.mjs).
-const REFERENCED_HERO_SOURCES = await referencedHeroSources(process.cwd(), NATIVE_WIDTHS);
+const { live: LIVE_HERO_SOURCES, standardOnly: STANDARD_ONLY_HERO_SOURCES } = await referencedHeroSources(process.cwd(), NATIVE_WIDTHS);
+// A standard-only source (the legacy fallback maps, lib/hero-standard-only-sources.json) keeps its q88 WebP and AVIF at the
+// standard widths so the fallback still renders, with no large widths.
+const hasHeroSet = (key) => LIVE_HERO_SOURCES.has(key) || STANDARD_ONLY_HERO_SOURCES.has(key);
 // Hero cuts and flips (lib/hero-derived-sources.json): each entry is a rect of an original, optionally mirrored with
 // `.flop()`, emitted as variants of /images/<name>.jpg. No cut JPEG is committed and no CSS transform flips anything.
 const DERIVED_MANIFEST = 'lib/hero-derived-sources.json';
@@ -81,7 +84,7 @@ const DERIVED_SOURCES = JSON.parse(await readFile(DERIVED_MANIFEST, 'utf8'));
 function widthsFor(source) {
   const key = source.slice('public'.length);
   const native = NATIVE_WIDTHS[key];
-  if (native === undefined || !REFERENCED_HERO_SOURCES.has(key)) return WIDTHS.map((width) => [width, false]);
+  if (native === undefined || !LIVE_HERO_SOURCES.has(key)) return WIDTHS.map((width) => [width, false]);
   // The largest hero variant is the native width, capped at heroMaxWidth: lib/image-loader.ts allowedWidths must list
   // exactly these. A width is "large" (q88 name only) when it is not a standard width (above the cap, or a native
   // width such as 1986, 1600 or 1231 that lib/image-loader.ts advertises in the srcset).
@@ -299,7 +302,7 @@ async function collectSources() {
       .relative(SOURCE_ROOT, source)
       .replace(/\.[^.]+$/, (ext) => ext.toLowerCase());
     const { mtimeMs } = await stat(source);
-    await collectVariants(source, relative, HERO_SOURCES.has(source) && REFERENCED_HERO_SOURCES.has(`/images/${relative}`), mtimeMs, (width) =>
+    await collectVariants(source, relative, HERO_SOURCES.has(source) && hasHeroSet(`/images/${relative}`), mtimeMs, (width) =>
       sharp(source).resize({ width, withoutEnlargement: true }));
   }
 }
@@ -320,7 +323,7 @@ async function collectDerivedSources() {
   const manifestMtimeMs = (await stat(DERIVED_MANIFEST)).mtimeMs;
   for (const entry of DERIVED_SOURCES) {
     const relative = `${entry.name}.jpg`;
-    if (!REFERENCED_HERO_SOURCES.has(`/images/${relative}`)) continue; // a cut nothing shows needs no files
+    if (!hasHeroSet(`/images/${relative}`)) continue; // a cut nothing shows needs no files
     const width = entry.rect.x1 - entry.rect.x0;
     if (NATIVE_WIDTHS[`/images/${relative}`] !== width) {
       throw new Error(`${entry.name}: lib/hero-source-widths.json must list /images/${relative} at ${width}`);

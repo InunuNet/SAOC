@@ -15,7 +15,15 @@ const FORMATS: HeroImageFormat[] = ['avif', 'webp'];
 const SRCSET_ENTRY = /^(\S+) \d+w$/;
 
 const nativeWidths = JSON.parse(readFileSync(resolve(ROOT, 'lib/hero-source-widths.json'), 'utf8')) as Record<string, number>;
-const sources = [...(await referencedHeroSources(ROOT, nativeWidths))];
+const { live, standardOnly } = await referencedHeroSources(ROOT, nativeWidths);
+const sources = [...live, ...standardOnly];
+const committed = JSON.parse(readFileSync(resolve(ROOT, 'lib/hero-standard-only-sources.json'), 'utf8')) as string[];
+if (JSON.stringify([...standardOnly].sort()) !== JSON.stringify([...committed].sort())) {
+  process.stderr.write(
+    'lib/hero-standard-only-sources.json is stale; it must list exactly:\n' + JSON.stringify([...standardOnly].sort(), null, 2) + '\n',
+  );
+  process.exit(1);
+}
 const missing: string[] = [];
 let checked = 0;
 for (const source of sources) {
