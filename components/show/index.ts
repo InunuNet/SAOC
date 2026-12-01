@@ -1,4 +1,5 @@
 export { ShowCountdown } from './ShowCountdown';
+export { ShowCountdownFallback } from './ShowCountdownFallback';
 export { ConfirmationBadge } from './ConfirmationBadge';
 export { VisitorInfoBlock } from './VisitorInfoBlock';
 export { VenueCard } from './VenueCard';

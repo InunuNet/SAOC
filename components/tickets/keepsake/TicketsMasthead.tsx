@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 
 import { formatRand } from '@/components/nos/cheapest-admission';
-import { ShowCountdown } from '@/components/show';
+import { ShowCountdown, ShowCountdownFallback } from '@/components/show';
 import { TICKET_COPY, TICKET_PRODUCTS } from '@/lib/data/ticket-presentation';
 import type { ShowFact } from '@/lib/data/show-facts';
 
@@ -63,7 +63,9 @@ export function TicketsMasthead({
             </span>
           </nav>
           <h1 id={HEADING_ID}>Tickets</h1>
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={<ShowCountdownFallback countdownDate={countdownDate} edition={edition} />}
+          >
             <ShowCountdown countdownDate={countdownDate} edition={edition} />
           </Suspense>
           <dl className="nk-facts">

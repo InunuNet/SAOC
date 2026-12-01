@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { NOS_NAV } from '@/components/nos-chrome/nos-nav';
-import { ShowCountdown } from '@/components/show';
+import { ShowCountdown, ShowCountdownFallback } from '@/components/show';
 import { Button } from '@/components/nos/Button';
 import { ExhibitorStageCard } from '@/components/nos/ExhibitorStageCard';
 import { JudgingGroupCard } from '@/components/nos/JudgingGroupCard';
@@ -295,7 +295,17 @@ export default async function NationalShowPage() {
                 ) : null}
               </div>
 
-              <Suspense fallback={null}>
+              {/* The fallback is the same frozen box, so the hero does not grow when the client chunk lands. */}
+              <Suspense
+                fallback={
+                  <ShowCountdownFallback
+                    label="Opens in"
+                    countdownDate={sanityShow?.countdownDate}
+                    edition={edition}
+                    pendingLabel={visitorInfo?.pendingLabel}
+                  />
+                }
+              >
                 <ShowCountdown
                   label="Opens in"
                   countdownDate={sanityShow?.countdownDate}
