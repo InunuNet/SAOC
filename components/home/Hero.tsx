@@ -62,7 +62,9 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
   const { activeIdx, leavingIdx, activationCounts, reduceMotion, fades, userPaused } = carousel;
   // The button tint is the showing slide's own pick (Hero Studio `ghostTint`); a slide with none keeps globals.css.
   const shown = slides[activeIdx];
-  const tint = studioSlides?.find((candidate) => candidate.key === shown.key)?.ghostTint;
+  const shownPick = studioSlides?.find((candidate) => candidate.key === shown.key);
+  const tint = shownPick?.ghostTint;
+  const glow = shownPick?.accentGlow;
 
   return (
     <section
@@ -75,6 +77,7 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
         {
           '--hero-interval': `${CAROUSEL_INTERVAL_MS}ms`,
           ...(tint === undefined ? {} : { '--hero-ghost-tint': String(tint) }),
+          ...(glow === undefined ? {} : { '--hero-accent-glow': String(glow) }),
         } as CSSProperties
       }
     >

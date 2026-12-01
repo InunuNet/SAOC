@@ -49,6 +49,8 @@ export interface HeroPageSettings {
   readonly nosSlide?: number;
   /** The dark tint under the ghost buttons, 0 to 0.30; absent means the 0.05 of globals.css `:root`. */
   readonly ghostTint?: number;
+  /** The dark glow behind the gold italic accent words, 0 to 0.60; absent means none. */
+  readonly accentGlow?: number;
   readonly desktop: HeroSizeSettings;
   readonly tablet: HeroSizeSettings;
   readonly phone: HeroSizeSettings;
@@ -242,6 +244,7 @@ export function studioStyle(
   const vars: Record<string, string> = {};
   for (const size of HERO_SIZES) Object.assign(vars, sizeVars(page.site, size, page[size], boxVw));
   if (page.ghostTint !== undefined) vars['--hero-ghost-tint'] = String(page.ghostTint);
+  if (page.accentGlow !== undefined) vars['--hero-accent-glow'] = String(page.accentGlow);
   // CSSProperties has no index signature for custom properties; every key above is a `--hs-*` name.
   return vars as CSSProperties;
 }
@@ -253,6 +256,8 @@ export interface StudioHomeSlide {
   readonly style: CSSProperties;
   /** The pick's button tint, when it sets one; the carousel puts it on the hero while this slide shows. */
   readonly ghostTint?: number;
+  /** The pick's word glow, when it sets one. */
+  readonly accentGlow?: number;
   /** The zoom's origin where the slide's own data does not hold one (the NOS hub). */
   readonly driftOrigin?: string;
 }
@@ -266,6 +271,7 @@ export function studioHomeSlides(keys: readonly string[]): readonly StudioHomeSl
     pictures: studioPictureSizes(page, HOME_HEIGHT_VW),
     style: studioStyle(page, HOME_HEIGHT_VW),
     ghostTint: page.ghostTint,
+    accentGlow: page.accentGlow,
   }));
 }
 
@@ -281,6 +287,7 @@ export function studioNosSlides(): readonly StudioHomeSlide[] | null {
     pictures: studioPictureSizes(page),
     style: studioStyle(page),
     ghostTint: page.ghostTint,
+    accentGlow: page.accentGlow,
     driftOrigin: NOS_HUB_DRIFT_ORIGIN,
   }));
 }

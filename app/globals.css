@@ -260,6 +260,14 @@ h3.font-serif {
 .on-dark .h3 em {
   color: var(--accent-soft);
 }
+/* Hero Studio word glow: a dark halo behind the gold italic accent words so they hold on light photographs.
+   --hero-accent-glow is 0 to 0.60 per hero or slide; at 0 (the default) it renders as before. */
+.home-hero .h1 em,
+.nos-hero-title em {
+  text-shadow:
+    0 0 24px rgb(20 12 24 / var(--hero-accent-glow, 0)),
+    0 0 8px rgb(20 12 24 / calc(var(--hero-accent-glow, 0) / 2));
+}
 
 /* ---------- Body / prose ---------- */
 .lede {
