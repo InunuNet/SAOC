@@ -1183,7 +1183,7 @@ h3.font-serif {
     --hs-mask: var(--hs-mask-d);
   }
 }
-/* From 1440px the pick's height is its 1440 height scaled by the width (the 1440 composition; see the hero
+/* From 1440px the pick's height is its 1440 height, scaled by the width (the 1440 composition; see the hero
    block above), capped at the window less the 97px header and never under the 1440 frame. */
 @media (min-width: 1440px) {
   [data-hero-studio],
