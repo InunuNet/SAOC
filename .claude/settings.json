@@ -293,6 +293,11 @@
           {
             "type": "command",
             "command": "[ -f execution/hooks/readonly_role_guard.sh ] || exit 0; bash execution/hooks/readonly_role_guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "[ -f execution/hooks/command_shape.sh ] || exit 0; bash execution/hooks/command_shape.sh",
+            "timeout": 5
           }
         ]
       },
