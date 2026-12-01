@@ -44,11 +44,16 @@ for (const name of [
   'hero-nos-faq-pink-phalaenopsis.jpg',
   'hero-nos-expect-zygopetalum-hendrik.jpg',
   'hero-nos-symposium-paphiopedilum-rust.jpg',
+  'hero-nos-wosa-habenaria-hendrik.jpg',
   'hero-saoc-judging-colmanara-hendrik.jpg',
   'hero-saoc-events-habenaria-hendrik.jpg',
   'hero-saoc-sponsors-cattleya-white-wide.jpg',
   'hero-saoc-event-yellow-oncidium.jpg',
 ]) HERO_SOURCES.add(path.join(SOURCE_ROOT, 'heroes', name));
+// The Hero Studio photographs (scripts/build-hero-settings.mjs) are hero sources too, found by their prefix.
+for (const name of await readdir(path.join(SOURCE_ROOT, 'heroes'))) {
+  if (name.startsWith('hero-studio-') && name.endsWith('.jpg')) HERO_SOURCES.add(path.join(SOURCE_ROOT, 'heroes', name));
+}
 // Hero sources also get an AVIF set (same widths, same -q88 name, .avif extension), served first by
 // components/ui/HeroPicture.tsx with the WebP set as fallback. AVIF q55 is far smaller than the hero WebP.
 const HERO_AVIF_QUALITY = 55;
@@ -73,7 +78,9 @@ function widthsFor(source) {
   const native = NATIVE_WIDTHS[source.slice('public'.length)];
   if (native === undefined) return WIDTHS.map((width) => [width, false]);
   const large = [...new Set([...ALL_WIDTHS.filter((width) => width <= native), native])];
-  return [...WIDTHS.map((width) => [width, false]), ...large.filter((width) => width > STANDARD_MAX_WIDTH).map((width) => [width, true])];
+  // A width is "large" (q88 name only) when it is above the cap or is a native width that is not a standard one
+  // (1986, 1600, 1231 ...): lib/image-loader.ts advertises every native width in the srcset, so each needs a file.
+  return [...WIDTHS.map((width) => [width, false]), ...large.filter((width) => !WIDTHS.includes(width)).map((width) => [width, true])];
 }
 
 /** Variants for one width: q75 up to the cap, plus the -q88 name for a hero source (encoded at q78 above the cap). */

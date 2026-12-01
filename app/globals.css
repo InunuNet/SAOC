@@ -1093,3 +1093,93 @@ h3.font-serif {
   h2, h3 { break-after: avoid; }
   article, figure, address, details, [data-event-card] { break-inside: avoid; }
 }
+
+/* Hero Studio heroes (mission studio-heroes, Brad 1 Dec 2026). lib/hero-studio.ts `studioStyle()` puts the pick
+   on the hero as custom properties per size (-d desktop from 1024px, -t tablet 768 to 1023px, -p phone below
+   768px); this is the one place that reads them, for every hero on both sites. The photograph's flip or zoom is
+   in its file, so nothing here transforms it. The scrim is the pick's: a side or even gradient over the hero
+   (.hs-scrim), or the bottom-up gradient inside the copy column (.hs-scrim-bottom). */
+[data-hero-studio],
+[data-hs-vars] {
+  --hs-pos: var(--hs-pos-p);
+  --hs-h: var(--hs-h-p);
+  --hs-align: var(--hs-align-p);
+  --hs-flat: var(--hs-flat-p);
+  --hs-bg: var(--hs-bg-p);
+  --hs-bt: var(--hs-bt-p);
+  --hs-ih: var(--hs-ih-p);
+  --hs-mask: var(--hs-mask-p);
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  [data-hero-studio],
+  [data-hs-vars] {
+    --hs-pos: var(--hs-pos-t);
+    --hs-h: var(--hs-h-t);
+    --hs-align: var(--hs-align-t);
+    --hs-flat: var(--hs-flat-t);
+    --hs-bg: var(--hs-bg-t);
+    --hs-bt: var(--hs-bt-t);
+    --hs-ih: var(--hs-ih-t);
+    --hs-mask: var(--hs-mask-t);
+  }
+}
+@media (min-width: 1024px) {
+  [data-hero-studio],
+  [data-hs-vars] {
+    --hs-pos: var(--hs-pos-d);
+    --hs-h: var(--hs-h-d);
+    --hs-align: var(--hs-align-d);
+    --hs-flat: var(--hs-flat-d);
+    --hs-bg: var(--hs-bg-d);
+    --hs-bt: var(--hs-bt-d);
+    --hs-ih: var(--hs-ih-d);
+    --hs-mask: var(--hs-mask-d);
+  }
+}
+[data-hero-studio] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: var(--hs-h);
+  align-items: var(--hs-align);
+}
+[data-hero-studio] .hs-media {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+[data-hero-studio] .hs-media picture,
+[data-hs-vars] picture {
+  display: contents;
+}
+[data-hero-studio] .hs-img,
+[data-hs-vars] .hs-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: var(--hs-ih);
+  object-fit: cover;
+  object-position: var(--hs-pos);
+  -webkit-mask-image: var(--hs-mask);
+  mask-image: var(--hs-mask);
+}
+[data-hero-studio] .hs-scrim,
+[data-hs-vars] .hs-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--hs-flat);
+}
+/* Absolutely positioned with top and left auto, so it sits at the copy column's content-box start (the text top
+   the pick measured from); the margin lifts it by the pick's rise, and it runs far past the hero, which clips it. */
+[data-hero-studio] .hs-scrim-bottom {
+  position: absolute;
+  z-index: -1;
+  width: 400vw;
+  height: 4000px;
+  margin-left: -200vw;
+  margin-top: var(--hs-bt);
+  pointer-events: none;
+  background: var(--hs-bg);
+}

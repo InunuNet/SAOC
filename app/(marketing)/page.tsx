@@ -12,6 +12,8 @@ import {
   PartnersSection,
 } from '@/components/home';
 import { JsonLd, organizationJsonLd } from '@/components/seo/JsonLd';
+import { HOME_HERO_SLIDES } from '@/lib/data/home-hero-slides';
+import { studioHomeSlides } from '@/lib/hero-studio';
 import { saocOrigin } from '@/lib/site-hosts';
 import { upcomingEventsParams } from '@/lib/sast-date';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
@@ -84,7 +86,12 @@ export default async function HomePage() {
   return (
     <>
       <JsonLd data={organizationJsonLd()} />
-      <Hero images={home?.heroImages} show={show} societyCount={societyCount} />
+      <Hero
+        images={home?.heroImages}
+        show={show}
+        societyCount={societyCount}
+        studioSlides={studioHomeSlides(HOME_HERO_SLIDES.map((slide) => slide.key))}
+      />
       <MissionBlock missionText={home?.missionText} withhold={withhold} />
       <NavCards show={show} withhold={withhold} />
       <ForewordSection />

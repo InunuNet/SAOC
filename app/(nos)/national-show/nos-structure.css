@@ -1234,7 +1234,7 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
   overflow-wrap: break-word;
   text-wrap: balance;
 }
-/* A short inner title holds one line from 1024 up (below that the copy column is 58% and wraps). WOSA Conference fills 95% of its column, so in the
+/* A short inner title holds one line from 1024 up (below that it may wrap; the h1 balances). WOSA Conference fills 95% of its column, so in the
    fallback face (before the webfont lands) it wrapped and the sub-nav jumped when the font arrived. */
 @media (min-width: 1024px) {
   .nos-theme .nos-hero-inner .nos-hero-title:not(.is-long) {
@@ -2102,6 +2102,16 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 @media (max-width: 479px) {
   .nos-theme .nk-buy-crumbs {
     flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* The three-item trail ("National Orchid Show - Tickets - VIP Ticket") measures 361px against
+     358px of row at 390, so the last pair dropped to line 2 and began with a bare rule. A tighter
+     gap and a shorter rule let the usual trail sit on one line; a longer name still wraps whole. */
+  .nos-theme .nk-buy-crumbs > .nk-crumb {
+    gap: 8px;
+  }
+  .nos-theme .nk-buy-crumbs .nk-sep {
+    width: 18px;
   }
   .nos-theme .nk-buy-crumbs > .nk-crumb {
     flex-shrink: 1;
@@ -3005,37 +3015,6 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
     line-height: 1.15;
   }
 }
-/* Contact facts share value and label rows; each column sizes to its widest text. */
-@media (min-width: 768px) {
-  .nos-theme .nos-contact-hero .hero-facts[data-fact-count="2"] {
-    grid-template-columns: repeat(2, max-content);
-    grid-template-rows: auto auto;
-    column-gap: 48px;
-    row-gap: 6px;
-  }
-  .nos-theme .nos-contact-hero .hero-facts > div {
-    display: contents;
-  }
-  .nos-theme .nos-contact-hero .hero-facts > div:first-child > * {
-    grid-column: 1;
-  }
-  .nos-theme .nos-contact-hero .hero-facts > div:last-child > * {
-    grid-column: 2;
-  }
-  .nos-theme .nos-contact-hero .hero-facts dd {
-    grid-row: 1;
-    align-self: baseline;
-    white-space: nowrap;
-  }
-  .nos-theme .nos-contact-hero .hero-facts dd a {
-    align-items: baseline;
-  }
-  .nos-theme .nos-contact-hero .hero-facts dt {
-    grid-row: 2;
-    align-self: baseline;
-    white-space: nowrap;
-  }
-}
 @media (max-width: 767px) {
   .nos-theme .nos-hero-actions .btn,
   .nos-theme .nos-hero-actions a {
@@ -3518,54 +3497,48 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
   font-size: 15px;
 }
 
-/* DS-1 (c) .ihero: the photograph's box runs from 38% to the right edge with no radius, its left 22%
-   masked into the black, under one 90deg ramp. The copy overlaps the masked part; from 1024 its column
-   is min(1080px, 62% of the content width). Below 768 the 2:1 band of PG-1 stands. */
+/* DS-1 (c) .ihero, zoomed out (Brad, 30 Nov 2026: "I still prefer the before page ... We need to zoom out so
+   you see the flower"). The production layout: the hero is content-tall, the crumbs, h1, lede and facts all
+   inside it, the sub-nav directly under it. From 1024 the photograph's frame is flush right at full hero height
+   and 2:1, the shape of the hero sources, so the whole photograph shows; it is never wider than 62% of the hero
+   (as before) or 1150px (Brad 18 Nov: never upscale; a 2200-3000px source keeps >= 2 device px per CSS px).
+   Where 62% is narrower than 2:1 (1024 to about 1400) the frame crops the sides only, centred on the flower by
+   the crop's objectPosition (components/nos/hero-photos.ts). Its left 22% is masked into the ink as before.
+   The copy column is min(1080px, 62% of the content width) and sits on the eased copy scrim (PR #260, kept:
+   lib/interior-hero.ts), full strength to the copy edge and clear over the next 22% of the width, in place of
+   the old ramp over the whole frame, so the flower right of the copy is not darkened.
+   Below 1024 the 2:1 band of PG-1 leads and the copy follows on the ink (nos-theme.css). */
+.nos-theme .nos-hero-inner .nos-hero-copy-scrim {
+  display: none;
+}
 @media (min-width: 1024px) {
+  .nos-theme .nos-hero-inner.nos-hero-photo {
+    --hero-copy-end: calc(
+      max(0px, (100cqw - var(--nos-axis-max)) / 2) + var(--nos-axis-pad) +
+        min(1080px, 0.62 * (min(var(--nos-axis-max), 100cqw) - 2 * var(--nos-axis-pad)))
+    );
+  }
   .nos-theme .nos-hero-inner.nos-hero-photo .nos-hero-media {
-    /* Brad 18 Nov: never upscale on wide screens. 62% as before, capped at 1150px so a 2200-3000px
-       source keeps >= 2 device px per CSS px; anchored right. */
     inset: 0 0 0 auto;
-    width: min(62%, 1150px);
+    height: 100%;
+    width: auto;
+    aspect-ratio: 2 / 1;
+    max-width: min(62%, 1150px);
     border-radius: 0;
     -webkit-mask-image: linear-gradient(90deg, transparent 0, black 22%);
     mask-image: linear-gradient(90deg, transparent 0, black 22%);
   }
-  .nos-theme .nos-hero-inner.nos-hero-photo::before {
-    content: '';
+  .nos-theme .nos-hero-inner.nos-hero-photo .nos-hero-copy-scrim {
+    display: block;
     position: absolute;
-    inset: 0 0 0 auto;
-    width: min(62%, 1150px);
+    inset: 0;
     z-index: 1;
     pointer-events: none;
+    background-image: var(--scrim-gradient);
   }
-}
-@media (min-width: 1024px) {
   .nos-theme .nos-hero-inner.nos-hero-photo .nos-hero-copy {
-    width: calc(
-      max(0px, (100cqw - var(--nos-axis-max)) / 2) + var(--nos-axis-pad) +
-        min(1080px, 0.62 * (min(var(--nos-axis-max), 100cqw) - 2 * var(--nos-axis-pad)))
-    );
+    width: var(--hero-copy-end);
     padding-right: 0;
-  }
-  .nos-theme .nos-hero-inner.nos-hero-photo::before {
-    background: linear-gradient(
-      90deg,
-      rgba(11, 10, 20, 0.92) 0%,
-      rgba(11, 10, 20, 0.88) 38%,
-      rgba(11, 10, 20, 0.45) 56%,
-      rgba(11, 10, 20, 0.12) 76%,
-      rgba(11, 10, 20, 0.04) 100%
-    );
-  }
-}
-@media (max-width: 767px) {
-  .nos-theme .nos-hero-inner.nos-hero-photo::before {
-    content: none;
-  }
-  .nos-theme .nos-hero-inner.nos-hero-photo .nos-hero-media {
-    -webkit-mask-image: none;
-    mask-image: none;
   }
 }
 @media (min-width: 768px) {
@@ -4968,4 +4941,38 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
     border-color: #000 !important;
   }
   .nos-theme .nk-pool a { text-decoration: underline; }
+}
+
+/* Hero Studio NOS heroes (mission studio-heroes): the photograph fills the hero at every size and the copy sits
+   on it, over the pick's scrim (globals.css `[data-hero-studio]` holds the shared layers). The hero is the pick's
+   frame tall at least; the copy keeps its production column, so the words wrap as they did. */
+.nos-theme .nos-hero.nos-hero-studio {
+  min-height: var(--hs-h);
+  padding-block: 0;
+}
+.nos-theme .nos-hero-inner.nos-hero-studio {
+  align-content: var(--hs-align);
+}
+.nos-theme .nos-hero.nos-hero-studio .nos-hero-copy {
+  z-index: 2;
+}
+@media (min-width: 768px) {
+  .nos-theme .nos-hero-inner.nos-hero-studio .nos-hero-copy {
+    padding-block: clamp(40px, 3.2vw, 56px);
+  }
+}
+@media (min-width: 1024px) {
+  .nos-theme .nos-hero-inner.nos-hero-studio {
+    --hero-copy-end: calc(
+      max(0px, (100cqw - var(--nos-axis-max)) / 2) + var(--nos-axis-pad) +
+        min(1080px, 0.62 * (min(var(--nos-axis-max), 100cqw) - 2 * var(--nos-axis-pad)))
+    );
+  }
+  .nos-theme .nos-hero-inner.nos-hero-studio .nos-hero-copy {
+    max-width: none;
+    margin-inline: 0;
+    padding-left: calc(max(0px, (100cqw - var(--nos-axis-max)) / 2) + var(--nos-axis-pad));
+    padding-right: 0;
+    width: var(--hero-copy-end);
+  }
 }
