@@ -32,13 +32,18 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 
+import {
+  HeroCarouselNav,
+  HeroCarouselRoot,
+  HeroCarouselSlides,
+} from '@/components/ui/hero-carousel';
 import { HeroPicture } from '@/components/ui/HeroPicture';
 import { StudioBottomScrim, StudioHeroMedia } from '@/components/ui/StudioHeroLayers';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
 import type { ShowFact } from '@/lib/data/show-facts';
 import { type HeroFact, normaliseHeroFacts } from '@/lib/hero-facts';
 import heroSourceWidths from '@/lib/hero-source-widths.json';
-import { heroSettingsFor, studioStyle } from '@/lib/hero-studio';
+import { heroSettingsFor, studioNosSlides, studioStyle } from '@/lib/hero-studio';
 import { mirroredCopyScrimGradient } from '@/lib/interior-hero';
 
 import { heroCropFor, heroPhotoFor } from './hero-photos';
@@ -246,6 +251,83 @@ export async function NosHero({
     </>
   );
 
+  // The hub is a carousel once the studio holds a second slide (nosHubSettings); with one it is the hero as before.
+  const slides = isHub && studio ? studioNosSlides() : null;
+  const sectionClass = [
+    'nos-on-dark',
+    'nos-hero',
+    `nos-hero-${kind}`,
+    studio ? 'nos-hero-studio' : `nos-hero-${variant}`,
+    slides ? 'nos-hero-carousel' : '',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const copy = (
+    <div className="nos-hero-copy">
+      {studio ? <StudioBottomScrim /> : null}
+      {isHub ? (
+        <>
+          {head}
+          <div className="nos-hero-body">
+            {lede ? (
+              <p data-nos-hero-lede="" data-nos-hero-text="lede" className="nos-hero-lede">
+                {lede}
+              </p>
+            ) : null}
+            {actions}
+          </div>
+          {slides ? <HeroCarouselNav slides={slides} /> : null}
+        </>
+      ) : (
+        <>
+          {head}
+          {lede ? (
+            <p
+              data-nos-hero-lede=""
+              data-nos-hero-text="lede"
+              data-nos-lede={ledeKind}
+              className="nos-hero-lede"
+            >
+              {lede}
+            </p>
+          ) : null}
+          {heroFacts ? (
+            <dl data-hero-facts="" data-fact-count={heroFacts.length} className="hero-facts">
+              {heroFacts.map((fact) => (
+                <div key={fact.term} data-hero-fact="">
+                  <dt>{fact.term}</dt>
+                  <dd>
+                    {factLinks?.[fact.term] ? (
+                      <a href={factLinks[fact.term]}>{fact.value}</a>
+                    ) : (
+                      fact.value
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {actions ? <div className="nos-hero-actions">{actions}</div> : null}
+        </>
+      )}
+    </div>
+  );
+
+  if (slides) {
+    return (
+      <HeroCarouselRoot
+        slides={slides}
+        className={sectionClass}
+        data-nos-hero={kind}
+        data-nos-hero-variant={variant}
+      >
+        <HeroCarouselSlides slides={slides} />
+        {copy}
+      </HeroCarouselRoot>
+    );
+  }
+
   return (
     <>
       <section
@@ -255,15 +337,7 @@ export async function NosHero({
         style={studio ? studioStyle(studio) : undefined}
         // nos-on-dark: every hero renders over near-black, so focus rings and status
         // colours inside it read the on-dark aliases (see nos-theme.css).
-        className={[
-          'nos-on-dark',
-          'nos-hero',
-          `nos-hero-${kind}`,
-          studio ? 'nos-hero-studio' : `nos-hero-${variant}`,
-          className,
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        className={sectionClass}
       >
         {studio ? <StudioHeroMedia page={studio} priority={priority} /> : null}
         {!studio && photo ? (
@@ -317,53 +391,7 @@ export async function NosHero({
             style={{ '--scrim-gradient': INNER_SCRIM } as CSSProperties}
           />
         ) : null}
-        <div className="nos-hero-copy">
-          {studio ? <StudioBottomScrim /> : null}
-          {isHub ? (
-            <>
-              {head}
-              <div className="nos-hero-body">
-                {lede ? (
-                  <p data-nos-hero-lede="" data-nos-hero-text="lede" className="nos-hero-lede">
-                    {lede}
-                  </p>
-                ) : null}
-                {actions}
-              </div>
-            </>
-          ) : (
-            <>
-              {head}
-              {lede ? (
-                <p
-                  data-nos-hero-lede=""
-                  data-nos-hero-text="lede"
-                  data-nos-lede={ledeKind}
-                  className="nos-hero-lede"
-                >
-                  {lede}
-                </p>
-              ) : null}
-              {heroFacts ? (
-                <dl data-hero-facts="" data-fact-count={heroFacts.length} className="hero-facts">
-                  {heroFacts.map((fact) => (
-                    <div key={fact.term} data-hero-fact="">
-                      <dt>{fact.term}</dt>
-                      <dd>
-                        {factLinks?.[fact.term] ? (
-                          <a href={factLinks[fact.term]}>{fact.value}</a>
-                        ) : (
-                          fact.value
-                        )}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-              {actions ? <div className="nos-hero-actions">{actions}</div> : null}
-            </>
-          )}
-        </div>
+        {copy}
       </section>
       {group && group.items.length > 1 ? (
         <NosSubNav

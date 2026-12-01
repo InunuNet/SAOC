@@ -1,10 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { ArrowRight, Pause, Play } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { ArrowRight } from 'lucide-react';
 import type { SanityImageSource } from '@sanity/image-url';
 
+import {
+  CAROUSEL_INTERVAL_MS,
+  HeroCarouselControls,
+  slideLabel,
+  useHeroCarousel,
+} from '@/components/ui/hero-carousel';
 import { HeroPicture } from '@/components/ui/HeroPicture';
 import { StudioHeroPicture } from '@/components/ui/StudioHeroPicture';
 import { SiteLink } from '@/components/ui/SiteLink';
@@ -15,20 +21,7 @@ import { formatShowDateRange } from '@/lib/show-identity';
 import type { ShowIdentity } from '@/types';
 import { nosUrl } from '@/lib/site-hosts';
 
-const CAROUSEL_INTERVAL_MS = 7000;
-const FADE_MS = 1400;
 const HEADING_ID = 'home-hero-heading';
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
-
-function subscribeReducedMotion(onChange: () => void): () => void {
-  const query = window.matchMedia(REDUCED_MOTION_QUERY);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
-}
-
-function slideLabel(index: number, total: number, subject: string): string {
-  return `${index + 1} of ${total}${subject ? `: ${subject}` : ''}`;
-}
 
 const HERO_CTA_BASE =
   'inline-flex w-full items-center justify-between rounded-[2px] border font-medium tracking-[0.01em] transition-[translate,background-color,border-color,color,text-decoration-color] duration-150 ease-(--ease) focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ivory focus-visible:outline-offset-[3px] motion-reduce:hover:translate-y-0 motion-reduce:focus-visible:translate-y-0 hover:-translate-y-px focus-visible:-translate-y-px active:translate-y-0';
@@ -40,8 +33,6 @@ const HERO_CTA_META =
 // hero is content-tall, about STACKED_BOX_HEIGHT px on a phone.
 const DESKTOP_HEIGHT_VW = 40;
 const STACKED_BOX_HEIGHT = 760;
-const CONTROL_FOCUS =
-  'focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ivory focus-visible:outline-offset-[3px]';
 
 export interface HeroProps {
   /**
@@ -66,35 +57,12 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
   const showDates = formatShowDateRange(show?.showDate, show?.showEndDate);
   const slides = HOME_HERO_SLIDES;
 
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [leavingIdx, setLeavingIdx] = useState<number | null>(null);
-  const [userPaused, setUserPaused] = useState(false);
-  const [activationCounts, setActivationCounts] = useState(() => slides.map(() => 0));
-  const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  // WCAG 2.2.2: autoplay stops under prefers-reduced-motion, and follows live changes.
-  const reduceMotion = useSyncExternalStore(
-    subscribeReducedMotion,
-    () => window.matchMedia(REDUCED_MOTION_QUERY).matches,
-    () => false,
-  );
-  useEffect(() => () => {
-    clearTimeout(leaveTimer.current);
-  }, []);
-
-  // Keep the outgoing zoom running through its fade; remount an image on reactivation so it starts wide.
-  const goTo = (next: number) => {
-    if (next === activeIdx) return;
-    clearTimeout(leaveTimer.current);
-    setLeavingIdx(activeIdx);
-    setActivationCounts((counts) => counts.map((count, i) => i === next ? count + 1 : count));
-    setActiveIdx(next);
-    leaveTimer.current = setTimeout(() => setLeavingIdx(null), FADE_MS);
-  };
-  // The first slide never fades in: an animated LCP element counts from the end of its animation, so
-  // the crossfade only exists once the carousel has moved off slide 0.
-  const fades = activeIdx !== 0 || leavingIdx !== null;
-  const advance = () => goTo((activeIdx + 1) % slides.length);
+  // The state, interval, crossfade and reduced-motion rule are the shared carousel's (components/ui/hero-carousel).
+  const carousel = useHeroCarousel(slides.length);
+  const { activeIdx, leavingIdx, activationCounts, reduceMotion, fades, userPaused } = carousel;
+  // The button tint is the showing slide's own pick (Hero Studio `ghostTint`); a slide with none keeps globals.css.
+  const shown = slides[activeIdx];
+  const tint = studioSlides?.find((candidate) => candidate.key === shown.key)?.ghostTint;
 
   return (
     <section
@@ -103,7 +71,12 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
       data-home-hero
       data-paused={userPaused ? '' : undefined}
       className="home-hero relative isolate overflow-hidden bg-primary-800 on-dark"
-      style={{ '--hero-interval': `${CAROUSEL_INTERVAL_MS}ms` } as CSSProperties}
+      style={
+        {
+          '--hero-interval': `${CAROUSEL_INTERVAL_MS}ms`,
+          ...(tint === undefined ? {} : { '--hero-ghost-tint': String(tint) }),
+        } as CSSProperties
+      }
     >
       {/* Crossfade image stack: opacity, plus a slow zoom on the slide that is showing. The photograph is
           the full-bleed background of the copy at every width. */}
@@ -229,55 +202,8 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
             </div>
           </div>
 
-          {/* Pause/Play (WCAG 2.2.2) precedes the indicators in DOM order, after the CTAs. Under reduced
-              motion there is no autoplay, so no controls. */}
-          {reduceMotion ? null : (
-            <div data-hero-controls className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label={userPaused ? 'Play' : 'Pause'}
-                onClick={() => setUserPaused((paused) => !paused)}
-                className={`inline-flex items-center justify-center rounded-full border border-ivory/40 text-ivory transition-colors duration-150 hover:bg-ivory/10 ${CONTROL_FOCUS}`}
-              >
-                {userPaused ? (
-                  <Play size={16} strokeWidth={1.5} aria-hidden="true" />
-                ) : (
-                  <Pause size={16} strokeWidth={1.5} aria-hidden="true" />
-                )}
-              </button>
-
-              <div className="flex" role="group" aria-label="Carousel navigation">
-                {slides.map((slide, i) => (
-                  <button
-                    key={slide.key}
-                    type="button"
-                    aria-label={`Show slide ${i + 1}${slide.alt ? `: ${slide.alt}` : ''}`}
-                    aria-current={activeIdx === i ? 'true' : undefined}
-                    onClick={() => goTo(i)}
-                    className={`flex items-center justify-center ${CONTROL_FOCUS}`}
-                  >
-                    {/* The hit area is the 44px button; the painted track is 28 by 2. The active one fills
-                        brass over the interval, and its end advances the carousel, so Pause holds both. */}
-                    <span
-                      aria-hidden="true"
-                      className="relative block overflow-hidden bg-ivory/40"
-                    >
-                      {activeIdx === i ? (
-                        <span
-                          key={`${activeIdx}-fill`}
-                          data-hero-fill
-                          className="home-hero-fill absolute inset-0 bg-accent"
-                          onAnimationEnd={(event) => {
-                            if (event.target === event.currentTarget) advance();
-                          }}
-                        />
-                      ) : null}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* Pause/Play (WCAG 2.2.2) precedes the indicators in DOM order, after the CTAs. */}
+          <HeroCarouselControls slides={slides} state={carousel} />
         </div>
       </div>
 

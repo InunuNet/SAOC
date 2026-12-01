@@ -45,6 +45,10 @@ export interface HeroPageSettings {
   readonly route: string;
   /** 1 to 8 on the SAOC home carousel's slides, null elsewhere. */
   readonly carouselSlide: number | null;
+  /** 2 to 8 on the NOS hub's extra slides (the hub's own pick is slide 1), absent elsewhere. */
+  readonly nosSlide?: number;
+  /** The dark tint under the ghost buttons, 0 to 0.30; absent means the 0.05 of globals.css `:root`. */
+  readonly ghostTint?: number;
   readonly desktop: HeroSizeSettings;
   readonly tablet: HeroSizeSettings;
   readonly phone: HeroSizeSettings;
@@ -76,7 +80,11 @@ const PAGES: readonly (readonly [string, HeroPageSettings])[] = Object.entries(H
 
 function entryFor(site: HeroSite, route: string): HeroPageSettings | null {
   const found = PAGES.find(
-    ([, page]) => page.site === site && page.carouselSlide === null && page.route === route,
+    ([, page]) =>
+      page.site === site &&
+      page.carouselSlide === null &&
+      page.nosSlide === undefined &&
+      page.route === route,
   );
   return found ? found[1] : null;
 }
@@ -107,6 +115,16 @@ export function homeHeroSettings(): readonly HeroPageSettings[] {
   return PAGES.map(([, page]) => page)
     .filter((page) => page.carouselSlide !== null)
     .sort((a, b) => (a.carouselSlide ?? 0) - (b.carouselSlide ?? 0));
+}
+
+/** The NOS hub's slides in order: the hub's own pick, then the extra slides the studio holds (`hub-2` ...). */
+export function nosHubSettings(): readonly HeroPageSettings[] {
+  const hub = HERO_SETTINGS.hub;
+  if (!hub) return [];
+  const extra = PAGES.map(([, page]) => page)
+    .filter((page) => page.site === 'nos' && page.nosSlide !== undefined)
+    .sort((a, b) => (a.nosSlide ?? 0) - (b.nosSlide ?? 0));
+  return [hub, ...extra];
 }
 
 const ALPHA_PLACES = 1000;
@@ -220,6 +238,7 @@ export function studioStyle(
 ): CSSProperties {
   const vars: Record<string, string> = {};
   for (const size of HERO_SIZES) Object.assign(vars, sizeVars(page.site, size, page[size], boxVw));
+  if (page.ghostTint !== undefined) vars['--hero-ghost-tint'] = String(page.ghostTint);
   // CSSProperties has no index signature for custom properties; every key above is a `--hs-*` name.
   return vars as CSSProperties;
 }
@@ -229,6 +248,10 @@ export interface StudioHomeSlide {
   readonly key: string;
   readonly pictures: Readonly<Record<HeroSize, StudioPictureSizes>>;
   readonly style: CSSProperties;
+  /** The pick's button tint, when it sets one; the carousel puts it on the hero while this slide shows. */
+  readonly ghostTint?: number;
+  /** The zoom's origin where the slide's own data does not hold one (the NOS hub). */
+  readonly driftOrigin?: string;
 }
 
 /** The carousel's picks keyed by the slides' keys, or null when the data does not hold one per slide. */
@@ -239,5 +262,22 @@ export function studioHomeSlides(keys: readonly string[]): readonly StudioHomeSl
     key: keys[index],
     pictures: studioPictureSizes(page, HOME_HEIGHT_VW),
     style: studioStyle(page, HOME_HEIGHT_VW),
+    ghostTint: page.ghostTint,
+  }));
+}
+
+/** The NOS hub's slow-pan origin, the Cattleya bloom (it was the hub's before the carousel). */
+export const NOS_HUB_DRIFT_ORIGIN = '55% 50%';
+
+/** The NOS hub's carousel slides, or null while the studio holds fewer than two (the hub then renders as one hero). */
+export function studioNosSlides(): readonly StudioHomeSlide[] | null {
+  const picks = nosHubSettings();
+  if (picks.length < 2) return null;
+  return picks.map((page, index) => ({
+    key: index === 0 ? 'hub' : `hub-${page.nosSlide}`,
+    pictures: studioPictureSizes(page),
+    style: studioStyle(page),
+    ghostTint: page.ghostTint,
+    driftOrigin: NOS_HUB_DRIFT_ORIGIN,
   }));
 }

@@ -5055,3 +5055,26 @@ html[data-hub-sticky] {
     width: var(--hero-copy-end);
   }
 }
+
+/* The NOS hub as a carousel (studio slides 2 to 8): the SAOC home hero's controls and drift, reused. The slide
+   buttons and the pause button are the home sizes (44px hit area, a 28 by 2 track); Pause holds the zoom and the fill. */
+.nos-theme .nos-hero-carousel [data-hero-controls] button {
+  width: 44px;
+  height: 44px;
+}
+.nos-theme .nos-hero-carousel [data-hero-controls] [role='group'] button > span {
+  width: 28px;
+  height: 2px;
+}
+@media (max-width: 479px) {
+  .nos-theme .nos-hero-carousel [data-hero-controls] [role='group'] button {
+    width: 28px;
+  }
+  .nos-theme .nos-hero-carousel [data-hero-controls] [role='group'] button > span {
+    width: 20px;
+  }
+}
+.nos-theme .nos-hero-carousel[data-paused] .home-hero-drift,
+.nos-theme .nos-hero-carousel[data-paused] .home-hero-fill {
+  animation-play-state: paused;
+}
