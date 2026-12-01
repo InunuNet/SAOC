@@ -5091,15 +5091,24 @@ html[data-hub-sticky] {
     --hs-copy-cap: calc(var(--hs-dark-d, 100) * 1vw - var(--hs-copy-inset) - 16px);
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-title,
-  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-body,
-  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-copy > :not(.hs-scrim-bottom) {
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-body {
     max-width: min(620px, 43.06vw, var(--hs-copy-cap));
+  }
+  /* An inner hero's column is the inset plus the cap; the title and lede keep their own narrower measures. */
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-copy {
+    width: calc(var(--hs-copy-inset) + min(620px, 43.06vw, var(--hs-copy-cap)));
+    max-width: none;
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-title {
     font-size: clamp(40px, 3.889vw, 56px);
   }
+  /* The two-line title costs 41px at 1440, so the gaps give it back and the hub stays the studio's 720px tall. */
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-copy {
+    row-gap: 28px;
+  }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-body {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 24px;
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-lede {
     max-width: none;
@@ -5112,7 +5121,7 @@ html[data-hub-sticky] {
     font-size: 34px;
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-theme {
-    margin-top: 40px;
+    margin-top: 32px;
     white-space: normal;
     font-size: clamp(18px, 1.389vw, 20px);
   }
