@@ -7,6 +7,7 @@ import { TicketCard, TicketSection } from '@/components/tickets/keepsake';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
+import { drawStubPhotos } from '@/lib/data/stub-photo-pool';
 import { buildSectionLedes } from '@/lib/data/ticket-section-ledes';
 import {
   PROGRAMME_PRODUCTS,
@@ -120,6 +121,8 @@ function undatedProducts() {
 }
 
 export default async function ProgrammePage() {
+  // ISR page: the draw is made again each time the page regenerates, on the server.
+  const stubPhotos = drawStubPhotos(PROGRAMME_PRODUCTS);
   const [facts, { cards }] = await Promise.all([loadShowFacts(), loadTicketCardViewModels()]);
   // r16 F1 (Codi): the tickets hub's own Programme section, from the same components and data,
   // so the cards, lede and links here can never differ from the hub's.
@@ -209,6 +212,7 @@ export default async function ProgrammePage() {
                   name={vm.name}
                   partnerName={partnerNameOf(id, cards)}
                   showProvisional={showProvisional}
+                  stubPhoto={stubPhotos[id]}
                 />
               </div>
             ) : null;

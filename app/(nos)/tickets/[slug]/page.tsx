@@ -23,6 +23,7 @@ import {
 import { CART_MAX_LINE_ITEMS } from '@/lib/cart';
 import { resolveEffectivePrice } from '@/lib/checkout-reservation';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
+import { drawStubPhoto } from '@/lib/data/stub-photo-pool';
 import { productIdForSlug } from '@/lib/data/ticket-presentation';
 import { buildShowWindow, computeShowDays } from '@/lib/show-window-lookup';
 import { resolveActiveShow } from '@/lib/show-resolution';
@@ -212,6 +213,7 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
                 productId={productId}
                 variant="summary"
                 headingLevel="p"
+                stubPhoto={drawStubPhoto()}
                 day={summaryDay}
                 provisionalPrice={cardData.provisional}
                 name={ticketType.name}

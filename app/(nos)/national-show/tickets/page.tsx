@@ -18,10 +18,13 @@ import {
 } from '@/components/tickets/keepsake';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
+import { drawStubPhotos, type StubPhoto } from '@/lib/data/stub-photo-pool';
 import { buildSectionLedes } from '@/lib/data/ticket-section-ledes';
 import { buildShowFacts, type ShowFactsSource } from '@/lib/data/show-facts';
 import {
   BEFORE_YOU_VISIT_HREFS,
+  TICKET_FAN_ORDER,
+  TICKET_PRODUCT_ORDER,
   PROGRAMME_PRODUCTS,
   TICKET_COPY,
   TICKET_PRODUCTS,
@@ -74,6 +77,21 @@ const THURSDAY_PRODUCTS: readonly TicketProductId[] = ['vip', 'sunset'];
 const PASS_PRODUCTS: readonly TicketProductId[] = ['weekend', 'day'];
 
 // The mega's own leaves, so the "Before you visit" labels can never differ from the header's.
+type ProductPhotos = Partial<Record<TicketProductId, StubPhoto>>;
+
+// One draw for the whole page, so the seven cards and the four fan tickets all show different
+// photographs. Per request: this route is force-dynamic.
+function drawHubStubPhotos(): { cards: ProductPhotos; fan: ProductPhotos } {
+  const drawn = drawStubPhotos([
+    ...TICKET_PRODUCT_ORDER.map((id) => `card:${id}` as const),
+    ...TICKET_FAN_ORDER.map((id) => `fan:${id}` as const),
+  ]);
+  return {
+    cards: Object.fromEntries(TICKET_PRODUCT_ORDER.map((id) => [id, drawn[`card:${id}`]])),
+    fan: Object.fromEntries(TICKET_FAN_ORDER.map((id) => [id, drawn[`fan:${id}`]])),
+  };
+}
+
 function resolveVisitLinks(): VisitLink[] {
   const mega = NOS_NAV.find((n) => n.type === 'mega');
   const leaves = mega?.columns.flatMap((c) => c.links) ?? [];
@@ -117,6 +135,7 @@ export default async function NationalShowTicketsPage() {
       workshops: cards.workshops?.name ?? TICKET_PRODUCTS.workshops.name,
     },
   });
+  const stubPhotos = drawHubStubPhotos();
   const has = (ids: readonly TicketProductId[]) => ids.some((id) => cards[id]);
   const renderCards = (ids: readonly TicketProductId[]) =>
     ids.map((id) => {
@@ -129,6 +148,7 @@ export default async function NationalShowTicketsPage() {
             name={vm.name}
             partnerName={partnerNameOf(id, cards)}
             showProvisional={showProvisional}
+            stubPhoto={stubPhotos.cards[id]}
           />
         </div>
       ) : null;
@@ -143,6 +163,7 @@ export default async function NationalShowTicketsPage() {
         visitLinks={VISIT_LINKS}
         cards={cards}
         dayPassFrom={dayPassFrom}
+        stubPhotos={stubPhotos.fan}
       />
       {!salesOpen ? <SalesStatusLine /> : null}
 

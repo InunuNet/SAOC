@@ -5,6 +5,7 @@
 
 import { formatRand } from '@/components/nos/cheapest-admission';
 import { TICKET_COPY, TICKET_PRODUCTS, type TicketProductId } from '@/lib/data/ticket-presentation';
+import type { StubPhoto } from '@/lib/data/stub-photo-pool';
 
 import { TicketPrice, TicketStub } from './parts';
 import type { KeepsakeCardVm } from './types';
@@ -13,9 +14,10 @@ export interface TicketMiniProps {
   productId: TicketProductId;
   vm: KeepsakeCardVm;
   name?: string | null;
+  stubPhoto?: StubPhoto;
 }
 
-export function TicketMini({ productId, vm, name: nameProp }: TicketMiniProps) {
+export function TicketMini({ productId, vm, name: nameProp, stubPhoto }: TicketMiniProps) {
   const product = TICKET_PRODUCTS[productId];
   const name = nameProp ?? vm.name ?? product.name;
   const muted = vm.state === 'soldOut' || vm.state === 'earlyBirdSoldOut';
@@ -30,6 +32,7 @@ export function TicketMini({ productId, vm, name: nameProp }: TicketMiniProps) {
         caption={product.caption}
         admit={TICKET_COPY.admit}
         soldOut={vm.state === 'soldOut'}
+        stubPhoto={stubPhoto}
       />
       <span className="nk-perf" aria-hidden="true" />
       <div className="nk-main">
