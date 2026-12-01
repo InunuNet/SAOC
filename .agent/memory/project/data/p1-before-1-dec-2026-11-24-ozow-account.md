@@ -1,0 +1,3 @@
+# p1-before-1-dec-2026-11-24-ozow-account
+
+[P1, before 1 Dec] (2026-11-24) Ozow account swap to SAOC's own merchant account (site SOU-SAO-001), test mode only. Done: SAOC keys in Brad's .env.local, lead-run probe PASS on all three; PR #251 merged (1996af3d; scripts/ops/ozow-credential-probe.mts, push-ozow-keys-to-bundle.sh, docs/ozow-account-swap.md) reviewed over 4 rounds. Pending Brad: dry-run then real run of the push script, rollout (confirm backend id; runbook assumes saoc-prod, unverified), then a test-mode checkout on beta. Unverified by anyone: real firebase/gcloud output formats. Nit: push script :387-388 says "differs" for invalid-JSON re-read.

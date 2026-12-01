@@ -3449,3 +3449,39 @@ Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question
 ## [SAOC -> OPERATOR] 2026-11-21 13:26 — session waiting on a permission prompt
 
 Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "[escalation 26e0296f] Grant command escalation?\nScope: gcloud\nReason: secrets-zero-cost step 5 (list secret versions metadata, delete the 19 old secrets after beta verification, destroy leftover versions; never versions access)\nDuration: 2h", "header": "Vault perms",  Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-11-24 17:34 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "Two Chrome profiles are connected, and my Ozow tab is in the other one from where you logged in. Which browser should I drive for the Ozow dashboard?", "header": "Browser", "options": [{"label": "Browser 2 (214b93bd-1d10-413f-87f9-57043f11aa8e)", "description": "The othe Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## 2026-11-25 · From Brad (relayed by Athanor): triage your memory
+Brad: "Please keep triaging your backlog, combining common tasks and reducing the context. That is the same for rules and learned. Anything that covers the same topic or is the same thing just repeated, compress it down into one concise instruction."
+Do it now in one pass: backlog.md (merge duplicates and tasks with a shared fix; drop done/obsolete), learned.md and project rules.md (collapse same-topic entries into one concise instruction). Never drop an open task or a unique lesson. Commit it. This becomes a harness rule (behavior.md "Memory triage": first load of each day) in the next release.
+
+## [SAOC -> OPERATOR] 2026-11-25 16:30 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "Q1 of 15: The early-bird cutoff in the CMS is 28 Feb 2027 at 00:00, so early bird ends at the START of 28 Feb, a day before 'end of February'. What should it be?", "header": "Early bird", "options": [{"label": "End of 28 Feb (Recommended)", "description": "Move the cutof Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-11-25 16:33 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "Q3 again: Offline scanning was spec'd OUT of the ticketing build (door spec: 'No offline queue / PWA caching'; F7 left sync for later). Only a data label exists. Build it now?", "header": "Offline scan", "options": [{"label": "Build it (Recommended)", "description": "Spe Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-11-25 17:02 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "The dev also found 073 428 4398 on the Walker Bay Orchid Society page (as that society's contact phone, from the society data) and removed it in the CMS. The Drive society sync could put it back. Keep it removed?", "header": "Walker Bay", "options": [{"label": "Keep remo Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-11-27 14:34 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: Bash {"command": "S=/private/tmp/claude-501/-Users-vetus-ai-SAOC/c0fc09b6-5ee7-4590-acfc-f20ef2e3514a/scratchpad; T=$S/rev/hend; mkdir -p $T; rm -f $T/*; for f in $S/hendrik-orig/*.jpg; do n=$(basename $f .jpg); magick \"$f\" -auto-orient -resize 360x360 -gravity north -fill white -undercolor '#0008' -po Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-11-27 14:55 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: Bash {"command": "F=/Users/vetus/ai/SAOC/.agent/memory/scratch/nos-hero-saoc-system-2026-11-26/final; T=/private/tmp/claude-501/-Users-vetus-ai-SAOC/c0fc09b6-5ee7-4590-acfc-f20ef2e3514a/scratchpad/rev/fin; mkdir -p $T; rm -f $T/*; ls $F | head -3; for f in $F/n-*-1440.png; do b=$(basename $f .png); magic Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-11-30 19:58 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "On the NOS heroes, which side should the text and fade sit on? On the SAOC Contact hero you showed, the text and fade are on the right and the flower shows on the left.", "header": "Text side", "options": [{"label": "Per photo (Recommended)", "description": "Text goes on Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-11-30 21:34 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "Desktop: if we drop the dark block, the photo has to fill the whole hero width, like the SAOC home and Contact heroes. With the current photo files, that crops the flower. Which way do you want to go?", "header": "Desktop", "options": [{"label": "Extend photos sideways", Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)

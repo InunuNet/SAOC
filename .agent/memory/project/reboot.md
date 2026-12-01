@@ -1,11 +1,8 @@
 # Reboot Context
-_Generated: 2026-11-22T12:14Z_
+_Generated: 2026-12-01T07:07Z_
 
 ## What happened last session
-22 Nov day session: harness updated to 3.8.167; backlog triaged 156 -> ~115 open (49 archived with evidence); merged #232 streamed body cap on 15 public POST routes, #233 nine Sanity one-off scripts flipped to --apply, #234 16 KiB cap on vendor stand-payment notification + admin-session-body cancel fix. All Codex+Gemini PASS, beta pages 200 after each. Stale branches fix/sec-abuse-controls and fix/sec-stand-orders analysed: retire, re-implement gaps fresh.
+Studio heroes wired: draft PR #284 (head b5ee78e9, base feat/nos-hero-consistency, stacks on #260). tsc/eslint clean; no build/browser yet. pnpm heroes:apply re-applies (--page a,b).
 
 ## Top priorities
-- Waiting on Brad: go for held-seat budget mission (P1 before 1 Dec); delete two stale remote branches; close obsolete PR #188; earlier list (minInstances, registry prune, CAPTCHA, vendor code length). Unblocked small items: 12 KNOWN_UNGATED scripts, A10 check exact mode, nos-content-standard checks.sha256 pins.
-
-## Critical facts
-- Scratch dir is gitignored: QA reports there are local only. qa.sh Gemini cannot run git/ls; give it full file copies in scratch. readBodyTextWithinLimit must not await reader.cancel().
+- On resume: CI build on #284; variant run + screenshots vs studio at 1440/820/390 (check agent gaps 1-5: NOS full-bleed on tablet/phone, min-height from pick heightPx, phone bottom-up anchor, align bottom, NOS tablet copy width vs plateau); commit headless export runner (studio source at scratchpad/hero-studio/index.html); designer check; merge into preview/local; dev link to Brad.

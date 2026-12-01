@@ -1,0 +1,3 @@
+# p3-harness-2026-11-22-reviewer-tooling-a
+
+[P3, harness] (2026-11-22) Reviewer tooling: (a) agy_qa.sh returned an empty, verdictless output three times for the PR #240 review prompt (.agent/memory/scratch/qa-pr240/prompt.md, also with backticks and angle brackets stripped) while a one-line probe returned PASS; cause not found; qa.sh --both reports this as FAIL rather than reviewer unavailable. (b) Gemini (agy via qa.sh) cannot run any command: run_command is denied by a user-configured deny rule, so its reviews are read-only and it twice returned no verdict. Give it source copies in the scratch dir, or fix the deny rule in the harness. Codex is the only reviewer with tool access.

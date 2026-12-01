@@ -1,0 +1,3 @@
+# p1-proposed-mission-needs-brad-s-go-2026
+
+[P1, proposed mission, needs Brad's go] (2026-11-22, from research-abuse-branches-vs-main-2026-11-22.md) Held-seat budget before 1 Dec: main has no cap on seats one actor can hold at once. Analyst's arithmetic from main's constants (10 checkouts per 10 min per instance, 20 seats each, 30 min hold): one IP can hold about 200 seats; VIP pool is 200, early-bird 500. Re-implement fresh (size M): per-actor and per-buyer cap counted inside the reservation transaction. Touches the payment path and adds a refusal a buyer can see, so it needs a spec and a sourced message. Per-buyer limit folded in here on purpose (an email-keyed rate limit is trivially varied); IPv6 /64 grouping already DONE in PR #237 (1c6b9cb8).
