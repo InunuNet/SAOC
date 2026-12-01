@@ -527,7 +527,7 @@ h3.font-serif {
     );
   }
   .home-hero [data-hero-copy] {
-    padding-block: calc(var(--u) * 180) calc(var(--u) * 79);
+    padding-block: calc(var(--hu) * 180) calc(var(--hu) * 79);
   }
   /* The copy column keeps the header's left axis; above 2048 it may run past the container's right edge. */
   .home-hero [data-hero-copy] > div {
@@ -631,7 +631,7 @@ h3.font-serif {
     background-image: var(--scrim-gradient);
   }
   [data-page-hero] [data-page-hero-copy] {
-    padding-block: calc(var(--u) * 64);
+    padding-block: calc(var(--hu) * 64);
   }
 }
 @keyframes home-hero-drift {
