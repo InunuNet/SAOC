@@ -313,3 +313,13 @@ export const PHOTO_CREDITS: readonly PhotoCredit[] = [
     changed: true,
   },
 ];
+
+const SOURCE_LABELS: Readonly<Record<string, string>> = {
+  "unsplash.com": "Unsplash",
+  "commons.wikimedia.org": "Wikimedia Commons",
+};
+
+/** Label for a credit's source link, from the host of its sourceUrl; null for an unknown host. */
+export function creditSourceLabel(sourceUrl: string): string | null {
+  return SOURCE_LABELS[new URL(sourceUrl).hostname] ?? null;
+}

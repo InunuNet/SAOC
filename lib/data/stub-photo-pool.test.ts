@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { PHOTO_CREDITS } from './photo-credits';
+import { PHOTO_CREDITS, creditSourceLabel } from './photo-credits';
 import {
   STUB_PHOTO_POOL,
   drawStubPhoto,
@@ -76,6 +76,22 @@ test('the draw is deterministic for a seed and varies across seeds', () => {
 test('a single-stub draw returns a pool photograph', () => {
   const photo = drawStubPhoto(seededRandom(3));
   assert.ok(STUB_PHOTO_POOL.some((p) => p.src === photo.src));
+});
+
+test('every credit source label matches its host, never Wikimedia for Unsplash', () => {
+  for (const credit of PHOTO_CREDITS) {
+    if (credit.sourceUrl === null) continue;
+    const label = creditSourceLabel(credit.sourceUrl);
+    assert.notEqual(label, null, `unknown source host: ${credit.sourceUrl}`);
+    const host = new URL(credit.sourceUrl).hostname;
+    if (host === 'unsplash.com') {
+      assert.equal(label, 'Unsplash');
+      assert.ok(!/wikimedia/i.test(label ?? ''), credit.image);
+    } else {
+      assert.equal(host, 'commons.wikimedia.org', credit.image);
+      assert.equal(label, 'Wikimedia Commons');
+    }
+  }
 });
 
 test('an empty pool fails loudly', () => {
