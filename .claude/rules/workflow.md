@@ -31,7 +31,7 @@ The lean lane is contract + dev + gate. A feature costs at most those three step
 - @qa only when blast radius says so: credentials, floor-protected or enforcement files,
   provider event scripts or production config. It is adversarial, fed by the orchestrator or @architect, never
   @dev, and cross-model: in Claude Code run `execution/qa.sh` (alternates Codex and
-  Antigravity; `--both` on difficult or blast-radius features; `--apex` gpt-6-astra and Argon
+  Antigravity; `--both` on difficult or blast-radius features; `--apex` gpt-6-astra and Carbon
   high); in Codex run `execution/qa.sh` too (pairs Claude and Antigravity, `--apex` Opus 5.5).
   Fall back to the same-vendor @qa persona only when no reviewer is available (qa.sh exits 2),
   and say so in the verdict. Anything else is covered by the gate.

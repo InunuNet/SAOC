@@ -10,7 +10,7 @@ Every Agent tool call passes `name` (the agent list shows it), rendered by
 <topic>` (`Analyst_Son55_ZausResearch`). Never a bare topic like `zaus-research`: it hides the model.
 
 Tags: Claude `Son55` `Opu55` `Hai55` `Fab52`; Codex `Sol6` `Ast6` `Lun6`; Antigravity `Hyd4`
-(gemini-4-hydrogen-high) `Arg4` (gemini-4-argon-high). Unmapped models get family + version, a
+(gemini-4-hydrogen-high) `Car4` (gemini-4-carbon-high). Unmapped models get family + version, a
 non-high effort adds a letter (`Opu46`, `Qwen25`, `Hyd4L`); always pass the Gemini effort.
 A Codex/Antigravity shell (`codex_dev.sh`, `agy_dev.sh`, `qa.sh`, `codex exec`) starts its Bash
 description with the same tag: `Dev_Sol6 codex_dev OneRustUi`.

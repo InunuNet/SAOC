@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agy_qa.sh — headless cross-model QA wrapper around `agy -p` (Antigravity CLI).
-# Standard review runs on gemini-4-hydrogen-high, --apex on gemini-4-argon-high. Nothing else.
+# Standard review runs on gemini-4-hydrogen-high, --apex on gemini-4-carbon-high. Nothing else.
 # Same interface and exit codes as codex_qa.sh; execution/qa.sh is the normal entry point.
 #
 # Usage:
@@ -143,7 +143,7 @@ try:
     resp = json.load(open(sys.argv[1], encoding="utf-8")).get("response", "")
 except Exception:
     sys.exit(0)
-want = ("Argon", "Weekly") if sys.argv[2] == "apex" else ("Gemini Models", "Five Hour")
+want = ("Gemini Models", "Five Hour")
 for row in resp.splitlines():
     if all(w in row for w in want):
         m = re.search(r"(\d+)%", row)
@@ -151,6 +151,8 @@ for row in resp.splitlines():
             print(m.group(1))
         break
 '
+
+VERDICT_SCHEMA='{"type":"object","properties":{"verdict":{"type":"string","enum":["PASS","FAIL"]},"findings":{"type":"array","items":{"type":"string"}}},"required":["verdict","findings"]}'
 
 PARSE_RESULT_PY='
 import json, sys
@@ -163,8 +165,26 @@ except Exception:
 if not isinstance(d, dict):
     print("json=0")
     sys.exit(0)
+def normalise(resp):
+    # Structured verdict {verdict, findings} -> "PASS" / "FAIL\n- finding" text; anything that
+    # looks like JSON but is malformed or schema-invalid -> FAIL. Plain text passes through.
+    obj = d.get("structured_output")
+    if obj is None:
+        text = (resp or "").strip()
+        if text[:1] not in ("{", "["):
+            return resp or ""
+        try:
+            obj = json.loads(text)
+        except Exception:
+            return "FAIL\n- agy returned malformed JSON for the verdict schema"
+    verdict = obj.get("verdict") if isinstance(obj, dict) else None
+    findings = obj.get("findings", []) if isinstance(obj, dict) else None
+    if verdict not in ("PASS", "FAIL") or not isinstance(findings, list) \
+            or not all(isinstance(x, str) for x in findings):
+        return "FAIL\n- agy verdict JSON is invalid against the schema (verdict PASS|FAIL, findings [string])"
+    return "\n".join([verdict] + ["- " + x if verdict == "FAIL" else x for x in findings])
 with open(sys.argv[2], "w", encoding="utf-8") as fh:
-    fh.write(d.get("response") or "")
+    fh.write(normalise(d.get("response")))
 u = d.get("usage") or {}
 def n(k):
     v = u.get(k)
@@ -239,7 +259,8 @@ append_evidence
 prompt="${review_body}
 
 ---
-Respond with a verdict in this exact format:
+Respond with the structured verdict (verdict PASS or FAIL, findings array). If you cannot,
+respond in this exact format:
 - Line 1 must be exactly PASS or FAIL, with no other text on that line.
 - If FAIL, follow with one or more findings lines, each citing file:line where possible.
 - If PASS, no further lines are required."
@@ -266,6 +287,7 @@ respfile="$(new_tmp)"
 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$AGY_BIN" -p "$prompt" \
     --model "$model" \
     --output-format json \
+    --json-schema "$VERDICT_SCHEMA" \
     --sandbox \
     --print-timeout "${AGY_QA_TIMEOUT:-20m}" \
     --settings "$DENY_SETTINGS" \
