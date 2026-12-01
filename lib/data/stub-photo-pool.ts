@@ -31,7 +31,6 @@ export const STUB_PHOTO_POOL: readonly StubPhoto[] = [
   { src: `${POOL_DIR}/u99-phalaenopsis-white.jpg`, focus: '50% 45%' },
   { src: `${POOL_DIR}/u98-phalaenopsis-pink-white.jpg`, focus: '60% 80%' },
   { src: `${POOL_DIR}/u53-vanda-blue.jpg`, focus: '50% 40%' },
-  { src: `${POOL_DIR}/u70-phalaenopsis-peach.jpg`, focus: '50% 60%' },
   { src: `${POOL_DIR}/u89-vanda-yellow.jpg`, focus: '50% 60%' },
 ];
 

@@ -297,14 +297,6 @@ export const PHOTO_CREDITS: readonly PhotoCredit[] = [
     changed: true,
   },
   {
-    image: "/images/stubs/pool/u70-phalaenopsis-peach.jpg",
-    author: "Jan Dommerholt",
-    licence: "Unsplash License",
-    licenceUrl: "https://unsplash.com/license",
-    sourceUrl: "https://unsplash.com/photos/KeXbxo9fDIM",
-    changed: true,
-  },
-  {
     image: "/images/stubs/pool/u89-vanda-yellow.jpg",
     author: "Fernando Dantas",
     licence: "Unsplash License",

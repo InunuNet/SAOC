@@ -14,7 +14,7 @@ import {
 import { TICKET_FAN_ORDER, TICKET_PRODUCTS, TICKET_PRODUCT_ORDER } from './ticket-presentation';
 
 const POOL_MIN = 12;
-const POOL_MAX = 16;
+const POOL_MAX = 15;
 const SEEDS = [1, 2, 3, 42, 2027, 99999];
 
 function assertDistinctAndNonNull(photos: readonly StubPhoto[]) {
@@ -24,7 +24,7 @@ function assertDistinctAndNonNull(photos: readonly StubPhoto[]) {
   assert.equal(new Set(photos.map((p) => p.src)).size, photos.length, 'no photograph is shared');
 }
 
-test('the pool holds 12 to 16 distinct photographs that exist and are credited', () => {
+test('the pool holds 12 to 15 distinct photographs that exist and are credited', () => {
   assert.ok(STUB_PHOTO_POOL.length >= POOL_MIN && STUB_PHOTO_POOL.length <= POOL_MAX);
   assert.equal(new Set(STUB_PHOTO_POOL.map((p) => p.src)).size, STUB_PHOTO_POOL.length);
   for (const photo of STUB_PHOTO_POOL) {
