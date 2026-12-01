@@ -5079,28 +5079,24 @@ html[data-hub-sticky] {
   animation-play-state: paused;
 }
 
-/* From 1440px the studio heroes keep the 1440 composition (hero-wide-left, Brad 1 Dec 2026): the copy keeps its
-   1440 sizes and column, sits at the left at the same share of the hero's width (60 of 1440), and the hero
-   grows in height with the width (globals.css `--hs-h`). The scrim layers are the pick's and are untouched.
-   The hub copy is 1320px wide as at 1440; an inner copy column is 818.4px (62% of 1320) beside the inset. */
+/* From 1440px a studio hero is the 1440 composition scaled uniformly by W/1440 (hero-wide-left, Brad 1 Dec
+   2026): the copy is laid out at its 1440 sizes and zoomed by W/1440, and the hero's height scales the same
+   way (globals.css `--hs-h`). The scrim layers are the pick's and are untouched. */
 @media (min-width: 1440px) {
-  .nos-theme .nos-hero.nos-hero-studio {
-    --hero-inset: calc(100cqw * 60 / 1440);
+  .nos-theme .nos-hero.nos-hero-studio .nos-hero-copy {
+    /* Laid out at its 1440 sizes, then scaled by W/1440 (typed division; ignored where unsupported). */
+    zoom: calc(100vw / 1440px);
+    max-width: none;
+    margin-inline: 0;
+    padding-left: 60px;
+    padding-right: 0;
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-copy {
-    max-width: none;
-    margin-inline: 0;
-    padding-left: var(--hero-inset);
-    padding-right: 0;
-    width: calc(var(--hero-inset) + 1320px);
+    width: 1380px;
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-copy {
-    max-width: none;
-    margin-inline: 0;
-    padding-left: var(--hero-inset);
-    padding-right: 0;
     padding-block: 46.08px;
-    width: calc(var(--hero-inset) + 818.4px);
+    width: 878.4px;
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-title {
     font-size: 70.56px;
