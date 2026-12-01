@@ -2319,6 +2319,7 @@ def apply_retractions(
         backup_dir = backup_dir.resolve()
 
     print("Retraction pass:")
+    pins = _load_no_update_patterns(project_root / NO_UPDATE_PATH)
 
     for entry in entries:
         try:
@@ -2332,6 +2333,9 @@ def apply_retractions(
                 f"or malformed: {e} — skipping this entry, continuing",
                 file=sys.stderr,
             )
+            continue
+        if isinstance(rel_path, str) and _matches_no_update(rel_path, pins):
+            print(_pinned_line(rel_path))
             continue
         action = entry.get("action", "remove")
         replacement = entry.get("replacement")
@@ -5619,23 +5623,27 @@ def main():
                 _local_paths.add(_entry["path"])
                 print(f"  note  {_entry['path']} is HARNESS upstream, absent from the local manifest -- added")
 
-        # Upstream DERIVED wins. The loop runs off the LOCAL manifest, so a
-        # path upstream reclassified HARNESS -> DERIVED was still delivered
-        # (and guarded, and withheld -> exit 1) on the very update that ships
-        # the reclassification. Only this direction is honoured: it can only
-        # stop a write, never start one. (WOSA 2026-09-28: generated autonomy
-        # policies, which carry each project's own level.)
+        # Upstream non-HARNESS wins. The loop runs off the LOCAL manifest, so a
+        # path upstream reclassified HARNESS -> DERIVED or WORKSPACE was still
+        # delivered (and guarded, and withheld -> exit 1) on the very update
+        # that ships the reclassification. Only this direction is honoured: it
+        # can only stop a write, never start one. (WOSA 2026-09-28: generated
+        # autonomy policies; GJ Dauth Estate: stale HARNESS .template_state.)
         try:
             _upstream = yaml.safe_load((source / ".agent" / "update-manifest.yaml").read_text(encoding="utf-8"))
-            _upstream_derived = {e.get("path") for e in (_upstream or {}).get("paths", [])
-                                 if isinstance(e, dict) and e.get("category") == "DERIVED"}
+            _upstream_demote = {e.get("path"): e.get("category")
+                                for e in (_upstream or {}).get("paths", [])
+                                if isinstance(e, dict)
+                                and e.get("category") in ("DERIVED", "WORKSPACE")}
         except Exception:
-            _upstream_derived = set()
+            _upstream_demote = {}
         for _entry in manifest.get("paths", []):
             if (isinstance(_entry, dict) and _entry.get("category") == "HARNESS"
-                    and _entry.get("path") in _upstream_derived):
-                _entry["category"] = "DERIVED"
-                print(f"  note  {_entry['path']} is DERIVED upstream -- not delivered")
+                    and _entry.get("path") in _upstream_demote):
+                _to = _upstream_demote[_entry["path"]]
+                _entry["category"] = _to
+                print(f"  note  {_entry['path']} is HARNESS locally but {_to} upstream "
+                      f"-- using {_to} for this run, not delivered")
 
         # --force-path validation (issue #1348 remediation / F6) — fail fast,
         # before touching disk, if a requested path does not correspond to

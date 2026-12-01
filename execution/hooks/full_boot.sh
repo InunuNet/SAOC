@@ -750,6 +750,13 @@ if [ -f execution/git_guard.py ]; then
     python3 execution/git_guard.py identity --repair >/dev/null 2>&1 || true
 fi
 
+# Research monitor (Athanor only: the script is not shipped, so other projects skip this).
+# check --detach runs the CLI probes in the background; status reads the 24h cache, <=2 lines.
+if [ -f execution/research_monitor.py ]; then
+  python3 execution/research_monitor.py check --detach >/dev/null 2>&1 || true
+  python3 execution/research_monitor.py status 2>/dev/null || true
+fi
+
 # Loud-not-silent boot detection (GH #1366 P0): downstream commands
 # (mission.py resume, contract.py) consult this marker via
 # execution/checks/verify_boot_ran.py to warn when a session proceeded

@@ -175,6 +175,11 @@
             "type": "command",
             "command": "[ -f execution/hooks/autocompact_after_mission.sh ] || exit 0; bash execution/hooks/autocompact_after_mission.sh",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "[ -f execution/hooks/stop_timestamp.sh ] || exit 0; bash execution/hooks/stop_timestamp.sh",
+            "timeout": 5
           }
         ]
       }
