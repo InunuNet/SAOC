@@ -429,6 +429,12 @@ h3.font-serif {
   --hu: var(--u);
   --scrim-wash: rgb(34 40 31 / 0.78);
 }
+@media (min-width: 1440px) {
+  .home-hero,
+  [data-page-hero] {
+    --hu: calc(1440px / 2048);
+  }
+}
 .home-hero {
   --scrim-solid: 640px;
 }
@@ -548,10 +554,9 @@ h3.font-serif {
     --scrim-solid: calc(max(calc(var(--u) * 980), 850px) + 48px);
   }
 }
-/* From 1440px the hero keeps the studio's 1440 by 631 composition at every wider width: the copy keeps its
-   1440 sizes (--hu above), sits at the left at the same share of the width, and the hero grows in height with
-   the width, so the photograph crops as the pick did. The height never exceeds the window less the 97px header,
-   and never drops under the 1440 frame. The scrim layers are untouched. */
+/* From 1440px the hero keeps the studio's 1440 by 631 composition at every wider width: the copy is laid
+   out at its 1440 sizes (--hu frozen above) and zoomed by W/1440, so every size, the inset and the column scale
+   with the width, and the hero grows in height with the width, so the photograph crops as the pick did. The scrim layers are untouched. */
 @media (min-width: 1440px) {
   .home-hero {
     display: flex;
@@ -559,12 +564,13 @@ h3.font-serif {
     min-height: calc(100vw * 631 / 1440);
   }
   .home-hero [data-hero-copy] {
+    zoom: calc(100vw / 1440px);
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     max-width: none;
     margin-inline: 0;
-    padding-inline: calc(100vw * 52.5 / 1440) 0;
+    padding-inline: 52.5px 0;
   }
   .home-hero [data-hero-copy] > div {
     flex: 1 1 auto;
@@ -574,7 +580,10 @@ h3.font-serif {
     padding-top: calc(var(--hu) * 140);
   }
   [data-page-hero] [data-page-hero-copy] {
-    width: calc(100vw * 631.5 / 1440);
+    zoom: calc(100vw / 1440px);
+    width: 631.5px;
+    margin-left: 748.8px;
+    padding-inline: 0;
   }
 }
 .home-hero-img {
