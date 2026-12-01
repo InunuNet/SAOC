@@ -12,6 +12,8 @@ import type { CSSProperties, ReactNode } from 'react';
 import { HeroPicture } from '@/components/ui/HeroPicture';
 import { normaliseHeroFacts, type HeroFact } from '@/lib/hero-facts';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
+import { StudioBottomScrim, StudioHeroMedia } from '@/components/ui/StudioHeroLayers';
+import { studioStyle, type HeroPageSettings } from '@/lib/hero-studio';
 import { copyScrimGradient, desktopCoverSize, fixedHeightCoverSize } from '@/lib/interior-hero';
 
 interface PageHeroProps {
@@ -30,6 +32,11 @@ interface PageHeroProps {
   actions?: ReactNode;
   /** Marks the routes the PG-1 content-driven spacing exempts (the show band that follows stays flush). */
   exempt?: boolean;
+  /**
+   * The route's approved Hero Studio pick (lib/hero-studio.ts `heroSettingsFor`). When given, the photograph,
+   * crop, scrim and height are the pick's at each size, and `image` and `imagePosition` are not used.
+   */
+  studio?: HeroPageSettings | null;
 }
 
 // From 1024px the box is 600/2048 of the width tall (29.3vw), so a source wider than the box is height-driven.
@@ -53,6 +60,7 @@ export function PageHero({
   factsAlign = 'center',
   actions,
   exempt = false,
+  studio = null,
 }: PageHeroProps) {
   const heroFacts = normaliseHeroFacts(facts);
   const aspect = image ? heroSourceAspect(image) : null;
@@ -65,11 +73,14 @@ export function PageHero({
   return (
     <section
       data-page-hero
-      data-page-hero-variant={image ? undefined : 'type'}
+      data-page-hero-variant={image || studio ? undefined : 'type'}
       data-hero-exempt={exempt ? '' : undefined}
+      data-hero-studio={studio ? '' : undefined}
+      style={studio ? studioStyle(studio) : undefined}
       className="relative isolate flex items-center overflow-hidden bg-primary-800"
     >
-      {image ? (
+      {studio ? <StudioHeroMedia page={studio} priority /> : null}
+      {!studio && image ? (
         <>
           <div data-page-hero-media className="absolute inset-0">
             <HeroPicture
@@ -92,6 +103,7 @@ export function PageHero({
         data-page-hero-copy
         className="relative z-10 flex w-full flex-col items-start px-[var(--container-pad)] text-left lg:ml-[52%] lg:w-[min(48%,max(calc(var(--container-max)/2_-_2%),calc(var(--u)*651)))] lg:pl-0"
       >
+        {studio ? <StudioBottomScrim /> : null}
         {eyebrow ? (
           <span
             data-page-hero-eyebrow

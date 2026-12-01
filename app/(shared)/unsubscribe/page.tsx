@@ -4,6 +4,7 @@ import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { UnsubscribeByEmailForm } from '@/components/newsletter/UnsubscribeByEmailForm';
 import { NosHero } from '@/components/nos/NosHero';
 import { PageHero } from '@/components/ui/PageHero';
+import { heroSettingsFor } from '@/lib/hero-studio';
 import { requestSite } from '@/lib/request-site';
 
 // The legal pages' hero eyebrow: this page sits in the same family as privacy, terms and refunds.
@@ -32,7 +33,12 @@ export default async function UnsubscribePage() {
           priority
         />
       ) : (
-        <PageHero image={HERO_IMAGE} eyebrow={HERO_EYEBROW} heading={NEWSLETTER_COPY.unsubPageHeading} />
+        <PageHero
+          image={HERO_IMAGE}
+          studio={heroSettingsFor('saoc', '/unsubscribe')}
+          eyebrow={HERO_EYEBROW}
+          heading={NEWSLETTER_COPY.unsubPageHeading}
+        />
       )}
       <div className="mx-auto max-w-[560px] px-4 pb-16 pt-16 sm:px-8 sm:pb-24">
         <UnsubscribeByEmailForm site={site} />

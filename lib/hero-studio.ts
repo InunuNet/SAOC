@@ -6,6 +6,8 @@
 // the frame height and the scrim are the pick's, per size; a flip or a zoom is already baked into `src`.
 // =============================================================
 
+import type { CSSProperties } from 'react';
+
 import { HERO_SETTINGS } from '@/lib/data/hero-settings';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
 
@@ -157,4 +159,85 @@ export function studioDesktopSizes(size: HeroSizeSettings, boxVw: number = DESKT
 /** The tablet and phone variant: a fixed-height box. */
 export function studioFixedSizes(size: HeroSizeSettings): string {
   return `max(100vw, ${Math.ceil(size.heightPx * heroSourceAspect(size.src))}px)`;
+}
+
+const SIZE_KEY: Readonly<Record<HeroSize, string>> = { desktop: 'd', tablet: 't', phone: 'p' };
+const FULL_IMAGE_HEIGHT = '100%';
+const NO_VALUE = 'none';
+/** The home hero's box is this share of the viewport wide tall from 1024px (globals.css `.home-hero`). */
+export const HOME_HEIGHT_VW = 40;
+
+export interface StudioPictureSizes {
+  readonly src: string;
+  readonly sizes: string;
+}
+
+/** The three `<source>`s of a pick, with the `sizes` of the box each fills. */
+export function studioPictureSizes(
+  page: HeroPageSettings,
+  boxVw: number = DESKTOP_HEIGHT_VW,
+): Readonly<Record<HeroSize, StudioPictureSizes>> {
+  return {
+    desktop: { src: page.desktop.src, sizes: studioDesktopSizes(page.desktop, boxVw) },
+    tablet: { src: page.tablet.src, sizes: studioFixedSizes(page.tablet) },
+    phone: { src: page.phone.src, sizes: studioFixedSizes(page.phone) },
+  };
+}
+
+function sizeVars(
+  site: HeroSite,
+  size: HeroSize,
+  settings: HeroSizeSettings,
+  boxVw: number,
+): Record<string, string> {
+  const key = SIZE_KEY[size];
+  const bottom = bottomScrimGradient(site, settings.scrim);
+  const plateauFromTextTop =
+    settings.scrim.kind === 'bottom' ? settings.scrim.plateauFromTextTopPx : 0;
+  const height =
+    size === 'desktop' ? `max(${settings.heightPx}px, ${boxVw}vw)` : `${settings.heightPx}px`;
+  return {
+    [`--hs-pos-${key}`]: settings.position,
+    [`--hs-h-${key}`]: height,
+    [`--hs-align-${key}`]: settings.align === 'bottom' ? 'flex-end' : 'center',
+    [`--hs-flat-${key}`]: flatScrimBackground(site, settings.scrim) ?? NO_VALUE,
+    [`--hs-bg-${key}`]: bottom ? bottom.background : NO_VALUE,
+    [`--hs-bt-${key}`]: bottom ? `${plateauFromTextTop - bottom.riseFromPlateauPx}px` : '0px',
+    [`--hs-ih-${key}`]: settings.imageHeightPct
+      ? `${settings.imageHeightPct}%`
+      : FULL_IMAGE_HEIGHT,
+    [`--hs-mask-${key}`]: settings.imageMask ?? NO_VALUE,
+  };
+}
+
+/**
+ * The inline custom properties of a studio hero, per size (d, t, p). globals.css `[data-hero-studio]` picks
+ * the set for the viewport; every hero reads the same names, so no page has a rule of its own.
+ */
+export function studioStyle(
+  page: HeroPageSettings,
+  boxVw: number = DESKTOP_HEIGHT_VW,
+): CSSProperties {
+  const vars: Record<string, string> = {};
+  for (const size of HERO_SIZES) Object.assign(vars, sizeVars(page.site, size, page[size], boxVw));
+  // CSSProperties has no index signature for custom properties; every key above is a `--hs-*` name.
+  return vars as CSSProperties;
+}
+
+/** A slide of the SAOC home carousel as the Client Component needs it: serialisable, no settings data. */
+export interface StudioHomeSlide {
+  readonly key: string;
+  readonly pictures: Readonly<Record<HeroSize, StudioPictureSizes>>;
+  readonly style: CSSProperties;
+}
+
+/** The carousel's picks keyed by the slides' keys, or null when the data does not hold one per slide. */
+export function studioHomeSlides(keys: readonly string[]): readonly StudioHomeSlide[] | null {
+  const picks = homeHeroSettings();
+  if (picks.length !== keys.length) return null;
+  return picks.map((page, index) => ({
+    key: keys[index],
+    pictures: studioPictureSizes(page, HOME_HEIGHT_VW),
+    style: studioStyle(page, HOME_HEIGHT_VW),
+  }));
 }

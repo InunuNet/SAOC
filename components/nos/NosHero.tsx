@@ -33,10 +33,12 @@ import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 
 import { HeroPicture } from '@/components/ui/HeroPicture';
+import { StudioBottomScrim, StudioHeroMedia } from '@/components/ui/StudioHeroLayers';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
 import type { ShowFact } from '@/lib/data/show-facts';
 import { type HeroFact, normaliseHeroFacts } from '@/lib/hero-facts';
 import heroSourceWidths from '@/lib/hero-source-widths.json';
+import { heroSettingsFor, studioStyle } from '@/lib/hero-studio';
 import { mirroredCopyScrimGradient } from '@/lib/interior-hero';
 
 import { heroCropFor, heroPhotoFor } from './hero-photos';
@@ -204,7 +206,9 @@ export async function NosHero({
   const isHub = titleSize === 'display';
   const kind = isHub ? 'hub' : 'inner';
   const photo = isHub ? heroPhotoFor(route) : heroCropFor(route);
-  const variant = photo ? 'photo' : 'type';
+  // An approved Hero Studio pick for the route replaces the photograph, crop, scrim and height at every size.
+  const studio = heroSettingsFor('nos', route);
+  const variant = photo || studio ? 'photo' : 'type';
   const heroFacts = normaliseHeroFacts(facts);
   const titleClass =
     !isHub && typeof title === 'string' && title.length > LONG_TITLE_CHARS
@@ -247,13 +251,22 @@ export async function NosHero({
       <section
         data-nos-hero={kind}
         data-nos-hero-variant={variant}
+        data-hero-studio={studio ? '' : undefined}
+        style={studio ? studioStyle(studio) : undefined}
         // nos-on-dark: every hero renders over near-black, so focus rings and status
         // colours inside it read the on-dark aliases (see nos-theme.css).
-        className={['nos-on-dark', 'nos-hero', `nos-hero-${kind}`, `nos-hero-${variant}`, className]
+        className={[
+          'nos-on-dark',
+          'nos-hero',
+          `nos-hero-${kind}`,
+          studio ? 'nos-hero-studio' : `nos-hero-${variant}`,
+          className,
+        ]
           .filter(Boolean)
           .join(' ')}
       >
-        {photo ? (
+        {studio ? <StudioHeroMedia page={studio} priority={priority} /> : null}
+        {!studio && photo ? (
           <div
             data-nos-hero-media=""
             className="nos-hero-media"
@@ -295,8 +308,8 @@ export async function NosHero({
             )}
           </div>
         ) : null}
-        {isHub && photo ? <div aria-hidden="true" className="nos-hero-scrim" /> : null}
-        {!isHub && photo ? (
+        {!studio && isHub && photo ? <div aria-hidden="true" className="nos-hero-scrim" /> : null}
+        {!studio && !isHub && photo ? (
           <div
             data-hero-scrim="copy"
             aria-hidden="true"
@@ -305,6 +318,7 @@ export async function NosHero({
           />
         ) : null}
         <div className="nos-hero-copy">
+          {studio ? <StudioBottomScrim /> : null}
           {isHub ? (
             <>
               {head}

@@ -4932,3 +4932,37 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
   }
   .nos-theme .nk-pool a { text-decoration: underline; }
 }
+
+/* Hero Studio NOS heroes (mission studio-heroes): the photograph fills the hero at every size and the copy sits
+   on it, over the pick's scrim (globals.css `[data-hero-studio]` holds the shared layers). The hero is the pick's
+   frame tall at least; the copy keeps its production column, so the words wrap as they did. */
+.nos-theme .nos-hero.nos-hero-studio {
+  min-height: var(--hs-h);
+  padding-block: 0;
+}
+.nos-theme .nos-hero-inner.nos-hero-studio {
+  align-content: var(--hs-align);
+}
+.nos-theme .nos-hero.nos-hero-studio .nos-hero-copy {
+  z-index: 2;
+}
+@media (min-width: 768px) {
+  .nos-theme .nos-hero-inner.nos-hero-studio .nos-hero-copy {
+    padding-block: clamp(40px, 3.2vw, 56px);
+  }
+}
+@media (min-width: 1024px) {
+  .nos-theme .nos-hero-inner.nos-hero-studio {
+    --hero-copy-end: calc(
+      max(0px, (100cqw - var(--nos-axis-max)) / 2) + var(--nos-axis-pad) +
+        min(1080px, 0.62 * (min(var(--nos-axis-max), 100cqw) - 2 * var(--nos-axis-pad)))
+    );
+  }
+  .nos-theme .nos-hero-inner.nos-hero-studio .nos-hero-copy {
+    max-width: none;
+    margin-inline: 0;
+    padding-left: calc(max(0px, (100cqw - var(--nos-axis-max)) / 2) + var(--nos-axis-pad));
+    padding-right: 0;
+    width: var(--hero-copy-end);
+  }
+}

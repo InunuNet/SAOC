@@ -4,6 +4,9 @@
 //
 //   node scripts/build-hero-settings.mjs --renders <dir> --studio-img <dir>   regenerate everything from
 //       the studio's per-page settingsJson() exports (<dir>/<page-id>.json) and its img/ folder;
+//   ... --page about,vendors   only those pages' exports (<id>.json in --renders) replace their committed picks;
+//       the other pages are kept as they are. Without --page every export in the folder is read and the committed
+//       picks are replaced by them. Either way the run prints the pages and sizes whose pick changed.
 //   node scripts/build-hero-settings.mjs                                      re-emit lib/data/hero-settings.ts
 //       from the committed picks (scripts/data/hero-studio-picks.json) with no image work.
 //
@@ -74,9 +77,13 @@ function trimFrame(frame) {
   };
 }
 
-async function picksFromRenders(dir) {
+async function picksFromRenders(dir, only) {
   const picks = {};
-  for (const file of (await readdir(dir)).filter((name) => name.endsWith('.json')).sort()) {
+  const files = (await readdir(dir)).filter((name) => name.endsWith('.json')).sort();
+  const wanted = only ? only.map((id) => `${id}.json`) : files;
+  const missing = wanted.filter((name) => !files.includes(name));
+  if (missing.length > 0) throw new Error(`no export in ${dir} for: ${missing.join(', ')}`);
+  for (const file of wanted) {
     const data = JSON.parse(await readFile(path.join(dir, file), 'utf8'));
     const { id, site, route } = data.page;
     if (id === 'tickets') throw new Error('tickets is not approved and must not be exported');
@@ -150,13 +157,33 @@ function cutRect(frame, size) {
   };
 }
 
+/** Prints which pages and sizes differ between two sets of picks (the studio's change, as the site sees it). */
+function reportChanges(before, after) {
+  const lines = [];
+  for (const id of Object.keys(after).sort()) {
+    if (!before[id]) {
+      lines.push(`${id}: new page`);
+      continue;
+    }
+    const sizes = SIZES.filter((size) => JSON.stringify(before[id][size]) !== JSON.stringify(after[id][size]));
+    if (sizes.length > 0) lines.push(`${id}: ${sizes.join(', ')}`);
+  }
+  for (const id of Object.keys(before).filter((name) => !after[name])) lines.push(`${id}: removed`);
+  process.stdout.write(lines.length > 0 ? `changed:\n  ${lines.join('\n  ')}\n` : 'changed: nothing\n');
+}
+
 async function main() {
   const renders = arg('renders');
   const studioImg = arg('studio-img');
+  const only = arg('page')?.split(',').map((id) => id.trim()).filter(Boolean) ?? null;
+  if (only && !renders) throw new Error('--page needs --renders <dir> (the exports to take the page from)');
   if (renders) {
     await mkdir(path.join(ROOT, 'scripts/data'), { recursive: true });
-    const fresh = await picksFromRenders(renders);
-    await writeFile(path.join(ROOT, PICKS_FILE), `${JSON.stringify(fresh)}\n`);
+    const before = await readJson(PICKS_FILE);
+    const fresh = await picksFromRenders(renders, only);
+    const merged = only ? { ...before, ...fresh } : fresh;
+    await writeFile(path.join(ROOT, PICKS_FILE), `${JSON.stringify(merged)}\n`);
+    reportChanges(before, merged);
   }
   const picks = await readJson(PICKS_FILE);
   const manifest = await readJson(DERIVED_FILE);
