@@ -2,49 +2,716 @@
   {
     "name": "orchid-purple-flip",
     "from": "public/images/orchid-purple.jpg",
-    "rect": { "x0": 0, "y0": 450, "x1": 5308, "y1": 2800 },
+    "rect": {
+      "x0": 0,
+      "y0": 450,
+      "x1": 5308,
+      "y1": 2800
+    },
     "flip": true
   },
   {
     "name": "orchid-dark-flip",
     "from": "public/images/orchid-dark.jpg",
-    "rect": { "x0": 0, "y0": 790, "x1": 5184, "y1": 2560 },
+    "rect": {
+      "x0": 0,
+      "y0": 790,
+      "x1": 5184,
+      "y1": 2560
+    },
     "flip": true
   },
   {
     "name": "orchid-purple-home",
     "from": "public/images/orchid-purple.jpg",
-    "rect": { "x0": 408, "y0": 560, "x1": 5308, "y1": 2904 },
+    "rect": {
+      "x0": 408,
+      "y0": 560,
+      "x1": 5308,
+      "y1": 2904
+    },
     "flip": false
   },
   {
     "name": "orchid-violet-contact",
     "from": "public/images/orchid-violet.jpg",
-    "rect": { "x0": 0, "y0": 1900, "x1": 4112, "y1": 3720 },
+    "rect": {
+      "x0": 0,
+      "y0": 1900,
+      "x1": 4112,
+      "y1": 3720
+    },
     "flip": false
   },
   {
     "name": "orchid-violet-about",
     "from": "public/images/orchid-violet.jpg",
-    "rect": { "x0": 2300, "y0": 1100, "x1": 7327, "y1": 4000 },
+    "rect": {
+      "x0": 2300,
+      "y0": 1100,
+      "x1": 7327,
+      "y1": 4000
+    },
     "flip": false
   },
   {
     "name": "orchid-violet-society",
     "from": "public/images/orchid-violet.jpg",
-    "rect": { "x0": 0, "y0": 400, "x1": 4112, "y1": 2600 },
+    "rect": {
+      "x0": 0,
+      "y0": 400,
+      "x1": 4112,
+      "y1": 2600
+    },
     "flip": false
   },
   {
     "name": "orchid-purple-band",
     "from": "public/images/orchid-purple.jpg",
-    "rect": { "x0": 700, "y0": 750, "x1": 5308, "y1": 2050 },
+    "rect": {
+      "x0": 700,
+      "y0": 750,
+      "x1": 5308,
+      "y1": 2050
+    },
     "flip": false
   },
   {
     "name": "orchid-dark-showband",
     "from": "public/images/orchid-dark.jpg",
-    "rect": { "x0": 300, "y0": 850, "x1": 2700, "y1": 2600 },
+    "rect": {
+      "x0": 300,
+      "y0": 850,
+      "x1": 2700,
+      "y1": 2600
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U71-cut-7e5a1e",
+    "from": "public/images/heroes/hero-studio-U71.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 978,
+      "x1": 1231,
+      "y1": 1758
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U99-cut-cf3a48",
+    "from": "public/images/heroes/hero-studio-U99.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 569,
+      "x1": 1231,
+      "y1": 1350
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U105-cut-1ce2ad",
+    "from": "public/images/heroes/hero-studio-U105.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 930,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U2-cut-ff5c2b",
+    "from": "public/images/heroes/hero-studio-U2.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 788,
+      "x1": 1602,
+      "y1": 1804
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U81-cut-bfc6f4",
+    "from": "public/images/heroes/hero-studio-U81.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 930,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U43-cut-0ba7cf",
+    "from": "public/images/heroes/hero-studio-U43.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 1174,
+      "x1": 1231,
+      "y1": 1954
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U33-cut-732d22",
+    "from": "public/images/heroes/hero-studio-U33.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 622,
+      "x1": 1986,
+      "y1": 1284
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-HUB-cut-0d4906",
+    "from": "public/images/heroes/hero-nos-hub-cattleya-white.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 382,
+      "x1": 2308,
+      "y1": 1846
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U75-cut-f044f1",
+    "from": "public/images/heroes/hero-studio-U75.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 570,
+      "x1": 1231,
+      "y1": 1350
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U42-cut-0d723a",
+    "from": "public/images/heroes/hero-studio-U42.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 719,
+      "x1": 1231,
+      "y1": 1499
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U60-cut-7ee9f4",
+    "from": "public/images/heroes/hero-studio-U60.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 930,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U45-cut-7798ef",
+    "from": "public/images/heroes/hero-studio-U45.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 930,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U21-cut-b4fec7",
+    "from": "public/images/heroes/hero-studio-U21.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 949,
+      "x1": 1186,
+      "y1": 1701
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U84-cut-6bb84f",
+    "from": "public/images/heroes/hero-studio-U84.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 506,
+      "x1": 1231,
+      "y1": 1286
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U72-cut-7e51c7",
+    "from": "public/images/heroes/hero-studio-U72.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 685,
+      "x1": 1231,
+      "y1": 1466
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U68-cut-0d9005",
+    "from": "public/images/heroes/hero-studio-U68.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 929,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U88-cut-5f43d2",
+    "from": "public/images/heroes/hero-studio-U88.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 605,
+      "x1": 1231,
+      "y1": 1386
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U37-flip",
+    "from": "public/images/heroes/hero-studio-U37.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 0,
+      "x1": 2880,
+      "y1": 1452
+    },
+    "flip": true
+  },
+  {
+    "name": "hero-studio-U70-cut-807438",
+    "from": "public/images/heroes/hero-studio-U70.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 739,
+      "x1": 1231,
+      "y1": 1519
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U48-cut-71fa43",
+    "from": "public/images/heroes/hero-studio-U48.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 783,
+      "x1": 1231,
+      "y1": 1563
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U98-cut-5eadf6",
+    "from": "public/images/heroes/hero-studio-U98.jpg",
+    "rect": {
+      "x0": 286,
+      "y0": 1290,
+      "x1": 1517,
+      "y1": 2070
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U57-cut-066077",
+    "from": "public/images/heroes/hero-studio-U57.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 1233,
+      "x1": 1231,
+      "y1": 2013
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U22-cut-a0eb8b",
+    "from": "public/images/heroes/hero-studio-U22.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 510,
+      "x1": 2400,
+      "y1": 1471
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U22-cut-f4d26f",
+    "from": "public/images/heroes/hero-studio-U22.jpg",
+    "rect": {
+      "x0": 10,
+      "y0": 188,
+      "x1": 2410,
+      "y1": 1719
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U115-cut-d711a8",
+    "from": "public/images/heroes/hero-studio-U115.jpg",
+    "rect": {
+      "x0": 133,
+      "y0": 341,
+      "x1": 1467,
+      "y1": 2299
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U106-cut-972665",
+    "from": "public/images/heroes/hero-studio-U106.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 575,
+      "x1": 2400,
+      "y1": 1537
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U10-flip",
+    "from": "public/images/heroes/hero-studio-U10.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 0,
+      "x1": 2880,
+      "y1": 1620
+    },
+    "flip": true
+  },
+  {
+    "name": "hero-studio-U40-flip",
+    "from": "public/images/heroes/hero-studio-U40.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 0,
+      "x1": 2880,
+      "y1": 1856
+    },
+    "flip": true
+  },
+  {
+    "name": "hero-studio-U5-flip",
+    "from": "public/images/heroes/hero-studio-U5.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 0,
+      "x1": 2880,
+      "y1": 1772
+    },
+    "flip": true
+  },
+  {
+    "name": "hero-studio-U82-cut-9dbdaa",
+    "from": "public/images/heroes/hero-studio-U82.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 978,
+      "x1": 1231,
+      "y1": 1758
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U77-flip",
+    "from": "public/images/heroes/hero-studio-U77.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 0,
+      "x1": 2880,
+      "y1": 1920
+    },
+    "flip": true
+  },
+  {
+    "name": "hero-studio-U89-cut-0e3623",
+    "from": "public/images/heroes/hero-studio-U89.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 813,
+      "x1": 1231,
+      "y1": 1594
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U66-cut-f6a4d8",
+    "from": "public/images/heroes/hero-studio-U66.jpg",
+    "rect": {
+      "x0": 231,
+      "y0": 203,
+      "x1": 1529,
+      "y1": 2201
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U11-cut-296ca6",
+    "from": "public/images/heroes/hero-studio-U11.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 1202,
+      "x1": 1477,
+      "y1": 2139
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U41-cut-ae7991",
+    "from": "public/images/heroes/hero-studio-U41.jpg",
+    "rect": {
+      "x0": 262,
+      "y0": 485,
+      "x1": 2880,
+      "y1": 1358
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U41-cut-3689a2",
+    "from": "public/images/heroes/hero-studio-U41.jpg",
+    "rect": {
+      "x0": 112,
+      "y0": 221,
+      "x1": 2327,
+      "y1": 1626
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U30-cut-de6da2",
+    "from": "public/images/heroes/hero-studio-U30.jpg",
+    "rect": {
+      "x0": 575,
+      "y0": 0,
+      "x1": 2375,
+      "y1": 1921
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U78-cut-6ebb03",
+    "from": "public/images/heroes/hero-studio-U78.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 744,
+      "x1": 1231,
+      "y1": 1524
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U115-cut-7b2702",
+    "from": "public/images/heroes/hero-studio-U115.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 930,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U103-cut-602747",
+    "from": "public/images/heroes/hero-studio-U103.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 522,
+      "x1": 1231,
+      "y1": 1302
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U55-cut-66e37f",
+    "from": "public/images/heroes/hero-studio-U55.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 858,
+      "x1": 1231,
+      "y1": 1638
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U79-cut-fdac76",
+    "from": "public/images/heroes/hero-studio-U79.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 930,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U47-cut-a988fa",
+    "from": "public/images/heroes/hero-studio-U47.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 791,
+      "x1": 1231,
+      "y1": 1571
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U51-cut-59a4ed",
+    "from": "public/images/heroes/hero-studio-U51.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 1089,
+      "x1": 1231,
+      "y1": 1869
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U87-cut-078ec3",
+    "from": "public/images/heroes/hero-studio-U87.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 690,
+      "x1": 1231,
+      "y1": 1470
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U58-cut-f36ccd",
+    "from": "public/images/heroes/hero-studio-U58.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 618,
+      "x1": 1231,
+      "y1": 1398
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U96-cut-c87739",
+    "from": "public/images/heroes/hero-studio-U96.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 570,
+      "x1": 1231,
+      "y1": 1350
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U36-cut-52c87b",
+    "from": "public/images/heroes/hero-studio-U36.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 124,
+      "x1": 2618,
+      "y1": 1784
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U27-flip",
+    "from": "public/images/heroes/hero-studio-U27.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 0,
+      "x1": 2880,
+      "y1": 1881
+    },
+    "flip": true
+  },
+  {
+    "name": "hero-studio-U52-cut-61d7f8",
+    "from": "public/images/heroes/hero-studio-U52.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 762,
+      "x1": 1231,
+      "y1": 1542
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U97-cut-d67145",
+    "from": "public/images/heroes/hero-studio-U97.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 1002,
+      "x1": 1231,
+      "y1": 1782
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U66-cut-88e123",
+    "from": "public/images/heroes/hero-studio-U66.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 569,
+      "x1": 1231,
+      "y1": 1349
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U104-cut-fa5dc0",
+    "from": "public/images/heroes/hero-studio-U104.jpg",
+    "rect": {
+      "x0": 233,
+      "y0": 1290,
+      "x1": 1463,
+      "y1": 2070
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U53-cut-d66525",
+    "from": "public/images/heroes/hero-studio-U53.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 930,
+      "x1": 1231,
+      "y1": 1710
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U64-cut-e16edd",
+    "from": "public/images/heroes/hero-studio-U64.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 831,
+      "x1": 1231,
+      "y1": 1611
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U85-cut-03288c",
+    "from": "public/images/heroes/hero-studio-U85.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 234,
+      "x1": 1231,
+      "y1": 1014
+    },
+    "flip": false
+  },
+  {
+    "name": "hero-studio-U113-cut-8211b7",
+    "from": "public/images/heroes/hero-studio-U113.jpg",
+    "rect": {
+      "x0": 0,
+      "y0": 833,
+      "x1": 1231,
+      "y1": 1613
+    },
     "flip": false
   }
 ]

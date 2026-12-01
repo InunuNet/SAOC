@@ -10,6 +10,7 @@
 // =============================================================
 
 import derivedSources from '@/lib/hero-derived-sources.json';
+import studioSources from '@/lib/hero-studio-sources.json';
 
 export type SaocHeroPhoto =
   | { typographic?: false; src: string; objectPosition: string }
@@ -71,6 +72,8 @@ const ORIGINAL_SIZES: Readonly<Record<string, readonly [number, number]>> = {
   '/images/heroes/hero-nos-symposium-paphiopedilum-rust.jpg': [5184, 2592],
   '/images/heroes/hero-nos-wosa-habenaria-hendrik.jpg': [3000, 1500],
   '/images/orchid-pink.jpg': [3456, 5184],
+  // The Hero Studio photographs, and the repo files the studio picks reuse (scripts/build-hero-settings.mjs).
+  ...(studioSources as Readonly<Record<string, readonly [number, number]>>),
 };
 const ASPECT_PRECISION = 1000;
 

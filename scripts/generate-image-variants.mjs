@@ -50,6 +50,10 @@ for (const name of [
   'hero-saoc-sponsors-cattleya-white-wide.jpg',
   'hero-saoc-event-yellow-oncidium.jpg',
 ]) HERO_SOURCES.add(path.join(SOURCE_ROOT, 'heroes', name));
+// The Hero Studio photographs (scripts/build-hero-settings.mjs) are hero sources too, found by their prefix.
+for (const name of await readdir(path.join(SOURCE_ROOT, 'heroes'))) {
+  if (name.startsWith('hero-studio-') && name.endsWith('.jpg')) HERO_SOURCES.add(path.join(SOURCE_ROOT, 'heroes', name));
+}
 // Hero sources also get an AVIF set (same widths, same -q88 name, .avif extension), served first by
 // components/ui/HeroPicture.tsx with the WebP set as fallback. AVIF q55 is far smaller than the hero WebP.
 const HERO_AVIF_QUALITY = 55;
