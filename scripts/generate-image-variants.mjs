@@ -78,7 +78,9 @@ function widthsFor(source) {
   const native = NATIVE_WIDTHS[source.slice('public'.length)];
   if (native === undefined) return WIDTHS.map((width) => [width, false]);
   const large = [...new Set([...ALL_WIDTHS.filter((width) => width <= native), native])];
-  return [...WIDTHS.map((width) => [width, false]), ...large.filter((width) => width > STANDARD_MAX_WIDTH).map((width) => [width, true])];
+  // A width is "large" (q88 name only) when it is above the cap or is a native width that is not a standard one
+  // (1986, 1600, 1231 ...): lib/image-loader.ts advertises every native width in the srcset, so each needs a file.
+  return [...WIDTHS.map((width) => [width, false]), ...large.filter((width) => !WIDTHS.includes(width)).map((width) => [width, true])];
 }
 
 /** Variants for one width: q75 up to the cap, plus the -q88 name for a hero source (encoded at q78 above the cap). */
