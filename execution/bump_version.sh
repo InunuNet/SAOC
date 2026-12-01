@@ -131,6 +131,23 @@ then
     exit 1
 fi
 
+# --- static lint release gate ---
+# Every downstream `make test` runs the layer 1 static suite; fleet_acceptance does not. v3.8.186
+# shipped a bash-4-only replacement in stop_timestamp.sh and turned `make test` red fleet-wide
+# (Alembic, Omarchy, wh3, Jev, 2026-12-01). Refuse the bump before anything is written.
+STATIC_FAILED=""
+for t in execution/tests/layer1_static/test_*.sh; do
+    [ -f "$t" ] || continue
+    if ! out=$(bash "$t" 2>&1); then
+        printf '%s\n' "$out" | tail -n 5 >&2
+        STATIC_FAILED="$STATIC_FAILED $t"
+    fi
+done
+if [ -n "$STATIC_FAILED" ]; then
+    echo "bump_version.sh: refused, nothing written -- layer 1 static test(s) failed:$STATIC_FAILED" >&2
+    exit 1
+fi
+
 # --- dual-write ---
 printf '%s\n' "$NEW" > "$CANON"
 printf '%s\n' "$NEW" > "$TPL"
