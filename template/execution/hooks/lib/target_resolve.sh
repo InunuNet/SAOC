@@ -98,7 +98,9 @@ function lex(multi,   k, line, n, i, c, q, cc, cmt, ansi) {
     line = L[k]; n = length(line); i = 1; cmt = 0; esc = 0
     while (i <= n) {
       c = substr(line, i, 1)
-      if (multi && c == "\\" && i < n && index("\047\042$\\", substr(line, i + 1, 1)) > 0) {
+      # An unquoted backslash escapes the next character in both lexes: in the old
+      # lex too, `echo \" $(:) ; rm -rf /` must not open a quote at `\"`.
+      if (c == "\\" && i < n && index("\047\042$\\", substr(line, i + 1, 1)) > 0) {
         buf = buf c substr(line, i + 1, 1); inbuf = 1; esc = i + 1; i += 2
         continue
       }

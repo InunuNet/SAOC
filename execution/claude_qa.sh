@@ -25,6 +25,14 @@
 # inconclusive). Timeout: 1200s, override with
 # CLAUDE_QA_TIMEOUT=<seconds>.
 set -u
+GUARD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY=""
+for cand in python3 python py; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys' >/dev/null 2>&1; then
+        PY="$cand"
+        break
+    fi
+done
 # -h/--help anywhere prints this header and exits 0 without dispatching a review.
 for _a in "$@"; do
     case "$_a" in -h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 0 ;; esac
@@ -67,12 +75,12 @@ Evidence, run by the orchestrator outside your sandbox, verbatim:"
         # $(...) pipe open would hang the read past the timeout.
         evfile="$(mktemp 2>/dev/null)" || evfile=""
         if [ -n "$evfile" ]; then
-            timeout "${QA_EVIDENCE_TIMEOUT:-120}" bash -c "$cmd" < /dev/null > "$evfile" 2>&1
+            "${PY:-python3}" "$GUARD_DIR"/host_guard.py run --timeout="${QA_EVIDENCE_TIMEOUT:-120}" -- bash -c "$cmd" < /dev/null > "$evfile" 2>&1
             rc=$?
             body="$(tail -n "$EVIDENCE_MAX_LINES" -- "$evfile")"
             rm -f -- "$evfile"
         else
-            body="$(timeout "${QA_EVIDENCE_TIMEOUT:-120}" bash -c "$cmd" < /dev/null 2>&1 | tail -n "$EVIDENCE_MAX_LINES"; exit "${PIPESTATUS[0]}")"
+            body="$("${PY:-python3}" "$GUARD_DIR"/host_guard.py run --timeout="${QA_EVIDENCE_TIMEOUT:-120}" -- bash -c "$cmd" < /dev/null 2>&1 | tail -n "$EVIDENCE_MAX_LINES"; exit "${PIPESTATUS[0]}")"
             rc=$?
         fi
         review_body="${review_body}
@@ -158,7 +166,7 @@ Respond with a verdict in this exact format:
 # just passes through uncaptured; a limit message then cannot be recognised.
 errfile="$(mktemp 2>/dev/null)" || errfile=""
 trap '[ -z "$errfile" ] || rm -f "$errfile"' EXIT
-output="$(timeout "${CLAUDE_QA_TIMEOUT:-1200}" claude -p \
+output="$("${PY:-python3}" "$GUARD_DIR"/host_guard.py run --timeout="${CLAUDE_QA_TIMEOUT:-1200}" -- claude -p \
     --model "$model" \
     --permission-mode plan \
     "$prompt" < /dev/null 2> "${errfile:-/dev/stderr}")"

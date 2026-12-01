@@ -45,7 +45,7 @@ gws (Google Workspace CLI): [https://github.com/googleworkspace/cli](https://git
 ## 8. Provider Notes
 
 ### Claude Code
-- Hooks in `.claude/settings.json`; agents `.claude/agents/`, skills `.claude/skills/`, rules `.claude/rules/`
+- Hooks in `.claude/settings.json` (the Stop hook `execution/hooks/stop_timestamp.sh` shows the wall-clock time each turn ended, e.g. `21:25 SAST, Tue 1 Dec`; the PreToolUse hook `execution/hooks/command_shape.sh` denies prompt-prone Bash shapes (`cd`, `rm` in a chain or with a variable, more than 3 chained commands, write loops, assigned variables in writes) and tells the agent to split the command); agents `.claude/agents/`, skills `.claude/skills/`, rules `.claude/rules/`
 - Continue: `claude -c` | Headless: `claude -p "prompt"`
 
 ### OpenCode

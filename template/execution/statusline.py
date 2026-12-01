@@ -39,6 +39,7 @@ try:
 except ImportError:  # Windows: no flock; the locked paths below degrade to no-ops
     fcntl = None
 import contextlib
+import getpass
 import io
 import json
 import os
@@ -430,16 +431,25 @@ def _oauth_token() -> str:
     Linux and Windows keep the same JSON in the file; the config dir is
     $CLAUDE_CONFIG_DIR or ~/.claude. Never printed, logged or cached.
     """
+    # Claude Code stores the item under the login user's account. A process started without
+    # $USER wrote a second item under account "unknown"; unqualified lookups return that one
+    # first, and once it was emptied by a logout the statusline lost quota for good while the
+    # live token sat in the user's item (2026-11-30). Ask for the user's account first.
     try:
-        cred = subprocess.run(
-            ["security", "find-generic-password",
-             "-s", "Claude Code-credentials", "-w"],
-            capture_output=True, text=True, timeout=3)
-        token = _token_from_credentials_json(cred.stdout) if cred.returncode == 0 else ""
-        if token:
-            return token
-    except (OSError, subprocess.SubprocessError):
-        pass
+        user = getpass.getuser()
+    except Exception:
+        user = ""
+    for acct in ([["-a", user]] if user else []) + [[]]:
+        try:
+            cred = subprocess.run(
+                ["security", "find-generic-password",
+                 "-s", "Claude Code-credentials", *acct, "-w"],
+                capture_output=True, text=True, timeout=3)
+            token = _token_from_credentials_json(cred.stdout) if cred.returncode == 0 else ""
+            if token:
+                return token
+        except (OSError, subprocess.SubprocessError):
+            pass
     config_dir = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
     try:
         return _token_from_credentials_json(

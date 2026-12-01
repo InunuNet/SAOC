@@ -74,6 +74,10 @@ location. None of it is loaded at session start.
 3. **Sandbox**: scratch work goes in `.tmp/sandbox/<purpose>/`, never `/tmp` or a bare `mktemp`.
    Never `cd`: use relative paths inside the project, absolute only outside it. Never put a
    variable in an `rm` argument; use `python3 execution/safe_delete.py`. Quote every glob.
+   One plain command per shell call: independent reads go out as parallel calls, file content
+   through Edit/Write, no `rm` in a chain, no loop that writes. A chain the permission scanner
+   cannot verify prompts the operator, who cannot verify it either, and the session stalls
+   (`command_shape.sh` denies those shapes; split and retry).
 4. **Chain Continuous**: never pause between chain steps; stop only at a mission boundary or a
    BLOCKED verdict.
 5. **Context-Lean**: about 100k tokens working context per session, 350k hard ceiling

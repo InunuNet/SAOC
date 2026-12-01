@@ -20,7 +20,7 @@ AGY_DEV="$REPO/execution/agy_dev.sh"
 QA_SH="$REPO/execution/qa.sh"
 LEDGER_PY="$REPO/execution/dispatch_ledger.py"
 HYDROGEN="gemini-4-hydrogen-high"
-ARGON="gemini-4-argon-high"
+CARBON="gemini-4-carbon-high"
 PY="python3"
 command -v python3 >/dev/null 2>&1 || PY="python"
 NFAIL=0
@@ -44,7 +44,7 @@ write_agy_stub() { # $1 = bin dir
     cat > "$1/agy" <<'STUB'
 #!/usr/bin/env bash
 # stub agy: records argv, emits the golden JSON shapes. Env: STUB_AGY_MODE STUB_AGY_LOG
-# STUB_AGY_USAGE_PCT STUB_AGY_ARGON_PCT STUB_AGY_APPEND STUB_AGY_ESCAPE_PATH STUB_AGY_CRLF
+# STUB_AGY_USAGE_PCT STUB_AGY_APPEND STUB_AGY_ESCAPE_PATH STUB_AGY_CRLF
 # STUB_AGY_WRITE_ABS (absolute paths to write) STUB_AGY_REL_WRITES (paths relative to cwd)
 log="${STUB_AGY_LOG:-/dev/null}"
 if [ "${STUB_AGY_CRLF:-}" = 1 ]; then exec > >(awk '{printf "%s\r\n", $0}'); fi
@@ -56,8 +56,8 @@ done
 if [ "$prompt" = "/usage" ]; then
     { echo usage; for a in "$@"; do printf '<<%s>>\n' "$a"; done
       echo "ENV MSYS_NO_PATHCONV=${MSYS_NO_PATHCONV:-} MSYS2_ARG_CONV_EXCL=${MSYS2_ARG_CONV_EXCL:-}"; } 2>/dev/null >> "$log.usage"
-    p="${STUB_AGY_USAGE_PCT:-98}"; ap="${STUB_AGY_ARGON_PCT:-100}"
-    printf '{"conversation_id":"u","status":"SUCCESS","response":"Gemini Models\\tWeekly Limit Remaining\\t%s%%\\t2026-11-22T17:56:45Z\\nGemini Models\\tFive Hour Limit Remaining\\t%s%%\\t2026-11-15T22:00:00Z\\nClaude and GPT models\\tWeekly Limit Remaining\\t99%%\\t2026-11-22T17:56:45Z\\nClaude and GPT models\\tFive Hour Limit Remaining\\t97%%\\t2026-11-15T22:00:00Z\\nGemini 4 Argon\\tGemini 4 Argon Weekly Limit\\t%s%%\\t2026-11-22T17:56:45Z","duration_seconds":0,"num_turns":0}\n' "$p" "$p" "$ap"
+    p="${STUB_AGY_USAGE_PCT:-98}";
+    printf '{"conversation_id":"u","status":"SUCCESS","response":"Gemini Models\\tWeekly Limit Remaining\\t%s%%\\t2026-11-22T17:56:45Z\\nGemini Models\\tFive Hour Limit Remaining\\t%s%%\\t2026-11-15T22:00:00Z\\nClaude and GPT models\\tWeekly Limit Remaining\\t99%%\\t2026-11-22T17:56:45Z\\nClaude and GPT models\\tFive Hour Limit Remaining\\t97%%\\t2026-11-15T22:00:00Z","duration_seconds":0,"num_turns":0}\n' "$p" "$p"
     exit 0
 fi
 { echo "=== CALL"; echo "PWD:$(pwd)"; for a in "$@"; do printf '<<%s>>\n' "$a"; done; } 2>/dev/null >> "$log"
@@ -73,6 +73,10 @@ case "${STUB_AGY_MODE:-pass}" in
     pass) printf '{%s,"status":"SUCCESS","response":"PASS\\n","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
     fail) printf '{%s,"status":"SUCCESS","response":"FAIL\\nx.py:3 bug\\n","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
     lower) printf '{%s,"status":"SUCCESS","response":"  pass \\n","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
+    jpass) printf '{%s,"status":"SUCCESS","response":"{\\"verdict\\":\\"PASS\\",\\"findings\\":[]}","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
+    jfail) printf '{%s,"status":"SUCCESS","response":"{\\"verdict\\":\\"FAIL\\",\\"findings\\":[\\"x.py:3 bug\\"]}","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
+    jmalformed) printf '{%s,"status":"SUCCESS","response":"{\\"verdict\\":\\"PASS\\",","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
+    jnoverdict) printf '{%s,"status":"SUCCESS","response":"{\\"findings\\":[]}","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
     noverdict) printf '{%s,"status":"SUCCESS","response":"looks fine","duration_seconds":2.43,"num_turns":1,%s}\n' "$H" "$U" ;;
     denied) printf '{%s,"status":"SUCCESS","response":"","duration_seconds":5.4,"num_turns":1,%s,"denied_actions":[{"action":"write_file","display_name":"Edit"}]}\n' "$H" "$U" ;;
     unavail) echo "quota exhausted" >&2
@@ -157,7 +161,7 @@ setup_common() {
     mkdir -p "$RUN/qalogs"
     export QA_LOG_DIR="$RUN/qalogs"
     unset QA_LEDGER_BY_CALLER QA_BOTH_ALLOW_DEGRADED STUB_AGY_MODE STUB_AGY_APPEND STUB_AGY_ESCAPE_PATH
-    unset STUB_AGY_USAGE_PCT STUB_AGY_ARGON_PCT STUB_AGY_CRLF STUB_AGY_WRITE_ABS STUB_AGY_REL_WRITES AGY_DEV_UNCONFINED
+    unset STUB_AGY_USAGE_PCT STUB_AGY_CRLF STUB_AGY_WRITE_ABS STUB_AGY_REL_WRITES AGY_DEV_UNCONFINED
     unset STUB_AGY_SLEEP DEV_AUDIT_STRICT
     unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL TMPDIR AGY_MODEL AGY_QA_MODEL AGY_DEV_MODEL
 }
@@ -204,12 +208,12 @@ case_models() {
     out="$(grep -c 'agy_models.py' "$AGY_QA" "$AGY_DEV" "$QA_SH" | tr '\n' ' ')"
     expect_lacks "agy scripts resolve models via agy_models.py" "$out" ":0"
     expect_eq "agy_models.py tier flash is hydrogen" "$HYDROGEN" "$("$PY" "$REPO/execution/agy_models.py" tier flash)"
-    expect_eq "agy_models.py tier apex is argon" "$ARGON" "$("$PY" "$REPO/execution/agy_models.py" tier apex)"
+    expect_eq "agy_models.py tier apex is carbon" "$CARBON" "$("$PY" "$REPO/execution/agy_models.py" tier apex)"
     out="$(models_in "$AGY_DEV")"
     expect_eq "agy_dev.sh has no hardcoded model id" "" "$out"
     for f in "$AGY_QA" "$AGY_DEV" "$QA_SH" "$LEDGER_PY" "$REPO/execution/agy_result.py"; do
         [ -f "$f" ] || continue
-        out="$(grep -oE 'gemini-[a-z0-9]+(-[a-z0-9]+)*' "$f" | sort -u | grep -vx "$HYDROGEN" | grep -vx "$ARGON" | tr '\n' ' ')"
+        out="$(grep -oE 'gemini-[a-z0-9]+(-[a-z0-9]+)*' "$f" | sort -u | grep -vx "$HYDROGEN" | grep -vx "$CARBON" | tr '\n' ' ')"
         expect_eq "$(basename "$f") has no other google model id" "" "$out"
         if grep -qiE 'gemini-[0-9]+-flash' "$f"; then fail "$(basename "$f") has no 'flash'" "$(grep -iE -m1 'gemini-[0-9]+-flash' "$f")"; else pass "$(basename "$f") has no 'flash'"; fi
     done
@@ -245,6 +249,12 @@ case_verdicts() {
     vcase pass PASS 0
     vcase fail FAIL 1 "x.py:3 bug"
     vcase lower PASS 0
+    vcase jpass PASS 0
+    expect_eq "verdicts[jpass] stdout is exactly PASS" "PASS" "$OUT"
+    vcase jfail FAIL 1 "x.py:3 bug"
+    vcase jmalformed FAIL 1
+    vcase jnoverdict FAIL 1
+    if log_has_pair --json-schema "$(grep -m1 '^VERDICT_SCHEMA=' "$AGY_QA" | sed "s/^VERDICT_SCHEMA='//; s/'\$//")"; then pass "review argv carries --json-schema"; else fail "review argv carries --json-schema" "$(log_all | head -c 200)"; fi
     vcase noverdict FAIL 1
     local n; n="$(printf '%s\n' "$OUT" | sed -n '2,$p' | grep -c .)"
     if [ "$n" -ge 1 ]; then pass "verdicts[noverdict] fail-safe line follows"; else fail "verdicts[noverdict] fail-safe line follows" "$n lines"; fi
@@ -271,12 +281,9 @@ case_verdicts() {
     expect_eq "preflight hydrogen 2% remaining rc" "2" "$RC"
     expect_eq "preflight spent no review turn" "0" "$(log_calls)"
     : > "$STUB_AGY_LOG"
-    run_cap env STUB_AGY_ARGON_PCT=1 bash "$AGY_QA" --apex "review this"
-    expect_eq "preflight argon 1% remaining rc (apex)" "2" "$RC"
-    expect_eq "preflight argon spent no review turn" "0" "$(log_calls)"
-    : > "$STUB_AGY_LOG"
-    run_cap env STUB_AGY_ARGON_PCT=1 bash "$AGY_QA" "review this"
-    expect_eq "argon bucket does not gate standard run rc" "0" "$RC"
+    run_cap env STUB_AGY_USAGE_PCT=2 bash "$AGY_QA" --apex "review this"
+    expect_eq "preflight shared Gemini pool 2% remaining rc (apex)" "2" "$RC"
+    expect_eq "preflight apex spent no review turn" "0" "$(log_calls)"
 }
 
 case_review_readonly() {
@@ -302,8 +309,8 @@ case_review_readonly() {
     expect_eq "standard argv models" "$HYDROGEN " "$(models_in "$STUB_AGY_LOG")"
     : > "$STUB_AGY_LOG"
     run_cap bash "$AGY_QA" --apex "review this"
-    if log_has_pair --model "$ARGON"; then pass "apex run argv has --model $ARGON"; else fail "apex run argv has --model $ARGON" "$(log_all | tr '\n' ' ' | head -c 300)"; fi
-    expect_eq "apex argv models" "$ARGON " "$(models_in "$STUB_AGY_LOG")"
+    if log_has_pair --model "$CARBON"; then pass "apex run argv has --model $CARBON"; else fail "apex run argv has --model $CARBON" "$(log_all | tr '\n' ' ' | head -c 300)"; fi
+    expect_eq "apex argv models" "$CARBON " "$(models_in "$STUB_AGY_LOG")"
     log_has_arg --dangerously-skip-permissions && fail "apex: no skip-permissions" "present" || pass "apex: no skip-permissions"
     log_has_arg --mode && fail "apex: no --mode" "present" || pass "apex: no --mode"
 }
@@ -454,7 +461,7 @@ case_ledger_row() {
     : > "$LEDGER"
     run_cap bash "$AGY_QA" --apex "review this"
     expect_eq "apex row tier" "apex" "$(row_get 0 tier)"
-    expect_eq "apex row model" "$ARGON" "$(row_get 0 model)"
+    expect_eq "apex row model" "$CARBON" "$(row_get 0 model)"
     # one row per reviewer run under qa.sh: the real agy_qa.sh must not double-log
     if [ -f "$QA_SH" ]; then
         : > "$LEDGER"; : > "$STUB_AGY_LOG"
@@ -812,23 +819,23 @@ json.dump({"model_map":{"flash":fl,"apex":ap},"allowed_models":json.loads(al)},o
 }
 
 reg_models_validation() {
-    local both='["gemini-4-hydrogen-high","gemini-4-argon-high"]' cfg out
-    cfg="$(reg_model_cfg wide "gemini-3-pro" "$ARGON" '["gemini-3-pro","gemini-4-argon-high"]')"
+    local both='["gemini-4-hydrogen-high","gemini-4-carbon-high"]' cfg out
+    cfg="$(reg_model_cfg wide "gemini-3-pro" "$CARBON" '["gemini-3-pro","gemini-4-carbon-high"]')"
     out="$(ATHANOR_AGY_PROVIDER_JSON="$cfg" "$PY" "$REPO/execution/agy_models.py" tier flash 2>/dev/null)"
     expect_eq "14. config cannot widen past the hard pair (rc)" "1" "$(ATHANOR_AGY_PROVIDER_JSON="$cfg" "$PY" "$REPO/execution/agy_models.py" tier flash >/dev/null 2>&1; echo $?)"
     expect_eq "14. widened tier prints nothing" "" "$out"
-    cfg="$(reg_model_cfg nl "\n" "$ARGON" "$both")"
+    cfg="$(reg_model_cfg nl "\n" "$CARBON" "$both")"
     out="$(ATHANOR_AGY_PROVIDER_JSON="$cfg" "$PY" "$REPO/execution/agy_models.py" tier flash 2>/dev/null)"
     expect_eq "14. whitespace-only model prints nothing" "" "$out"
-    cfg="$(reg_model_cfg narrow "$HYDROGEN" "$ARGON" '["gemini-4-hydrogen-high"]')"
+    cfg="$(reg_model_cfg narrow "$HYDROGEN" "$CARBON" '["gemini-4-hydrogen-high"]')"
     expect_eq "14. config narrows: apex outside allowed_models refused" "1" "$(ATHANOR_AGY_PROVIDER_JSON="$cfg" "$PY" "$REPO/execution/agy_models.py" tier apex >/dev/null 2>&1; echo $?)"
-    cfg="$(reg_model_cfg pad " $HYDROGEN " "$ARGON" "$both")"
+    cfg="$(reg_model_cfg pad " $HYDROGEN " "$CARBON" "$both")"
     expect_eq "14. surrounding whitespace is stripped" "$HYDROGEN" "$(ATHANOR_AGY_PROVIDER_JSON="$cfg" "$PY" "$REPO/execution/agy_models.py" tier flash)"
 }
 
 reg_ledger_null_model() {
     local cfg i bad=""
-    cfg="$(reg_model_cfg noapex "$HYDROGEN" "" '["gemini-4-hydrogen-high","gemini-4-argon-high"]')"
+    cfg="$(reg_model_cfg noapex "$HYDROGEN" "" '["gemini-4-hydrogen-high","gemini-4-carbon-high"]')"
     : > "$WDIR/order"; : > "$LEDGER"
     run_cap env ATHANOR_AGY_PROVIDER_JSON="$cfg" STUB_CODEX_RESULT=UNAVAIL STUB_AGY_RESULT=UNAVAIL \
         bash "$QA_SH" --apex "review this"

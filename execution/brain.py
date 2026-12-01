@@ -543,14 +543,43 @@ SCRATCH_ARCHIVE_RETENTION_DAYS = 14
 SECONDS_PER_DAY = 86400
 
 
+SCRATCH_IDLE_SECONDS = 24 * 3600
+
+
+def _last_touched(path: Path) -> float:
+    """Newest mtime of path and, for a directory, everything under it."""
+    try:
+        newest = path.stat().st_mtime
+    except OSError:
+        return float("inf")  # unreadable: treat as fresh, never archive it
+    if path.is_dir() and not path.is_symlink():
+        for dirpath, dirnames, filenames in os.walk(path):
+            for name in dirnames + filenames:
+                try:
+                    newest = max(newest, os.lstat(os.path.join(dirpath, name)).st_mtime)
+                except OSError:
+                    return float("inf")
+    return newest
+
+
 def _purge_scratch(scratch_dir: Path, archive_root: Path, now: float) -> int:
     """Move scratch entries into archive_root/<UTC stamp>/, prune old archives.
 
-    Keeps .keep, SCRATCH_PURGE_EXEMPT and SCRATCH_OPERATOR_MARKERS in place. Returns the
-    number of entries moved.
+    Keeps .keep, SCRATCH_PURGE_EXEMPT, SCRATCH_OPERATOR_MARKERS and every name listed in
+    scratch/.keep (one per line, # comments) in place: reference files are read, not
+    written, so their mtime says idle while they are in use (Omarchy 2026-11-29).
+    Returns the number of entries moved.
     """
     keep = {".keep", archive_root.name} | SCRATCH_PURGE_EXEMPT | SCRATCH_OPERATOR_MARKERS
-    entries = [f for f in scratch_dir.iterdir() if f.name not in keep]
+    try:
+        listed = (scratch_dir / ".keep").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        listed = []
+    keep |= {n.strip().rstrip("/") for n in listed if n.strip() and not n.lstrip().startswith("#")}
+    # Only idle entries: another session or agent may be writing a fresh one right now
+    # (SAOC 2026-11-29 lost 23 live entries to a wrap-up).
+    entries = [f for f in scratch_dir.iterdir()
+               if f.name not in keep and now - _last_touched(f) >= SCRATCH_IDLE_SECONDS]
     moved = 0
     if entries:
         stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -660,7 +689,8 @@ def wrap_up(summary: str, tags: str = "", blockers: str = "", force: bool = Fals
     if scratch_dir.exists():
         cleared = _purge_scratch(scratch_dir, scratch_dir / ".archive", time.time())
         if cleared:
-            print(f"🧹 Archived {cleared} scratch entries to .archive/ (kept 14 days).")
+            print(f"🧹 Archived {cleared} scratch entries idle 24h+ to .archive/ "
+                  f"(archives kept 14 days; newer entries and names listed in scratch/.keep stay).")
 
     return mem_id
 

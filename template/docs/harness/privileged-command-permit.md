@@ -34,8 +34,15 @@ paths behave exactly as before (Claude Code's own prompt decides) unless a path 
    is exactly `Grant` to that exact question (id, scope and duration lines unchanged, options
    exactly Grant and Deny), the request is under 60 minutes old and untampered (digest), and the
    scope passes the never-grantable list. The request is single use: any answer consumes it.
-   Free text (anything but exactly `Grant` or `Deny`, e.g. "yes, grant it") never grants and is
-   refused visibly, not treated as a silent deny. A stale request is refused with a hint to run
+   The dialog opens with the plain-English reason, then one `Allow <what> for <duration>?` line
+   (`admin rights (sudo) for: brew, installer`), and ends with the `[escalation <id>]` token;
+   Grant and Deny carry a plain description each. Free text typed in the dialog is classified
+   (lowercased, punctuation stripped): a plain affirmative (`yes`, `ok`, `grant`, `go ahead`,
+   `100%`) grants, a plain negative (`no`, `not`, `deny`, `stop`) denies, and the request's own
+   scope and duration always apply. Empty, over 80 characters, a question, a peer-relay marker,
+   conditional words (`but`, `only`, `if`, `except`, `also`, `then`, `unless`, `maybe`), or
+   both an affirmative and a negative are refused visibly and the request is kept. The audit
+   log records `free-text`, never the text. A message outside the dialog never grants. A stale request is refused with a hint to run
    `escalate.py request` again. Every result except `ignored` (not an escalation question) is
    returned to the agent as PostToolUse `additionalContext` ("escalation: granted|denied|refused
    ..."), so a refusal is never invisible.
@@ -214,3 +221,35 @@ What it does not cover (measured limits, not defects to fix in this release):
 - Junctions and symlinks are not followed when judging a path; the permit file's open uses `O_NOFOLLOW` where the platform has it and a post-open `samestat` check otherwise.
 - A payload `cwd` with no drive letter counts every drive as own.
 - The host test is `uname -s`; a process that controls the hook's own environment can spoof it.
+
+## Credential paths (host-guard F4)
+
+A path grant may cover a credential store (an ssh, aws or gnupg dir, `.env`, `*.pem`, `*.key`, `secrets/`). Only the operator's answer creates it: `escalate.py request --kind path --scope <dir> --reason ...` is accepted for any such path, the agent raises the printed AskUserQuestion, and Grant (or the printed fallback `grant` line) writes the permit. Contract `enforcement_edits`, breakglass and emergency never open a credential path, and a grant created any other way is not honoured for one.
+
+- **Bare request.** A bare `python3 execution/escalate.py request|status|revoke ...` is exempt from the raw credential scan, so the request can name the dir. Chaining it with `; && || | $( ` < >` or a newline is denied as before.
+- **What a live grant opens.** Bash `cat|head|tail|ls|wc|stat|file` on absolute or `~/` paths inside the granted dir (no globs or chaining), and the Read, Grep and Glob tools. The Read-family check runs only for paths whose text names a credential dir, so ordinary reads are untouched; a symlink that hides the credential name from the path text is outside that prefilter. Write and Edit to credential paths stay denied.
+- **Never grantable**, even by the operator: `autonomy_matrix.json`, `enforcement_breakglass.json`, `enforcement_emergency.json`, `privilege_permit.json`, `cred_sync_hosts.json`, `check_autonomy.sh`, `.git`, `.claude`, the hooks dir and the sops age key dir.
+- **Audit.** The grant is logged as `granted` and each use as `path_used` (with the tool) in `.agent/memory/project/privileged_command_audit.log`; a revoke or TTL expiry denies again.
+
+## Floor relaxation (host-guard F5)
+
+The floor judges what a command does, not what its text mentions.
+
+- **Reads** are never denied except a named credential path (grantable, see above). Globs and
+  variables the hook cannot resolve pass, and a recursive read has no size limit.
+- **`rm -rf` and `find -delete`** pass when every target resolves inside the project, its `.tmp`,
+  `~/.athanor` or the temp dir. Elsewhere they need a live path grant. `/`, the home directory
+  or an ancestor of it, another project's root and floor machinery are never deletable.
+- **Text is not a command**: a pattern in a file heredoc, a quoted argument or a commit message
+  passes. A heredoc fed to `bash`, `sh -c` or `eval` is code and stays checked.
+- **`curl | sh` and download-then-exec** stay denied; `python3 execution/escalate.py request
+  --kind command --scope curl-sh --reason ...` makes them grantable (each use is audited).
+- **`sudo`** runs without a permit on a host carrying the agent-owned-host marker.
+- Writes outside the project pass under a live path grant. The matrix, breakglass, the permit
+  and the hooks stay non-grantable.
+
+## Mission grant
+
+One Grant can cover a whole mission's installs, up to 24 hours:
+`python3 execution/escalate.py request --kind command --scope brew,installer,launchctl --ttl 24h
+--reason "<what the mission installs>"`.

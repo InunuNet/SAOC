@@ -32,6 +32,14 @@ set -uo pipefail
 # `sleep` child directly by PID, which works with or without a tty.
 readonly HEARTBEAT_INTERVAL="${HEARTBEAT_INTERVAL:-30}"
 
+PY=""
+for cand in python3 python py; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys' >/dev/null 2>&1; then
+        PY="$cand"
+        break
+    fi
+done
+
 if [ "$#" -eq 0 ]; then
   echo "usage: HEARTBEAT_INTERVAL=<seconds> $0 <command> [args...]" >&2
   exit 2
@@ -69,7 +77,9 @@ trap on_signal INT TERM
 # Run the real command in the foreground via "$@" (never "$*", which would
 # word-split/reflatten quoted args), streaming its own stdout/stderr on
 # their correct file descriptors.
-"$@"
+# Heavy: waits for a healthy host and a free build slot (ATHANOR_MAX_HEAVY_BUILDS), kills and
+# reaps the command's process group; exit 75 when refused (docs/harness/HOST_GUARD.md).
+"${PY:-python3}" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"/host_guard.py run --heavy -- "$@"
 rc=$?
 
 exit "$rc"

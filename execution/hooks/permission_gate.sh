@@ -181,7 +181,7 @@ import json, os
 # Must equal execution/timesheet.py NOT_OPERATOR. Duplicated on purpose: importing timesheet
 # from a fail-safe hook would silently fall back to clearing the files if the import broke.
 NOT_OPERATOR = ("<cross-session-message", "<task-notification",
-                "[SYSTEM NOTIFICATION", "<<autonomous-loop", "<system-reminder")
+                "[SYSTEM NOTIFICATION", "<<autonomous-loop", "<system-reminder", "[ATHANOR MSG from")
 try:
     data = json.loads(os.environ["HOOK_INPUT"])
 except Exception:  # malformed or absurdly nested: treat as an operator prompt

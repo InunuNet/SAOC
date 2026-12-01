@@ -4,7 +4,7 @@ contract.py — Validation Contract CLI for Athanor.
 Usage:
   contract.py validate <contract.yaml>          — validate schema
   contract.py check <contract.yaml> --assertion A1 [--handoff <file>]
-  contract.py gate <contract.yaml> --phase N [--run-checks]  — exit 0 iff all phase-N assertions pass; --run-checks auto-runs any missing checks first
+  contract.py gate <contract.yaml> [--phase N] [--run-checks]  — (--phase defaults to all); exit 0 iff all phase-N assertions pass; --run-checks auto-runs any missing checks first
   contract.py report <contract.yaml>            — print coverage table
   contract.py clear <contract.yaml>             — delete result files for this contract
 
@@ -60,12 +60,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).parent / "checks"))
 from pydeps import require  # noqa: E402
+from bash_exe import bash_exe  # noqa: E402  Windows: Git Bash, never System32 WSL
 
 require("yaml")
 
@@ -960,19 +962,59 @@ def _group_has_others(pgid, sentinel_pid):
     return any(p != str(sentinel_pid) for p in out)
 
 
+_GATE_REGISTRY_ENV = "ATHANOR_GUARD_REGISTRIES"  # same name as host_guard.REGISTRIES_ENV
+_GATE_REGISTRY = None  # this gate's host_guard.Registry; None off POSIX or without host_guard.py
+
+
+def _open_gate_registry():
+    """Become a registry participant (host_guard.Registry): a guard started by a check registers
+    its child group here, so the gate can reach it; the gate registers each check's group with
+    every guard above it. Returns None when that is unavailable. Never raises."""
+    if os.name == "nt":
+        return None
+    here = str(Path(__file__).resolve().parent)
+    try:
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import host_guard
+        return host_guard.Registry()
+    except (ImportError, OSError):
+        return None
+
+
+def _registered_groups():
+    """Live process groups that guards under this gate's checks registered."""
+    if _GATE_REGISTRY is None:
+        return []
+    return _GATE_REGISTRY.live_groups()
+
+
+def _signal_groups(pgids, sig):
+    for pgid in pgids:
+        try:
+            os.killpg(pgid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
 def _reap_group(sentinel):
     """Terminate every process left in a check's group, then the sentinel that
-    leads it. Survivors get SIGTERM and REAP_GRACE_SECONDS before SIGKILL; an
+    leads it, and the groups guards below the check registered (they sit in their
+    own sessions). Survivors get SIGTERM and REAP_GRACE_SECONDS before SIGKILL; an
     empty group costs no wait. Never raises."""
     import signal
     import time
     pgid = sentinel.pid
+    nested = _registered_groups()
     try:
-        if _group_has_others(pgid, pgid):
+        if nested or _group_has_others(pgid, pgid):
             os.killpg(pgid, signal.SIGTERM)
+            _signal_groups(nested, signal.SIGTERM)
             deadline = time.monotonic() + REAP_GRACE_SECONDS
-            while time.monotonic() < deadline and _group_has_others(pgid, pgid):
+            while time.monotonic() < deadline and (
+                    _group_has_others(pgid, pgid) or _registered_groups()):
                 time.sleep(0.1)
+        _signal_groups(_registered_groups(), signal.SIGKILL)
         os.killpg(pgid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
@@ -980,6 +1022,77 @@ def _reap_group(sentinel):
         sentinel.wait(timeout=5)
     except subprocess.TimeoutExpired:
         pass
+
+
+def _taskkill_tree(pid):
+    """Windows: end a process and everything it started. Never raises."""
+    try:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)],
+                       capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def _run_check_windows(argv, env, cwd, timeout):
+    """_run_check_reaped for Windows, which has no process groups, setpgid or
+    preexec_fn. A timeout ends the whole process tree with taskkill; a child that
+    outlives a check that finished on its own is NOT reaped (a documented limit)."""
+    # The check is a temp .sh with a shebang; Windows cannot execute it directly
+    if isinstance(argv, (str, os.PathLike)):
+        argv = [bash_exe(), os.fspath(argv)]
+    proc = subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _taskkill_tree(proc.pid)
+        proc.kill()
+        proc.wait()
+        for pipe in (proc.stdout, proc.stderr):
+            pipe.close()
+        raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+GUARD_GATE_WAIT_DEFAULT = 300
+GUARD_POLL_SECONDS = 5
+GUARD_CHECK_TIMEOUT = 30
+_GUARD_WAITED = 0.0  # seconds this process has already spent waiting: the budget is cumulative
+
+
+def _await_host_guard():
+    """Before a check: wait for host_guard.py check to pass (poll 5 s), then run anyway with a
+    WARN line. ATHANOR_GUARD_GATE_WAIT (default 300 s) is one budget per process: every second
+    actually waited, even when the pressure clears early, is subtracted from what later checks get.
+    Silent when the host is healthy; a missing host_guard.py never blocks a gate.
+    Checks run one at a time, never in parallel (#1527)."""
+    global _GUARD_WAITED
+    guard = Path(__file__).resolve().parent / "host_guard.py"
+    if not guard.exists():
+        return
+    try:
+        wait = int(os.environ.get("ATHANOR_GUARD_GATE_WAIT", GUARD_GATE_WAIT_DEFAULT))
+    except ValueError:
+        wait = GUARD_GATE_WAIT_DEFAULT
+    started = time.monotonic()
+    deadline = started + max(wait - _GUARD_WAITED, 0)
+    try:
+        while True:
+            try:
+                res = subprocess.run([sys.executable, str(guard), "check"], capture_output=True,
+                                     text=True, timeout=GUARD_CHECK_TIMEOUT)
+            except (OSError, subprocess.SubprocessError):
+                return
+            if res.returncode == 0:
+                return
+            if time.monotonic() >= deadline:
+                print(f"WARN host_guard: host under pressure after waiting "
+                      f"{time.monotonic() - started:.0f}s, running the check anyway: "
+                      f"{res.stderr.strip()}")
+                return
+            time.sleep(min(GUARD_POLL_SECONDS, max(deadline - time.monotonic(), 0.05)))
+    finally:
+        _GUARD_WAITED += time.monotonic() - started
 
 
 def _run_check_reaped(argv, env, cwd, timeout):
@@ -996,11 +1109,15 @@ def _run_check_reaped(argv, env, cwd, timeout):
     calls setsid() leaves the group and is not reaped. On timeout the gate
     does not wait for such a child to close the output pipes.
     """
+    if os.name == "nt":
+        return _run_check_windows(argv, env, cwd, timeout)
     sentinel = subprocess.Popen([sys.executable, "-c", _SENTINEL_SRC],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,
                                 preexec_fn=lambda: os.setpgid(0, 0))
     pgid = sentinel.pid
+    if _GATE_REGISTRY is not None:
+        _GATE_REGISTRY.register(pgid)
     try:
         proc = subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True,
@@ -1015,6 +1132,8 @@ def _run_check_reaped(argv, env, cwd, timeout):
             raise
     finally:
         _reap_group(sentinel)
+        if _GATE_REGISTRY is not None:
+            _GATE_REGISTRY.done(pgid)
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 
 
@@ -1105,6 +1224,7 @@ def check_cmd(args):
             print(f"   {evidence[:EVIDENCE_DISPLAY_MAX]}")
             sys.exit(1)
 
+        _await_host_guard()
         tf_name = None
         try:
             import tempfile
@@ -1115,7 +1235,7 @@ def check_cmd(args):
             # attribute a failure to its specific conjunct (see
             # _attributed_and_chain_script) while remaining behaviourally
             # identical to running cmd verbatim.
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False) as tf:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".sh", delete=False, newline="\n") as tf:
                 tf.write("#!/usr/bin/env bash\n" + _attributed_and_chain_script(cmd))
                 tf_name = tf.name
             os.chmod(tf_name, 0o755)
@@ -1129,6 +1249,11 @@ def check_cmd(args):
             if venv_python.exists():
                 run_env = os.environ.copy()
                 run_env["PATH"] = str(venv_python.parent) + os.pathsep + run_env.get("PATH", "")
+            # the wait above is this gate's budget: a gate nested inside a check never waits again
+            run_env = dict(run_env if run_env is not None else os.environ)
+            run_env["ATHANOR_GUARD_GATE_WAIT"] = "0"
+            if _GATE_REGISTRY is not None:
+                run_env[_GATE_REGISTRY_ENV] = os.environ[_GATE_REGISTRY_ENV]
             result = _run_check_reaped(tf_name, run_env, _RUN_CWD, timeout)
             evidence = (result.stdout + result.stderr).strip()[:EVIDENCE_DISPLAY_MAX]
             # Reserved skip exit code (autotools convention): checked BEFORE
@@ -1447,6 +1572,8 @@ def _gate_single_phase(contract: dict, args) -> bool:
             )
             try:
                 check_cmd(check_args)
+            except _GateSignal:
+                raise
             except SystemExit:
                 pass
 
@@ -1495,6 +1622,8 @@ def _gate_single_phase(contract: dict, args) -> bool:
                 )
                 try:
                     check_cmd(check_args)
+                except _GateSignal:
+                    raise
                 except SystemExit:
                     pass
                 result = json.loads(rf.read_text())
@@ -1627,10 +1756,10 @@ DELETION_IGNORED_PREFIXES = (
 )
 
 
-def _git_lines(args_list: list[str]) -> list[str]:
+def _git_lines(args_list: list[str], cwd: "str | None" = None) -> list[str]:
     try:
         proc = subprocess.run(["git"] + args_list, capture_output=True,
-                              text=True, timeout=30)
+                              text=True, timeout=30, cwd=cwd)
     except Exception:
         return []
     if proc.returncode != 0:
@@ -1638,23 +1767,81 @@ def _git_lines(args_list: list[str]) -> list[str]:
     return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
 
 
-def _deleted_paths(contract_path: str) -> list[str]:
-    """Files this feature's work deleted, from the spec's first commit to now.
+def _contract_birth_commit(path: Path, repo: str) -> "str | None":
+    """The commit that created this contract, following true renames only.
 
-    The spec directory's introducing commit is the feature's own start marker:
-    it is written before @dev is dispatched, so everything after it is this
-    feature's diff. Uncommitted and staged deletions are included, because a
-    gate run before the commit must see them too.
+    Walks `git log --follow --name-status` newest first. A copy (C) is a birth:
+    return it, since older history belongs to the copy's source. An add (A) is
+    not final: a contract deleted and re-added would otherwise hide every
+    deletion made before the re-add, so the walk continues and the oldest add
+    wins. A rename (R) continues to the older name. None when the file has no
+    committed history.
     """
-    spec_dir = str(Path(contract_path).parent)
+    lines = _git_lines(["log", "--follow", "--name-status", "--format=@%H", "--", str(path)], cwd=repo)
+    commit = None
+    followed = None
+    for ln in lines:
+        if ln.startswith("@"):
+            commit = ln[1:]
+        elif commit and ln[:1] == "C":
+            followed = commit
+            break
+        elif commit and ln[:1] == "A":
+            followed = commit
+    followed = followed or commit
+    # A re-add in the same commit as an edit to a near-identical sibling
+    # contract is reported as a copy (C100 f1 -> f2), which would stop the walk
+    # at the re-add. The exact path's own oldest add is the floor: take the
+    # older of the two.
+    exact = _git_lines(["log", "--diff-filter=A", "--format=%H", "--", str(path)], cwd=repo)
+    exact_first = exact[-1] if exact else None
+    if not followed or not exact_first or followed == exact_first:
+        return followed or exact_first
+    try:
+        exact_is_older = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", exact_first, followed],
+            cwd=repo, capture_output=True, timeout=30).returncode == 0
+    except Exception:
+        exact_is_older = True  # unknown: prefer the earlier-dated, stricter marker
+    return exact_first if exact_is_older else followed
+
+
+def _deleted_paths(contract_path: str) -> list[str]:
+    """Files this feature's work deleted, from the contract's first commit to now.
+
+    The contract file's introducing commit is the feature's own start marker:
+    it is written before @dev is dispatched, so everything from it on is this
+    feature's diff. The file, not its directory: a project that keeps many
+    contracts in one shared directory (Alembic: .agent/contracts/) would
+    otherwise have every deletion since that directory's first commit charged
+    to each new contract (Alembic, 2026-11-07).
+
+    - The range includes the marker commit itself (`first^..HEAD`, or all of
+      history for a root commit): the lean lane commits contract and code
+      together.
+    - The marker follows a true rename (contract.yaml -> contract-f1.yaml)
+      but stops at an add or a copy: `--follow` alone links a new contract
+      to a near-identical older one in the same directory as a copy (C).
+    - A contract with no history of its own (not committed yet) falls back to
+      its directory's first commit, so already-committed work stays visible.
+    - git runs in the contract's own directory, so gating a contract in another
+      repository reads that repository's history, not the caller's.
+    Uncommitted and staged deletions are included, because a gate run before
+    the commit must see them too.
+    """
+    path = Path(contract_path).resolve()
+    repo = str(path.parent)
     deleted: list[str] = []
-    if spec_dir and spec_dir != ".":
-        first = _git_lines(["log", "--reverse", "--format=%H", "--", spec_dir])
-        if first:
-            deleted += _git_lines(
-                ["log", "--diff-filter=D", "--name-only", "--format=",
-                 f"{first[0]}..HEAD"])
-    deleted += _git_lines(["diff", "--diff-filter=D", "--name-only", "HEAD"])
+    first = _contract_birth_commit(path, repo)
+    if not first:
+        history = _git_lines(["log", "--format=%H", "--", str(path.parent)], cwd=repo)
+        first = history[-1] if history else None
+    if first:
+        has_parent = _git_lines(["rev-parse", "--verify", "-q", f"{first}^"], cwd=repo)
+        rev_range = f"{first}^..HEAD" if has_parent else "HEAD"
+        deleted += _git_lines(
+            ["log", "--diff-filter=D", "--name-only", "--format=", rev_range], cwd=repo)
+    deleted += _git_lines(["diff", "--diff-filter=D", "--name-only", "HEAD"], cwd=repo)
     seen, out = set(), []
     for path in deleted:
         if path in seen or path.startswith(DELETION_IGNORED_PREFIXES):
@@ -1664,9 +1851,64 @@ def _deleted_paths(contract_path: str) -> list[str]:
     return out
 
 
+def _git_bytes(spec: str, cwd: str) -> "bytes | None":
+    try:
+        proc = subprocess.run(["git", "show", spec], capture_output=True, timeout=30, cwd=cwd)
+    except Exception:
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _updater_retired(deleted: list[str], contract_path: str) -> set[str]:
+    """Deleted paths the harness updater retired: listed in retired_paths of the project's
+    .agent/update-manifest.yaml AND whose last bytes before deletion match a shipped sha256.
+
+    Such a file was an unedited harness copy, so its removal is the update's, not this
+    feature's (Mumbl AI, 2026-11-12: v3.8.92 pruned 168 checks and every in-flight gate was
+    refused). A locally edited copy fails the hash and stays graded.
+    """
+    import hashlib
+    import yaml
+
+    repo = str(Path(contract_path).resolve().parent)
+    top = _git_lines(["rev-parse", "--show-toplevel"], cwd=repo)
+    root = _project_root(contract_path)
+    if not top or root is None:
+        return set()
+    try:
+        manifest = yaml.safe_load((root / ".agent/update-manifest.yaml").read_text(encoding="utf-8"))
+        shipped = {e["path"]: set(e.get("sha256") or [])
+                   for e in (manifest or {}).get("retired_paths") or [] if isinstance(e, dict)}
+    except Exception:
+        return set()
+    # Paths are compared as strings, never resolved: a deleted path may run through a symlink.
+    prefix = Path(os.path.relpath(root.resolve(), Path(top[0]).resolve())).as_posix()
+    prefix = "" if prefix == "." else prefix + "/"
+    uncommitted = set(_git_lines(["diff", "--diff-filter=D", "--name-only", "HEAD"], cwd=top[0]))
+    retired = set()
+    for path in deleted:
+        if not path.startswith(prefix) or not shipped.get(path[len(prefix):]):
+            continue
+        sums = shipped[path[len(prefix):]]
+        # Every removal must have taken shipped bytes: each committed deletion's parent copy,
+        # plus HEAD's copy for a deletion not yet committed. One local edit among them, or a
+        # removal whose bytes cannot be read, keeps the path graded.
+        specs = [f"{c}^:{path}" for c in _git_lines(
+            ["log", "--diff-filter=D", "--format=%H", "--", path], cwd=top[0])]
+        if path in uncommitted:
+            specs.append(f"HEAD:{path}")
+        blobs = [_git_bytes(s, top[0]) for s in specs]
+        if blobs and all(b is not None and hashlib.sha256(b).hexdigest() in sums for b in blobs):
+            retired.add(path)
+    return retired
+
+
 def _uncovered_deletions(contract: dict, contract_path: str) -> list[str]:
     """Deleted files that no assertion mentions and no waiver approves."""
     deleted = _deleted_paths(contract_path)
+    if deleted:
+        retired = _updater_retired(deleted, contract_path)
+        deleted = [d for d in deleted if d not in retired]
     if not deleted:
         return []
     haystack = []
@@ -1729,6 +1971,9 @@ def _repo_top(run_cwd):
 
 def _kill_group(proc):
     """Kill the check's whole process group so grandchildren cannot outlive it."""
+    if os.name == "nt":
+        _taskkill_tree(proc.pid)
+        return
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
@@ -1866,6 +2111,11 @@ def _exit_after_proof(contract, args):
     sys.exit(0)
 
 
+class _GateSignal(SystemExit):
+    """SystemExit raised by the gate's own SIGTERM/SIGHUP handler: it must stop the gate,
+    unlike the sys.exit of a single check, which the phase loop swallows."""
+
+
 def _exit_code(exc):
     code = exc.code
     return 0 if code is None else code if isinstance(code, int) else 1
@@ -1896,7 +2146,7 @@ def _gate_with_hooks(args):
                       % ("FINDING" if findings else "ERROR", ", ".join(findings or blocked)))
                 sys.exit(1 if findings else 2)
         code, pending = 0, None
-        old_term = _install_sigterm_exit() if hooks else None
+        old_term = _install_sigterm_exit()
         try:
             _gate_run(contract, args)
         except SystemExit as exc:
@@ -1904,8 +2154,7 @@ def _gate_with_hooks(args):
         except BaseException as exc:  # post hooks must still run; re-raised below
             pending = exc
         finally:
-            if hooks:
-                signal.signal(signal.SIGTERM, old_term)
+            _restore_signals(old_term)
         if hooks:
             findings, blocked = _run_hook_stage("post", hooks, contract_abs, root)
             _record_hook_outcome("post", findings, blocked)
@@ -1924,21 +2173,36 @@ def _gate_with_hooks(args):
         _write_gate_report_guarded(args)
 
 
+GATE_SIGNALS = ("SIGTERM", "SIGHUP")
+
+
 def _install_sigterm_exit():
-    """Make SIGTERM raise SystemExit so post hooks run; return the handler to restore."""
-    old = signal.getsignal(signal.SIGTERM)
-    if old == signal.SIG_DFL:
-        def _on_term(signum, _frame):
-            raise SystemExit(SIGTERM_EXIT_BASE + signum)
-        signal.signal(signal.SIGTERM, _on_term)
+    """Make SIGTERM and SIGHUP raise _GateSignal, so a killed gate unwinds through the reaping
+    of its running check and runs post hooks; return the previous handlers to restore."""
+    def _on_signal(signum, _frame):
+        raise _GateSignal(SIGTERM_EXIT_BASE + signum)
+    old = {}
+    for name in GATE_SIGNALS:
+        sig = getattr(signal, name, None)
+        if sig is not None and signal.getsignal(sig) != signal.SIG_IGN:  # nohup: stay ignored
+            old[sig] = signal.signal(sig, _on_signal)
     return old
 
 
+def _restore_signals(old):
+    for sig, handler in old.items():
+        signal.signal(sig, handler)
+
+
 def gate_cmd(args):
+    global _RUN_CWD, _GATE_REGISTRY
+    _GATE_REGISTRY = _open_gate_registry()
     try:
         _gate_with_hooks(args)
     finally:
-        global _RUN_CWD
+        if _GATE_REGISTRY is not None:
+            _GATE_REGISTRY.close()
+            _GATE_REGISTRY = None
         _RUN_CWD = None
 
 
@@ -2170,8 +2434,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     g = sub.add_parser("gate", help="Exit 0 iff all phase-N assertions pass. Runs every assertion live by default; --cached trusts prior results.")
     g.add_argument("contract")
-    g.add_argument("--phase", type=str, required=True, choices=['all', 'max'] + [str(i) for i in range(1, 10)],
-                   help="Phase id (integer), 'max' for highest phase, or 'all' for all phases in contract")
+    g.add_argument("--phase", type=str, default="all", choices=['all', 'max'] + [str(i) for i in range(1, 10)],
+                   help="Phase id (integer), 'max' for highest phase, or 'all' for all phases in "
+                        "contract (default: all, so a bare gate grades every assertion)")
     g.add_argument("--run-checks", action="store_true", default=True,
                    help="(default, kept for back-compat) re-run every assertion live before evaluating the gate")
     g.add_argument("--cached", action="store_true", default=False,

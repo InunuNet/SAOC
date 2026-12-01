@@ -25,6 +25,14 @@
 # files, designing adversarial inputs); bounded single-question prompts
 # return in 7-14s regardless and are unaffected by a higher ceiling.
 set -u
+GUARD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY=""
+for cand in python3 python py; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys' >/dev/null 2>&1; then
+        PY="$cand"
+        break
+    fi
+done
 # -h/--help anywhere prints this header and exits 0 without dispatching a review.
 for _a in "$@"; do
     case "$_a" in -h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 0 ;; esac
@@ -64,12 +72,12 @@ Evidence, run by the orchestrator outside your sandbox, verbatim:"
         # $(...) pipe open would hang the read past the timeout.
         evfile="$(mktemp 2>/dev/null)" || evfile=""
         if [ -n "$evfile" ]; then
-            timeout "${QA_EVIDENCE_TIMEOUT:-120}" bash -c "$cmd" < /dev/null > "$evfile" 2>&1
+            "${PY:-python3}" "$GUARD_DIR"/host_guard.py run --timeout="${QA_EVIDENCE_TIMEOUT:-120}" -- bash -c "$cmd" < /dev/null > "$evfile" 2>&1
             rc=$?
             body="$(tail -n "$EVIDENCE_MAX_LINES" -- "$evfile")"
             rm -f -- "$evfile"
         else
-            body="$(timeout "${QA_EVIDENCE_TIMEOUT:-120}" bash -c "$cmd" < /dev/null 2>&1 | tail -n "$EVIDENCE_MAX_LINES"; exit "${PIPESTATUS[0]}")"
+            body="$("${PY:-python3}" "$GUARD_DIR"/host_guard.py run --timeout="${QA_EVIDENCE_TIMEOUT:-120}" -- bash -c "$cmd" < /dev/null 2>&1 | tail -n "$EVIDENCE_MAX_LINES"; exit "${PIPESTATUS[0]}")"
             rc=$?
         fi
         review_body="${review_body}
@@ -159,7 +167,7 @@ trap 'rm -f "$tmpfile" "$errfile"' EXIT
 # stdin from a non-TTY shell until the timeout kills it (GH #1455).
 # Effort is high: the gate's documented setting, and measured to catch defects
 # medium passes (GH #1438). CODEX_QA_EFFORT overrides for a quick sanity check.
-timeout "${CODEX_QA_TIMEOUT:-1200}" codex exec \
+"${PY:-python3}" "$GUARD_DIR"/host_guard.py run --timeout="${CODEX_QA_TIMEOUT:-1200}" -- codex exec \
     -m "$model" \
     -c model_reasoning_effort="${CODEX_QA_EFFORT:-high}" \
     -s read-only \

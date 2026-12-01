@@ -47,6 +47,10 @@ NO_PID = "nopid"
 NO_INJECT_ENV = "ATHANOR_COMPACT_NO_INJECT"
 WINDOW_ENV = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 USER_SETTINGS_LABEL = "~/.claude/settings.json"
+# Claude Code also honours this percentage of the window as the auto-compact point. A low value
+# on a 1M window compacts at a few percent and thrashes (2026-09-01 root cause, recurred on the
+# VMs 2026-11-22), so status names it wherever it is set.
+PCT_ENV = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
 DECIDER = Path(__file__).resolve().parent / "hooks" / "lib" / "autocompact_decider.py"
 HERDR_TIMEOUT_SECONDS = 5
 # /compact typed mid-turn is queued and never runs, so a detached waiter sends it
@@ -54,6 +58,13 @@ HERDR_TIMEOUT_SECONDS = 5
 HERDR_IDLE_WAIT_MS = 30 * 60 * 1000
 WAITER_DIR = Path(".agent/memory/scratch")
 WAITER_LOG = WAITER_DIR / "compact_waiter.log"
+# The PostCompact hook (post_compact_restore.sh) rewrites this file when a compaction ends; a
+# changed mtime is the waiter's completion signal before it types `resume`.
+COMPACT_DONE_MARKER = WAITER_DIR / ".post_compact_context.txt"
+RESUME_PROMPT = "resume"
+RESUME_TIMEOUT_ENV = "ATHANOR_COMPACT_RESUME_TIMEOUT_S"
+DEFAULT_RESUME_TIMEOUT_S = 15 * 60
+RESUME_POLL_SECONDS = 2
 READING_MAX_AGE_SECONDS = 10 * 60
 # Claude Code accepts autoCompactWindow between 100000 and 1000000.
 WINDOW_MIN = 100000
@@ -119,10 +130,7 @@ def effective_trigger_source() -> tuple[int | None, str]:
     raw = os.environ.get(WINDOW_ENV)
     if raw is not None:
         return (int(raw) if raw.strip().isdigit() else None), WINDOW_ENV
-    candidates = [(Path(".claude", name), f".claude/{name}")
-                  for name in ("settings.local.json", "settings.json")]
-    candidates.append((Path.home() / ".claude" / "settings.json", USER_SETTINGS_LABEL))
-    for path, label in candidates:
+    for path, label in _settings_files():
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -137,11 +145,38 @@ def effective_trigger() -> int | None:
     return effective_trigger_source()[0]
 
 
+def _settings_files() -> list[tuple[Path, str]]:
+    return [(Path(".claude", name), f".claude/{name}")
+            for name in ("settings.local.json", "settings.json")] + \
+           [(Path.home() / ".claude" / "settings.json", USER_SETTINGS_LABEL)]
+
+
+def pct_override_sources() -> list[tuple[str, str]]:
+    """Every place CLAUDE_AUTOCOMPACT_PCT_OVERRIDE is set: the live env, then settings env blocks."""
+    found = []
+    if os.environ.get(PCT_ENV) is not None:
+        found.append((os.environ[PCT_ENV], "this process env"))
+    for path, label in _settings_files():
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        env = data.get("env") if isinstance(data, dict) else None
+        if isinstance(env, dict) and PCT_ENV in env:
+            found.append((str(env[PCT_ENV]), f'"env" in {label}'))
+    return found
+
+
 def trigger_line() -> str:
     value, source = effective_trigger_source()
     shown = f"{value} ({source})" if value is not None else "auto (Claude Code picks)"
-    return (f"effective autoCompactWindow: {shown}; a running session keeps "
+    line = (f"effective autoCompactWindow: {shown}; a running session keeps "
             "the value it read at start, so restart it after a change")
+    for pct, where in pct_override_sources():
+        line += (f"\nTHRASH RISK: {PCT_ENV}={pct} ({where}) makes Claude Code auto-compact at "
+                 f"{pct}% of the window; remove it and restart the session, "
+                 "the harness compacts itself at DUE")
+    return line
 
 
 def cmd_trigger(_args) -> int:
@@ -267,6 +302,50 @@ def wait_idle(binary: str, pane: str, timeout_ms: int) -> bool:
     return waited.returncode == 0
 
 
+def marker_stamp() -> int | None:
+    try:
+        return COMPACT_DONE_MARKER.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def wait_compaction_done(baseline: int | None, timeout_s: float) -> bool:
+    """True once the PostCompact hook has rewritten the marker after `baseline`."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if marker_stamp() not in (None, baseline):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(RESUME_POLL_SECONDS)
+
+
+def send_resume(binary: str, args) -> int:
+    """After /compact was sent: wait for the hook marker and an idle, still-ours pane, then resume."""
+    try:
+        timeout_s = float(os.environ.get(RESUME_TIMEOUT_ENV, DEFAULT_RESUME_TIMEOUT_S))
+    except ValueError:
+        timeout_s = DEFAULT_RESUME_TIMEOUT_S
+    if not wait_compaction_done(args.baseline, timeout_s):
+        log_waiter(args.pane, "resume not sent: compaction not confirmed before timeout")
+        return 1
+    if not wait_idle(binary, args.pane, HERDR_IDLE_WAIT_MS):
+        log_waiter(args.pane, "resume not sent: agent never went idle after compaction")
+        return 1
+    if not pane_owned_by(binary, args.pane, args.pid):
+        log_waiter(args.pane, "resume not sent: pane no longer this session's")
+        return 1
+    try:
+        done = subprocess.run([binary, "pane", "run", args.pane, RESUME_PROMPT],
+                              capture_output=True, text=True, timeout=HERDR_TIMEOUT_SECONDS)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log_waiter(args.pane, f"resume not sent: herdr pane run failed ({type(exc).__name__})")
+        return 1
+    log_waiter(args.pane, "sent resume" if done.returncode == 0
+               else f"resume not sent: herdr pane run exited {done.returncode}")
+    return done.returncode
+
+
 def cmd_inject_when_idle(args) -> int:
     """Detached waiter: send /compact once the pane's agent is idle or done, still ours.
 
@@ -310,15 +389,18 @@ def _inject_when_idle(args) -> int:
     if not wait_idle(binary, args.pane, 1000):
         log_waiter(args.pane, "not sent: agent left idle before send")
         return 1
+    args.baseline = marker_stamp()
     try:
         done = subprocess.run([binary, "pane", "run", args.pane, "/compact"],
                               capture_output=True, text=True, timeout=HERDR_TIMEOUT_SECONDS)
     except (OSError, subprocess.SubprocessError) as exc:
         log_waiter(args.pane, f"not sent: herdr pane run failed ({type(exc).__name__})")
         return 1
-    log_waiter(args.pane, "sent /compact" if done.returncode == 0
-               else f"not sent: herdr pane run exited {done.returncode}")
-    return done.returncode
+    if done.returncode != 0:
+        log_waiter(args.pane, f"not sent: herdr pane run exited {done.returncode}")
+        return done.returncode
+    log_waiter(args.pane, "sent /compact")
+    return send_resume(binary, args)
 
 
 def inject_compact(decider, claude_pid) -> str:

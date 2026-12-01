@@ -60,7 +60,6 @@
       "Bash(nl:*)"
     ],
     "deny": [
-      "Bash(rm -rf *)",
       "Bash(git push --force *)",
       "Bash(dd if=/dev/zero*)",
       "Bash(curl * | sh)",
@@ -253,6 +252,11 @@
             "type": "command",
             "command": "[ -f execution/hooks/autocompact_after_mission.sh ] || exit 0; bash execution/hooks/autocompact_after_mission.sh",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "[ -f execution/hooks/stop_timestamp.sh ] || exit 0; bash execution/hooks/stop_timestamp.sh",
+            "timeout": 5
           }
         ]
       }
@@ -271,7 +275,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|Agent|Task",
+        "matcher": "Bash|Edit|Write|Agent|Task|Read|Grep|Glob",
         "hooks": [
           {
             "type": "command",
@@ -285,6 +289,15 @@
           {
             "type": "command",
             "command": "[ -f execution/hooks/verify_workspace.sh ] || exit 0; bash execution/hooks/verify_workspace.sh"
+          },
+          {
+            "type": "command",
+            "command": "[ -f execution/hooks/readonly_role_guard.sh ] || exit 0; bash execution/hooks/readonly_role_guard.sh"
+          },
+          {
+            "type": "command",
+            "command": "[ -f execution/hooks/command_shape.sh ] || exit 0; bash execution/hooks/command_shape.sh",
+            "timeout": 5
           }
         ]
       },

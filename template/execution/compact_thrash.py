@@ -74,7 +74,7 @@ def banner(session_id, count):
         f"{count} compactions in the last {minutes} minutes (session {session_id}).\n"
         "Why: Claude Code reads autoCompactWindow only at start, so a session older than "
         "its last harness update keeps the old window.\n"
-        "Agent: commit your work now, hold new work and tell the operator.\n"
+        "Agent: commit your work now, hold new work and tell the operator; never run or suggest the restart command below.\n"
         "Operator: restart with `claude --dangerously-skip-permissions --resume "
         f"{session_id}`; the restart is yours to do."
     )

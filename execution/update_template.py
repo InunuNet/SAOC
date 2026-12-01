@@ -720,12 +720,19 @@ def _sync_file_with_guard(
             # skip this mission already closed).
             diverged = current_hash is not None
             no_record = True
+
+        if baseline_key != VERSION_FILE_KEY:
             # ...unless the local bytes are a blob the harness itself shipped
             # under this path: that is proof the file was never edited, so
             # there is nothing to protect and the update is delivered. Without
             # this, a workspace whose recorded release postdates its files
             # (SAOC, 2026-10-25: 12 provably-unedited files) is withheld on
             # every run, because only the bootstrap reconcile read the ledger.
+            # It applies to a STALE baseline too, not only a missing one: a
+            # file updated by a git pull instead of the updater keeps the old
+            # baseline, and was withheld on every run (Alembic Win and the
+            # Omarchy VM, 2026-11-22: six unedited files, cleared only by
+            # --force-path).
             if diverged and _INCOMING_SHIPPED_LEDGER:
                 try:
                     blob_id = _git_blob_id(dst_file)
@@ -1413,6 +1420,38 @@ def restore_line_union_readme(source: Path, current_backup: Path | None = None) 
     _write_text_nofollow(dst, "\n".join(lines[:split]) + "\n", f"{dst} (restore)")
     return (f"  RESTORED  {dst}: undid {len(lines) - split} line(s) an older updater "
             "appended (proved from the payload README; project-owned)")
+
+
+def classify_merge_result(msg: str) -> str:
+    """Classify a MERGE strategy's result line as changed, skipped or failed.
+
+    merge-source-missing-silent (#1526): a merge that wrote nothing is not a
+    change, and a missing source or unknown strategy is a delivery failure,
+    never an ordinary skip a run can report success over.
+    """
+    if msg.startswith("  merge "):
+        return "changed"
+    if "(source missing:" in msg or "unknown merge strategy" in msg:
+        return "failed"
+    return "skipped"
+
+
+def merge_entry_message(strategy: str, src_path: Path, dst_path: Path,
+                        backup_dir: Path, path: str,
+                        source_is_authoritative: bool) -> str:
+    """Run one MERGE entry and return its result line.
+
+    GH #1481: the local template/ fallback ships no payload for repo-root merge
+    entries such as .gitignore. With a non-authoritative source that is a kept
+    local file, not a delivery failure; an authoritative source still fails.
+    """
+    if strategy in ("line_union", "json_deep_merge"):
+        if not src_path.exists() and not source_is_authoritative:
+            return f"  SKIP  (no local-template payload for {path}; local kept)"
+        if strategy == "line_union":
+            return merge_line_union(src_path, dst_path, backup_dir)
+        return merge_json_deep(src_path, dst_path, backup_dir)
+    return f"  WARN  unknown merge strategy {strategy!r} for {path}"
 
 
 def merge_line_union(src: Path, dst: Path, backup_dir: Path) -> str:
@@ -2232,7 +2271,9 @@ def apply_retractions(
     Runs as its own pass, AFTER the normal manifest loop (same shape as
     apply_missing_file_backstop). Reads manifest["retractions"] -- an
     optional list of {path, key_path, bad_value (optional), action,
-    replacement, reason, issue} entries (see .agent/update-manifest.yaml).
+    replacement, reason, issue} entries; action "remove_item" drops each
+    element JSON-equal to the (required) bad_value from the list at key_path,
+    for list items deep_merge's union can never retract (see .agent/update-manifest.yaml).
     For each entry: load `path` (workspace-relative) as JSON, resolve the
     dotted `key_path`, and act on the CURRENT value there. `bad_value` is
     OPTIONAL: when present, act ONLY if the current value is JSON-equal to
@@ -2278,6 +2319,7 @@ def apply_retractions(
         backup_dir = backup_dir.resolve()
 
     print("Retraction pass:")
+    pins = _load_no_update_patterns(project_root / NO_UPDATE_PATH)
 
     for entry in entries:
         try:
@@ -2291,6 +2333,9 @@ def apply_retractions(
                 f"or malformed: {e} — skipping this entry, continuing",
                 file=sys.stderr,
             )
+            continue
+        if isinstance(rel_path, str) and _matches_no_update(rel_path, pins):
+            print(_pinned_line(rel_path))
             continue
         action = entry.get("action", "remove")
         replacement = entry.get("replacement")
@@ -2318,7 +2363,24 @@ def apply_retractions(
             continue
 
         current_value = parent[leaf]
-        if has_bad_value and current_value != bad_value:
+        if action == "remove_item":
+            if not has_bad_value:
+                print(
+                    f"  WARN  retraction {rel_path}::{key_path}: remove_item requires "
+                    "bad_value — skipping this entry",
+                    file=sys.stderr,
+                )
+                continue
+            # JSON identity, not Python ==, so true never matches 1.
+            bad_key = json.dumps(bad_value, sort_keys=True)
+            if not isinstance(current_value, list) or not any(
+                    json.dumps(item, sort_keys=True) == bad_key for item in current_value):
+                print(
+                    f"  retraction SKIP   {rel_path}::{key_path} "
+                    "(no list element matches bad_value -- left untouched)"
+                )
+                continue
+        elif has_bad_value and current_value != bad_value:
             print(
                 f"  retraction SKIP   {rel_path}::{key_path} (current value "
                 "differs from known-bad signature -- left untouched)"
@@ -2338,7 +2400,12 @@ def apply_retractions(
             backup_path.parent.mkdir(parents=True, exist_ok=True)
             _copy2_nofollow(dst, backup_path, f"{rel_path} backup target", stop_at=project_root)
 
-        if action == "remove":
+        if action == "remove_item":
+            bad_key = json.dumps(bad_value, sort_keys=True)
+            parent[leaf] = [item for item in current_value
+                            if json.dumps(item, sort_keys=True) != bad_key]
+            new_value = parent[leaf]
+        elif action == "remove":
             del parent[leaf]
             new_value = "removed"
         elif action == "replace":
@@ -3011,6 +3078,7 @@ def fetch_latest_from_github(tmpdir: Path) -> bool:
             stderr=subprocess.PIPE,
         )
         p1.stdout.close()  # allow p1 to receive SIGPIPE if p2 exits early
+        p1.stdout = None  # Windows communicate() reads any non-None stdout, closed or not (#win-update-closed-file)
         _, tar_err = p2.communicate(timeout=120)
         _, gh_err = p1.communicate(timeout=120)
 
@@ -4084,6 +4152,7 @@ def _fetch_historical_tree(sha: str, tmpdir: Path, repo: str = ATHANOR_REPO) -> 
             stdin=p1.stdout, stderr=subprocess.PIPE,
         )
         p1.stdout.close()
+        p1.stdout = None  # see fetch_latest_from_github
         _, tar_err = p2.communicate(timeout=120)
         _, gh_err = p1.communicate(timeout=120)
         if p1.returncode != 0:
@@ -4186,6 +4255,7 @@ def _export_local_checkout_tree(checkout: Path, sha: str, tmpdir: Path) -> bool:
             stdin=p1.stdout, stderr=subprocess.PIPE,
         )
         p1.stdout.close()
+        p1.stdout = None  # see fetch_latest_from_github
         _, tar_err = p2.communicate(timeout=60)
         _, git_err = p1.communicate(timeout=60)
         if p1.returncode != 0:
@@ -5553,23 +5623,27 @@ def main():
                 _local_paths.add(_entry["path"])
                 print(f"  note  {_entry['path']} is HARNESS upstream, absent from the local manifest -- added")
 
-        # Upstream DERIVED wins. The loop runs off the LOCAL manifest, so a
-        # path upstream reclassified HARNESS -> DERIVED was still delivered
-        # (and guarded, and withheld -> exit 1) on the very update that ships
-        # the reclassification. Only this direction is honoured: it can only
-        # stop a write, never start one. (WOSA 2026-09-28: generated autonomy
-        # policies, which carry each project's own level.)
+        # Upstream non-HARNESS wins. The loop runs off the LOCAL manifest, so a
+        # path upstream reclassified HARNESS -> DERIVED or WORKSPACE was still
+        # delivered (and guarded, and withheld -> exit 1) on the very update
+        # that ships the reclassification. Only this direction is honoured: it
+        # can only stop a write, never start one. (WOSA 2026-09-28: generated
+        # autonomy policies; GJ Dauth Estate: stale HARNESS .template_state.)
         try:
             _upstream = yaml.safe_load((source / ".agent" / "update-manifest.yaml").read_text(encoding="utf-8"))
-            _upstream_derived = {e.get("path") for e in (_upstream or {}).get("paths", [])
-                                 if isinstance(e, dict) and e.get("category") == "DERIVED"}
+            _upstream_demote = {e.get("path"): e.get("category")
+                                for e in (_upstream or {}).get("paths", [])
+                                if isinstance(e, dict)
+                                and e.get("category") in ("DERIVED", "WORKSPACE")}
         except Exception:
-            _upstream_derived = set()
+            _upstream_demote = {}
         for _entry in manifest.get("paths", []):
             if (isinstance(_entry, dict) and _entry.get("category") == "HARNESS"
-                    and _entry.get("path") in _upstream_derived):
-                _entry["category"] = "DERIVED"
-                print(f"  note  {_entry['path']} is DERIVED upstream -- not delivered")
+                    and _entry.get("path") in _upstream_demote):
+                _to = _upstream_demote[_entry["path"]]
+                _entry["category"] = _to
+                print(f"  note  {_entry['path']} is HARNESS locally but {_to} upstream "
+                      f"-- using {_to} for this run, not delivered")
 
         # --force-path validation (issue #1348 remediation / F6) — fail fast,
         # before touching disk, if a requested path does not correspond to
@@ -5877,14 +5951,18 @@ def main():
                     else:
                         src_path = source / path
                         dst_path = Path(path)
-                        if strategy == "line_union":
-                            msg = merge_line_union(src_path, dst_path, backup_dir)
-                        elif strategy == "json_deep_merge":
-                            msg = merge_json_deep(src_path, dst_path, backup_dir)
-                        else:
-                            msg = f"  WARN  unknown merge strategy {strategy!r} for {path}"
+                        msg = merge_entry_message(strategy, src_path, dst_path, backup_dir,
+                                                  path, source_is_authoritative)
                         print(msg)
-                        paths_changed.append(path)
+                        outcome = classify_merge_result(msg)
+                        if outcome == "changed":
+                            paths_changed.append(path)
+                        else:
+                            paths_skipped.append(path)
+                        if outcome == "failed":
+                            print(f"  WARN  merge entry {path!r} not delivered: {msg.strip()}",
+                                  file=sys.stderr)
+                            paths_failed.append(f"{path}: {msg.strip()}")
 
                 else:
                     print(f"  WARN: unknown category {category!r} for {path}", file=sys.stderr)

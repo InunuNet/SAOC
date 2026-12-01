@@ -13,7 +13,7 @@ from pathlib import Path
 ENV_OVERRIDE = "ATHANOR_AGY_PROVIDER_JSON"
 REL_CONFIG = Path(".agent/providers/antigravity.json")
 # The config may narrow this pair, never widen it (Brad 2026-11-15).
-HARD_ALLOWED = frozenset({"gemini-4-hydrogen-high", "gemini-4-argon-high"})
+HARD_ALLOWED = frozenset({"gemini-4-hydrogen-high", "gemini-4-carbon-high"})
 
 
 class ModelError(Exception):

@@ -68,8 +68,8 @@ MODEL_ABBR = {
     "gpt6luna": "Lun6",
     "gemini4hydrogenhigh": "Hyd4",
     "gemini4hydrogen": "Hyd4",
-    "gemini4argonhigh": "Arg4",
-    "gemini4argon": "Arg4",
+    "gemini4carbonhigh": "Car4",
+    "gemini4carbon": "Car4",
 }
 
 
@@ -80,9 +80,9 @@ VENDOR_TOKENS = {
 }
 
 # Families with a three-letter tag in MODEL_ABBR; unmapped versions keep the stem.
-KNOWN_FAMILIES = {"sonnet", "opus", "haiku", "fable", "sol", "astra", "luna", "hydrogen", "argon"}
+KNOWN_FAMILIES = {"sonnet", "opus", "haiku", "fable", "sol", "astra", "luna", "hydrogen", "carbon"}
 
-# Reasoning effort suffixes. High is the fleet default (only Argon/Hydrogen high are
+# Reasoning effort suffixes. High is the fleet default (only Carbon/Hydrogen high are
 # allowed), so it adds nothing; anything else is visible in the tag.
 EFFORT_SUFFIX = {"high": "", "low": "L", "medium": "M", "minimal": "Mn", "xhigh": "X", "max": "Mx"}
 
