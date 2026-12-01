@@ -5078,3 +5078,37 @@ html[data-hub-sticky] {
 .nos-theme .nos-hero-carousel[data-paused] .home-hero-fill {
   animation-play-state: paused;
 }
+
+/* From 1440px the studio heroes keep the 1440 composition (hero-wide-left, Brad 1 Dec 2026): the copy keeps its
+   1440 sizes and column, sits at the left at the same share of the hero's width (60 of 1440), and the hero
+   grows in height with the width (globals.css `--hs-h`). The scrim layers are the pick's and are untouched.
+   The hub copy is 1320px wide as at 1440; an inner copy column is 818.4px (62% of 1320) beside the inset. */
+@media (min-width: 1440px) {
+  .nos-theme .nos-hero.nos-hero-studio {
+    --hero-inset: calc(100cqw * 60 / 1440);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-copy {
+    max-width: none;
+    margin-inline: 0;
+    padding-left: var(--hero-inset);
+    padding-right: 0;
+    width: calc(var(--hero-inset) + 1320px);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-copy {
+    max-width: none;
+    margin-inline: 0;
+    padding-left: var(--hero-inset);
+    padding-right: 0;
+    padding-block: 46.08px;
+    width: calc(var(--hero-inset) + 818.4px);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-title {
+    font-size: 70.56px;
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-title {
+    font-size: 74.88px;
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-title.is-long {
+    font-size: 63.04px;
+  }
+}

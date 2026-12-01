@@ -581,13 +581,6 @@ h3.font-serif {
   [data-page-hero] [data-page-hero-copy] {
     width: min(48%, calc(var(--container-max) / 2 - 28.5px));
   }
-  [data-hero-studio],
-  [data-hs-vars] {
-    --hs-h: min(
-      calc(100vw * var(--hs-hw-d) / 1440),
-      max(calc(100vh - 97px), calc(var(--hs-hw-d) * 1px))
-    );
-  }
 }
 .home-hero-img {
   object-fit: cover;
@@ -1188,6 +1181,17 @@ h3.font-serif {
     --hs-bt: var(--hs-bt-d);
     --hs-ih: var(--hs-ih-d);
     --hs-mask: var(--hs-mask-d);
+  }
+}
+/* From 1440px the pick's height is its 1440 height scaled by the width (the 1440 composition; see the hero
+   block above), capped at the window less the 97px header and never under the 1440 frame. */
+@media (min-width: 1440px) {
+  [data-hero-studio],
+  [data-hs-vars] {
+    --hs-h: min(
+      calc(100vw * var(--hs-hw-d) / 1440),
+      max(calc(100vh - 97px), calc(var(--hs-hw-d) * 1px))
+    );
   }
 }
 [data-hero-studio] {
