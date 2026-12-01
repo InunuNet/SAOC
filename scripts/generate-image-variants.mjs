@@ -71,7 +71,7 @@ const ALL_WIDTHS = [...new Set([...deviceSizes, ...imageSizes])].sort((a, b) => 
 const WIDTHS = ALL_WIDTHS.filter((width) => width <= STANDARD_MAX_WIDTH);
 const NATIVE_WIDTHS = JSON.parse(await readFile('lib/hero-source-widths.json', 'utf8'));
 // Only hero sources the site code mentions get the large q88 WebP and AVIF set (scripts/lib/referenced-hero-sources.mjs).
-const { live: LIVE_HERO_SOURCES, standardOnly: STANDARD_ONLY_HERO_SOURCES } = await referencedHeroSources(process.cwd(), NATIVE_WIDTHS);
+const { live: LIVE_HERO_SOURCES, smallBox: SMALL_BOX_HERO_SOURCES, standardOnly: STANDARD_ONLY_HERO_SOURCES } = await referencedHeroSources(process.cwd(), NATIVE_WIDTHS);
 // A standard-only source (the legacy fallback maps, lib/hero-standard-only-sources.json) keeps its q88 WebP and AVIF at the
 // standard widths so the fallback still renders, with no large widths.
 const hasHeroSet = (key) => LIVE_HERO_SOURCES.has(key) || STANDARD_ONLY_HERO_SOURCES.has(key);
@@ -86,17 +86,18 @@ function widthsFor(source) {
   const native = NATIVE_WIDTHS[key];
   if (native === undefined || !LIVE_HERO_SOURCES.has(key)) return WIDTHS.map((width) => [width, false]);
   // The largest hero variant is the native width, capped at heroMaxWidth: lib/image-loader.ts allowedWidths must list
-  // exactly these. A width is "large" (q88 name only) when it is not a standard width (above the cap, or a native
+  // exactly these (a tablet- or phone-only source is capped at STANDARD_MAX_WIDTH). A width is "large" (q88 name only) when it is not a standard width (above the cap, or a native
   // width such as 1986, 1600 or 1231 that lib/image-loader.ts advertises in the srcset).
-  const top = Math.min(native, heroMaxWidth);
+  const top = Math.min(native, SMALL_BOX_HERO_SOURCES.has(key) ? STANDARD_MAX_WIDTH : heroMaxWidth);
   const large = [...new Set([...ALL_WIDTHS.filter((width) => width <= top), top])];
   return [...WIDTHS.map((width) => [width, false]), ...large.filter((width) => !WIDTHS.includes(width)).map((width) => [width, true])];
 }
 
 /** Variants for one width: q75 up to the cap, plus the -q88 name for a hero source (encoded at q78 above the cap). */
-function encodingsFor(isHero, isLarge) {
+function encodingsFor(isHero, isLarge, isStudio) {
   const encodings = [];
-  if (!isLarge) encodings.push(['', 'webp', { quality: WEBP_QUALITY }]);
+  // Nothing requests the plain q75 file of a Hero Studio photograph: StudioHeroPicture only asks for the q88 names.
+  if (!isLarge && !isStudio) encodings.push(['', 'webp', { quality: WEBP_QUALITY }]);
   if (isHero) {
     const quality = isLarge ? HERO_LARGE_WEBP_QUALITY : HERO_WEBP_QUALITY;
     encodings.push([`-q${HERO_VARIANT_NAME_QUALITY}`, 'webp', { quality, smartSubsample: true }]);
@@ -273,9 +274,11 @@ const claimed = new Map();
 const jobs = [];
 
 /** Queues every variant of one image; `pipeline(width)` returns the sharp pipeline sized to that width. */
+const STUDIO_SOURCE = /^(heroes\/)?hero-studio-[^/]+\.jpg$/;
+
 async function collectVariants(source, relative, isHero, mtimeMs, pipeline) {
   await mkdir(path.dirname(path.join(OUTPUT_ROOT, relative)), { recursive: true });
-  for (const [width, isLarge] of widthsFor(source)) for (const [suffix, format, options] of encodingsFor(isHero, isLarge)) {
+  for (const [width, isLarge] of widthsFor(source)) for (const [suffix, format, options] of encodingsFor(isHero, isLarge, STUDIO_SOURCE.test(relative))) {
     const output = path.join(OUTPUT_ROOT, `${relative}-${width}${suffix}.${format}`);
     const key = output.toLowerCase();
     if (claimed.has(key)) {

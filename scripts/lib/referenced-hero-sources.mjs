@@ -25,6 +25,7 @@ const SKIPPED_FILES = new Set([
   'lib/hero-studio-sources.json',
   'lib/hero-derived-sources.json',
   'lib/hero-standard-only-sources.json',
+  'lib/hero-small-box-sources.json',
   'lib/data/photo-credits.ts',
 ]);
 
@@ -39,19 +40,37 @@ async function* walk(root, dir) {
   }
 }
 
-/** Hero sources (keys of lib/hero-source-widths.json, e.g. "/images/heroes/x.jpg") by how the site uses them. */
+const HERO_SETTINGS_FILE = 'lib/data/hero-settings.ts';
+const DESKTOP_SRC = /desktop: \{\s+src: '([^']+)'/g;
+
+/**
+ * Hero sources (keys of lib/hero-source-widths.json, e.g. "/images/heroes/x.jpg") by how the site uses them:
+ *   live          mentioned by live code or data;
+ *   smallBox      live, but only as a tablet or phone pick in hero-settings.ts. Those boxes are under 1024 CSS px,
+ *                 so 2048 device px is the most they need (no large widths);
+ *   standardOnly  mentioned only by the legacy fallback maps.
+ * `live` includes `smallBox`.
+ */
 export async function referencedHeroSources(root, sourceWidths) {
   const live = [];
   const legacy = [];
+  let settings = '';
   for (const dir of SCANNED_DIRS) {
     for await (const file of walk(root, dir)) {
-      (LEGACY_FALLBACK_FILES.has(file) ? legacy : live).push(await readFile(path.join(root, file), 'utf8'));
+      const text = await readFile(path.join(root, file), 'utf8');
+      if (file === HERO_SETTINGS_FILE) settings = text;
+      (LEGACY_FALLBACK_FILES.has(file) ? legacy : live).push(text);
     }
   }
   const liveText = live.join('\n');
   const legacyText = legacy.join('\n');
+  const outsideSettings = liveText.replace(settings, '');
+  const desktopPicks = new Set([...settings.matchAll(DESKTOP_SRC)].map((match) => match[1]));
   const keys = Object.keys(sourceWidths);
   const liveSet = new Set(keys.filter((source) => liveText.includes(source)));
   const standardOnly = new Set(keys.filter((source) => !liveSet.has(source) && legacyText.includes(source)));
-  return { live: liveSet, standardOnly };
+  const smallBox = new Set(
+    [...liveSet].filter((source) => !desktopPicks.has(source) && !outsideSettings.includes(source)),
+  );
+  return { live: liveSet, smallBox, standardOnly };
 }

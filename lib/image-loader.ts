@@ -3,6 +3,7 @@
 // /_next/image route and no srcset (see docs/image-delivery.md). So srcset candidates are
 // pre-generated at build time by scripts/generate-image-variants.mjs and mapped here.
 import heroSourceWidths from './hero-source-widths.json';
+import heroSmallBox from './hero-small-box-sources.json';
 import heroStandardOnly from './hero-standard-only-sources.json';
 import widths from './image-widths.json';
 
@@ -32,12 +33,14 @@ const STANDARD_WIDTHS = ALL_WIDTHS.filter((w) => w <= STANDARD_MAX_WIDTH);
 const NATIVE_WIDTHS: Readonly<Record<string, number>> = heroSourceWidths;
 // Hero sources only the legacy fallback maps mention: the q88 set at the standard widths, no large widths.
 const STANDARD_ONLY: ReadonlySet<string> = new Set(heroStandardOnly);
+// Hero sources used only at tablet and phone sizes (under 1024 CSS px): 2048 device px is the most they need.
+const SMALL_BOX: ReadonlySet<string> = new Set(heroSmallBox);
 
 /** The widths a source has variants at: the standard set, plus the large set and its native width for a hero source. */
 function allowedWidths(path: string, quality: number | undefined): number[] {
   const native = NATIVE_WIDTHS[path];
   if (native === undefined || quality !== HERO_QUALITY || STANDARD_ONLY.has(path)) return STANDARD_WIDTHS;
-  const top = Math.min(native, HERO_MAX_WIDTH);
+  const top = Math.min(native, SMALL_BOX.has(path) ? STANDARD_MAX_WIDTH : HERO_MAX_WIDTH);
   return [...new Set([...ALL_WIDTHS.filter((w) => w <= top), top])].sort((a, b) => a - b);
 }
 
