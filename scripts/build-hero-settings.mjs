@@ -41,6 +41,10 @@ const SIZES = ['desktop', 'tablet', 'phone'];
 // A new original is served up to this width (lib/image-loader.ts STANDARD_MAX_WIDTH): the studio files are 2880px
 // on the long side, and a variant set to 2880 for 96 photographs would not build inside Cloud Build's 60 minutes.
 const NEW_ORIGINAL_MAX_WIDTH = 2048;
+// The device pixel ratio a hero must still look sharp at. A source whose served width is below this times the
+// rendered box width is reported, and an uncut original is served wider than NEW_ORIGINAL_MAX_WIDTH up to what the
+// 2x box needs (never beyond its own native width).
+const TARGET_DENSITY = 2;
 const COVER_TOLERANCE_PX = 0.8;
 const UNSPLASH_LICENCE = 'Unsplash Licence';
 const UNSPLASH_LICENCE_URL = 'https://unsplash.com/license';
@@ -157,6 +161,18 @@ function cutRect(frame, size) {
   };
 }
 
+/** Records a frame whose served width is below TARGET_DENSITY times its rendered box width. */
+function noteDensity(list, label, servedWidth, boxWidth) {
+  if (servedWidth < Math.round(TARGET_DENSITY * boxWidth)) {
+    list.push(`${label}: ${servedWidth}px for a ${Math.round(boxWidth)}px box (${round(servedWidth / boxWidth, 2)}x)`);
+  }
+}
+
+function reportWarnings(title, lines) {
+  if (lines.length === 0) return;
+  process.stderr.write(`warning: ${title} (${lines.length}):\n  ${lines.join('\n  ')}\n`);
+}
+
 /** Prints which pages and sizes differ between two sets of picks (the studio's change, as the site sees it). */
 function reportChanges(before, after) {
   const lines = [];
@@ -192,6 +208,9 @@ async function main() {
   const derivedByName = new Map(manifest.map((entry) => [entry.name, entry]));
   const credits = new Map();
   const settings = {};
+  const uncutNeed = new Map();
+  const soft = [];
+  const stale = [];
 
   const dimsOf = async (src) => {
     const meta = await sharp(path.join(ROOT, 'public', src)).metadata();
@@ -222,6 +241,9 @@ async function main() {
       }
       const [sw, sh] = await dimsOf(original);
       originals[original] = [sw, sh];
+      if (frame.heroPx[1] < frame.heightPx - COVER_TOLERANCE_PX) {
+        stale.push(`${id} ${size}: rendered ${frame.heroPx[1]}px high, below the ${frame.heightPx}px frame`);
+      }
       const covers = coverage(frame);
       const hasMask = frame.image.bottomMask !== null;
       if (!covers && !hasMask) throw new Error(`${id} ${size}: the photo does not cover the hero`);
@@ -246,6 +268,7 @@ async function main() {
           flip: !!frame.flipFile,
         });
         widths[`/images/${name}.jpg`] = rect.x1 - rect.x0;
+        noteDensity(soft, `${id} ${size}`, rect.x1 - rect.x0, frame.heroPx[0]);
         src = `/images/${name}.jpg`;
         position = '50% 50%';
       } else if (frame.flipFile) {
@@ -258,6 +281,11 @@ async function main() {
         });
         widths[`/images/${name}.jpg`] = sw;
         src = `/images/${name}.jpg`;
+        noteDensity(soft, `${id} ${size}`, sw, frame.heroPx[0]);
+      } else {
+        const need = Math.ceil(TARGET_DENSITY * frame.heroPx[0]);
+        uncutNeed.set(original, Math.max(uncutNeed.get(original) ?? 0, need));
+        noteDensity(soft, `${id} ${size}`, Math.min(sw, need), frame.heroPx[0]);
       }
       if (position === null) throw new Error(`${id} ${size}: no object-position`);
       const out = {
@@ -276,8 +304,12 @@ async function main() {
   }
 
   for (const original of Object.keys(originals).filter((name) => name.includes(`/${NEW_PREFIX}`))) {
-    widths[original] = Math.min(originals[original][0], NEW_ORIGINAL_MAX_WIDTH);
+    const native = originals[original][0];
+    const served = Math.max(NEW_ORIGINAL_MAX_WIDTH, uncutNeed.get(original) ?? 0);
+    widths[original] = Math.min(native, served);
   }
+  reportWarnings('frame shorter than its minimum (stale export, re-export from the studio)', stale);
+  reportWarnings(`served below ${TARGET_DENSITY}x of the rendered box`, soft);
   await writeFile(path.join(ROOT, SOURCES_FILE), `${JSON.stringify(originals, null, 2)}\n`);
   const sortedManifest = [...derivedByName.values()];
   await writeFile(path.join(ROOT, DERIVED_FILE), `${JSON.stringify(sortedManifest, null, 2)}\n`);

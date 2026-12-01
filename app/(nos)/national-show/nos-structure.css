@@ -2102,6 +2102,16 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 @media (max-width: 479px) {
   .nos-theme .nk-buy-crumbs {
     flex-wrap: wrap;
+    gap: 8px;
+  }
+  /* The three-item trail ("National Orchid Show - Tickets - VIP Ticket") measures 361px against
+     358px of row at 390, so the last pair dropped to line 2 and began with a bare rule. A tighter
+     gap and a shorter rule let the usual trail sit on one line; a longer name still wraps whole. */
+  .nos-theme .nk-buy-crumbs > .nk-crumb {
+    gap: 8px;
+  }
+  .nos-theme .nk-buy-crumbs .nk-sep {
+    width: 18px;
   }
   .nos-theme .nk-buy-crumbs > .nk-crumb {
     flex-shrink: 1;
