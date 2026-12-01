@@ -6,6 +6,7 @@
 // is the session's real place count, or the word "Workshop" when there is none.
 
 import { TICKET_COPY, TICKET_PRODUCTS } from '@/lib/data/ticket-presentation';
+import type { StubPhoto } from '@/lib/data/stub-photo-pool';
 
 import { BuyBlock } from './BuyBlock';
 import { countDisplay } from './days';
@@ -18,6 +19,8 @@ export interface SessionTicketCardProps {
   presenterName?: string | null;
   // Beta preview: a provisional place count shows, marked. Public: hidden.
   showProvisional?: boolean;
+  /** The photograph the page drew for this stub. */
+  stubPhoto?: StubPhoto;
 }
 
 const product = TICKET_PRODUCTS.workshops;
@@ -26,6 +29,7 @@ export function SessionTicketCard({
   session,
   presenterName = null,
   showProvisional = false,
+  stubPhoto,
 }: SessionTicketCardProps) {
   const card = session.ticketCard;
   const counts = countDisplay(card?.scarcity?.provisional, showProvisional);
@@ -46,6 +50,7 @@ export function SessionTicketCard({
         caption={places ? TICKET_COPY.places : TICKET_COPY.workshopStubCaption}
         admit={TICKET_COPY.admitSession}
         soldOut={card?.state === 'soldOut'}
+        stubPhoto={stubPhoto}
       />
       <span className="nk-perf" aria-hidden="true" />
       <div data-ticket-body="" className="nk-main">

@@ -8,6 +8,7 @@ import type { CSSProperties } from 'react';
 
 import { formatRand } from '@/components/nos/cheapest-admission';
 import { TICKET_COPY, TICKET_EMBLEM, type TicketProduct } from '@/lib/data/ticket-presentation';
+import type { StubPhoto } from '@/lib/data/stub-photo-pool';
 
 import type { CountDisplay, KeepsakeCardVm } from './types';
 
@@ -50,6 +51,8 @@ interface TicketStubProps {
   admit: string;
   soldOut: boolean;
   photo?: boolean;
+  /** The photograph the page drew for this stub; the product's own photograph when absent. */
+  stubPhoto?: StubPhoto;
 }
 
 /** The decorative stub: photograph or field colour, the numeral, and the emblem band. */
@@ -60,20 +63,23 @@ export function TicketStub({
   admit,
   soldOut,
   photo = true,
+  stubPhoto,
 }: TicketStubProps) {
   const style: FieldStyle = { '--nk-field': `var(${product.fieldVar})` };
-  const showPhoto = photo && product.photo !== null;
+  const src = stubPhoto?.src ?? product.photo;
+  const focus = stubPhoto?.focus ?? product.focus;
+  const showPhoto = photo && src !== null;
   return (
     <div data-ticket-stub="" aria-hidden="true" className="nk-stub" style={style}>
       <div className={showPhoto ? 'nk-face has-photo' : 'nk-face'}>
-        {showPhoto && product.photo ? (
+        {showPhoto && src ? (
           <Image
-            src={product.photo}
+            src={src}
             alt=""
             fill
             sizes={STUB_PHOTO_SIZES}
             loading="eager"
-            style={{ objectFit: 'cover', objectPosition: product.focus }}
+            style={{ objectFit: 'cover', objectPosition: focus }}
           />
         ) : null}
         <span data-ticket-numeral="" className="nk-num">

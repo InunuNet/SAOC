@@ -17,6 +17,7 @@ import {
   TICKET_PRODUCTS,
   type TicketProductId,
 } from '@/lib/data/ticket-presentation';
+import type { StubPhoto } from '@/lib/data/stub-photo-pool';
 
 import { BuyBlock } from './BuyBlock';
 import { CHECKOUT_DAY_EVENT } from './checkout-day';
@@ -45,6 +46,8 @@ export interface TicketCardProps {
   provisionalPrice?: boolean;
   /** Name element; card lists under a section h2 keep the default h3, the checkout summary opts into p (its name repeats the page h1, r18). */
   headingLevel?: 'h3' | 'p';
+  /** The photograph the page drew for this stub; the product's own when absent. */
+  stubPhoto?: StubPhoto;
 }
 
 interface DayPickerProps {
@@ -109,6 +112,7 @@ export function TicketCard({
   day: summaryDay = null,
   provisionalPrice = false,
   headingLevel = 'h3',
+  stubPhoto,
 }: TicketCardProps) {
   const NameHeading = headingLevel;
   const product = TICKET_PRODUCTS[productId];
@@ -159,6 +163,7 @@ export function TicketCard({
           caption={caption}
           admit={TICKET_COPY.admit}
           soldOut={vm.state === 'soldOut'}
+          stubPhoto={stubPhoto}
         />
         <span className="nk-perf" aria-hidden="true" />
         <div data-ticket-body="" className="nk-main">

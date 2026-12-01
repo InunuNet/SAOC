@@ -10,6 +10,7 @@ import { loadShowFacts } from '@/lib/data/show-facts';
 import { SYMPOSIUM_THEME_LINE } from '@/lib/data/show-page-presentation';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
 import { TICKET_PRODUCTS } from '@/lib/data/ticket-presentation';
+import { drawStubPhoto } from '@/lib/data/stub-photo-pool';
 import { buildPageMetadata } from '@/lib/seo';
 import { loadPresenterViewModels } from '@/lib/view-models/load-presenters';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
@@ -54,6 +55,7 @@ export default async function SymposiumPage() {
     }),
   ]);
   const card = ticketCards?.cards.symposium ?? null;
+  const stubPhoto = drawStubPhoto();
 
   return (
     <>
@@ -79,6 +81,7 @@ export default async function SymposiumPage() {
                   name={card.name}
                   partnerName={null}
                   showProvisional={!withholdPlaceholderProse()}
+                  stubPhoto={stubPhoto}
                 />
               </div>
             </div>

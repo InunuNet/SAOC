@@ -14,6 +14,7 @@ import {
   partnerNameOf,
   type TicketProductId,
 } from '@/lib/data/ticket-presentation';
+import { drawStubPhotos } from '@/lib/data/stub-photo-pool';
 import { nosPath } from '@/lib/nos-paths';
 import { buildPageMetadata } from '@/lib/seo';
 import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
@@ -77,6 +78,7 @@ export default async function ConferencesTicketsPage() {
     loadShowFacts(),
   ]);
   const showProvisional = !withholdPlaceholderProse();
+  const stubPhotos = drawStubPhotos(CONFERENCE_ROWS.map((row) => row.id));
   const dateOf = (id: 'symposium' | 'wosa') =>
     heroFactsForEvent(showFacts, TICKET_PRODUCTS[id]).find((fact) => fact.term === 'Date')?.value;
   const symposiumDate = dateOf('symposium');
@@ -122,6 +124,7 @@ export default async function ConferencesTicketsPage() {
                           name={vm.name}
                           partnerName={partnerNameOf(row.id, cards)}
                           showProvisional={showProvisional}
+                          stubPhoto={stubPhotos[row.id]}
                         />
                       </div>
                     </div>

@@ -10,6 +10,7 @@ import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
+import { drawStubPhoto } from '@/lib/data/stub-photo-pool';
 import { buildPageMetadata } from '@/lib/seo';
 import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
 import { sanityFetch } from '@/sanity/lib/fetch';
@@ -65,6 +66,7 @@ export default async function WorkshopsPage() {
     }),
   ]);
   const card = ticketCards?.cards.workshops ?? null;
+  const stubPhoto = drawStubPhoto();
   const answered = (faqs ?? []).filter((faq) => faq.question && (faq.answer ?? []).length > 0);
 
   return (
@@ -89,6 +91,7 @@ export default async function WorkshopsPage() {
                   name={card.name}
                   partnerName={null}
                   showProvisional={!withholdPlaceholderProse()}
+                  stubPhoto={stubPhoto}
                 />
               </div>
             </div>

@@ -1,4 +1,4 @@
-import { PHOTO_CREDITS, type PhotoCredit } from '@/lib/data/photo-credits';
+import { PHOTO_CREDITS, creditSourceLabel, type PhotoCredit } from '@/lib/data/photo-credits';
 import { SiteLink } from '@/components/ui/SiteLink';
 import type { Site } from '@/lib/site-hosts';
 
@@ -24,7 +24,7 @@ export function PhotoCreditsBody({ own }: { own: Site }) {
             </SiteLink>
             ,{' '}
             <SiteLink own={own} className={linkClass} href={credit.sourceUrl}>
-              Wikimedia Commons
+              {creditSourceLabel(credit.sourceUrl) ?? new URL(credit.sourceUrl).hostname}
             </SiteLink>
             {credit.changed ? ' · cropped' : null}
           </li>

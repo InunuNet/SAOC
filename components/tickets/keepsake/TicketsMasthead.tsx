@@ -33,6 +33,8 @@ export interface TicketsMastheadProps {
   cards: TicketFanProps['cards'];
   // The Day Pass card's effective price; null renders no line (R7).
   dayPassFrom?: number | null;
+  // The photographs the page drew for the fan's stubs.
+  stubPhotos?: TicketFanProps['stubPhotos'];
 }
 
 export function TicketsMasthead({
@@ -42,6 +44,7 @@ export function TicketsMasthead({
   visitLinks,
   cards,
   dayPassFrom = null,
+  stubPhotos,
 }: TicketsMastheadProps) {
   const shown = FACT_LABELS.map((label) => facts.find((f) => f.label === label)).filter(
     (f): f is ShowFact => f !== undefined
@@ -75,7 +78,7 @@ export function TicketsMasthead({
             ))}
           </dl>
         </div>
-        <TicketFan cards={cards} />
+        <TicketFan cards={cards} stubPhotos={stubPhotos} />
       </div>
       {dayPassFrom !== null ? (
         <div data-nos-wrap="" className="nk-from-row">
