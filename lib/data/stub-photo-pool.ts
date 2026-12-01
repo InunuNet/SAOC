@@ -20,7 +20,7 @@ export const STUB_PHOTO_POOL: readonly StubPhoto[] = [
   { src: `${POOL_DIR}/u44-phalaenopsis-burgundy-white.jpg`, focus: '50% 40%' },
   { src: `${POOL_DIR}/u50-cymbidium-crimson.jpg`, focus: '50% 30%' },
   { src: `${POOL_DIR}/u49-cymbidium-orange.jpg`, focus: '50% 25%' },
-  { src: `${POOL_DIR}/u52-cymbidium-yellow.jpg`, focus: '50% 35%' },
+  { src: `${POOL_DIR}/u52-cymbidium-yellow.jpg`, focus: '50% 5%' },
   { src: `${POOL_DIR}/u65-phalaenopsis-magenta.jpg`, focus: '50% 40%' },
   { src: `${POOL_DIR}/u68-phalaenopsis-lilac.jpg`, focus: '50% 50%' },
   { src: `${POOL_DIR}/u43-phalaenopsis-violet.jpg`, focus: '50% 40%' },
@@ -29,9 +29,9 @@ export const STUB_PHOTO_POOL: readonly StubPhoto[] = [
   { src: `${POOL_DIR}/u81-dendrobium-violet.jpg`, focus: '50% 50%' },
   { src: `${POOL_DIR}/u61-dendrobium-magenta.jpg`, focus: '50% 70%' },
   { src: `${POOL_DIR}/u99-phalaenopsis-white.jpg`, focus: '50% 45%' },
-  { src: `${POOL_DIR}/u98-phalaenopsis-pink-white.jpg`, focus: '60% 70%' },
+  { src: `${POOL_DIR}/u98-phalaenopsis-pink-white.jpg`, focus: '60% 80%' },
   { src: `${POOL_DIR}/u53-vanda-blue.jpg`, focus: '50% 40%' },
-  { src: `${POOL_DIR}/u70-phalaenopsis-peach.jpg`, focus: '50% 50%' },
+  { src: `${POOL_DIR}/u70-phalaenopsis-peach.jpg`, focus: '50% 60%' },
   { src: `${POOL_DIR}/u89-vanda-yellow.jpg`, focus: '50% 60%' },
 ];
 
