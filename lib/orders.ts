@@ -237,7 +237,13 @@ const GATEWAY_VERDICT_STATUSES: ReadonlySet<string> = new Set<GatewayVerdictStat
 
 export type FindReservedOrderResult =
   | { status: 'not-found' }
-  | { status: 'already-settled'; orderStatus: OrderStatus }
+  | {
+      status: 'already-settled';
+      orderStatus: OrderStatus;
+      /** The gateway payment id stored when the order was settled, null when none was stored. */
+      gatewayPaymentId: string | null;
+      orderId: string;
+    }
   | {
       status: 'reserved';
       amount: number;
@@ -283,7 +289,12 @@ export async function findReservedOrderByPaymentId(
   const order = orderDoc.data() as Partial<Order> | undefined;
   const orderStatus = order?.status;
   if (orderStatus !== 'reserved') {
-    return { status: 'already-settled', orderStatus: orderStatus as OrderStatus };
+    return {
+      status: 'already-settled',
+      orderStatus: orderStatus as OrderStatus,
+      gatewayPaymentId: order?.gatewayPaymentId ?? null,
+      orderId: orderDoc.id,
+    };
   }
 
   return {

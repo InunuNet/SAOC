@@ -60,7 +60,6 @@ export function VendorPrimaryContactFieldset({
         disabled={disabled}
         required
         maxLength={30}
-        pattern="^(?=.*[0-9])[0-9+\-() ]{7,20}$"
       />
       <VendorFormField
         fieldKey="alternativeContactNumber"
@@ -71,7 +70,6 @@ export function VendorPrimaryContactFieldset({
         disabled={disabled}
         required={false}
         maxLength={30}
-        pattern="^(?=.*[0-9])[0-9+\-() ]{7,20}$"
       />
 
       <VendorFormField

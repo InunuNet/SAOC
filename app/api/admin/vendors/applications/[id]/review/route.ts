@@ -204,7 +204,11 @@ export async function POST(
             // at 1 on an application that has never held a code.
             registrationCodeGeneration: FieldValue.increment(1),
           }
-        : decision.patch,
+        : body.action === 'decline'
+          ? // Recorded so a later undo-decline (see lib/vendor-application-undo-decline.ts) can show
+            // what the application was before.
+            { ...decision.patch, declinedFromStatus: currentStatus }
+          : decision.patch,
     );
 
     if (minted) {

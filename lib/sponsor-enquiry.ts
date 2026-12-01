@@ -4,6 +4,7 @@
  * The levels are Lee-Ann's Website Development Specification V3, line 484; the level is optional.
  */
 
+import { isValidPhone } from './phone.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 
 export const SPONSOR_LEVELS = [
@@ -22,7 +23,6 @@ export const SPONSOR_ENQUIRY_COLLECTION = 'sponsorEnquiries';
 export const NAME_MAX_LENGTH = 120;
 export const ORGANISATION_MAX_LENGTH = 160;
 export const EMAIL_MAX_LENGTH = 254;
-export const PHONE_MIN_LENGTH = 6;
 export const PHONE_MAX_LENGTH = 40;
 export const WEBSITE_MAX_LENGTH = 200;
 export const MESSAGE_MIN_LENGTH = 10;
@@ -30,7 +30,6 @@ export const MESSAGE_MAX_LENGTH = 5000;
 
 // The contact API's own email test (app/api/contact/route.ts).
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-const PHONE_PATTERN = /^[0-9+()\-. ]+$/;
 const WEB_PROTOCOLS = new Set(['http:', 'https:']);
 
 // Sourced from ContactForm and the newsletter copy; INVALID_FIELD is functional text, not prose.
@@ -120,7 +119,7 @@ function parseEmail(raw: unknown): Parsed<string> {
 function parsePhone(raw: unknown): Parsed<string | null> {
   const text = optionalText(raw, PHONE_MAX_LENGTH);
   if (!text.ok || text.value === null) return text;
-  if (!PHONE_PATTERN.test(text.value) || text.value.length < PHONE_MIN_LENGTH) {
+  if (!isValidPhone(text.value)) {
     return { ok: false, error: FIELD_INVALID };
   }
   return text;

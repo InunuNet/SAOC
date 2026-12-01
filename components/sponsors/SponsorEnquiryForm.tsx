@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
 
+import { PhoneField } from '@/components/forms/PhoneField';
 import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
 import { SELECT_CLASS, SelectChevron } from '@/components/forms/select-class';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
@@ -237,18 +238,18 @@ export function SponsorEnquiryForm({ site }: SponsorEnquiryFormProps) {
       </Field>
 
       <Field id="se-phone" label={ENQUIRY_LABELS.phone} error={fieldErrors.phone}>
-        <input
+        <PhoneField
           id="se-phone"
-          type="tel"
           name="phone"
-          autoComplete="tel"
-          maxLength={40}
           value={values.phone}
-          onChange={setField('phone')}
+          onChange={(phone) => {
+            setValues((prev) => ({ ...prev, phone }));
+            setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+          }}
           disabled={disabled}
-          className={inputClass}
-          aria-invalid={invalid('phone')}
-          aria-describedby={describedBy('phone')}
+          inputClass={inputClass}
+          invalid={Boolean(fieldErrors.phone)}
+          describedBy={describedBy('phone')}
         />
       </Field>
 
