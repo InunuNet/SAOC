@@ -181,6 +181,8 @@ export function studioFixedSizes(size: HeroSizeSettings): string {
 
 const SIZE_KEY: Readonly<Record<HeroSize, string>> = { desktop: 'd', tablet: 't', phone: 'p' };
 const FULL_IMAGE_HEIGHT = '100%';
+/** One vw in px at the 1440 reference frame; from 1440px the hero is its 1440 height scaled by the width. */
+const VW_PX_AT_1440 = 14.4;
 const NO_VALUE = 'none';
 /** The home hero's box is this share of the viewport wide tall from 1024px (globals.css `.home-hero`). */
 export const HOME_HEIGHT_VW = 40;
@@ -217,6 +219,7 @@ function sizeVars(
   return {
     [`--hs-pos-${key}`]: settings.position,
     [`--hs-h-${key}`]: height,
+    [`--hs-hw-${key}`]: String(Math.max(settings.heightPx, boxVw * VW_PX_AT_1440)),
     [`--hs-align-${key}`]: settings.align === 'bottom' ? 'flex-end' : 'center',
     [`--hs-flat-${key}`]: flatScrimBackground(site, settings.scrim) ?? NO_VALUE,
     [`--hs-bg-${key}`]: bottom ? bottom.background : NO_VALUE,

@@ -416,7 +416,15 @@ h3.font-serif {
 .home-hero,
 [data-page-hero] {
   --u: calc(100vw / 2048);
+  /* The copy's own unit: --u, frozen from 1440px up (hero-wide-left, Brad 1 Dec 2026). */
+  --hu: var(--u);
   --scrim-wash: rgb(34 40 31 / 0.78);
+}
+@media (min-width: 1440px) {
+  .home-hero,
+  [data-page-hero] {
+    --hu: calc(1440px / 2048);
+  }
 }
 .home-hero {
   --scrim-solid: 640px;
@@ -429,41 +437,41 @@ h3.font-serif {
   padding-block: 56px 48px;
 }
 .home-hero [data-hero-eyebrow] {
-  margin-bottom: max(16px, calc(var(--u) * 24));
-  padding: max(4px, calc(var(--u) * 6)) max(12px, calc(var(--u) * 16));
-  font-size: max(12px, calc(var(--u) * 12));
+  margin-bottom: max(16px, calc(var(--hu) * 24));
+  padding: max(4px, calc(var(--hu) * 6)) max(12px, calc(var(--hu) * 16));
+  font-size: max(12px, calc(var(--hu) * 12));
 }
 .home-hero h1.h1 {
-  font-size: max(36px, calc(var(--u) * 96));
+  font-size: max(36px, calc(var(--hu) * 96));
 }
 .home-hero [data-hero-ctas] {
   margin-top: 28px;
   gap: 24px;
 }
 .home-hero [data-hero-ctas] > div {
-  gap: max(8px, calc(var(--u) * 12));
+  gap: max(8px, calc(var(--hu) * 12));
 }
 .home-hero [data-hero-ctas] > div > div {
-  gap: max(6px, calc(var(--u) * 8));
+  gap: max(6px, calc(var(--hu) * 8));
 }
 .home-hero [data-hero-cta] {
   min-height: 44px;
-  padding: max(12px, calc(var(--u) * 14)) max(18px, calc(var(--u) * 22));
-  gap: max(12px, calc(var(--u) * 16));
-  font-size: max(14px, calc(var(--u) * 14));
+  padding: max(12px, calc(var(--hu) * 14)) max(18px, calc(var(--hu) * 22));
+  gap: max(12px, calc(var(--hu) * 16));
+  font-size: max(14px, calc(var(--hu) * 14));
 }
 .home-hero [data-hero-ctas] p.font-mono {
-  font-size: max(12px, calc(var(--u) * 12));
+  font-size: max(12px, calc(var(--hu) * 12));
 }
 .home-hero [data-hero-controls] {
   margin-top: 32px;
 }
 .home-hero [data-hero-controls] button {
-  width: max(44px, calc(var(--u) * 44));
-  height: max(44px, calc(var(--u) * 44));
+  width: max(44px, calc(var(--hu) * 44));
+  height: max(44px, calc(var(--hu) * 44));
 }
 .home-hero [data-hero-controls] [role='group'] button > span {
-  width: max(28px, calc(var(--u) * 28));
+  width: max(28px, calc(var(--hu) * 28));
   height: 2px;
 }
 /* Phones: nine controls (the 44px pause button and eight slide buttons) must fit 288px at 320 wide, so the
@@ -514,19 +522,19 @@ h3.font-serif {
   }
   /* The copy column keeps the header's left axis; above 2048 it may run past the container's right edge. */
   .home-hero [data-hero-copy] > div {
-    width: max(calc(var(--u) * 1100), 850px);
+    width: max(calc(var(--hu) * 1100), 850px);
   }
   .home-hero h1.h1 {
-    max-width: calc(var(--u) * 1100);
+    max-width: calc(var(--hu) * 1100);
   }
   .home-hero [data-hero-ctas] {
-    margin-top: calc(var(--u) * 32);
-    max-width: max(calc(var(--u) * 980), 850px);
+    margin-top: calc(var(--hu) * 32);
+    max-width: max(calc(var(--hu) * 980), 850px);
     grid-template-columns: repeat(3, minmax(270px, 1fr));
-    gap: max(16px, calc(var(--u) * 16));
+    gap: max(16px, calc(var(--hu) * 16));
   }
   .home-hero [data-hero-controls] {
-    margin-top: calc(var(--u) * 140);
+    margin-top: calc(var(--hu) * 140);
   }
 }
 /* The 11px labels in the CTA row reach into the scrim's fade over the bright parts of a photo (slide 5's
@@ -535,6 +543,42 @@ h3.font-serif {
 @media (min-width: 1024px) {
   .home-hero {
     --scrim-solid: calc(max(calc(var(--u) * 980), 850px) + 48px);
+  }
+}
+/* From 1440px the hero keeps the studio's 1440 by 631 composition at every wider width: the copy keeps its
+   1440 sizes (--hu above), sits at the left at the same share of the width, and the hero grows in height with
+   the width, so the photograph crops as the pick did. The height never exceeds the window less the 97px header,
+   and never drops under the 1440 frame. The scrim layers are untouched. */
+@media (min-width: 1440px) {
+  .home-hero {
+    display: flex;
+    flex-direction: column;
+    min-height: min(calc(100vw * 631 / 1440), max(calc(100vh - 97px), 631px));
+  }
+  .home-hero [data-hero-copy] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    max-width: none;
+    margin-inline: 0;
+    padding-inline: calc(100vw * 52.5 / 1440) 0;
+  }
+  .home-hero [data-hero-copy] > div {
+    flex: 1 1 auto;
+  }
+  .home-hero [data-hero-controls] {
+    margin-top: auto;
+    padding-top: calc(var(--hu) * 140);
+  }
+  [data-page-hero] [data-page-hero-copy] {
+    width: min(48%, calc(var(--container-max) / 2 - 28.5px));
+  }
+  [data-hero-studio],
+  [data-hs-vars] {
+    --hs-h: min(
+      calc(100vw * var(--hs-hw-d) / 1440),
+      max(calc(100vh - 97px), calc(var(--hs-hw-d) * 1px))
+    );
   }
 }
 .home-hero-img {
@@ -547,31 +591,31 @@ h3.font-serif {
   padding-block: 48px;
 }
 [data-page-hero] [data-page-hero-eyebrow] {
-  padding: max(4px, calc(var(--u) * 6)) max(12px, calc(var(--u) * 14));
-  font-size: max(12px, calc(var(--u) * 12));
+  padding: max(4px, calc(var(--hu) * 6)) max(12px, calc(var(--hu) * 14));
+  font-size: max(12px, calc(var(--hu) * 12));
 }
 [data-page-hero] h1 {
-  max-width: max(768px, calc(var(--u) * 768));
-  font-size: max(36px, calc(var(--u) * 72));
+  max-width: max(768px, calc(var(--hu) * 768));
+  font-size: max(36px, calc(var(--hu) * 72));
 }
 [data-page-hero] [data-page-hero-eyebrow] + h1 {
-  margin-top: max(14px, calc(var(--u) * 20));
+  margin-top: max(14px, calc(var(--hu) * 20));
 }
 [data-page-hero] [data-page-hero-lede] {
-  max-width: max(672px, calc(var(--u) * 672));
-  margin-top: max(14px, calc(var(--u) * 20));
-  font-size: max(16px, calc(var(--u) * 16));
+  max-width: max(672px, calc(var(--hu) * 672));
+  margin-top: max(14px, calc(var(--hu) * 20));
+  font-size: max(16px, calc(var(--hu) * 16));
 }
 [data-page-hero] .hero-facts {
-  margin-top: max(20px, calc(var(--u) * 32));
-  gap: max(16px, calc(var(--u) * 24)) max(24px, calc(var(--u) * 40));
+  margin-top: max(20px, calc(var(--hu) * 32));
+  gap: max(16px, calc(var(--hu) * 24)) max(24px, calc(var(--hu) * 40));
 }
 [data-page-hero] .hero-facts dd {
-  font-size: max(24px, calc(var(--u) * 32));
+  font-size: max(24px, calc(var(--hu) * 32));
 }
 [data-page-hero] .hero-facts dt {
-  margin-top: max(4px, calc(var(--u) * 6));
-  font-size: max(14px, calc(var(--u) * 15));
+  margin-top: max(4px, calc(var(--hu) * 6));
+  font-size: max(14px, calc(var(--hu) * 15));
 }
 @media (min-width: 1024px) {
   [data-page-hero] {
