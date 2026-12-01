@@ -424,8 +424,8 @@ h3.font-serif {
 .home-hero,
 [data-page-hero] {
   --u: calc(100vw / 2048);
-  /* The copy's own unit. From 1440px it is the 1440 frame's px scaled by W/1440 (hero-wide-left, Brad 1 Dec
-     2026): the hero is the 1440 composition scaled uniformly, so readability floors are not applied there. */
+  /* The copy's own unit: --u up to 1440px, then frozen at its 1440 value, so no hero copy grows past the
+     Desktop 1440 frame (hero-fit, Brad 1 Dec 2026). */
   --hu: var(--u);
   --scrim-wash: rgb(34 40 31 / 0.78);
 }
@@ -529,18 +529,43 @@ h3.font-serif {
   .home-hero [data-hero-copy] {
     padding-block: calc(var(--hu) * 180) calc(var(--hu) * 79);
   }
-  /* The copy column keeps the header's left axis; above 2048 it may run past the container's right edge. */
+  /* Compact copy (hero-fit, Brad 1 Dec 2026: "compacted to the left, shrunk down with the buttons so it fits
+     within the fade"). The whole block (eyebrow, h1, buttons, labels, controls) stays inside the dark part of
+     every slide's studio fade: it is at most 902u wide (634px at 1440, 451px at 1024) and never wider than
+     the tightest slide's dark zone allows (--hero-copy-cap). --hu stops at its 1440 value, so nothing grows
+     past 1440. The buttons are a wrapping row sized by their labels (at least 176px, 14px padding); the
+     mono captions wrap to their button's width. */
+  .home-hero {
+    /* The copy's left inset (the container's left axis; from 1440 the frame's, below) and its cap: the slides'
+       tightest dark zone (`--hs-dark-d`, percent of the width, lib/hero-dark-zone.ts) less the inset and 16px. */
+    --hero-copy-inset: calc(max(0px, (100vw - var(--container-max)) / 2) + var(--container-pad));
+    --hero-copy-cap: calc(var(--hs-dark-d, 100) * 1vw - var(--hero-copy-inset) - 16px);
+  }
   .home-hero [data-hero-copy] > div {
-    width: max(calc(var(--hu) * 1100), 850px);
+    width: auto;
   }
   .home-hero h1.h1 {
-    max-width: calc(var(--hu) * 1100);
+    font-size: max(40px, calc(var(--hu) * 80));
+    max-width: min(max(440px, calc(var(--hu) * 860)), var(--hero-copy-cap));
+    text-wrap: balance;
   }
   .home-hero [data-hero-ctas] {
-    margin-top: calc(var(--hu) * 32);
-    max-width: max(calc(var(--hu) * 980), 850px);
-    grid-template-columns: repeat(3, minmax(270px, 1fr));
-    gap: max(16px, calc(var(--hu) * 16));
+    display: flex;
+    flex-wrap: wrap;
+    margin-top: max(20px, calc(var(--hu) * 32));
+    max-width: min(max(440px, calc(var(--hu) * 902)), var(--hero-copy-cap));
+    gap: 16px 10px;
+  }
+  .home-hero [data-hero-ctas] > div {
+    flex: 0 0 auto;
+    min-width: 176px;
+  }
+  .home-hero [data-hero-cta] {
+    padding-inline: 14px;
+  }
+  .home-hero [data-hero-ctas] > div p.font-mono {
+    width: 0;
+    min-width: 100%;
   }
   .home-hero [data-hero-controls] {
     margin-top: calc(var(--hu) * 140);
@@ -554,23 +579,27 @@ h3.font-serif {
     --scrim-solid: calc(max(calc(var(--u) * 980), 850px) + 48px);
   }
 }
-/* From 1440px the hero keeps the studio's 1440 by 631 composition at every wider width: the copy is laid
-   out at its 1440 sizes (--hu frozen above) and zoomed by W/1440, so every size, the inset and the column scale
-   with the width, and the hero grows in height with the width, so the photograph crops as the pick did. The scrim layers are untouched. */
+/* From 1440px the photograph and its fade keep the studio's 1440 by 631 composition at every wider width (the
+   hero grows in height with the width, and the fade's stops are percentages of it), while the copy stays at
+   its 1440 sizes (hero-fit, Brad 1 Dec 2026: "shrunk down ... so it fits within the fade"). Only the copy's
+   place scales: its left inset and top are the 1440 frame's 52.5px and 126.6px times W/1440, and the slide
+   controls sit 55.5px x W/1440 from the bottom. So the block is the Desktop 1440 frame's, at the same spot,
+   with more fade around it. */
 @media (min-width: 1440px) {
   .home-hero {
+    --hero-copy-inset: calc(100vw * 52.5 / 1440);
     display: flex;
     flex-direction: column;
     min-height: calc(100vw * 631 / 1440);
   }
   .home-hero [data-hero-copy] {
-    zoom: calc(100vw / 1440px);
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     max-width: none;
     margin-inline: 0;
-    padding-inline: 52.5px 0;
+    padding-inline: var(--hero-copy-inset) 0;
+    padding-block: calc(100vw * 126.6 / 1440) calc(100vw * 55.5 / 1440);
   }
   .home-hero [data-hero-copy] > div {
     flex: 1 1 auto;
@@ -579,10 +608,9 @@ h3.font-serif {
     margin-top: auto;
     padding-top: calc(var(--hu) * 140);
   }
+  /* SAOC inner heroes: the copy column starts at 52% as below 1440 and keeps its 1440 width and sizes. */
   [data-page-hero] [data-page-hero-copy] {
-    zoom: calc(100vw / 1440px);
     width: 631.5px;
-    margin-left: 748.8px;
     padding-inline: 0;
   }
 }
@@ -632,6 +660,8 @@ h3.font-serif {
   }
   [data-page-hero] [data-page-hero-copy] {
     padding-block: calc(var(--hu) * 64);
+    /* The column starts at 52%, or 8px into a studio fade's dark zone where that starts later (`--hs-dark-d`). */
+    margin-left: max(52%, calc(var(--hs-dark-d, 0) * 1% + 8px));
   }
 }
 @keyframes home-hero-drift {

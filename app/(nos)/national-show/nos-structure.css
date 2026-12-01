@@ -5079,32 +5079,74 @@ html[data-hub-sticky] {
   animation-play-state: paused;
 }
 
-/* From 1440px a studio hero is the 1440 composition scaled uniformly by W/1440 (hero-wide-left, Brad 1 Dec
-   2026): the copy is laid out at its 1440 sizes and zoomed by W/1440, and the hero's height scales the same
-   way (globals.css `--hs-h`). The scrim layers are the pick's and are untouched. */
+/* Compact copy on studio heroes from 1024px (hero-fit, Brad 1 Dec 2026: "compacted to the left, shrunk down
+   with the buttons so it fits within the fade"). The studio fades hold alpha 0.65 (AA 4.5:1 for ivory even over
+   a white pixel) to about 48% of the width, so the copy column is at most 620px, or 43.06vw below 1440 (441px
+   at 1024), and never past a pick's own dark zone (--hs-copy-cap). The sizes stop growing at their 1440 values. */
+@media (min-width: 1024px) {
+  .nos-theme .nos-hero.nos-hero-studio {
+    /* The copy's left inset (the axis; from 1440 the frame's, below) and its cap: the dark zone (`--hs-dark-d`,
+       percent of the width, lib/hero-dark-zone.ts) less the inset and 16px. */
+    --hs-copy-inset: calc(max(0px, (100vw - var(--nos-axis-max)) / 2) + var(--nos-axis-pad));
+    --hs-copy-cap: calc(var(--hs-dark-d, 100) * 1vw - var(--hs-copy-inset) - 16px);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-title,
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-body,
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-copy > :not(.hs-scrim-bottom) {
+    max-width: min(620px, 43.06vw, var(--hs-copy-cap));
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-title {
+    font-size: clamp(40px, 3.889vw, 56px);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-lede {
+    max-width: none;
+    font-size: clamp(18px, 1.528vw, 22px);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-row {
+    column-gap: 32px;
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-figure {
+    font-size: 34px;
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-theme {
+    margin-top: 40px;
+    white-space: normal;
+    font-size: clamp(18px, 1.389vw, 20px);
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-title {
+    font-size: clamp(44px, 4.167vw, 60px);
+  }
+  /* The facts wrap to the next row where the column ends; a value longer than the column wraps. */
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .hero-facts {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .hero-facts dd {
+    white-space: normal;
+  }
+  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-title.is-long {
+    font-size: clamp(40px, 3.611vw, 52px);
+  }
+}
+/* From 1440px the photograph and its fade keep the 1440 composition (the hero's height scales with the width,
+   globals.css `--hs-h`, and the fade's stops are percentages), while the copy keeps its 1440 sizes; only its
+   left inset scales, the 1440 frame's 60px times W/1440. */
 @media (min-width: 1440px) {
+  .nos-theme .nos-hero.nos-hero-studio {
+    --hs-copy-inset: calc(100vw * 60 / 1440);
+  }
   .nos-theme .nos-hero.nos-hero-studio .nos-hero-copy {
-    /* Laid out at its 1440 sizes, then scaled by W/1440 (typed division; ignored where unsupported). */
-    zoom: calc(100vw / 1440px);
+    width: auto;
     max-width: none;
     margin-inline: 0;
-    padding-left: 60px;
+    padding-left: var(--hs-copy-inset);
     padding-right: 0;
-  }
-  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-copy {
-    width: 1380px;
   }
   .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-copy {
     padding-block: 46.08px;
-    width: 878.4px;
-  }
-  .nos-theme .nos-hero.nos-hero-studio.nos-hero-hub .nos-hero-title {
-    font-size: 70.56px;
-  }
-  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-title {
-    font-size: 74.88px;
-  }
-  .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-title.is-long {
-    font-size: 63.04px;
   }
 }
+

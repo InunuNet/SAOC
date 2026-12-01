@@ -16,6 +16,7 @@ import { StudioHeroPicture } from '@/components/ui/StudioHeroPicture';
 import { SiteLink } from '@/components/ui/SiteLink';
 import { HOME_HERO_SLIDES } from '@/lib/data/home-hero-slides';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
+import { darkZoneVar } from '@/lib/hero-dark-zone';
 import type { StudioHomeSlide } from '@/lib/hero-studio';
 import { formatShowDateRange } from '@/lib/show-identity';
 import type { ShowIdentity } from '@/types';
@@ -65,6 +66,8 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
   const shownPick = studioSlides?.find((candidate) => candidate.key === shown.key);
   const tint = shownPick?.ghostTint;
   const glow = shownPick?.accentGlow;
+  // The copy's cap is the tightest dark zone of all the slides (globals.css `--hs-dark-d`), so it never reflows.
+  const darkZone = studioSlides ? darkZoneVar(studioSlides.map((slide) => slide.darkZonePct)) : {};
 
   return (
     <section
@@ -78,6 +81,7 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
           '--hero-interval': `${CAROUSEL_INTERVAL_MS}ms`,
           ...(tint === undefined ? {} : { '--hero-ghost-tint': String(tint) }),
           ...(glow === undefined ? {} : { '--hero-accent-glow': String(glow) }),
+          ...darkZone,
         } as CSSProperties
       }
     >

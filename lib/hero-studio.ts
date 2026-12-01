@@ -10,6 +10,7 @@ import type { CSSProperties } from 'react';
 
 import { HERO_SETTINGS } from '@/lib/data/hero-settings';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
+import { darkZoneVar, scrimDarkZonePct, textOnRight } from '@/lib/hero-dark-zone';
 
 export type HeroSize = 'desktop' | 'tablet' | 'phone';
 export type HeroSite = 'saoc' | 'nos';
@@ -230,8 +231,10 @@ function sizeVars(
       ? `${settings.imageHeightPct}%`
       : FULL_IMAGE_HEIGHT,
     [`--hs-mask-${key}`]: settings.imageMask ?? NO_VALUE,
+    ...(size === 'desktop' ? darkZoneVar([scrimDarkZonePct(settings.scrim)], textOnRight(settings.scrim)) : {}),
   };
 }
+
 
 /**
  * The inline custom properties of a studio hero, per size (d, t, p). globals.css `[data-hero-studio]` picks
@@ -258,6 +261,8 @@ export interface StudioHomeSlide {
   readonly ghostTint?: number;
   /** The pick's word glow, when it sets one. */
   readonly accentGlow?: number;
+  /** The slide's desktop dark zone (scrimDarkZonePct), so the carousel holds its copy inside every slide's. */
+  readonly darkZonePct: number | null;
   /** The zoom's origin where the slide's own data does not hold one (the NOS hub). */
   readonly driftOrigin?: string;
 }
@@ -272,6 +277,7 @@ export function studioHomeSlides(keys: readonly string[]): readonly StudioHomeSl
     style: studioStyle(page, HOME_HEIGHT_VW),
     ghostTint: page.ghostTint,
     accentGlow: page.accentGlow,
+    darkZonePct: scrimDarkZonePct(page.desktop.scrim),
   }));
 }
 
@@ -288,6 +294,7 @@ export function studioNosSlides(): readonly StudioHomeSlide[] | null {
     style: studioStyle(page),
     ghostTint: page.ghostTint,
     accentGlow: page.accentGlow,
+    darkZonePct: scrimDarkZonePct(page.desktop.scrim),
     driftOrigin: NOS_HUB_DRIFT_ORIGIN,
   }));
 }

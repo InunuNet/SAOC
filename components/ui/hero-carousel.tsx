@@ -22,6 +22,7 @@ import {
 import { Pause, Play } from 'lucide-react';
 
 import { StudioHeroPicture } from '@/components/ui/StudioHeroPicture';
+import { darkZoneVar } from '@/lib/hero-dark-zone';
 import type { StudioHomeSlide } from '@/lib/hero-studio';
 
 export const CAROUSEL_INTERVAL_MS = 7000;
@@ -188,6 +189,9 @@ export function HeroCarouselRoot({ slides, className, children, ...data }: HeroC
   const active = slides[state.activeIdx].style as Record<string, string>;
   const style: Record<string, string> = { ...active };
   for (const key of Object.keys(first)) if (LAYOUT_VAR.test(key)) style[key] = first[key];
+  // The copy's cap is the tightest dark zone of all the slides, not the active one's, so it never reflows.
+  delete style['--hs-dark-d'];
+  Object.assign(style, darkZoneVar(slides.map((slide) => slide.darkZonePct)));
   return (
     <CarouselContext.Provider value={state}>
       <section
