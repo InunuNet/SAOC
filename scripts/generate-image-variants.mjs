@@ -10,6 +10,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 
+import { referencedHeroSources } from './lib/referenced-hero-sources.mjs';
+
 const run = promisify(execFile);
 
 const SOURCE_ROOT = 'public/images';
@@ -64,10 +66,12 @@ const HERO_AVIF_EFFORT = 3;
 // lib/hero-source-widths.json go above it, under the -q88 name (encoded at q78), up to their own native width and never beyond.
 const STANDARD_MAX_WIDTH = 2048;
 
-const { deviceSizes, imageSizes } = JSON.parse(await readFile('lib/image-widths.json', 'utf8'));
+const { deviceSizes, imageSizes, heroMaxWidth } = JSON.parse(await readFile('lib/image-widths.json', 'utf8'));
 const ALL_WIDTHS = [...new Set([...deviceSizes, ...imageSizes])].sort((a, b) => a - b);
 const WIDTHS = ALL_WIDTHS.filter((width) => width <= STANDARD_MAX_WIDTH);
 const NATIVE_WIDTHS = JSON.parse(await readFile('lib/hero-source-widths.json', 'utf8'));
+// Only hero sources the site code mentions get the large q88 WebP and AVIF set (scripts/lib/referenced-hero-sources.mjs).
+const REFERENCED_HERO_SOURCES = await referencedHeroSources(process.cwd(), NATIVE_WIDTHS);
 // Hero cuts and flips (lib/hero-derived-sources.json): each entry is a rect of an original, optionally mirrored with
 // `.flop()`, emitted as variants of /images/<name>.jpg. No cut JPEG is committed and no CSS transform flips anything.
 const DERIVED_MANIFEST = 'lib/hero-derived-sources.json';
@@ -75,11 +79,14 @@ const DERIVED_SOURCES = JSON.parse(await readFile(DERIVED_MANIFEST, 'utf8'));
 
 /** The widths a source gets: the standard set, plus the large set and its native width for a full-bleed hero source. */
 function widthsFor(source) {
-  const native = NATIVE_WIDTHS[source.slice('public'.length)];
-  if (native === undefined) return WIDTHS.map((width) => [width, false]);
-  const large = [...new Set([...ALL_WIDTHS.filter((width) => width <= native), native])];
-  // A width is "large" (q88 name only) when it is above the cap or is a native width that is not a standard one
-  // (1986, 1600, 1231 ...): lib/image-loader.ts advertises every native width in the srcset, so each needs a file.
+  const key = source.slice('public'.length);
+  const native = NATIVE_WIDTHS[key];
+  if (native === undefined || !REFERENCED_HERO_SOURCES.has(key)) return WIDTHS.map((width) => [width, false]);
+  // The largest hero variant is the native width, capped at heroMaxWidth: lib/image-loader.ts allowedWidths must list
+  // exactly these. A width is "large" (q88 name only) when it is not a standard width (above the cap, or a native
+  // width such as 1986, 1600 or 1231 that lib/image-loader.ts advertises in the srcset).
+  const top = Math.min(native, heroMaxWidth);
+  const large = [...new Set([...ALL_WIDTHS.filter((width) => width <= top), top])];
   return [...WIDTHS.map((width) => [width, false]), ...large.filter((width) => !WIDTHS.includes(width)).map((width) => [width, true])];
 }
 
@@ -292,7 +299,7 @@ async function collectSources() {
       .relative(SOURCE_ROOT, source)
       .replace(/\.[^.]+$/, (ext) => ext.toLowerCase());
     const { mtimeMs } = await stat(source);
-    await collectVariants(source, relative, HERO_SOURCES.has(source), mtimeMs, (width) =>
+    await collectVariants(source, relative, HERO_SOURCES.has(source) && REFERENCED_HERO_SOURCES.has(`/images/${relative}`), mtimeMs, (width) =>
       sharp(source).resize({ width, withoutEnlargement: true }));
   }
 }
@@ -313,6 +320,7 @@ async function collectDerivedSources() {
   const manifestMtimeMs = (await stat(DERIVED_MANIFEST)).mtimeMs;
   for (const entry of DERIVED_SOURCES) {
     const relative = `${entry.name}.jpg`;
+    if (!REFERENCED_HERO_SOURCES.has(`/images/${relative}`)) continue; // a cut nothing shows needs no files
     const width = entry.rect.x1 - entry.rect.x0;
     if (NATIVE_WIDTHS[`/images/${relative}`] !== width) {
       throw new Error(`${entry.name}: lib/hero-source-widths.json must list /images/${relative} at ${width}`);

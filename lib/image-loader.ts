@@ -23,6 +23,8 @@ const DEFAULT_QUALITY = 75;
 // own native width.
 const STANDARD_MAX_WIDTH = 2048;
 const HERO_QUALITY = 88;
+// No hero box is wider than 1440 CSS px, so 2880 device px is the largest hero variant (lib/image-widths.json).
+const HERO_MAX_WIDTH = widths.heroMaxWidth;
 
 const ALL_WIDTHS = [...widths.deviceSizes, ...widths.imageSizes].sort((a, b) => a - b);
 const STANDARD_WIDTHS = ALL_WIDTHS.filter((w) => w <= STANDARD_MAX_WIDTH);
@@ -32,7 +34,8 @@ const NATIVE_WIDTHS: Readonly<Record<string, number>> = heroSourceWidths;
 function allowedWidths(path: string, quality: number | undefined): number[] {
   const native = NATIVE_WIDTHS[path];
   if (native === undefined || quality !== HERO_QUALITY) return STANDARD_WIDTHS;
-  return [...new Set([...ALL_WIDTHS.filter((w) => w <= native), native])].sort((a, b) => a - b);
+  const top = Math.min(native, HERO_MAX_WIDTH);
+  return [...new Set([...ALL_WIDTHS.filter((w) => w <= top), top])].sort((a, b) => a - b);
 }
 
 function snapWidth(requested: number, allowed: number[]): number {
