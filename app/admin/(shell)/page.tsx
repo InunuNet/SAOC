@@ -1,5 +1,3 @@
-import { redirect } from 'next/navigation';
-
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import {
   DashboardPanel,
@@ -8,10 +6,11 @@ import {
   QuickActionList,
   StatCards,
 } from '@/components/admin/dashboard/DashboardParts';
-import { getAdminSession, hasCapability } from '@/lib/admin-auth';
+import { hasCapability } from '@/lib/admin-auth';
 import { fetchDashboardData } from '@/lib/admin-dashboard';
 import { formatAdminClock } from '@/lib/admin-format';
 import { isNewsletterAvailable } from '@/lib/admin-nav-config';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -20,10 +19,7 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboardPage() {
-  const session = await getAdminSession();
-  if (!session.ok) {
-    redirect('/admin/login');
-  }
+  const session = await requireAdminPage('view-admin-dashboard');
 
   const now = new Date();
   const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);

@@ -1,7 +1,7 @@
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_SECONDARY } from '@/components/admin/tokens';
 import { NewsletterSubscribersTable, type SubscriberRow } from '@/components/admin/NewsletterSubscribersTable';
-import { getAdminSession, hasCapability } from '@/lib/admin-auth';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
 import {
   listCounts,
@@ -12,15 +12,9 @@ import {
   type NewsletterStatusFilter,
 } from '@/lib/newsletter-preferences';
 import { listAllSubscribers } from '@/lib/newsletter-store';
-import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
-import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 // Firestore must only be read at request time, never during the build (see the vendors page).
 export const dynamic = 'force-dynamic';
-
-// Subscribers are buyer data, so removing them from a list needs the same capability as the
-// buyer exports (owner and manager today); the API route enforces it again.
-const NEWSLETTER_MANAGE_CAPABILITY = 'export-buyer-data';
 
 type SearchParams = Promise<{ list?: string | string[]; status?: string | string[] }>;
 
@@ -30,23 +24,15 @@ function pickFilter<T extends string>(value: string | string[] | undefined, allo
   return allowed.find((candidate) => candidate === single) ?? fallback;
 }
 
-async function adminCanManage(): Promise<boolean> {
-  const session = await getAdminSession();
-  if (!session.ok) return false;
-  const now = new Date();
-  const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
-  return hasCapability(session.decodedToken, NATIONAL_SHOW_ID, NEWSLETTER_MANAGE_CAPABILITY, {
-    now,
-    lookupShowWindow,
-  });
-}
-
 export default async function NewsletterAdminPage({ searchParams }: { searchParams: SearchParams }) {
+  // Subscribers are buyer data: the page needs the buyer-export capability (the API route
+  // enforces it again), so every viewer may also remove subscribers.
+  await requireAdminPage('export-buyer-data');
   const params = await searchParams;
   const list: NewsletterListFilter = pickFilter(params.list, NEWSLETTER_LIST_FILTERS, 'all');
   const status: NewsletterStatusFilter = pickFilter(params.status, NEWSLETTER_STATUS_FILTERS, 'all');
 
-  const [subscribers, canManage] = await Promise.all([listAllSubscribers(), adminCanManage()]);
+  const subscribers = await listAllSubscribers();
   const sorted = [...subscribers].sort(
     (a, b) => (b.subscribedAt?.getTime() ?? 0) - (a.subscribedAt?.getTime() ?? 0),
   );
@@ -92,7 +78,7 @@ export default async function NewsletterAdminPage({ searchParams }: { searchPara
         list={list}
         status={status}
         counts={listCounts(sorted, status)}
-        canManage={canManage}
+        canManage
       />
     </PageShell>
   );
