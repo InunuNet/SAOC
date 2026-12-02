@@ -1166,13 +1166,16 @@ def _contract_precondition_problems(fm: dict, feature: dict, root: Path) -> list
     if not path.exists():
         return [f"contract file not found: {contract}"]
     result = subprocess.run(
-        [sys.executable, str(Path(__file__).parent / "contract.py"), "validate", str(path)],
+        [sys.executable, str(Path(__file__).parent / "contract.py"), "validate",
+         "--strict", str(path)],
         capture_output=True, text=True,
         encoding="utf-8", errors="replace",
-        env=_utf8_env(),
+        env=_utf8_env(), cwd=str(root),
     )
     if result.returncode != 0:
-        return [f"contract fails to validate: {contract}"]
+        lines = [ln.strip() for ln in result.stdout.splitlines() if ln.strip()]
+        return [f"contract fails to validate: {contract}"
+                + "".join(f"\n    {ln}" for ln in lines)]
     data = _load_yaml().safe_load(path.read_text(encoding="utf-8")) or {}
     goldens = data.get("goldens") or []
     if not goldens:

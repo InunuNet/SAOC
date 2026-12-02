@@ -67,6 +67,11 @@ Always run before claiming done:
 python3 execution/contract.py validate .agent/memory/project/specs/<slug>/contract.yaml --strict
 ```
 
+`--strict` also refuses a contract whose shell checks only inspect files (test/grep/cat/
+find/...): at least one check must execute the change (`python3`, `bash`, `make`, the
+project's `test_cmd` from `.agent/profile.json`). Docs-only work sets a top-level
+`no_behaviour_reason: <why>`. `mission.py checkpoint --status in_progress` runs this check.
+
 ## Related
 
 - `.agent/agents/architect.md` — the agent that must use this

@@ -35,6 +35,9 @@ The lean lane is contract + dev + gate. A feature costs at most those three step
   high); in Codex run `execution/qa.sh` too (pairs Claude and Antigravity, `--apex` Opus 5.5).
   Fall back to the same-vendor @qa persona only when no reviewer is available (qa.sh exits 2),
   and say so in the verdict. Anything else is covered by the gate.
+- QA triage: FAIL means no merge. Act on every reproduced finding. An override needs the spec
+  citation in the commit. An unavailable reviewer is reported, never silently replaced. Two
+  FAILs on a heuristic mean cutting to a v1 that cannot fail by construction.
 - Docs inline in the commit: README and docs/<feature>.md change in the same commit as the code.
 - Maintainer is one `brain.py remember` call recording the learning; no agent.
 - On done, `mission.py checkpoint --feature F --status done --gate-result pass --dispatches N

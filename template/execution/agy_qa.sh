@@ -256,6 +256,16 @@ fi
 
 append_evidence
 
+# Reviewer doctrine goes after the review body, before the verdict format.
+doctrine_file="${ATHANOR_QA_DOCTRINE:-$SCRIPT_DIR/qa_doctrine.md}"
+if [ -r "$doctrine_file" ]; then
+    review_body="${review_body}
+
+$(cat -- "$doctrine_file")"
+else
+    echo "qa: doctrine file not found: ${doctrine_file}" >&2
+fi
+
 prompt="${review_body}
 
 ---

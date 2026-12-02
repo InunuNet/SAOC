@@ -148,6 +148,16 @@ fi
 
 append_evidence
 
+# Reviewer doctrine goes after the review body, before the verdict format.
+doctrine_file="${ATHANOR_QA_DOCTRINE:-$GUARD_DIR/qa_doctrine.md}"
+if [ -r "$doctrine_file" ]; then
+    review_body="${review_body}
+
+$(cat -- "$doctrine_file")"
+else
+    echo "qa: doctrine file not found: ${doctrine_file}" >&2
+fi
+
 prompt="You are an adversarial QA reviewer. The work below was written by a different model; your job is to find what is wrong with it, not to agree with it.
 
 ${review_body}

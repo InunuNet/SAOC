@@ -428,3 +428,237 @@ def advise_command(cmd):
             "count is the point"
         ),
     }]
+
+
+# ---------------------------------------------------------------------------
+# Behaviour classifier: does a shell check EXECUTE anything, or only inspect
+# files? `contract.py validate --strict` refuses a contract of proxies only.
+# ---------------------------------------------------------------------------
+
+# Command words that only read or compare files and print; a check built
+# solely from these proves a string is present, never that code ran.
+STATIC_INSPECTION_CMDS = {
+    "test", "[", "[[", "grep", "egrep", "fgrep", "rg", "cat", "head", "tail", "wc", "ls",
+    "stat", "find", "file", "cmp", "diff", "true", ":", "echo", "printf", "jq", "awk", "sed",
+    "sort", "uniq", "cut", "tr",
+}
+
+# Words that lead a clause but run nothing themselves; the next word is the command.
+_TRANSPARENT_WORDS = {"!", "{", "if", "then", "do", "else", "elif", "while", "until"}
+# Words that close or open a compound statement and carry no command of their own.
+_SKIP_CLAUSE_WORDS = {"fi", "done", "esac", "}", "for", "case", "select"}
+# Wrappers that run the word after their options; value = options taking an argument.
+_WRAPPER_ARG_FLAGS = {
+    "command": set(), "builtin": set(), "nohup": set(), "time": set(),
+    "exec": {"-a"}, "nice": {"-n"}, "timeout": {"-s", "-k"}, "env": {"-u", "-C"},
+    "xargs": {"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a"},
+}
+_FIND_EXEC_FLAGS = {"-exec", "-execdir", "-ok", "-okdir"}
+_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+_REDIRECT_TOKENS = {"<", ">", "<<", ">>", ">&", "<&", ">|", "&>", "<>", "<<<", ">>&"}
+
+
+def _strip_heredocs(cmd):
+    """Drop heredoc bodies: they are data fed to a command, never commands."""
+    out, pending = [], None
+    for line in cmd.split("\n"):
+        if pending is not None:
+            if line.strip() == pending:
+                pending = None
+            continue
+        out.append(line)
+        found = _HEREDOC_RE.search(line)
+        if found:
+            pending = found.group(2)
+    return "\n".join(out)
+
+
+def _matching_paren(text, start):
+    """Index of the `)` closing the `$(` whose body begins at `start`, or -1.
+    Quotes follow bash: `'` is literal inside double quotes, where a nested
+    `$(` still opens a substitution."""
+    depth, i, n, in_dq = 1, start, len(text), False
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == '"':
+            in_dq = not in_dq
+        elif c == "'" and not in_dq:
+            end = text.find("'", i + 1)
+            if end < 0:
+                return -1
+            i = end + 1
+            continue
+        elif in_dq:
+            if c == "$" and text[i + 1:i + 2] == "(":
+                end = _matching_paren(text, i + 2)
+                if end < 0:
+                    return -1
+                i = end
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _ansi_c_end(text, start):
+    """Index of the `'` closing the `$'...'` whose body begins at `start`
+    (backslash escapes, so `\\'` does not close it). Raises ValueError."""
+    i, n = start, len(text)
+    while i < n:
+        if text[i] == "\\":
+            i += 2
+        elif text[i] == "'":
+            return i
+        else:
+            i += 1
+    raise ValueError("unterminated $'")
+
+
+def _extract_substitutions(text):
+    """Return (outer_text, [inner_command_strings]) with every `$(...)` and
+    backtick substitution replaced by a placeholder. Raises ValueError when
+    one is unterminated."""
+    outer, inners = [], []
+    i, n, in_dq = 0, len(text), False
+    while i < n:
+        c = text[i]
+        if c == "\\" and i + 1 < n:
+            outer.append(text[i:i + 2])
+            i += 2
+        elif c == '"':
+            in_dq = not in_dq
+            outer.append(c)
+            i += 1
+        elif c == "$" and text[i + 1:i + 2] == "'" and not in_dq:
+            outer.append("X")
+            i = _ansi_c_end(text, i + 2) + 1
+        elif c == "'" and not in_dq:
+            end = text.find("'", i + 1)
+            if end < 0:
+                raise ValueError("unterminated single quote")
+            outer.append(text[i:end + 1])
+            i = end + 1
+        elif c == "$" and text[i + 1:i + 2] == "(" and text[i + 2:i + 3] != "(":
+            end = _matching_paren(text, i + 2)
+            if end < 0:
+                raise ValueError("unterminated $(")
+            inners.append(text[i + 2:end])
+            outer.append("X")
+            i = end + 1
+        elif c == "`":
+            end = text.find("`", i + 1)
+            if end < 0:
+                raise ValueError("unterminated backtick")
+            inners.append(text[i + 1:end])
+            outer.append("X")
+            i = end + 1
+        else:
+            outer.append(c)
+            i += 1
+    return "".join(outer), inners
+
+
+def _clause_commands(tokens):
+    """Split one clause's shlex tokens (punctuation_chars=True) into simple
+    commands, dropping redirections and their targets."""
+    commands, current, skip = [], [], False
+    for tok in tokens:
+        if skip:
+            skip = False
+            continue
+        if tok in _REDIRECT_TOKENS:
+            skip = True
+        elif tok and set(tok) <= set(";&|()"):
+            commands.append(current)
+            current = []
+        else:
+            current.append(tok)
+    commands.append(current)
+    return [c for c in commands if c]
+
+
+def _skip_wrapper(words, i):
+    """Index of the word the wrapper at `words[i]` runs: past its options,
+    env's VAR=x assignments and timeout's duration."""
+    wrapper, arg_flags = words[i], _WRAPPER_ARG_FLAGS[words[i]]
+    i += 1
+    while i < len(words):
+        tok = words[i]
+        if tok == "--":
+            i += 1
+            break
+        if tok.startswith("-"):
+            i += 2 if tok in arg_flags else 1
+        elif wrapper == "env" and _ASSIGNMENT_RE.match(tok):
+            i += 1
+        else:
+            break
+    if wrapper == "timeout" and i < len(words):
+        i += 1
+    return i
+
+
+def _command_word(words):
+    """The word a simple command runs, or None when it runs nothing.
+    Also returns extra command words hidden in find -exec / awk system()."""
+    i, extra = 0, []
+    while i < len(words):
+        w = words[i]
+        if w in _SKIP_CLAUSE_WORDS and i == 0:
+            return None, extra
+        if w in _TRANSPARENT_WORDS or _ASSIGNMENT_RE.match(w):
+            i += 1
+        elif w in _WRAPPER_ARG_FLAGS:
+            i = _skip_wrapper(words, i)
+        else:
+            break
+    if i >= len(words):
+        return None, extra
+    word = words[i].rsplit("/", 1)[-1] if "/" in words[i] else words[i]
+    rest = words[i + 1:]
+    if word == "find":
+        for j, t in enumerate(rest):
+            if t in _FIND_EXEC_FLAGS and j + 1 < len(rest):
+                extra.append(rest[j + 1])
+    if word in AWK_CMDS and any("system(" in t or "getline" in t for t in rest):
+        extra.append("awk-system")
+    return word, extra
+
+
+def _command_words(cmd, depth=0):
+    """Every command word `cmd` would run. Raises ValueError if unparseable."""
+    if depth > 6:
+        raise ValueError("substitution nesting too deep")
+    outer, inners = _extract_substitutions(_strip_heredocs(cmd))
+    words = []
+    for inner in inners:
+        words.extend(_command_words(inner, depth + 1))
+    for clause, _op in _split_top_level(outer, {";"}):
+        lexer = shlex.shlex(clause, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        for simple in _clause_commands(list(lexer)):
+            word, extra = _command_word(simple)
+            if word is not None:
+                words.append(word)
+            words.extend(extra)
+    return words
+
+
+def classify_command(cmd):
+    """'proxy' when every command word is static file inspection, else
+    'behavioural'. Unparseable input is behavioural: never a false refusal."""
+    try:
+        words = _command_words(cmd)
+    except ValueError:
+        return "behavioural"
+    if all(w in STATIC_INSPECTION_CMDS for w in words):
+        return "proxy"
+    return "behavioural"

@@ -225,12 +225,12 @@ def main():
     r = run(MISSION_CLI + ["resume"])
     # All milestones are done (Test 6's gate passed), so mission.py's resume
     # intentionally transitions the mission to close_out and exits 2 with a
-    # MAINTAINER WRAP-UP instruction rather than 0 — that is correct, designed
-    # behavior (mission.py:806-815), not a failure.
+    # "Next: run ... mission.py close-out <mission>" instruction (since v3.8.143;
+    # it said MAINTAINER WRAP-UP before) — correct, designed behavior.
     assert_exit("resume exits 2 (close_out wrap-up required)", r, 2)
     ok("resume prints RESUME or completion message",
        "RESUME" in r.stdout or "complete" in r.stdout.lower() or "no active" in r.stdout.lower()
-       or "WRAP-UP" in r.stdout,
+       or "mission.py close-out" in r.stdout,
        f"stdout: {r.stdout[:300]}")
     print()
 
