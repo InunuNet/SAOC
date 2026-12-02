@@ -1,11 +1,21 @@
 #!/usr/bin/env python3
-"""Archive closed [x] backlog items to brain and remove them. Open items are never removed: above MAX_OPEN (default 50, env override via BACKLOG_TRIM_MAX_OPEN) it only warns.
+"""Keep the backlog short without ever losing an open item.
 
-Backlog items may span multiple lines: a `- [ ]`/`- [x]` header followed by
-indented continuation lines. Every operation here works on whole ITEMS (a
-header plus its continuation lines), never on bare lines — a per-line pass
-half-processes multi-line items and orphans their continuation lines under the
-preceding open item, silently corrupting the file (GH #1370)."""
+- Closed `- [x]` items are archived to brain (one `brain.py remember` each, the
+  full item text) and then removed whole.
+- Open `- [ ]` items longer than 280 characters move to a sidecar under the data
+  dir and leave one pointer line behind.
+- Line cap: while the file is longer than BACKLOG_TRIM_MAX_LINES (default 100),
+  open multi-line items move to sidecars the same way, most lines first, until it
+  fits. A WARN line is printed when it still does not. An open item is never
+  removed, only replaced by its pointer line.
+- Above MAX_OPEN open items (default 50, BACKLOG_TRIM_MAX_OPEN) it only warns.
+
+An item is a header line plus its body: every following indented non-blank line
+and every blank run that is followed by an indented line. Every operation works
+on whole ITEMS, never bare lines: a per-line pass half-processes multi-line
+items and orphans their continuation lines under the preceding open item,
+silently corrupting the file (GH #1370)."""
 
 import os
 import re
@@ -16,6 +26,20 @@ from pathlib import Path
 
 MAX_OPEN = int(os.environ.get("BACKLOG_TRIM_MAX_OPEN", "50"))
 MAX_ITEM_LEN = 280
+DEFAULT_MAX_LINES = 100
+TITLE_MAX_LEN = 80
+
+
+def _max_lines() -> int:
+    """Line cap from BACKLOG_TRIM_MAX_LINES; anything but a positive integer is the default."""
+    try:
+        value = int(os.environ.get("BACKLOG_TRIM_MAX_LINES", ""))
+    except ValueError:
+        return DEFAULT_MAX_LINES
+    return value if value > 0 else DEFAULT_MAX_LINES
+
+
+MAX_LINES = _max_lines()
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
 BACKLOG_PATH = Path(os.environ.get("BACKLOG_TRIM_PATH", str(REPO_ROOT / ".agent" / "memory" / "project" / "backlog.md")))
@@ -38,6 +62,17 @@ OPEN_PATTERN = re.compile(r"^- \[ \]")
 BULLET_PATTERN = re.compile(r"^- \[[ x]\]")
 
 
+def _body_end(lines: list[str], i: int) -> int:
+    """Index just past the body chunk starting at lines[i], or i when none starts there:
+    an indented non-blank line, or blank lines followed by one."""
+    j = i
+    while j < len(lines) and not lines[j].strip():
+        j += 1
+    if j < len(lines) and lines[j][:1] in (" ", "\t"):
+        return j + 1
+    return i
+
+
 def group_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
     """Group raw lines into blocks. Each block is (kind, block_lines):
 
@@ -45,10 +80,10 @@ def group_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
       - "open":   a `- [ ]` item header plus its continuation lines
       - "other":  a single non-item line (heading, prose, blank, marker)
 
-    A continuation line is an indented, non-blank line immediately following an
-    item header. A blank line or a new bullet ends the item. This keeps every
-    line of a multi-line item attached to its own header instead of leaking to
-    the previous one."""
+    The item body is every following indented non-blank line plus every run of
+    blank lines that is followed by an indented line. A new bullet, a column-0
+    line or end of file ends the item; trailing blank lines are not part of it,
+    they stay as separate "other" blocks."""
     blocks: list[tuple[str, list[str]]] = []
     i = 0
     n = len(lines)
@@ -59,13 +94,11 @@ def group_blocks(lines: list[str]) -> list[tuple[str, list[str]]]:
             block = [line]
             i += 1
             while i < n:
-                nxt = lines[i]
-                # Continuation = indented and non-blank, and not a new bullet.
-                if nxt.strip() and nxt[:1] in (" ", "\t") and not BULLET_PATTERN.match(nxt):
-                    block.append(nxt)
-                    i += 1
-                else:
+                end = _body_end(lines, i)
+                if end == i:
                     break
+                block.extend(lines[i:end])
+                i = end
             blocks.append((kind, block))
         else:
             blocks.append(("other", [line]))
@@ -112,6 +145,12 @@ def update_last_compacted(lines: list[str], today: str) -> list[str]:
     return lines
 
 
+def has_pointer(block: list[str]) -> bool:
+    """True if the item already carries a sidecar pointer."""
+    text = block_text(block)
+    return "](data/" in text and ".md)" in text
+
+
 def needs_extraction(block: list[str]) -> bool:
     """True if this open item (whole block) exceeds MAX_ITEM_LEN and doesn't
     already carry a sidecar pointer."""
@@ -120,15 +159,14 @@ def needs_extraction(block: list[str]) -> bool:
     text = block_text(block)
     if len(text) <= MAX_ITEM_LEN:
         return False
-    if "](data/" in text and ".md)" in text:
-        return False  # already trimmed
-    return True
+    return not has_pointer(block)
 
 
 def extract_sidecar(block: list[str]) -> list[str]:
     """Replace an over-length open item with a single pointer line; write the
     full item body to a sidecar. Returns the replacement block (one line)."""
-    body = re.sub(r"^- \[ \] ", "", block_text(block))
+    eol = "\r\n" if block[0].endswith("\r\n") else "\n"
+    body = re.sub(r"^- \[ \] ", "", block_text(block)).replace("\r\n", "\n")
     slug = re.sub(r"[^a-z0-9]+", "-", body.lower()).strip("-")[:40].rstrip("-")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     text = f"# {slug}\n\n{body}\n"
@@ -142,11 +180,33 @@ def extract_sidecar(block: list[str]) -> list[str]:
         text = f"# {slug}\n\n{body}\n"
     sidecar_path = DATA_DIR / f"{slug}.md"
     sidecar_path.write_text(text, encoding="utf-8")
-    # Pointer title: up to first '. ' sentence boundary, then truncate to 80 chars
-    title = body.split(". ")[0]
-    if len(title) > 80:
-        title = title[:80] + "…"
-    return [f"- [ ] {title} → [details](data/{slug}.md)\n"]
+    # Pointer title: whitespace collapsed (one line), up to the first '. ', cut to 80 chars
+    title = re.sub(r"\s+", " ", body).split(". ")[0]
+    if len(title) > TITLE_MAX_LEN:
+        title = title[:TITLE_MAX_LEN] + "…"
+    return [f"- [ ] {title} → [details](data/{slug}.md){eol}"]
+
+
+def apply_line_cap(lines: list[str]) -> list[str]:
+    """Extract open multi-line items without a pointer to sidecars, most lines first
+    (ties: earliest first), until the file fits MAX_LINES or no candidate is left."""
+    if len(lines) <= MAX_LINES:
+        return lines
+    blocks = group_blocks(lines)
+    order = sorted(
+        (i for i, (kind, block) in enumerate(blocks)
+         if kind == "open" and len(block) >= 2 and not has_pointer(block)),
+        key=lambda i: (-len(blocks[i][1]), i),
+    )
+    total = len(lines)
+    for i in order:
+        if total <= MAX_LINES:
+            break
+        old = blocks[i][1]
+        new = extract_sidecar(old)
+        total -= len(old) - len(new)
+        blocks[i] = ("open", new)
+    return [line for _, block in blocks for line in block]
 
 
 def main() -> None:
@@ -206,9 +266,13 @@ def main() -> None:
         print(f"WARN: {open_count_now} open backlog items exceed MAX_OPEN={MAX_OPEN}. "
               "Nothing removed -- curate the backlog by hand (close, merge or drop items).")
 
-    # Update _Last compacted: header
+    # Update _Last compacted: header, then enforce the line cap on the final file.
     today_str = date.today().isoformat()
     collapsed = update_last_compacted(collapsed, today_str)
+    collapsed = apply_line_cap(collapsed)
+    if len(collapsed) > MAX_LINES:
+        print(f"WARN: backlog is {len(collapsed)} lines (cap {MAX_LINES}). Nothing removed -- "
+              "only multi-line open items move to sidecars; curate one-line items by hand.")
 
     # Atomic write
     tmp_path = BACKLOG_PATH.with_suffix(".md.tmp")

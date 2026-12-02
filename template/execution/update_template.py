@@ -1342,6 +1342,40 @@ def _pinned_line(key: str) -> str:
             "not counted as withheld")
 
 
+PIN_UNUSED_FMT = ("  PIN UNUSED  {pattern}: matches no file the harness delivers -- "
+                  "remove it from .agent/no-update")
+PIN_STALE_FMT = ("  PIN STALE   {key}: identical to the harness copy -- the pin protects "
+                 "nothing and holds back later updates; remove '{pattern}' from .agent/no-update")
+
+
+def pin_report(patterns: list[str], manifest: dict, source: Path,
+               project_root: Path) -> list[str]:
+    """Report lines for .agent/no-update pins that protect nothing. Writes nothing.
+
+    PIN UNUSED: the pattern pins no HARNESS key and no MERGE path the harness delivers.
+    PIN STALE: a pinned HARNESS key whose project file is byte-identical to the harness copy.
+    A real pin (file differs), a missing project file or a MERGE-only pin is silent.
+    """
+    lines: list[str] = []
+    if not patterns:
+        return lines
+    harness_keys = sorted(_collect_valid_harness_keys(manifest, source))
+    merge_paths = [e["path"] for e in manifest.get("paths", []) if e.get("category") == "MERGE"]
+    reported: set[str] = set()
+    for pattern in dict.fromkeys(patterns):
+        pinned_keys = [k for k in harness_keys if _matches_no_update(k, [pattern])]
+        if not pinned_keys and not any(_matches_no_update(p, [pattern]) for p in merge_paths):
+            lines.append(PIN_UNUSED_FMT.format(pattern=pattern))
+            continue
+        for key in pinned_keys:
+            if key in reported:
+                continue
+            if _paths_have_identical_content(source / key, project_root / key):
+                reported.add(key)
+                lines.append(PIN_STALE_FMT.format(key=key, pattern=pattern))
+    return lines
+
+
 def _rerecord_version_baseline(version_path: Path | None) -> None:
     """Keep the .agent/version baseline equal to what the hold-restore left on
     disk (or drop it when the file was removed), so a held run never leaves a
@@ -6071,6 +6105,15 @@ def main():
         paths_untracked = [key for key in paths_untracked if key in paths_withheld]
         for key in paths_pinned:
             print(_pinned_line(key))
+        pin_report_lines = []
+        try:
+            pin_report_lines = pin_report(protected_patterns, manifest, source, Path.cwd())
+        except Exception as exc:  # noqa: BLE001 -- a report must never fail the run
+            print(f"  WARN  pin report skipped: {type(exc).__name__}: {exc}")
+        for line in pin_report_lines:
+            print(line)
+        pins_stale = sum(1 for line in pin_report_lines if line.startswith("  PIN STALE"))
+        pins_unused = sum(1 for line in pin_report_lines if line.startswith("  PIN UNUSED"))
 
         stamp_divergent = False
         if not dry_run:
@@ -6269,6 +6312,8 @@ def main():
         print(f"  paths_pinned:     {len(paths_pinned)}")
         for key in paths_pinned:
             print(_pinned_line(key))
+        print(f"  pins_stale:       {pins_stale}")
+        print(f"  pins_unused:      {pins_unused}")
         print(f"  paths_refused:    {len(paths_refused)}")
         print(f"  paths_failed:     {len(paths_failed)}")
         if paths_failed:

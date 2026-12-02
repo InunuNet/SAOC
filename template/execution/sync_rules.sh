@@ -89,6 +89,24 @@ sync_md() {
     cp -f "$src"/*.md "$dest"/
 }
 
+# Keep a copy of every top-level *.md in $1 (a provider's rules_dir) that is in neither the
+# core set nor the overlay $2, and name it on stdout, before the delete pass removes it. Plain
+# loop and cp only: rsync is absent from Git Bash, and bash 3.2 has no mapfile.
+rescue_orphans() {
+    local dest="$1" overlay="$2" kept f name
+    kept=".agent/rules/_removed/$(basename "$overlay")"
+    for f in "$dest"/*.md; do
+        [ -e "$f" ] || continue
+        name=$(basename "$f")
+        if [ -e "$CORE_RULES_DIR/$name" ] || [ -e "$overlay/$name" ]; then
+            continue
+        fi
+        mkdir -p "$kept"
+        cp -f "$f" "$kept/$name"
+        echo "⚠️  sync_rules: removed $dest/$name (not in $CORE_RULES_DIR or $overlay); copy kept at $kept/$name. A rule of your own belongs in $overlay/$name."
+    done
+}
+
 synced=0
 # Here-string, not a scratch file: .agent/rules/_core/sandbox.md forbids the
 # /tmp location a mktemp target would land in, and a pipeline into `while`
@@ -97,11 +115,13 @@ while IFS=$'\t' read -r provider dest; do
     [ -n "$dest" ] || continue
     mkdir -p "$dest"
 
+    overlay=$(overlay_dir_for "$provider")
+    rescue_orphans "$dest" "$overlay"
+
     # --delete on EVERY target. Filter order matters: rsync applies filters
     # first-match-wins, so --include="*.md" must precede --exclude="*".
     sync_md "$CORE_RULES_DIR" "$dest" delete
 
-    overlay=$(overlay_dir_for "$provider")
     if [ -d "$overlay" ] && ls "$overlay"/*.md >/dev/null 2>&1; then
         sync_md "$overlay" "$dest" keep
     fi
