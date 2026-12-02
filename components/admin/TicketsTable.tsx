@@ -176,7 +176,7 @@ function TicketDetail({ row }: { row: TicketRow }) {
           items={[
             { label: 'Attendee number', value: String(registration.attendeeNumber ?? NOT_PROVIDED) },
             { label: 'Attending', value: registration.attending || NOT_PROVIDED },
-            { label: 'Dietary', value: formatDietary(registration) },
+            { label: 'Dietary', value: formatDietary(registration) || NOT_PROVIDED },
             { label: 'Mobile', value: registration.mobile || NOT_PROVIDED },
             { label: 'Societies', value: registration.societies?.join('; ') || NOT_PROVIDED },
             { label: 'Accredited judge', value: registration.judgeAccredited || NOT_PROVIDED },

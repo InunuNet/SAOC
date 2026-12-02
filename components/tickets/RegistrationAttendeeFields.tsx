@@ -1,7 +1,7 @@
 import { fieldId, isAccreditedJudge, type DraftTextField, type RegistrationDraft, type RegistrationErrors } from '@/components/tickets/registrationDraft';
 import { SocietyDropdown } from '@/components/tickets/SocietyDropdown';
 import { TicketFieldAlert, TicketFormField, TicketPhoneField, TicketSelectField } from '@/components/tickets/TicketFormField';
-import { JUDGE_DATE_LABELS, REGISTRATION_LABELS, REGISTRATION_OPTIONS, REGISTRATION_SECTION_HEADINGS, SAME_AS_ABOVE_LABEL, SOUTH_AFRICA, type RegistrationShareSection } from '@/lib/registration';
+import { isNameEmailOnlyTicket, JUDGE_DATE_LABELS, REGISTRATION_LABELS, REGISTRATION_OPTIONS, REGISTRATION_SECTION_HEADINGS, SAME_AS_ABOVE_LABEL, SOUTH_AFRICA, type RegistrationShareSection } from '@/lib/registration';
 
 export interface RegistrationAttendeeFieldsProps {
   attendee: number;
@@ -29,7 +29,7 @@ function SameAsAbove({ id, covers, checked, disabled, onChange }: { id: string; 
   </label><p id={coversId} className="pl-8 font-sans text-[13px] text-muted">{covers}</p></div>;
 }
 
-export function RegistrationAttendeeFields({ attendee, idScope, draft, errors, disabled, onField, onSociety, onShared, onAvailability, onJudgeDate }: RegistrationAttendeeFieldsProps) {
+export function RegistrationAttendeeFields({ attendee, ticketSlug, idScope, draft, errors, disabled, onField, onSociety, onShared, onAvailability, onJudgeDate }: RegistrationAttendeeFieldsProps) {
   const later = attendee > 1;
   const text = (key: DraftTextField, type: 'text' | 'email' | 'tel', max: number) => <TicketFormField
     id={fieldId(attendee, key, idScope)} label={REGISTRATION_LABELS[key]} type={type} autoComplete={type === 'text' ? undefined : type}
@@ -38,6 +38,13 @@ export function RegistrationAttendeeFields({ attendee, idScope, draft, errors, d
     id={fieldId(attendee, key, idScope)} label={REGISTRATION_LABELS[key]} options={options} value={draft[key]}
     onChange={(value) => onField(attendee, key, value)} disabled={disabled} error={errors[key]} />;
   const dateId = fieldId(attendee, 'judgeDate', idScope);
+  if (isNameEmailOnlyTicket(ticketSlug)) {
+    return <div className="space-y-3">
+      <h3 className={HEADING_CLASS}>{REGISTRATION_SECTION_HEADINGS.personal}</h3>
+      <div className="grid gap-3 sm:grid-cols-2 sm:items-end">{text('firstName', 'text', 100)}{text('surname', 'text', 100)}</div>
+      {text('email', 'email', 254)}
+    </div>;
+  }
   return <div className="space-y-3">
     <h3 className={HEADING_CLASS}>{REGISTRATION_SECTION_HEADINGS.personal}</h3>
     <div className="grid gap-3 sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)] sm:items-end">{select('title', REGISTRATION_OPTIONS.title)}{text('firstName', 'text', 100)}{text('surname', 'text', 100)}</div>

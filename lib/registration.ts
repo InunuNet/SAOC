@@ -319,8 +319,18 @@ export const ATTENDING_BY_TICKET: Record<string, string> = {
   'saoc-symposium': 'SAOC Symposium Normal Ticket',
   'wosa-conference': 'WOSA Symposium Normal Ticket',
   'sunset-cocktails-single': 'Sunset Cocktails',
+  'sunset-cocktails-couple': 'Sunset Cocktails',
   'speakers-partner': 'SAOC Symposium Speaker Partner/Spouse',
 };
+
+// Brad, 2 Dec 2026: "We only need Name and email for the cocktails." These ticket types collect
+// first name, surname and email per attendee and nothing else; every other registration field is
+// ignored on the way in and stored empty (never undefined).
+const NAME_EMAIL_ONLY_TICKETS: readonly string[] = ['sunset-cocktails-single', 'sunset-cocktails-couple'];
+
+export function isNameEmailOnlyTicket(ticketType: string): boolean {
+  return NAME_EMAIL_ONLY_TICKETS.includes(ticketType);
+}
 
 /** Which fields each "Same as above" section covers. */
 export const SHARE_SECTION_FIELDS: Record<RegistrationShareSection, readonly string[]> = {
@@ -530,6 +540,32 @@ function sharedSections(raw: Raw, index: number, errors: Errors): RegistrationSh
   return SHARE_SECTIONS.filter((section) => given.includes(section));
 }
 
+function validateNameEmailPerson(raw: Raw, index: number, ticketType: string, errors: Errors): RegistrationPerson {
+  const prefix = `people.${index}`;
+  return {
+    attendeeNumber: index + 1,
+    title: '',
+    firstName: textField(raw, 'firstName', NAME_MAX_LENGTH, errors, prefix),
+    surname: textField(raw, 'surname', NAME_MAX_LENGTH, errors, prefix),
+    preferredName: '',
+    mobile: '',
+    email: emailField(raw, errors, prefix),
+    country: '',
+    province: null,
+    societies: [],
+    attending: ATTENDING_BY_TICKET[ticketType],
+    judgeAccredited: '',
+    judgeOrganisation: '',
+    judgeAvailable: '',
+    judgeDate: '',
+    judgeCommunication: '',
+    judgeForum: '',
+    dietary: '',
+    dietaryOther: null,
+    sameAsAttendee1: [],
+  };
+}
+
 function validatePerson(
   entry: unknown,
   index: number,
@@ -543,6 +579,7 @@ function validatePerson(
     return null;
   }
   const raw = entry as Raw; // each field is type-checked below
+  if (isNameEmailOnlyTicket(ticketType)) return validateNameEmailPerson(raw, index, ticketType, errors);
   const shared = sharedSections(raw, index, errors);
   // A section ticked "Same as above" is copied from attendee 1; whatever was sent is overwritten.
   const copyContact = first !== null && shared.includes('contact');
