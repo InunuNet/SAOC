@@ -9,6 +9,8 @@ import { NOS_NAV } from '@/components/nos-chrome/nos-nav';
 import { OzowSandboxTestModeBanner } from '@/components/tickets/OzowSandboxTestModeBanner';
 import {
   ArrowIcon,
+  HubOrderBar,
+  HubOrderProvider,
   PoolBanner,
   SalesStatusLine,
   TicketCard,
@@ -146,6 +148,8 @@ export default async function NationalShowTicketsPage() {
       />
       {!salesOpen ? <SalesStatusLine /> : null}
 
+      <HubOrderProvider>
+
       {has(THURSDAY_PRODUCTS) ? (
         <TicketSection
           id="thursday"
@@ -184,6 +188,8 @@ export default async function NationalShowTicketsPage() {
           {renderCards(PROGRAMME_PRODUCTS)}
         </TicketSection>
       ) : null}
+      {salesOpen ? <HubOrderBar /> : null}
+      </HubOrderProvider>
 
       <NosSection>
         <div className="nk-grid-foot">

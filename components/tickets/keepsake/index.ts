@@ -13,3 +13,4 @@ export { TicketsMasthead, type TicketsMastheadProps, type VisitLink } from './Ti
 export { TicketSection, type TicketSectionProps } from './TicketSection';
 export { SalesStatusLine } from './SalesStatusLine';
 export { ArrowIcon } from './parts';
+export { HubOrderBar, HubOrderProvider } from './HubOrder';

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 
 import { formatRand } from '@/components/nos/cheapest-admission';
 import {
@@ -22,15 +22,15 @@ import { OzowSandboxTestModeBanner } from '@/components/tickets/OzowSandboxTestM
 import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
 import { TicketingTestPayNotice } from '@/components/tickets/TicketingTestPayNotice';
 import type { TicketTypeCardData } from '@/components/tickets/TicketTypeCard';
-import { useRegistrationForm } from '@/components/tickets/useRegistrationForm';
-import { useTicketCart } from '@/components/tickets/useTicketCart';
+import { useRegistrationForms } from '@/components/tickets/useRegistrationForm';
+import { useTicketCart, type CartInit } from '@/components/tickets/useTicketCart';
 import { ArrowIcon, MinusIcon, PlusIcon } from '@/components/tickets/keepsake/parts';
 import { CHECKOUT_DAY_EVENT } from '@/components/tickets/keepsake/checkout-day';
 import { DayCount, DayCountNote, hasDayCountLine } from '@/components/tickets/keepsake/DayCount';
 import { isDayClosed } from '@/components/tickets/keepsake/days';
 import type { KeepsakeDay } from '@/components/tickets/keepsake/types';
 import type { CheckoutLineItemInput } from '@/app/api/tickets/checkout/route';
-import { CART_MAX_LINE_ITEMS } from '@/lib/cart';
+import { CART_MAX_LINE_ITEMS, MAX_TICKETS_PER_BOOKING } from '@/lib/cart';
 import { TERMS_NOT_ACCEPTED_ERROR } from '@/lib/checkout-terms';
 import { registrationAttendee, type RegistrationPerson } from '@/lib/registration';
 import { TICKET_COPY } from '@/lib/data/ticket-presentation';
@@ -49,60 +49,82 @@ const DAY_GROUP = 'checkout-day';
 const HTTP_CONFLICT = 409;
 
 interface TicketPurchaseFormProps {
+  // One type is the one-line deep link (`/tickets/[slug]`); several are a hub order.
   ticketTypes: TicketTypeCardData[];
   showDays: string[];
-  // A hub card's "Buy ticket" link opens the screen with its quantity (and day) chosen.
+  // A type with its own bookable days (a product can exclude some) overrides `showDays`.
+  showDaysBySlug?: Record<string, string[]>;
+  // The one-type link opens with its quantity (and day) chosen.
   initialQuantity?: number;
   initialDay?: string | null;
+  // A hub order opens with each line's quantity and day from the order link.
+  initialLines?: Record<string, CartInit>;
   // True only for a verified admin viewer (resolved server-side); the Ozow test-mode strip is
   // never public.
   showTestModeBanner?: boolean;
-  // The Day Pass's per-day counts, read server-side from the hub's own loader (rLC, r45 P3).
-  dayCounts?: KeepsakeDay[] | null;
+  // A day product's per-day counts by slug, read server-side from the hub's own loader (rLC, r45 P3).
+  dayCountsBySlug?: Record<string, KeepsakeDay[]>;
   showProvisional?: boolean;
   // One ticket per order (the hidden Speakers Partner ticket): no quantity stepper is shown.
   fixedQuantity?: boolean;
+  // A multi-line order shows each line's summary card at the head of its own section: card, then
+  // stepper, then attendees (NOS Design TH-R1, ruling 2). A line without one keeps its heading.
+  lineSummaries?: Record<string, ReactNode>;
 }
 
 interface SummaryInput {
-  dayInvalid: boolean;
+  dayInvalid: (slug: string) => boolean;
   termsInvalid: boolean;
-  attendees: number;
-  quantity: number;
-  ticketType: TicketTypeCardData;
+  ticketTypes: TicketTypeCardData[];
+  quantities: Record<string, number>;
   errors: AttendeeFieldErrors;
   // A flagged ticket type lists the registration forms' errors instead of attendee rows.
-  registrationEntries: CheckoutErrorEntry[] | null;
+  registrationEntries: (type: TicketTypeCardData) => CheckoutErrorEntry[];
 }
 
-// Entries in DOM order: the day, then each attendee's name and email errors.
+function dayGroupId(slug: string, multi: boolean): string {
+  return multi ? `${DAY_GROUP}-${slug}` : DAY_GROUP;
+}
+
+// Entries in DOM order, line by line: the day, then each attendee's name and email errors.
 function summaryEntries(input: SummaryInput): CheckoutErrorEntry[] {
-  const { dayInvalid, termsInvalid, attendees, quantity, ticketType, errors, registrationEntries } =
-    input;
+  const { dayInvalid, termsInvalid, ticketTypes, quantities, errors, registrationEntries } = input;
+  const multi = ticketTypes.length > 1;
   const entries: CheckoutErrorEntry[] = [];
-  if (dayInvalid) {
-    entries.push({
-      key: DAY_GROUP,
-      message: TICKET_COPY.chooseDay,
-      target: `#${DAY_GROUP} input:not(:disabled)`,
-    });
-  }
-  const termsEntry: CheckoutErrorEntry[] = termsInvalid
-    ? [{ key: TERMS_CHECKBOX_ID, message: TERMS_NOT_ACCEPTED_ERROR, target: `#${TERMS_CHECKBOX_ID}` }]
-    : [];
-  if (registrationEntries) return [...entries, ...registrationEntries, ...termsEntry];
-  for (let index = 0; index < attendees; index += 1) {
-    const rowKey = attendeeRowKey(ticketType.slug, index);
-    // With several attendees the row label keeps each entry distinct.
-    const prefix = quantity > 1 ? `Attendee ${index + 1}, ${ticketType.name}: ` : '';
-    for (const field of ['name', 'email'] as const) {
-      const message = errors[rowKey]?.[field];
-      if (!message) continue;
-      const id = `attendee-${rowKey}-${field}`;
-      entries.push({ key: id, message: `${prefix}${message}`, target: `#${id}` });
+  for (const ticketType of ticketTypes) {
+    if (dayInvalid(ticketType.slug)) {
+      const id = dayGroupId(ticketType.slug, multi);
+      entries.push({
+        key: id,
+        message: multi ? `${ticketType.name}: ${TICKET_COPY.chooseDay}` : TICKET_COPY.chooseDay,
+        target: `#${id} input:not(:disabled)`,
+      });
+    }
+    if (ticketType.requiresRegistration) {
+      entries.push(...registrationEntries(ticketType));
+      continue;
+    }
+    const quantity = quantities[ticketType.slug] ?? 0;
+    for (let index = 0; index < quantity; index += 1) {
+      const rowKey = attendeeRowKey(ticketType.slug, index);
+      // With several attendees the row label keeps each entry distinct.
+      const prefix = quantity > 1 || multi ? `Attendee ${index + 1}, ${ticketType.name}: ` : '';
+      for (const field of ['name', 'email'] as const) {
+        const message = errors[rowKey]?.[field];
+        if (!message) continue;
+        const id = `attendee-${rowKey}-${field}`;
+        entries.push({ key: id, message: `${prefix}${message}`, target: `#${id}` });
+      }
     }
   }
-  return [...entries, ...termsEntry];
+  if (termsInvalid) {
+    entries.push({
+      key: TERMS_CHECKBOX_ID,
+      message: TERMS_NOT_ACCEPTED_ERROR,
+      target: `#${TERMS_CHECKBOX_ID}`,
+    });
+  }
+  return entries;
 }
 
 // focus() alone can leave the summary's last pixel clipped under the viewport edge; centring it keeps
@@ -119,7 +141,10 @@ function startQuantity(requested: number | undefined): number {
 
 // One registered line item per attendee: the checkout route derives the attendee name and email
 // from the registration itself and ignores what is sent here.
-function registrationLineItems(slug: string, people: RegistrationPerson[]): CheckoutLineItemInput[] {
+function registrationLineItems(
+  slug: string,
+  people: RegistrationPerson[]
+): CheckoutLineItemInput[] {
   return people.map((person) => ({
     ticketType: slug,
     ...registrationAttendee(person),
@@ -137,30 +162,64 @@ function startDay(
   return requested && showDays.includes(requested) ? requested : null;
 }
 
+// The cancellation schedule of every line, each sentence once.
+function unionTerms(types: TicketTypeCardData[]): string[] | null {
+  const lines = types.flatMap((type) => type.cancellationTerms ?? []);
+  const unique = [...new Set(lines)];
+  return unique.length > 0 ? unique : null;
+}
+
 export function TicketPurchaseForm({
   ticketTypes,
   showDays,
+  showDaysBySlug = {},
   initialQuantity,
   initialDay,
+  initialLines,
   showTestModeBanner = false,
-  dayCounts = null,
+  dayCountsBySlug = {},
   showProvisional = false,
   fixedQuantity = false,
+  lineSummaries,
 }: TicketPurchaseFormProps) {
   const hydrated = useHydrated();
-  const ticketType = ticketTypes[0];
-  const cart = useTicketCart(ticketType, {
-    quantity: startQuantity(initialQuantity),
-    day: startDay(ticketType, showDays, initialDay),
-  });
-  const flagged = ticketType.requiresRegistration;
-  const registration = useRegistrationForm(cart.quantity, ticketType.slug);
+  const multi = ticketTypes.length > 1;
+  const daysOf = (type: TicketTypeCardData) => showDaysBySlug[type.slug] ?? showDays;
+  const [cartInit] = useState<Record<string, CartInit>>(() =>
+    Object.fromEntries(
+      ticketTypes.map((type, index) => {
+        const line = initialLines?.[type.slug];
+        const requestedDay = line ? line.day : index === 0 ? initialDay : null;
+        return [
+          type.slug,
+          {
+            quantity: startQuantity(
+              line ? line.quantity : index === 0 ? initialQuantity : undefined
+            ),
+            day: startDay(type, daysOf(type), requestedDay),
+          },
+        ];
+      })
+    )
+  );
+  const cart = useTicketCart(ticketTypes, cartInit);
+  const flaggedTypes = ticketTypes.filter((type) => type.requiresRegistration);
+  const registration = useRegistrationForms(
+    flaggedTypes.map((type) => ({ slug: type.slug, count: cart.quantities[type.slug] ?? 0 }))
+  );
+  const scopedRegistration = flaggedTypes.length > 1;
   const hintRef = useRef<HTMLParagraphElement>(null);
   const [hintRequested, setHintRequested] = useState(false);
-  const hintVisible = hintRequested && cart.quantity < MIN_QUANTITY;
+  const hintVisible = hintRequested && cart.ticketCount < MIN_QUANTITY;
   const dayGroupRef = useRef<HTMLFieldSetElement>(null);
   const [dayRequested, setDayRequested] = useState(false);
-  const dayInvalid = dayRequested && cart.day === null;
+  // Only a day product that is being bought has a day field to flag; derived on every render, so it
+  // clears as soon as the day is chosen or the line is emptied.
+  const dayInvalid = (slug: string) =>
+    dayRequested &&
+    cart.days[slug] === null &&
+    (cart.quantities[slug] ?? 0) > 0 &&
+    ticketTypes.some((type) => type.slug === slug && type.requiresDaySelection);
   const summaryRef = useRef<HTMLDivElement>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsRequested, setTermsRequested] = useState(false);
@@ -169,14 +228,17 @@ export function TicketPurchaseForm({
   // A 409 for a chosen day may mean that day sold out between load and submit. The counts are
   // re-read (router.refresh re-runs the page's hub loader); if the day that was submitted is now
   // closed the server's own text is shown at the day group, else it stays the form-level alert.
-  // Each submit's 409 is judged once, for the day that submit carried.
+  // Each submit's 409 is judged once, for the day that submit carried. Only the one-line deep link
+  // does this: with several lines the failure stays form-level.
+  const raceType = !multi && ticketTypes[0].requiresDaySelection ? ticketTypes[0] : null;
+  const raceDayCounts = raceType ? (dayCountsBySlug[raceType.slug] ?? null) : null;
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
   const [dayError, setDayError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{ day: string; judged: boolean } | null>(null);
   const sawRefresh = useRef(false);
   const raced =
-    ticketType.requiresDaySelection &&
+    raceType !== null &&
     cart.errorStatus === HTTP_CONFLICT &&
     submitted !== null &&
     !submitted.judged;
@@ -186,7 +248,7 @@ export function TicketPurchaseForm({
   }, [raced, router]);
 
   useEffect(() => {
-    if (!raced || submitted === null) return;
+    if (!raced || submitted === null || raceType === null) return;
     if (refreshing) {
       sawRefresh.current = true;
       return;
@@ -194,16 +256,18 @@ export function TicketPurchaseForm({
     if (!sawRefresh.current) return;
     sawRefresh.current = false;
     setSubmitted({ day: submitted.day, judged: true });
-    const count = dayCounts?.find((c) => c.day === submitted.day);
+    const count = raceDayCounts?.find((c) => c.day === submitted.day);
     // A buyer who has moved to another day since keeps the error form-level.
-    if (cart.day !== submitted.day || !count || !isDayClosed(count)) return;
+    if (cart.days[raceType.slug] !== submitted.day || !count || !isDayClosed(count)) return;
     // The refreshed counts arrive from the server after the render, so this can only be learned here.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDayError(cart.errorMessage);
-    cart.setDay(null);
-    window.dispatchEvent(new CustomEvent(CHECKOUT_DAY_EVENT, { detail: null }));
+    cart.setDay(raceType.slug, null);
+    window.dispatchEvent(
+      new CustomEvent(CHECKOUT_DAY_EVENT, { detail: { slug: raceType.slug, day: null } })
+    );
     dayGroupRef.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
-  }, [raced, submitted, refreshing, dayCounts, cart]);
+  }, [raced, raceType, submitted, refreshing, raceDayCounts, cart]);
 
   const serverMessage =
     cart.status === 'error' && cart.errorMessage && dayError === null && !raced
@@ -224,10 +288,16 @@ export function TicketPurchaseForm({
     );
   }
 
-  function chooseDay(day: string) {
+  function chooseDay(slug: string, day: string) {
     setDayError(null);
-    cart.setDay(day);
-    window.dispatchEvent(new CustomEvent(CHECKOUT_DAY_EVENT, { detail: day }));
+    cart.setDay(slug, day);
+    window.dispatchEvent(new CustomEvent(CHECKOUT_DAY_EVENT, { detail: { slug, day } }));
+  }
+
+  // The most one line can hold: the booking's ceiling less what the other lines already carry.
+  function lineMax(slug: string): number {
+    const others = cart.ticketCount - (cart.quantities[slug] ?? 0);
+    return Math.max(MIN_QUANTITY, Math.min(CART_MAX_LINE_ITEMS, MAX_TICKETS_PER_BOOKING - others));
   }
 
   // Focus after a failed submit lives here: the summary, which holds the missing day. (r45b used to
@@ -240,25 +310,32 @@ export function TicketPurchaseForm({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const dayMissing = ticketType.requiresDaySelection && cart.day === null;
-    const people = flagged ? registration.validate() : null;
-    const attendeesValid = flagged ? people !== null || cart.quantity < MIN_QUANTITY : cart.validate();
+    const taken = ticketTypes.filter((type) => (cart.quantities[type.slug] ?? 0) > 0);
+    const dayMissing = taken.some(
+      (type) => type.requiresDaySelection && cart.days[type.slug] === null
+    );
+    // Both run on every attempt, so one summary shows every line's errors.
+    const people = registration.validateAll();
+    const attendeesValid = cart.validate();
     if (dayMissing) setDayRequested(true);
     if (!termsAccepted) setTermsRequested(true);
-    if (dayMissing || !attendeesValid || !termsAccepted) {
+    if (dayMissing || !attendeesValid || people === null || !termsAccepted) {
       focusFailedSubmit();
       return;
     }
-    if (cart.quantity < MIN_QUANTITY) {
+    if (cart.ticketCount < MIN_QUANTITY) {
       setHintRequested(true);
       hintRef.current?.focus();
       return;
     }
-    if (cart.day !== null) setSubmitted({ day: cart.day, judged: false });
-    void cart.submit(
-      people ? registrationLineItems(ticketType.slug, people) : undefined,
-      termsAccepted
+    const raceDay = raceType ? cart.days[raceType.slug] : null;
+    if (raceDay !== null) setSubmitted({ day: raceDay, judged: false });
+    const registered = Object.fromEntries(
+      flaggedTypes
+        .filter((type) => people[type.slug])
+        .map((type) => [type.slug, registrationLineItems(type.slug, people[type.slug])])
     );
+    void cart.submit(registered, termsAccepted);
   }
 
   const submitting = cart.status === 'submitting';
@@ -273,116 +350,154 @@ export function TicketPurchaseForm({
     >
       {showTestModeBanner ? <OzowSandboxTestModeBanner /> : null}
 
-      {ticketType.requiresDaySelection ? (
-        <fieldset
-          ref={dayGroupRef}
-          className="days nk-days"
-          id={DAY_GROUP}
-          aria-invalid={dayInvalid}
-          {...(dayError === null ? {} : { 'aria-invalid': true })}
-        >
-          <legend>{TICKET_COPY.chooseDay}</legend>
-          <div className="nk-days-row">
-            {showDays.map((day) => {
-              const count = dayCounts?.find((c) => c.day === day);
-              const counted = count !== undefined && hasDayCountLine(count, showProvisional);
-              const closed = count !== undefined && isDayClosed(count);
-              const dayClasses = [
-                'nk-day',
-                closed ? 'is-out' : '',
-                count?.state === 'low' ? 'is-low' : '',
-              ]
-                .filter(Boolean)
-                .join(' ');
-              const countId = `${DAY_GROUP}-count-${day}`;
-              return (
-                <label key={day} className={dayClasses}>
-                  <input
-                    type="radio"
-                    name={DAY_GROUP}
-                    value={day}
-                    checked={cart.day === day}
-                    disabled={submitting || closed}
-                    aria-label={formatShowDay(day)}
-                    aria-describedby={counted ? countId : undefined}
-                    onChange={() => chooseDay(day)}
-                  />
-                  <b>
-                    <time dateTime={day}>{formatShowDayShort(day)}</time>
-                  </b>
-                  {count ? (
-                    <DayCount d={count} showProvisional={showProvisional} id={countId} />
-                  ) : null}
+      {ticketTypes.map((ticketType) => {
+        const slug = ticketType.slug;
+        const quantity = cart.quantities[slug] ?? 0;
+        const groupId = dayGroupId(slug, multi);
+        const dayCounts = dayCountsBySlug[slug] ?? null;
+        const isRaceLine = raceType?.slug === slug;
+        const invalid = dayInvalid(slug);
+        const failedLine = multi && cart.status === 'error' && cart.errorTypes.includes(slug);
+        const max = lineMax(slug);
+        return (
+          <div
+            key={slug}
+            role={multi ? 'group' : undefined}
+            aria-label={multi ? ticketType.name : undefined}
+            className={multi ? 'nk-order-line grid' : 'contents'}
+          >
+            {multi && lineSummaries?.[slug] ? lineSummaries[slug] : null}
+            {multi && !lineSummaries?.[slug] ? (
+              <h2 className="nk-attendees-title">{ticketType.name}</h2>
+            ) : null}
+            {failedLine ? <TicketFieldAlert spaced>{cart.errorMessage}</TicketFieldAlert> : null}
+
+            {ticketType.requiresDaySelection ? (
+              <fieldset
+                ref={isRaceLine ? dayGroupRef : undefined}
+                className="days nk-days"
+                id={groupId}
+                aria-invalid={invalid || (isRaceLine && dayError !== null)}
+              >
+                <legend>{TICKET_COPY.chooseDay}</legend>
+                <div className="nk-days-row">
+                  {daysOf(ticketType).map((day) => {
+                    const count = dayCounts?.find((c) => c.day === day);
+                    const counted = count !== undefined && hasDayCountLine(count, showProvisional);
+                    const closed = count !== undefined && isDayClosed(count);
+                    const dayClasses = [
+                      'nk-day',
+                      closed ? 'is-out' : '',
+                      count?.state === 'low' ? 'is-low' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
+                    const countId = `${groupId}-count-${day}`;
+                    return (
+                      <label key={day} className={dayClasses}>
+                        <input
+                          type="radio"
+                          name={groupId}
+                          value={day}
+                          checked={cart.days[slug] === day}
+                          disabled={submitting || closed}
+                          aria-label={formatShowDay(day)}
+                          aria-describedby={counted ? countId : undefined}
+                          onChange={() => chooseDay(slug, day)}
+                        />
+                        <b>
+                          <time dateTime={day}>{formatShowDayShort(day)}</time>
+                        </b>
+                        {count ? (
+                          <DayCount d={count} showProvisional={showProvisional} id={countId} />
+                        ) : null}
+                      </label>
+                    );
+                  })}
+                </div>
+                {invalid ? (
+                  <TicketFieldAlert spaced>{TICKET_COPY.chooseDay}</TicketFieldAlert>
+                ) : null}
+                {isRaceLine && dayError ? (
+                  <TicketFieldAlert spaced>{dayError}</TicketFieldAlert>
+                ) : null}
+                {dayCounts ? (
+                  <DayCountNote days={dayCounts} showProvisional={showProvisional} />
+                ) : null}
+              </fieldset>
+            ) : null}
+
+            {fixedQuantity ? null : (
+              <div className="nk-field">
+                <label
+                  htmlFor={`ticket-quantity${multi ? `-${slug}` : ''}`}
+                  className="nk-field-label"
+                >
+                  {TICKET_COPY.numberOfTickets}
                 </label>
-              );
-            })}
+                <div
+                  className="nk-qty gap-2 p-1.5"
+                  role="group"
+                  aria-label={`${ticketType.name} ${TICKET_COPY.stepperLabelSuffix}`}
+                >
+                  <button
+                    type="button"
+                    aria-label={TICKET_COPY.fewer}
+                    disabled={submitting || quantity <= MIN_QUANTITY}
+                    onClick={() => cart.setQuantity(slug, quantity - 1)}
+                    className="flex items-center justify-center"
+                  >
+                    <MinusIcon />
+                  </button>
+                  <input
+                    id={`ticket-quantity${multi ? `-${slug}` : ''}`}
+                    type="number"
+                    inputMode="numeric"
+                    min={MIN_QUANTITY}
+                    max={max}
+                    step={1}
+                    value={quantity}
+                    style={{ fontSize: 20 }}
+                    disabled={submitting}
+                    onChange={(e) => {
+                      const parsed = Number.parseInt(e.target.value, 10);
+                      cart.setQuantity(slug, Number.isNaN(parsed) ? 0 : Math.min(parsed, max));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={TICKET_COPY.more}
+                    disabled={submitting || quantity >= max}
+                    onClick={() => cart.setQuantity(slug, quantity + 1)}
+                    className="flex items-center justify-center"
+                  >
+                    <PlusIcon />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {ticketType.requiresRegistration ? (
+              <RegistrationSection
+                form={registration.formFor({ slug, count: quantity })}
+                ticketSlug={slug}
+                disabled={submitting}
+                scope={scopedRegistration ? { name: ticketType.name } : undefined}
+              />
+            ) : (
+              <CartAttendeeFields
+                ticketTypes={[ticketType]}
+                quantities={{ [slug]: quantity }}
+                attendeesByType={{ [slug]: cart.attendees[slug] ?? [] }}
+                errors={cart.fieldErrors}
+                disabled={submitting}
+                onAttendeeChange={cart.updateAttendeeField}
+                onAttendeeEmailBlur={cart.blurAttendeeEmail}
+              />
+            )}
           </div>
-          {dayInvalid ? <TicketFieldAlert spaced>{TICKET_COPY.chooseDay}</TicketFieldAlert> : null}
-          {dayError ? <TicketFieldAlert spaced>{dayError}</TicketFieldAlert> : null}
-          {dayCounts ? <DayCountNote days={dayCounts} showProvisional={showProvisional} /> : null}
-        </fieldset>
-      ) : null}
-
-      {fixedQuantity ? null : (
-      <div className="nk-field">
-        <label htmlFor="ticket-quantity" className="nk-field-label">
-          {TICKET_COPY.numberOfTickets}
-        </label>
-        <div
-          className="nk-qty gap-2 p-1.5"
-          role="group"
-          aria-label={`${ticketType.name} ${TICKET_COPY.stepperLabelSuffix}`}
-        >
-          <button
-            type="button"
-            aria-label={TICKET_COPY.fewer}
-            disabled={submitting || cart.quantity <= MIN_QUANTITY}
-            onClick={() => cart.setQuantity(cart.quantity - 1)}
-            className="flex items-center justify-center"
-          >
-            <MinusIcon />
-          </button>
-          <input
-            id="ticket-quantity"
-            type="number"
-            inputMode="numeric"
-            min={MIN_QUANTITY}
-            max={CART_MAX_LINE_ITEMS}
-            step={1}
-            value={cart.quantity}
-            style={{ fontSize: 20 }}
-            disabled={submitting}
-            onChange={(e) => {
-              const parsed = Number.parseInt(e.target.value, 10);
-              cart.setQuantity(Number.isNaN(parsed) ? 0 : parsed);
-            }}
-          />
-          <button
-            type="button"
-            aria-label={TICKET_COPY.more}
-            disabled={submitting || cart.quantity >= CART_MAX_LINE_ITEMS}
-            onClick={() => cart.setQuantity(cart.quantity + 1)}
-            className="flex items-center justify-center"
-          >
-            <PlusIcon />
-          </button>
-        </div>
-      </div>
-      )}
-
-      {flagged ? (
-        <RegistrationSection form={registration} ticketSlug={ticketType.slug} disabled={submitting} />
-      ) : (
-        <CartAttendeeFields
-          ticketTypes={ticketTypes}
-          quantities={{ [ticketType.slug]: cart.quantity }}
-          attendeesByType={{ [ticketType.slug]: cart.attendees }}
-          errors={cart.fieldErrors}
-          disabled={submitting}
-          onAttendeeChange={cart.updateAttendeeField}
-          onAttendeeEmailBlur={cart.blurAttendeeEmail}
-        />
-      )}
+        );
+      })}
 
       <TicketingTestPayNotice />
       <CheckoutErrorSummary
@@ -391,11 +506,15 @@ export function TicketPurchaseForm({
         entries={summaryEntries({
           dayInvalid,
           termsInvalid,
-          attendees: cart.attendees.length,
-          quantity: cart.quantity,
-          ticketType,
+          ticketTypes,
+          quantities: cart.quantities,
           errors: cart.attendeeErrors,
-          registrationEntries: flagged ? summaryEntriesFor(registration.errors) : null,
+          registrationEntries: (type) =>
+            summaryEntriesFor(
+              registration.errorsFor(type.slug).slice(0, cart.quantities[type.slug] ?? 0),
+              scopedRegistration ? type.slug : undefined,
+              multi ? type.name : undefined
+            ),
         })}
         serverMessage={serverMessage}
         summaryRef={summaryRef}
@@ -405,7 +524,7 @@ export function TicketPurchaseForm({
         invalid={termsInvalid}
         disabled={submitting}
         onChange={setTermsAccepted}
-        cancellationTerms={ticketType.cancellationTerms}
+        cancellationTerms={unionTerms(ticketTypes)}
       />
       <div data-catalogue-total="" className="nk-checkout-total">
         <p aria-live="polite" aria-atomic="true">

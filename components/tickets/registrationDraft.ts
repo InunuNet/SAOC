@@ -164,22 +164,26 @@ export function hasErrors(errors: RegistrationErrors[]): boolean {
   return errors.some((attendeeErrors) => Object.keys(attendeeErrors).length > 0);
 }
 
-export function fieldId(attendee: number, key: string): string {
-  return `registration-${attendee}-${key}`;
+export function fieldId(attendee: number, key: string, scope?: string): string {
+  return `registration-${scope ? `${scope}-` : ''}${attendee}-${key}`;
 }
 
 // Entries in DOM order: each attendee's fields in sheet order.
-export function summaryEntriesFor(errors: RegistrationErrors[]): CheckoutErrorEntry[] {
+export function summaryEntriesFor(
+  errors: RegistrationErrors[],
+  scope?: string,
+  typeName?: string
+): CheckoutErrorEntry[] {
   const entries: CheckoutErrorEntry[] = [];
   errors.forEach((attendeeErrors, index) => {
     const attendee = index + 1;
     for (const key of Object.keys(SUMMARY_FIELD_NAMES)) {
       const message = attendeeErrors[key];
       if (!message) continue;
-      const id = fieldId(attendee, key);
+      const id = fieldId(attendee, key, scope);
       entries.push({
         key: id,
-        message: `Attendee ${attendee}, ${SUMMARY_FIELD_NAMES[key]}: ${message}`,
+        message: `Attendee ${attendee}, ${typeName ? `${typeName}, ` : ''}${SUMMARY_FIELD_NAMES[key]}: ${message}`,
         target: key === 'judgeDate' ? `#${id}-22-sep` : `#${id}`,
       });
     }

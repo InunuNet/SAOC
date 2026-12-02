@@ -2535,6 +2535,44 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
 .nos-theme .nk-checkout-summary {
   margin-bottom: 12px;
 }
+/* Multi-line order (NOS Design TH-R1 follow-up): 56px between lines (40px on phone), 24px inside a
+   line. The form's own 12px gap already applies between lines, so the margin adds the rest. At
+   1024px and up the keepsake card and its stepper sit side by side, the stepper aligned to the
+   card's bottom; attendees and the rest span the full form column, so their right edge matches the
+   terms box and the Total/CTA row. */
+.nos-theme .nk-order-line {
+  gap: 24px;
+}
+.nos-theme .nk-order-line > .nk-checkout-summary {
+  margin-bottom: 0;
+}
+.nos-theme .nk-order-line + .nk-order-line {
+  margin-top: 28px;
+}
+@media (min-width: 701px) {
+  .nos-theme .nk-order-line + .nk-order-line {
+    margin-top: 44px;
+  }
+}
+@media (min-width: 1024px) {
+  .nos-theme .nk-order-line {
+    grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+    column-gap: 24px;
+  }
+  .nos-theme .nk-order-line > * {
+    grid-column: 1 / -1;
+  }
+  .nos-theme .nk-order-line > .nk-checkout-summary {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .nos-theme .nk-order-line > .nk-field {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    justify-self: start;
+  }
+}
 .nos-theme .nk-checkout-summary .nk-main {
   padding-block: 16px;
 }
@@ -2670,6 +2708,47 @@ details[open] > .nos-faq-summary .nos-faq-icon-v {
   .nos-theme .nk-checkout-total .nk-cta {
     width: 100%;
   }
+}
+/* Sticky order bar on the tickets hub (NOS Design TH-R1): the checkout total row compacted to one
+   48px line, fixed to the foot, parchment with the header's 1px --rule top border. No new tokens.
+   scroll-padding-bottom keeps focus clear of the bar; the bar hides while the in-flow bar is on
+   screen, so it never covers the footer (NOS Design TH-R1 follow-up). */
+.nos-theme .nk-order-sticky {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  box-sizing: border-box;
+  height: calc(48px + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
+  background: var(--parchment);
+  border-top: 1px solid var(--rule);
+  transform: translateY(100%);
+  visibility: hidden;
+}
+.nos-theme .nk-order-sticky[data-shown] {
+  transform: none;
+  visibility: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nos-theme .nk-order-sticky {
+    transition:
+      transform 200ms ease-out,
+      visibility 200ms;
+  }
+}
+.nos-theme .nk-order-sticky .nk-checkout-total {
+  display: flex;
+  flex-wrap: nowrap;
+  height: 48px;
+  gap: 16px;
+}
+.nos-theme .nk-order-sticky .nk-checkout-total .nk-cta {
+  width: auto;
+  min-height: 44px;
+  padding-block: 0;
+}
+html[data-hub-sticky] {
+  scroll-padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
 }
 /* Attendees section subhead: the NOS section-subhead size, not the display h2. */
 .nos-theme .nk-attendees-title {

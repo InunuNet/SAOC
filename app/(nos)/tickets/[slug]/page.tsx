@@ -233,7 +233,7 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
               showDays={showDays}
               initialQuantity={quantity ?? undefined}
               initialDay={day}
-              dayCounts={dayCounts}
+              dayCountsBySlug={dayCounts ? { [ticketType.slug]: dayCounts } : {}}
               showProvisional={showProvisional}
               showTestModeBanner={await viewerIsVerifiedAdmin()}
             />

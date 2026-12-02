@@ -1,14 +1,18 @@
 'use client';
 
-// Cart state, validation and checkout submit for TicketPurchaseForm: one ticket type, one
-// quantity, and (for a day product) one chosen day shared by every ticket in the order.
-import { useState } from 'react';
+// Cart state, validation and checkout submit for TicketPurchaseForm: one line per ticket type,
+// each with its quantity and (for a day product) its chosen day shared by that line's tickets.
+// One type is the one-line case of the same hook.
+import { useRef, useState } from 'react';
 
 import type { CheckoutLineItemInput } from '@/app/api/tickets/checkout/route';
 import {
   buildLineItemsFromCart,
+  cartItemCount,
   computeCartTotal,
   CART_MAX_LINE_ITEMS,
+  failedSlugsFromKeys,
+  resolveIdempotencyKey,
   type CartAttendee,
 } from '@/lib/cart';
 import { CURRENT_TERMS_VERSIONS } from '@/lib/checkout-terms';
@@ -36,7 +40,7 @@ export interface CheckoutRedirect {
   providerId: string;
 }
 
-// What the screen opens with: a hub card's "Buy ticket" link carries a quantity and a day.
+// What one line opens with: the hub's order link carries a quantity and a day per type.
 export interface CartInit {
   quantity: number;
   day: string | null;
@@ -55,17 +59,32 @@ function pruneRowErrors(
   rowCount: number
 ): AttendeeFieldErrors {
   const kept: AttendeeFieldErrors = {};
-  for (let index = 0; index < rowCount; index += 1) {
-    const key = attendeeRowKey(slug, index);
-    if (errors[key]) kept[key] = errors[key];
+  for (const [key, value] of Object.entries(errors)) {
+    // A slug can be the prefix of another (`vip`, `vip-early`): only `<slug>-<digits>` is this type's.
+    const rest = key.startsWith(`${slug}-`) ? key.slice(slug.length + 1) : '';
+    const isThisType = /^\d+$/.test(rest);
+    if (!isThisType || Number(rest) < rowCount) kept[key] = value;
   }
   return kept;
 }
 
-export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
-  const [quantity, setQuantityState] = useState(init.quantity);
-  const [day, setDay] = useState<string | null>(init.day);
-  const [attendees, setAttendees] = useState<CartAttendee[]>(() => resizeRows([], init.quantity));
+// The attendee rows of the types that take them; a registration type posts its people instead.
+function rowTypes(types: TicketTypeCardData[]): TicketTypeCardData[] {
+  return types.filter((type) => !type.requiresRegistration);
+}
+
+export function useTicketCart(ticketTypes: TicketTypeCardData[], init: Record<string, CartInit>) {
+  const [quantities, setQuantities] = useState<Record<string, number>>(() =>
+    Object.fromEntries(ticketTypes.map((type) => [type.slug, init[type.slug]?.quantity ?? 0]))
+  );
+  const [days, setDays] = useState<Record<string, string | null>>(() =>
+    Object.fromEntries(ticketTypes.map((type) => [type.slug, init[type.slug]?.day ?? null]))
+  );
+  const [attendees, setAttendees] = useState<Record<string, CartAttendee[]>>(() =>
+    Object.fromEntries(
+      ticketTypes.map((type) => [type.slug, resizeRows([], init[type.slug]?.quantity ?? 0)])
+    )
+  );
   // Submit errors: these feed the form-level summary. Blur errors are inline only (an email left
   // invalid when the field loses focus) and never reach the summary.
   const [attendeeErrors, setAttendeeErrors] = useState<AttendeeFieldErrors>({});
@@ -74,27 +93,42 @@ export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
   const [errorMessage, setErrorMessage] = useState('');
   // The checkout reply's HTTP status when it refused the order; null for validation, network and success.
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  // The ticket types a refusal named (the 409s for sold out and for closed early-bird pricing).
+  const [errorTypes, setErrorTypes] = useState<string[]>([]);
   const [redirect, setRedirect] = useState<CheckoutRedirect | null>(null);
-  // One key per form instance, never persisted across a PayFast Back navigation.
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  // The last submitted key with the payload it was bound to: the server refuses a key reused for
+  // a different order, so any change to the lines (or to what is typed) takes a fresh key. The
+  // same payload re-posted keeps its key, so a replay stays idempotent. Never persisted.
+  const lastAttempt = useRef<{ key: string; payload: string } | null>(null);
 
   // Typing can reach 0 (the CTA then shows its hint); the stepper buttons stay within 1..max.
-  function setQuantity(next: number) {
+  function setQuantity(slug: string, next: number) {
     const clamped = Math.min(CART_MAX_LINE_ITEMS, Math.max(0, Math.trunc(next)));
-    setQuantityState(clamped);
-    setAttendees((prev) => resizeRows(prev, clamped));
+    setQuantities((prev) => ({ ...prev, [slug]: clamped }));
+    setAttendees((prev) => ({ ...prev, [slug]: resizeRows(prev[slug] ?? [], clamped) }));
     // A removed attendee's errors go with it, so a row added back later starts clean.
-    setAttendeeErrors((prev) => pruneRowErrors(prev, ticketType.slug, clamped));
-    setBlurErrors((prev) => pruneRowErrors(prev, ticketType.slug, clamped));
+    setAttendeeErrors((prev) => pruneRowErrors(prev, slug, clamped));
+    setBlurErrors((prev) => pruneRowErrors(prev, slug, clamped));
+  }
+
+  function setDay(slug: string, day: string | null) {
+    setDays((prev) => ({ ...prev, [slug]: day }));
+  }
+
+  function validateCurrent(rows: Record<string, CartAttendee[]>): AttendeeFieldErrors {
+    return validateAttendees(rowTypes(ticketTypes), quantities, rows);
   }
 
   function updateAttendeeField(
-    _slug: string,
+    slug: string,
     index: number,
     field: keyof CartAttendee,
     value: string
   ) {
-    const next = attendees.map((row, i) => (i === index ? { ...row, [field]: value } : row));
+    const nextRows = (attendees[slug] ?? []).map((row, i) =>
+      i === index ? { ...row, [field]: value } : row
+    );
+    const next = { ...attendees, [slug]: nextRows };
     setAttendees(next);
     // After a failed submit, re-validate as the buyer corrects: a fixed field drops its error,
     // and a field that was not already flagged never gains one while typing.
@@ -108,15 +142,9 @@ export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
 
   // Blur on an attendee email flags a filled-in invalid address at once; blurring an empty field
   // clears that row's blur error, and "required" stays the submit check's job.
-  function blurAttendeeEmail(_slug: string, index: number) {
-    const key = attendeeRowKey(ticketType.slug, index);
-    setBlurErrors((prev) => nextBlurErrors(prev, attendees, index, key));
-  }
-
-  function validateCurrent(rows: CartAttendee[]): AttendeeFieldErrors {
-    return validateAttendees([ticketType], { [ticketType.slug]: quantity }, {
-      [ticketType.slug]: rows,
-    });
+  function blurAttendeeEmail(slug: string, index: number) {
+    const key = attendeeRowKey(slug, index);
+    setBlurErrors((prev) => nextBlurErrors(prev, attendees[slug] ?? [], index, key));
   }
 
   // Runs on every submit attempt, ahead of the day check, so one summary covers both.
@@ -127,32 +155,39 @@ export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
     return Object.keys(rowErrors).length === 0;
   }
 
-  // `registrationLineItems`: a flagged ticket type posts its registered people instead of the
+  function buildLineItems(
+    registrationItems: Record<string, CheckoutLineItemInput[]>
+  ): CheckoutLineItemInput[] {
+    return ticketTypes.flatMap((type) => {
+      const registered = registrationItems[type.slug];
+      if (registered) return registered;
+      const day = days[type.slug];
+      const quantity = quantities[type.slug] ?? 0;
+      const chosenDays =
+        type.requiresDaySelection && day ? { [type.slug]: Array<string>(quantity).fill(day) } : {};
+      return buildLineItemsFromCart(
+        { [type.slug]: quantity },
+        { [type.slug]: attendees[type.slug] ?? [] },
+        [type.slug],
+        chosenDays
+      );
+    });
+  }
+
+  // `registrationItems`: a flagged ticket type posts its registered people instead of the
   // attendee rows, which it does not show.
   async function submit(
-    registrationLineItems: CheckoutLineItemInput[] | undefined,
+    registrationItems: Record<string, CheckoutLineItemInput[]>,
     termsAccepted: boolean
   ) {
-    if (status === 'submitting' || quantity < MIN_QUANTITY) return;
+    if (status === 'submitting' || cartItemCount(quantities) < MIN_QUANTITY) return;
     // A new attempt clears the last refusal's status, even if client validation stops it below.
     setErrorStatus(null);
+    setErrorTypes([]);
 
-    const quantities = { [ticketType.slug]: quantity };
-
-    const chosenDays =
-      ticketType.requiresDaySelection && day
-        ? { [ticketType.slug]: Array<string>(quantity).fill(day) }
-        : {};
     let lineItems: CheckoutLineItemInput[];
     try {
-      lineItems =
-        registrationLineItems ??
-        buildLineItemsFromCart(
-          quantities,
-          { [ticketType.slug]: attendees },
-          [ticketType.slug],
-          chosenDays
-        );
+      lineItems = buildLineItems(registrationItems);
     } catch {
       setStatus('error');
       setErrorMessage(
@@ -164,20 +199,27 @@ export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
     setStatus('submitting');
     setErrorMessage('');
 
+    const payload = JSON.stringify({
+      showId: NATIONAL_SHOW_ID,
+      lineItems,
+      termsAccepted,
+      ...CURRENT_TERMS_VERSIONS,
+    });
+    const idempotencyKey = resolveIdempotencyKey(lastAttempt.current, payload, () =>
+      crypto.randomUUID()
+    );
+    lastAttempt.current = { key: idempotencyKey, payload };
+
     try {
       const res = await fetch('/api/tickets/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({
-          showId: NATIONAL_SHOW_ID,
-          lineItems,
-          termsAccepted,
-          ...CURRENT_TERMS_VERSIONS,
-        }),
+        body: payload,
       });
 
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
+        ticketTypes?: string[];
         processUrl?: string;
         fields?: Record<string, string>;
         amount?: string;
@@ -187,6 +229,7 @@ export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
       if (!res.ok || !data.processUrl || !data.fields || !data.amount || !data.providerId) {
         setStatus('error');
         setErrorStatus(res.ok ? null : res.status);
+        setErrorTypes(Array.isArray(data.ticketTypes) ? failedSlugsFromKeys(data.ticketTypes) : []);
         setErrorMessage(data.error ?? 'Failed to start checkout. Please try again.');
         return;
       }
@@ -204,8 +247,8 @@ export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
   }
 
   return {
-    quantity,
-    day,
+    quantities,
+    days,
     attendees,
     attendeeErrors,
     // What the fields show: submit errors plus any blur-only email error.
@@ -213,8 +256,10 @@ export function useTicketCart(ticketType: TicketTypeCardData, init: CartInit) {
     status,
     errorMessage,
     errorStatus,
+    errorTypes,
     redirect,
-    estimatedTotal: computeCartTotal({ [ticketType.slug]: quantity }, [ticketType]),
+    estimatedTotal: computeCartTotal(quantities, ticketTypes),
+    ticketCount: cartItemCount(quantities),
     setQuantity,
     setDay,
     updateAttendeeField,
