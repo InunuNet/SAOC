@@ -1,6 +1,6 @@
 // Preflight: origins are local, the hub lists the on-sale products, workshops are "Coming soon".
 // Reads only. Changes no setting.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import { isLocalHostname, nosOrigin, runId, saocOrigin } from './helpers';
 
@@ -9,14 +9,16 @@ const HUB_SLUGS = [
 ];
 
 test.describe('launch preflight', () => {
-  test('run id and origins are local', () => {
+  test('run id and origins are local', async ({ request }) => {
     expect(runId()).toBeTruthy();
     for (const origin of [saocOrigin(), nosOrigin()]) {
       expect(isLocalHostname(new URL(origin).hostname)).toBe(true);
     }
     expect(process.env.E2E_INBOX, 'E2E_INBOX must be set').toBeTruthy();
-    expect(process.env.ADMIN_NOTICE_TEST_REDIRECT ?? process.env.E2E_REDIRECT_CONFIRMED,
-      'confirm the dev server runs with ADMIN_NOTICE_TEST_REDIRECT (set E2E_REDIRECT_CONFIRMED=1)').toBeTruthy();
+    // Ask the server under test, not the env: the redirect must be live and valid on THAT process.
+    const probe = await request.get(`${saocOrigin()}/api/dev/admin-notice-redirect`);
+    expect(probe.status(), 'redirect probe').toBe(200);
+    expect((await probe.json()).active, 'ADMIN_NOTICE_TEST_REDIRECT active on the server').toBe(true);
   });
 
   test('both sites answer', async ({ request }) => {

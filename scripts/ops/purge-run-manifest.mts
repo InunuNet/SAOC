@@ -7,9 +7,10 @@
  *   E2E_RUN_ID=e2el1203a pnpm exec tsx scripts/ops/purge-run-manifest.mts
  *   E2E_RUN_ID=e2el1203a pnpm exec tsx scripts/ops/purge-run-manifest.mts --fixture <snapshot.json>
  *
- * Selection: a document belongs to the run only through specific fields: an email whose
- * plus-tag carries the run id as a whole token (inbox+nos-ticket-<run>-vip@domain), or a
- * name-like field containing "E2E <run>". The id must look like e2e<6-20 alphanumerics>. Storage paths are the Storage references found inside the
+ * Selection: a document belongs to the run only through its plus-tagged email field (run id as a
+ * whole token: inbox+nos-ticket-<run>-vip@domain); a document with no email field may instead
+ * have a name or company field that STARTS with "E2E <run>". Message text is never matched.
+ * The id must look like e2e<6-20 alphanumerics>. Storage paths are the Storage references found inside the
  * selected documents. Exit codes: 0 ok, 2 usage or refusal. Never prints an environment value.
  * Output stays inside .tmp/sandbox/e2e-launch/<run>/manifest.json.
  */
@@ -82,29 +83,44 @@ function collectStringValues(value: unknown, into: string[]): void {
   }
 }
 
-const NAME_KEY = /name|company|business|organisation|organization|subject|message|society/i;
+const EMAIL_KEY = /email/i;
+const NAME_KEY = /(^|\.)(name|[a-z]*name|company|business|organisation|organization)$/i;
 const PLUS_EMAIL = /^([^@\s+]+)\+([^@\s]+)@[^@\s]+$/;
+
+interface Leaf {
+  key: string;
+  value: string;
+}
+
+function leaves(value: unknown, key: string, into: Leaf[]): Leaf[] {
+  if (typeof value === 'string') into.push({ key, value });
+  else if (Array.isArray(value)) value.forEach((entry) => leaves(entry, key, into));
+  else if (value !== null && typeof value === 'object') {
+    for (const [name, entry] of Object.entries(value as Record<string, unknown>)) leaves(entry, name, into);
+  }
+  return into;
+}
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** True when a field value ties the document to the run (email plus-tag or E2E name tag). */
-function valueBelongsToRun(key: string, value: string, runId: string): boolean {
-  const email = PLUS_EMAIL.exec(value);
-  if (email) return email[2].toLowerCase().split('-').includes(runId.toLowerCase());
-  return NAME_KEY.test(key) && new RegExp(`E2E ${escapeRegExp(runId)}\\b`, 'i').test(value);
-}
-
-function docBelongsToRun(value: unknown, key: string, runId: string): boolean {
-  if (typeof value === 'string') return valueBelongsToRun(key, value, runId);
-  if (Array.isArray(value)) return value.some((entry) => docBelongsToRun(entry, key, runId));
-  if (value !== null && typeof value === 'object') {
-    return Object.entries(value as Record<string, unknown>).some(([name, entry]) =>
-      docBelongsToRun(entry, name, runId),
-    );
+/**
+ * A document belongs to the run only through the plus-tagged email field (run id as a whole
+ * token of the tag). Only a document with NO email field at all may fall back to a name or
+ * company field that STARTS with "E2E <run>". Message or body text is never matched.
+ */
+function docBelongsToRun(doc: PlainDoc, runId: string): boolean {
+  const all = leaves(doc, '', []);
+  const emails = all.filter((leaf) => EMAIL_KEY.test(leaf.key));
+  if (emails.length > 0) {
+    return emails.some((leaf) => {
+      const match = PLUS_EMAIL.exec(leaf.value);
+      return match !== null && match[2].toLowerCase().split('-').includes(runId.toLowerCase());
+    });
   }
-  return false;
+  const prefix = new RegExp(`^E2E ${escapeRegExp(runId)}\\b`, 'i');
+  return all.some((leaf) => NAME_KEY.test(leaf.key) && prefix.test(leaf.value));
 }
 
 export function selectRun(snapshot: Snapshot, runId: string): Pick<Manifest, 'collections' | 'storagePaths'> {
@@ -116,7 +132,7 @@ export function selectRun(snapshot: Snapshot, runId: string): Pick<Manifest, 'co
   for (const name of COLLECTIONS) {
     collections[name] = [];
     for (const [id, doc] of Object.entries(snapshot[name] ?? {})) {
-      if (!docBelongsToRun(doc, '', runId)) continue;
+      if (!docBelongsToRun(doc, runId)) continue;
       collections[name].push(id);
       const strings: string[] = [];
       collectStringValues(doc, strings);

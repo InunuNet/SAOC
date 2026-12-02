@@ -23,7 +23,7 @@ starts no server: it uses the dev server already running on `:3002`.
 | `E2E_RUN_ID` | `e2e` plus 6-20 letters or digits, tags every record (e.g. `e2el1203a`) |
 | `E2E_INBOX` | the inbox that receives all test mail |
 | `E2E_ADMIN_REDIRECT` | same value as the server's `ADMIN_NOTICE_TEST_REDIRECT`; admin notices are read from this address |
-| `ADMIN_NOTICE_TEST_REDIRECT` | set on the DEV SERVER, same inbox; preflight needs `E2E_REDIRECT_CONFIRMED=1` in the test env |
+| `ADMIN_NOTICE_TEST_REDIRECT` | set on the DEV SERVER, same inbox; preflight probes `GET /api/dev/admin-notice-redirect` and fails unless `active` is true |
 | `E2E_SAOC_ORIGIN` / `E2E_NOS_ORIGIN` | default `http://localhost:3002` / `http://nos.localhost:3002` |
 | `E2E_SPEAKERS_PARTNER_PASSWORD` | optional, enables the Speakers Partner purchase |
 | `E2E_DOOR_QR` | optional QR payload of a run ticket for the door-scan check |
@@ -31,7 +31,7 @@ starts no server: it uses the dev server already running on `:3002`.
 ## Running (the lead, in order, one spec at a time)
 
 ```bash
-export E2E_RUN_ID=e2el1203a E2E_INBOX=<inbox> E2E_REDIRECT_CONFIRMED=1
+export E2E_RUN_ID=e2el1203a E2E_INBOX=<inbox>
 pnpm exec playwright test --config playwright.launch.config.ts launch-00-preflight
 pnpm exec playwright test --config playwright.launch.config.ts launch-01-ticket-single
 # ... 02 hub order, 03 negative, 04 speakers, 05 vendor chain, 06 forms, 07 plant, 08 admin/door

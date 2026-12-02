@@ -67,7 +67,28 @@ export async function adminContext(browser: Browser): Promise<BrowserContext> {
   if (!fs.existsSync(ADMIN_STATE_FILE)) {
     throw new Error(`Admin state missing. Sign in once and save it to ${ADMIN_STATE_FILE}.`);
   }
-  return browser.newContext({ storageState: ADMIN_STATE_FILE });
+  const context = await browser.newContext({ storageState: ADMIN_STATE_FILE });
+  await installLocalOnlyGuard(context);
+  return context;
+}
+
+/** Ozow sandbox payment hosts (OZOW_PAY_URL and OZOW_TRANSACTION_STATUS_URL in lib/ozow.ts). */
+export const OZOW_ALLOWED_HOSTS: readonly string[] = ['pay.ozow.com', 'api.ozow.com'];
+const GUARDED_RESOURCE_TYPES: readonly string[] = ['document', 'fetch', 'xhr'];
+const ANY_URL = '**' + '/*';
+
+/**
+ * Aborts any document or fetch/xhr request to a host that is not localhost or *.localhost,
+ * except the explicit Ozow sandbox hosts. Installed on every context the suite uses.
+ */
+export async function installLocalOnlyGuard(context: BrowserContext): Promise<void> {
+  await context.route(ANY_URL, async (route) => {
+    const request = route.request();
+    if (!GUARDED_RESOURCE_TYPES.includes(request.resourceType())) return route.fallback();
+    const { hostname } = new URL(request.url());
+    if (isLocalHostname(hostname) || OZOW_ALLOWED_HOSTS.includes(hostname)) return route.fallback();
+    return route.abort('blockedbyclient');
+  });
 }
 
 // ---- Gmail (read-only, through the gws CLI) ----------------------------------------------

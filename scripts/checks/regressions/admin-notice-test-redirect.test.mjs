@@ -14,9 +14,24 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const REDIRECT_VALUE = 'redirect-target@example.test';
 const ENV_KEYS = ['K_SERVICE', 'ADMIN_NOTICE_TEST_REDIRECT', 'ADMIN_EMAIL_ALLOWLIST'];
 
+const NEXT_SERVER_STUB = {
+  NextResponse: class {
+    constructor(body, init) {
+      this.body = body;
+      this.status = init?.status ?? 200;
+    }
+    static json(body, init) {
+      const response = new this(JSON.stringify(body), init);
+      response.json = async () => body;
+      return response;
+    }
+  },
+};
+
 function loadLib(name, cache = new Map()) {
   if (cache.has(name)) return cache.get(name).exports;
-  const source = readFileSync(path.join(ROOT, 'lib', `${name}.ts`), 'utf8');
+  const file = name.endsWith('/route') ? `${name}.ts` : `lib/${name}.ts`;
+  const source = readFileSync(path.join(ROOT, file), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
@@ -24,6 +39,8 @@ function loadLib(name, cache = new Map()) {
   cache.set(name, mod);
   const localRequire = (spec) => {
     if (spec.startsWith('./')) return loadLib(spec.slice(2), cache);
+    if (spec.startsWith('@/lib/')) return loadLib(spec.slice('@/lib/'.length), cache);
+    if (spec === 'next/server') return NEXT_SERVER_STUB;
     throw new Error(`unexpected import ${spec}`);
   };
   vm.runInNewContext(`(function (exports, require, module, process) {${outputText}\n})`, {})(
@@ -83,5 +100,29 @@ test('a malformed redirect value is ignored rather than trusted', () => {
       'brad@inunu.net',
       '2027national@gmail.com',
     ]);
+  });
+});
+
+const ROUTE = 'app/api/dev/admin-notice-redirect/route';
+
+test('probe route: hosted answers 404', () => {
+  withEnv({ K_SERVICE: 'saoc', ADMIN_NOTICE_TEST_REDIRECT: REDIRECT_VALUE }, () => {
+    assert.equal(loadLib(ROUTE).GET().status, 404);
+  });
+});
+
+test('probe route: local unset or invalid is inactive', async () => {
+  for (const env of [{}, { ADMIN_NOTICE_TEST_REDIRECT: 'nope' }]) {
+    await withEnv(env, async () => {
+      assert.deepEqual({ ...(await loadLib(ROUTE).GET().json()) }, { active: false });
+    });
+  }
+});
+
+test('probe route: local valid is active and never returns the address', async () => {
+  await withEnv({ ADMIN_NOTICE_TEST_REDIRECT: REDIRECT_VALUE }, async () => {
+    const response = loadLib(ROUTE).GET();
+    assert.deepEqual({ ...(await response.json()) }, { active: true });
+    assert.ok(!response.body.includes(REDIRECT_VALUE));
   });
 });

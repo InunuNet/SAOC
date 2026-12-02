@@ -1,6 +1,6 @@
 // One real Ozow-sandbox order per on-sale product. Asserts the confirmation page, the per-type
 // buyer email (with attachments) and the admin notice, which must arrive at the redirect inbox.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import { waitForAdminMail, waitForMail } from './helpers';
 import { buySingle } from './ticket-flow';

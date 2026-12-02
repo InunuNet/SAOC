@@ -1,5 +1,5 @@
 // One mixed multi-line order from the hub order page: one generic buyer email, one admin notice.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import { nosOrigin, plusAddress, waitForAdminMail, waitForMail } from './helpers';
 import { payAndRelay, submitCheckout } from './ticket-flow';

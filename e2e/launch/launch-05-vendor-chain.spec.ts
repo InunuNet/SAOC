@@ -1,7 +1,7 @@
 // Vendor chain end to end: apply -> admin approves application -> code and link by email ->
 // register -> admin approves submission -> payment link by email -> Ozow sandbox -> relay to the
 // stand-payment notify route -> status page. Needs the admin storage state (see the run guide).
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import {
   adminContext, fillVisibleFields, nosOrigin, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail,

@@ -61,7 +61,27 @@ function otherSiteAddresses(site: AdminNoticeSite): readonly string[] {
 function testRedirectRecipient(): string | null {
   if (isHostedRuntime()) return null;
   const candidate = process.env['ADMIN_NOTICE_TEST_REDIRECT']?.trim().toLowerCase() ?? '';
-  return SIMPLE_EMAIL.test(candidate) ? candidate : null;
+  if (SIMPLE_EMAIL.test(candidate)) return candidate;
+  warnRedirectUnsetOnce();
+  return null;
+}
+
+let warnedRedirectUnset = false;
+
+/** One loud warning per process (first resolution) when a local server mails real admins. */
+function warnRedirectUnsetOnce(): void {
+  if (warnedRedirectUnset || typeof console === 'undefined') return;
+  warnedRedirectUnset = true;
+  console.warn(
+    '[admin-recipients] WARNING: ADMIN_NOTICE_TEST_REDIRECT is unset or invalid on a non-hosted ' +
+      'runtime. Admin notices will go to the REAL admin recipients.',
+  );
+}
+
+/** True only off the hosted runtime with a valid redirect address set. Never exposes the address. */
+export function isAdminNoticeRedirectActive(): boolean {
+  if (isHostedRuntime()) return false;
+  return SIMPLE_EMAIL.test(process.env['ADMIN_NOTICE_TEST_REDIRECT']?.trim().toLowerCase() ?? '');
 }
 
 export function resolveAdminNoticeRecipients(

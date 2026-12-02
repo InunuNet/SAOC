@@ -1,6 +1,6 @@
 // Negative paths: unticked terms blocks the POST, workshops are refused, a cancelled Ozow
 // payment leaves the order unpaid, and a replayed notification does not double-send.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import { nosOrigin, plusAddress } from './helpers';
 import { captureOzowReturn, relayToLocalNotify, TICKET_NOTIFY_PATH } from './ozow-relay';

@@ -1,7 +1,7 @@
 // Public forms, one submission each (the contact limit is 5 per IP per hour): SAOC contact, NOS
 // contact, SAOC sponsor, NOS sponsor, newsletter subscribe and unsubscribe. Admin notices must
 // land at the redirect inbox, never with a real person.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import { nosOrigin, plusAddress, saocOrigin, tag, waitForMail } from './helpers';
 

@@ -1,12 +1,15 @@
 // Plant entry is an information page: it renders, has no dead entry-form link, and its gateway
 // links resolve. There is nothing to submit.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
-import { nosOrigin } from './helpers';
+import { isLocalHostname, nosOrigin } from './helpers';
 
 test('plant entry page renders with live links only', async ({ page, request }) => {
-  const response = await page.goto(`${nosOrigin()}/national-show/plant-entry`);
+  // Visit the NOS origin path directly: the internal /national-show/ path 308s off localhost
+  // when NEXT_PUBLIC_NOS_SITE_URL is the production URL.
+  const response = await page.goto(`${nosOrigin()}/plant-entry`);
   expect(response?.status()).toBe(200);
+  expect(isLocalHostname(new URL(page.url()).hostname), page.url()).toBe(true);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const hrefs = await page
     .locator('main a[href]')

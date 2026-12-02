@@ -1,6 +1,6 @@
 // Speakers Partner gate: a wrong password is refused. A purchase happens only when the operator
 // supplies E2E_SPEAKERS_PARTNER_PASSWORD at run time; otherwise that part is skipped.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import { nosOrigin, plusAddress, waitForMail } from './helpers';
 import { payAndRelay, submitCheckout } from './ticket-flow';

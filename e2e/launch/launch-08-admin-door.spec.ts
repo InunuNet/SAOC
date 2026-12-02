@@ -1,7 +1,7 @@
 // Admin and door: this run's records show in the admin views, the CSV export carries the run id,
 // and a door scan before the show window answers "The show is not open today."
 // Uses the saved admin session. Reads only, except the scan, which a closed show refuses.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 import { adminContext, runId, saocOrigin } from './helpers';
 
