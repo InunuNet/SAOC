@@ -6,6 +6,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { serializeVendorApplication } from '@/lib/firestore-serialization';
 import type { VendorApplication } from '@/types/index';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 
 // /admin/vendors/applications -- vendor application review listing (mission
 // vendor-gated-registration-flow F5). Sits inside app/admin/(shell)/vendors/layout.tsx's
@@ -16,6 +17,7 @@ import type { VendorApplication } from '@/types/index';
 export const dynamic = 'force-dynamic';
 
 export default async function VendorApplicationsAdminPage() {
+  await requireAdminPage('review-vendor-applications');
   const applications = await fetchVendorApplications();
 
   return (
