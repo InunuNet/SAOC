@@ -450,6 +450,25 @@ def voice_note(root):
          % (voice_say.hash_voice(folder), folder, folder, ", ".join(voice_say.POOL)))
 
 
+def test_command_note(root):
+    """NOTE. Record the project's test command when a marker names one; never scaffolds."""
+    try:
+        import test_cmd
+    except ImportError:
+        return
+    try:
+        found = test_cmd.adopt(root)
+    except (test_cmd.ProfileError, OSError):
+        return
+    if found is None:
+        emit("\nTest command: none detected. `python3 execution/test_cmd.py ensure` detects one "
+             "or scaffolds a smoke suite and records test_cmd in .agent/profile.json.\n")
+        return
+    cmd, source = found
+    origin = "already recorded" if source == "profile" else "detected from %s, recorded" % source
+    emit("\nTest command: %s (%s)\n" % (cmd, origin))
+
+
 def step_panel(root):
     """ACT. The shipped panel's own bytes, and the last bytes of the run."""
     marker("panel")
@@ -510,6 +529,7 @@ def cmd_run(args):
         step_write_identity(root, identity, mission, scale, stack, user_profile)
         step_git(answers, root, identity["project"])
         voice_note(root)
+        test_command_note(root)
         step_panel(root)
     except Refusal as exc:
         sys.stderr.write(

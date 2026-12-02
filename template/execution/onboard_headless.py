@@ -11,6 +11,17 @@ import sys
 import tempfile
 
 
+# The default standing order: the one copy of this text. The boot panel imports
+# it from here; this writer imports nothing from the harness (stdlib only).
+STANDING_ORDER_DEFAULT = (
+    "With no other steer, take the top open item in .agent/memory/project/backlog.md. "
+    "When it has no open item, run /self-review and start on its first finding."
+)
+STANDING_ORDER_HEADING = "## No other steer"
+STANDING_ORDER_RE = re.compile(
+    r"^## No other steer[ \t]*(?:\n|\Z)(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+
+
 # REQUIREMENTS.md §4.1 — the communication contract, verbatim intent. It is a
 # module constant rather than a template file for two reasons (DECISIONS D-O3):
 # a template file adds a delivery path that can fail, and it tempts the
@@ -467,6 +478,36 @@ def patch_scale(goals_path: str, scale_text: str) -> None:
         fh.write(new_content)
 
 
+def patch_standing_order(goals_path: str, text=None) -> None:
+    """Write goals.md's `## No other steer` section (the standing order).
+
+    A non-blank `text` replaces the section body. Without it, an existing
+    non-blank body is left byte-for-byte (the project may have rewritten it);
+    a missing section or a blank body gets STANDING_ORDER_DEFAULT.
+    """
+    given = (text or "").strip()
+    if os.path.exists(goals_path):
+        with open(goals_path, "r", encoding="utf-8") as fh:
+            content = fh.read()
+    else:
+        content = "# Goals\n\n"
+
+    match = STANDING_ORDER_RE.search(content)
+    if match is None:
+        new_content = (content.rstrip("\n") + "\n\n" + STANDING_ORDER_HEADING + "\n\n"
+                       + (given or STANDING_ORDER_DEFAULT) + "\n")
+    elif given or not match.group(1).strip():
+        tail = "\n" if match.end() < len(content) else ""
+        new_content = (content[:match.start()] + STANDING_ORDER_HEADING + "\n\n"
+                       + (given or STANDING_ORDER_DEFAULT) + "\n" + tail
+                       + content[match.end():])
+    else:
+        return
+
+    with open(goals_path, "w", encoding="utf-8") as fh:
+        fh.write(new_content)
+
+
 FORBIDDEN_IDENTITY_SUBSTRINGS = ("<!--", "-->")
 
 
@@ -630,6 +671,17 @@ def verify_landed(args, tech_stack, soul_content, user_content,
                 f"has NOT been opened; fix the cause and re-run."
             )
 
+    steer = STANDING_ORDER_RE.search(goals)
+    body = steer.group(1).strip() if steer else ""
+    given = args.standing_order.strip()
+    if not body or (given and body != given):
+        raise SystemExit(
+            f"Onboarding failed: the standing order did not land in {args.goals_path}. "
+            f"Expected {(given or 'a non-blank body')!r} under "
+            f"{STANDING_ORDER_HEADING!r}, read back {body!r}. The boot gate has NOT "
+            f"been opened; fix the cause and re-run."
+        )
+
     # AGENTS.md is the single most-read surface in every later session. An
     # absent one is not a failure (run_onboard_fill tolerates it); one that
     # exists and does not name this agent is.
@@ -700,6 +752,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         help="Recorded scale of the mission, WITH reasoning. Omitted: goals.md "
              "records that it is not yet known and that a scoping step is owed.",
+    )
+    parser.add_argument(
+        "--standing-order",
+        default="",
+        help="One-line standing order for goals.md's '## No other steer' section. "
+             "Omitted or blank: an existing body is kept, else the default is written.",
     )
     parser.add_argument(
         "--tech-stack",
@@ -786,6 +844,11 @@ def main() -> None:
     # value strands text outside the block exactly as an unvalidated agent name
     # would, and the clones then replicate that to every platform at rc=0.
     validate_identity_value("project-name", args.project_name)
+    if "\n" in args.standing_order or "\r" in args.standing_order:
+        raise SystemExit(
+            "Refusing to onboard: --standing-order contains a newline. The standing "
+            "order is one line under '## No other steer' in goals.md."
+        )
 
     # Guard: refuse to rewrite WORKSPACE if it currently holds the harness
     # identity (i.e. this looks like a checkout of the harness repo itself,
@@ -842,6 +905,7 @@ def main() -> None:
     #    bounded by it and the order of the two writes would matter.
     patch_goals(args.goals_path, args.mission)
     patch_scale(args.goals_path, scale_text)
+    patch_standing_order(args.goals_path, args.standing_order)
 
     # 5. Write WORKSPACE file.
     with open(args.workspace_path, "w", encoding="utf-8") as fh:

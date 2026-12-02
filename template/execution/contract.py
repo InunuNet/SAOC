@@ -103,7 +103,7 @@ KNOWN_TOP_LEVEL_KEYS = {
     "exclusions", "exit_codes",
     "expected_failures", "feature", "features", "files", "files_changed", "gate_command",
     "gate_policy", "goal", "goldens", "id", "implementation_notes", "issue", "layer",
-    "mechanism", "mission", "mission_id", "notes", "pass_criteria", "phase1_scope",
+    "mechanism", "mission", "mission_id", "no_behaviour_reason", "notes", "pass_criteria", "phase1_scope",
     "phase3_traps", "phase4_gate", "phase_count", "phases", "preconditions",
     "premise_correction", "risks", "retired_reason", "schema", "scope", "side_effects",
     "slug", "spec", "status", "success_criteria", "summary", "title", "traps", "updated_at",
@@ -742,6 +742,35 @@ def _timeout_seconds_error(ts) -> str | None:
     return None
 
 
+def _profile_test_cmd() -> str:
+    """`test_cmd` from .agent/profile.json under the cwd, or '' when absent or unreadable."""
+    try:
+        data = json.loads(Path(".agent/profile.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    value = data.get("test_cmd") if isinstance(data, dict) else None
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _strict_behaviour_errors(contract, assertions, behavioural_count, err):
+    """--strict: a contract must run something, not only inspect files."""
+    reason = contract.get("no_behaviour_reason")
+    reason_ok = isinstance(reason, str) and bool(reason.strip())
+    if "no_behaviour_reason" in contract and not reason_ok:
+        err("no_behaviour_reason must be a non-blank string explaining why no check can "
+            "execute the change")
+    if not assertions or behavioural_count or reason_ok:
+        return
+    test_cmd = _profile_test_cmd()
+    hint = (f"add the project's test command as a check: {test_cmd}" if test_cmd else
+            "run `python3 execution/test_cmd.py ensure` (detects or scaffolds the project's "
+            "test command and records test_cmd in .agent/profile.json) and add it as a check")
+    err("no behavioural assertion: every shell check only inspects files (test/grep/cat/...), "
+        "so a green gate would not prove the code ran. Add a check that executes the change "
+        f"(python3/bash/make/...); {hint}. For docs-only work with nothing to run, set a "
+        "top-level no_behaviour_reason: <why>. test_cmd lives in .agent/profile.json")
+
+
 def validate_cmd(args):
     contract = load_contract(args.contract)
     errors = []
@@ -817,6 +846,7 @@ def validate_cmd(args):
     binary_kinds = {"shell", "file_exists", "file_contains", "json_path", "handoff_field",
                     "codex_qa", *custom_kinds}
     binary_count = 0
+    behavioural_count = 0
     assertion_lint, lint_exc = _load_assertion_lint()
     if assertion_lint is None:
         err(f"assertion_lint could not be imported ({type(lint_exc).__name__}: {lint_exc}) "
@@ -918,7 +948,11 @@ def validate_cmd(args):
 
         # Two lint rules, both about a verdict that does not actually depend
         # on what the assertion claims to test (delivery-integrity M2).
+        if verify.get("kind") in custom_kinds:
+            behavioural_count += 1  # a registered kind runs its own code: fail open
         if assertion_lint is not None and verify.get("kind") == "shell" and cmd.strip():
+            if assertion_lint.classify_command(cmd) == "behavioural":
+                behavioural_count += 1
             for finding in assertion_lint.lint_command(cmd):
                 err(f"Assertion {aid}: {finding['rule']} -- {finding['message']}", ln)
             for advice in assertion_lint.advise_command(cmd):
@@ -928,6 +962,8 @@ def validate_cmd(args):
     if strict and binary_count == 0 and len(assertions) > 0:
         err("No binary assertions (shell/file_exists/file_contains/json_path/handoff_field). "
             "Contracts must have at least one machine-verifiable assertion.")
+    if strict:
+        _strict_behaviour_errors(contract, assertions, behavioural_count, err)
 
     if errors:
         for e in errors:
@@ -2423,7 +2459,9 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("validate", help="Validate contract schema. Use --strict to require at least one binary assertion.")
     v.add_argument("contract")
     v.add_argument("--strict", action="store_true", default=False,
-                   help="Fail if no binary (machine-verifiable) assertions exist")
+                   help="Fail if no binary (machine-verifiable) assertions exist, or if no shell "
+                        "check executes anything beyond file inspection (escape for docs-only "
+                        "work: top-level no_behaviour_reason)")
 
     c = sub.add_parser("check")
     c.add_argument("contract")

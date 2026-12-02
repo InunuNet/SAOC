@@ -58,6 +58,11 @@ try:  # F19 — the hook FUNCTION probe, never a regex over its registration.
 except ImportError:  # a workspace that never received the probe; see below.
     hook_probe = None
 
+try:  # the standing-order default lives in the onboarding writer, never the reverse.
+    from onboard_headless import STANDING_ORDER_DEFAULT  # noqa: E402
+except ImportError:  # a workspace whose writer is missing or older; the panel still renders.
+    STANDING_ORDER_DEFAULT = None
+
 SCHEMA = "athanor.bootpanel/v1"
 PYTHON_DEPS = ("yaml", "jsonschema")
 
@@ -272,6 +277,30 @@ def _read_mission(root):
         if line:
             return line
     return None
+
+
+def _read_standing_order(root):
+    """goals.md `## No other steer`: first non-empty line, else the default."""
+    text = _read_text(Path(root) / GOALS_REL)
+    if not text:
+        return STANDING_ORDER_DEFAULT
+    match = re.search(r"^##\s+No other steer\s*$(.*?)(?=^##\s|\Z)", text,
+                      re.MULTILINE | re.DOTALL)
+    if not match:
+        return STANDING_ORDER_DEFAULT
+    for line in match.group(1).splitlines():
+        line = line.strip()
+        if line:
+            return line
+    return STANDING_ORDER_DEFAULT
+
+
+def _steer_lines(doc):
+    """The idle-session line: shown only while no mission is active."""
+    if (doc.get("mission") or {}).get("path"):
+        return []
+    order = doc.get("standing_order") or STANDING_ORDER_DEFAULT
+    return ["no other steer: " + order] if order else []
 
 
 def _run(argv, cwd=None, timeout=PROBE_TIMEOUT_SECONDS, shell=False, env=None):
@@ -1069,7 +1098,8 @@ def _collect_essential(root, version, checks):
         "name": "Alembic", "kind": "service", "status": "ok" if rc == 0 else "warn",
         "detail": f"{ALEMBIC_URL} responds" if rc == 0 else f"{ALEMBIC_URL} unreachable",
         "blocking": False, "short": "unreachable", "fix_short": "start Alembic or set ALEMBIC_URL",
-        "fix": f"start Alembic (it must answer on {ALEMBIC_URL}, or set ALEMBIC_URL)"})
+        "fix": f"start Alembic (it must answer on {ALEMBIC_URL}, or set ALEMBIC_URL); "
+               "on a new machine follow docs/harness/NEW_HOST.md in the Athanor checkout"})
 
     # gws is default stack (rule gws.md), but a project that never touches
     # Google Workspace must still boot: report it, never block on it. Missing
@@ -1575,6 +1605,7 @@ def collect(root, refresh=False):
         "tech_stack": _collect_tech_stack(root, profile, checks, refresh),
         "mission": mission,
         "backlog": _collect_backlog(root),
+        "standing_order": _read_standing_order(root),
         "estimate": _collect_estimate(root, mission),
         "autonomy": _collect_autonomy(root, profile, active, mission, checks),
     }
@@ -1775,7 +1806,7 @@ def _line_mission(doc):
             f"{_s(aut.get('level'))} ({decided}, {_s(aut.get('source'))})")
 
 
-def render_compact(doc):
+def render_compact(doc, steer=True):
     """The per-boot panel: counts, never names. <= 30 lines."""
     workspace = doc.get("workspace") or {}
     quota = doc.get("quota") or {}
@@ -1798,6 +1829,7 @@ def render_compact(doc):
         _line_services("TECH STACK", doc.get("tech_stack") or []),
         _line_mission(doc),
         "backlog: " + (" · ".join((doc.get("backlog") or {}).get("top") or []) or "(empty)"),
+        *(_steer_lines(doc) if steer else []),
     ]
     estimate = doc.get("estimate") or {}
     if estimate.get("text"):
@@ -1908,7 +1940,7 @@ def _report_delivery(delivery):
 
 def render_report(doc):
     """A strict superset of the compact panel: it NAMES what compact counts."""
-    lines = list(render_compact(doc))
+    lines = list(render_compact(doc, steer=False))
     lines.extend(_report_delivery(doc.get("delivery") or {}))
     lines.extend(["", "── ESSENTIAL SERVICES ──"])
     for entry in doc.get("essential") or []:
@@ -1928,6 +1960,7 @@ def render_report(doc):
                   f"{_s(aut.get('provider_cap'))}"])
     lines.extend(["", "── BACKLOG (top P0/P1) ──"])
     lines.extend((doc.get("backlog") or {}).get("top") or ["(empty)"])
+    lines.extend(_steer_lines(doc))
     lines.extend(["", "── CHECKS ──"])
     for check in doc.get("checks") or []:
         mark = GLYPH.get(check.get("status"), "·")

@@ -192,6 +192,11 @@
             "type": "command",
             "command": "[ -f execution/escalate.py ] || exit 0; python3 execution/escalate.py grant-from-answer || exit 0",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "[ -f execution/hooks/permission_gate.sh ] || exit 0; bash execution/hooks/permission_gate.sh answered",
+            "timeout": 5
           }
         ]
       }
@@ -274,6 +279,16 @@
       }
     ],
     "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -f execution/hooks/permission_gate.sh ] || exit 0; bash execution/hooks/permission_gate.sh question",
+            "timeout": 10
+          }
+        ]
+      },
       {
         "matcher": "Bash|Edit|Write|Agent|Task|Read|Grep|Glob",
         "hooks": [
