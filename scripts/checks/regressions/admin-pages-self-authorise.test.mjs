@@ -73,11 +73,13 @@ test('each page guards with its exact capability as the first await', () => {
   }
 });
 
-function loadGuard({ session, granted, asked }) {
-  const source = readFileSync(path.join(ROOT, 'lib', 'admin-page-guard.ts'), 'utf8');
-  const code = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
+// Loads the real lib/admin-page-guard.ts, lib/admin-auth.ts, lib/admin-roles.ts and
+// lib/admin-capability-gate.ts, so capability resolution is the production logic. Only the
+// outer edges are stubbed: the cookie, Firebase verification, the allowlist secret, the Sanity
+// show-window lookup and Next's redirect/notFound.
+const ADMIN_EMAIL = 'staff@example.test';
+
+function loadGuard({ token }) {
   const stubs = {
     'next/navigation': {
       redirect: (target) => {
@@ -87,37 +89,57 @@ function loadGuard({ session, granted, asked }) {
         throw new Error('NOT_FOUND');
       },
     },
-    '@/lib/admin-auth': { getAdminSession: async () => session },
-    '@/lib/admin-capability-gate': {
-      adminHasCapability: async (_token, capability) => {
-        asked.push(capability);
-        return granted.includes(capability);
-      },
-    },
+    'next/headers': { cookies: async () => ({ get: () => (token ? { value: 'cookie' } : undefined) }) },
+    'firebase-admin/auth': { getAuth: () => ({ verifySessionCookie: async () => token }) },
+    '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    '@/lib/secrets': { getSecret: () => ADMIN_EMAIL },
+    '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => () => null },
   };
-  const loaded = { exports: {} };
-  const resolve = (name) => {
-    assert.ok(Object.hasOwn(stubs, name), `Unapproved module: ${name}`);
-    return stubs[name];
+  // admin-auth.ts imports these two relatively; same stubs as their alias spellings.
+  stubs['./firebase-admin'] = stubs['@/lib/firebase-admin'];
+  stubs['./secrets'] = stubs['@/lib/secrets'];
+  const cache = new Map();
+  const load = (file) => {
+    if (cache.has(file)) return cache.get(file).exports;
+    const code = ts.transpileModule(readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const loaded = { exports: {} };
+    cache.set(file, loaded);
+    const resolve = (name) => {
+      if (Object.hasOwn(stubs, name)) return stubs[name];
+      const local = name.startsWith('@/') ? name.slice(2) : name.startsWith('./') ? `lib/${name.slice(2)}` : null;
+      assert.ok(local, `Unapproved module: ${name}`);
+      return load(path.join(ROOT, `${local}.ts`));
+    };
+    vm.runInNewContext(
+      code,
+      { module: loaded, exports: loaded.exports, require: resolve, Error, Promise, console: { info() {}, warn() {} } },
+      { filename: file, timeout: 5000 },
+    );
+    return loaded.exports;
   };
-  vm.runInNewContext(
-    code,
-    { module: loaded, exports: loaded.exports, require: resolve, Error, Promise },
-    { filename: 'lib/admin-page-guard.ts', timeout: 5000 },
-  );
-  return loaded.exports;
+  return load(path.join(ROOT, 'lib', 'admin-page-guard.ts'));
 }
 
-const SIGNED_IN = { ok: true, decodedToken: { uid: 'staff' } };
+const adminToken = (roles) => ({
+  uid: 'staff',
+  admin: true,
+  email: ADMIN_EMAIL,
+  email_verified: true,
+  ...(roles === undefined ? {} : { roles }),
+});
+const NO_ROLES = adminToken();
+const DOOR_STAFF = adminToken({ '*': ['door-staff'] });
+const OWNER = adminToken({ '*': ['owner'] });
 
 test('decision: login, allow, door and not-found, and never a redirect that can loop', () => {
-  const { decideAdminPageOutcome } = loadGuard({ session: SIGNED_IN, granted: [], asked: [] });
+  const { decideAdminPageOutcome } = loadGuard({ token: OWNER });
   const decide = (input) => decideAdminPageOutcome({ requested: 'search-buyers', ...input });
   assert.equal(decide({ signedIn: false, allowed: false, canScanCheckin: false }), 'login');
   assert.equal(decide({ signedIn: true, allowed: true, canScanCheckin: false }), 'allow');
   assert.equal(decide({ signedIn: true, allowed: false, canScanCheckin: true }), 'door');
   assert.equal(decide({ signedIn: true, allowed: false, canScanCheckin: false }), 'not-found');
-  // Door denied: sending them to the door again would loop, so it is a 404.
   assert.equal(
     decide({ signedIn: true, allowed: false, canScanCheckin: true, requested: 'scan-checkin' }),
     'not-found',
@@ -125,7 +147,7 @@ test('decision: login, allow, door and not-found, and never a redirect that can 
 });
 
 test('decision: exhaustive, no input reaches a redirect to a page that denies it', () => {
-  const { decideAdminPageOutcome } = loadGuard({ session: SIGNED_IN, granted: [], asked: [] });
+  const { decideAdminPageOutcome } = loadGuard({ token: OWNER });
   const capabilities = [undefined, 'scan-checkin', 'view-admin-dashboard', 'search-buyers'];
   for (const requested of capabilities) {
     for (const allowed of [true, false]) {
@@ -139,32 +161,44 @@ test('decision: exhaustive, no input reaches a redirect to a page that denies it
   }
 });
 
-test('guard: no session redirects to login without asking for a capability', async () => {
-  const asked = [];
-  const { requireAdminPage } = loadGuard({ session: { ok: false }, granted: [], asked });
+test('guard: no session redirects to login', async () => {
+  const { requireAdminPage } = loadGuard({ token: null });
   await assert.rejects(requireAdminPage('scan-checkin'), /REDIRECT:\/admin\/login/);
-  assert.deepEqual(asked, []);
 });
 
-test('guard: door-staff denied the dashboard go to /admin/door, never /admin', async () => {
-  const asked = [];
-  const { requireAdminPage } = loadGuard({ session: SIGNED_IN, granted: ['scan-checkin'], asked });
+test('guard: door-staff denied the dashboard or buyers go to /admin/door, never /admin', async () => {
+  const { requireAdminPage } = loadGuard({ token: DOOR_STAFF });
   await assert.rejects(requireAdminPage('view-admin-dashboard'), /REDIRECT:\/admin\/door$/);
   await assert.rejects(requireAdminPage('search-buyers'), /REDIRECT:\/admin\/door$/);
+  await assert.rejects(requireAdminPage('review-vendor-applications'), /REDIRECT:\/admin\/door$/);
+  await requireAdminPage('scan-checkin');
 });
 
-test('guard: a role with no scan-checkin, or denied the door itself, gets a 404', async () => {
-  const noScan = loadGuard({ session: SIGNED_IN, granted: [], asked: [] });
+test('guard: an admin who cannot scan, or is denied the door itself, gets a 404', async () => {
+  const noScan = loadGuard({ token: adminToken({ '*': [] }) });
   await assert.rejects(noScan.requireAdminPage('review-vendor-applications'), /NOT_FOUND/);
-  const doorOnly = loadGuard({ session: SIGNED_IN, granted: [], asked: [] });
-  await assert.rejects(doorOnly.requireAdminPage('scan-checkin'), /NOT_FOUND/);
+  await assert.rejects(noScan.requireAdminPage('scan-checkin'), /NOT_FOUND/);
 });
 
-test('guard: a granted capability returns the session; no capability needs only a session', async () => {
-  const { requireAdminPage } = loadGuard({ session: SIGNED_IN, granted: ['manage-payment-settings'], asked: [] });
-  assert.equal(await requireAdminPage('manage-payment-settings'), SIGNED_IN);
-  const asked = [];
-  const sessionOnly = loadGuard({ session: SIGNED_IN, granted: [], asked });
-  assert.equal(await sessionOnly.requireAdminPage(), SIGNED_IN);
-  assert.deepEqual(asked, []);
+test('guard: a no-roles admin is DENIED vendors and payments (strict, as their layouts are)', async () => {
+  const { requireAdminPage } = loadGuard({ token: NO_ROLES });
+  for (const capability of ['review-vendor-applications', 'manage-payment-settings']) {
+    // Legacy fallback grants scan-checkin, so the denial lands on the door, never on the page.
+    await assert.rejects(requireAdminPage(capability), /REDIRECT:\/admin\/door$/, capability);
+  }
+});
+
+test('guard: a no-roles admin keeps the legacy-fallback pages the data routes already grant', async () => {
+  const { requireAdminPage } = loadGuard({ token: NO_ROLES });
+  for (const capability of ['scan-checkin', 'search-buyers', 'export-buyer-data', 'view-admin-dashboard']) {
+    await requireAdminPage(capability);
+  }
+});
+
+test('guard: owner passes every capability, and a session-only page needs no capability', async () => {
+  const { requireAdminPage } = loadGuard({ token: OWNER });
+  for (const capability of ['review-vendor-applications', 'manage-payment-settings', 'search-buyers']) {
+    assert.equal((await requireAdminPage(capability)).decodedToken, OWNER);
+  }
+  assert.equal((await loadGuard({ token: DOOR_STAFF }).requireAdminPage()).decodedToken, DOOR_STAFF);
 });
