@@ -8,6 +8,7 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import { PageHero } from '@/components/ui/PageHero';
 import { saocHeroPhoto } from '@/lib/data/saoc-hero-photos';
+import { heroSettingsFor } from '@/lib/hero-studio';
 
 type PageHeroProps = ComponentProps<typeof PageHero>;
 
@@ -23,13 +24,16 @@ const EVENT_HERO_ROUTE = '/events/[slug]';
 
 export function RouteHero({ route, children, ...rest }: RouteHeroProps) {
   const photo = saocHeroPhoto(route);
+  const studio = heroSettingsFor('saoc', route);
   const heroProps: PageHeroProps = {
     factsAlign: route === EVENT_HERO_ROUTE || route === '/about' ? 'start' : undefined,
     ...rest,
   };
   return (
     <>
-      {photo.typographic ? (
+      {studio ? (
+        <PageHero studio={studio} {...heroProps} />
+      ) : photo.typographic ? (
         <PageHero {...heroProps} />
       ) : (
         <PageHero image={photo.src} imagePosition={photo.objectPosition} {...heroProps} />

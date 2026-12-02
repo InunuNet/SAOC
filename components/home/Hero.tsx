@@ -6,9 +6,11 @@ import { ArrowRight, Pause, Play } from 'lucide-react';
 import type { SanityImageSource } from '@sanity/image-url';
 
 import { HeroPicture } from '@/components/ui/HeroPicture';
+import { StudioHeroPicture } from '@/components/ui/StudioHeroPicture';
 import { SiteLink } from '@/components/ui/SiteLink';
 import { HOME_HERO_SLIDES } from '@/lib/data/home-hero-slides';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
+import type { StudioHomeSlide } from '@/lib/hero-studio';
 import { formatShowDateRange } from '@/lib/show-identity';
 import type { ShowIdentity } from '@/types';
 import { nosUrl } from '@/lib/site-hosts';
@@ -51,9 +53,14 @@ export interface HeroProps {
   show?: ShowIdentity | null;
   /** Count of the same listed societies shown by /societies. */
   societyCount?: number | null;
+  /**
+   * The Hero Studio picks, one per slide in order (lib/hero-studio.ts `studioHomeSlides`). When given, each slide
+   * takes its photograph, crop and scrim from its pick at every size; null keeps the slides' own.
+   */
+  studioSlides?: readonly StudioHomeSlide[] | null;
 }
 
-export function Hero({ show, societyCount }: HeroProps) {
+export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
   // Brad, 18 Nov: the hero button reads the official name with no edition number.
   const showCtaLabel = 'National Orchid Show';
   const showDates = formatShowDateRange(show?.showDate, show?.showEndDate);
@@ -104,6 +111,7 @@ export function Hero({ show, societyCount }: HeroProps) {
         {slides.map((slide, i) => {
           const isActive = activeIdx === i;
           const zooming = !reduceMotion && (isActive || leavingIdx === i);
+          const studio = studioSlides?.find((candidate) => candidate.key === slide.key) ?? null;
           const aspect = heroSourceAspect(slide.src);
           return (
             <div
@@ -113,6 +121,8 @@ export function Hero({ show, societyCount }: HeroProps) {
               aria-label={slideLabel(i, slides.length, slide.alt)}
               aria-hidden={isActive ? undefined : true}
               data-hero-slide={slide.key}
+              data-hs-vars={studio ? '' : undefined}
+              style={studio ? studio.style : undefined}
               className={[
                 'absolute inset-0',
                 fades ? 'transition-opacity duration-[1400ms] ease-(--ease)' : '',
@@ -124,13 +134,23 @@ export function Hero({ show, societyCount }: HeroProps) {
                 className={['absolute inset-0', zooming ? 'home-hero-drift' : ''].join(' ')}
                 style={{ '--hero-pos': slide.position } as CSSProperties}
               >
-                <HeroPicture
-                  src={slide.src}
-                  className="home-hero-img"
-                  priority={i === 0}
-                  sizes={`(max-width: 1023px) max(100vw, ${Math.ceil(STACKED_BOX_HEIGHT * aspect)}px), max(100vw, calc(${DESKTOP_HEIGHT_VW}vw * ${aspect}))`}
-                />
+                {studio ? (
+                  <StudioHeroPicture
+                    desktop={studio.pictures.desktop}
+                    tablet={studio.pictures.tablet}
+                    phone={studio.pictures.phone}
+                    priority={i === 0}
+                  />
+                ) : (
+                  <HeroPicture
+                    src={slide.src}
+                    className="home-hero-img"
+                    priority={i === 0}
+                    sizes={`(max-width: 1023px) max(100vw, ${Math.ceil(STACKED_BOX_HEIGHT * aspect)}px), max(100vw, calc(${DESKTOP_HEIGHT_VW}vw * ${aspect}))`}
+                  />
+                )}
               </div>
+              {studio ? <div aria-hidden="true" data-hero-scrim="studio" className="hs-scrim" /> : null}
             </div>
           );
         })}
@@ -138,7 +158,9 @@ export function Hero({ show, societyCount }: HeroProps) {
 
       {/* One localised scrim (NOS Design ruling A4): from 1024px it covers the copy column only and the rest
           is bare photograph; below that the copy fills the width, so it is an even wash (globals.css). */}
-      <div aria-hidden="true" data-hero-scrim="copy" className="absolute inset-0" />
+      {studioSlides ? null : (
+        <div aria-hidden="true" data-hero-scrim="copy" className="absolute inset-0" />
+      )}
 
       {/* The wider copy column keeps the headline compact and accommodates three CTAs. */}
       <div data-hero-copy

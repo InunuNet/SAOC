@@ -110,12 +110,14 @@
    "withFacts2056": 440
   },
   "pg1": {
+   "note": "Restored 30 Nov 2026 (Brad: 'I still prefer the before page'; the 25-27 Nov locked hero box is withdrawn). From 1024 the photo hero is content-tall over min-height clamp(320px, 22vw, 380px) at padding-block clamp(40px, 3.2vw, 56px), crumbs, h1, lede, facts and actions all inside it. Below 1024 a full-width 2:1 photo band leads and the copy follows on the ink at 40px padding (768-1023) or 32px (below 768). A typographic hero keeps its content-fit height and /tickets keeps its fan masthead.",
    "min": 320,
    "vw": 0.22,
    "max": 380,
    "padMin": 40,
    "padVw": 0.032,
    "padMax": 56,
+   "tabletPad": 40,
    "mobilePad": 32,
    "mobileBandAspect": 2
   },

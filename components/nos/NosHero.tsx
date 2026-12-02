@@ -2,9 +2,12 @@
 // NOS — components/nos/NosHero.tsx
 // Server Component. The NOS hero, in two kinds that share one DOM contract:
 //
-//   photo  (NOS Design NH2) the inner split studio panel: copy top-anchored on solid #0B0A14,
-//          one cropped studio photograph in a 46% panel flush right (16px bottom-left radius,
-//          no scrim); below 768px a 2/1 photo band leads and the copy sits under it. The hub
+//   photo  the inner hero is the production layout (Brad, 30 Nov 2026: "I still prefer the before
+//          page"): from 1024px the crumbs, h1, lede and facts sit top-anchored in the hero on the
+//          NOS ink, which sets its height; a 2:1 photo frame is flush right at full hero height
+//          (at most 62% of the width), its left edge faded into the ink, and the copy column sits
+//          on the eased copy scrim (lib/interior-hero.ts). Below 1024px a 2:1 photo band leads and
+//          the copy sits under it, so the whole flower shows at every width. The hub
 //          (`titleSize="display"`) keeps its full-bleed photograph under the 6-stop ramp. Only
 //          the rights-cleared production photographs may appear (components/nos/hero-photos.ts);
 //          the 13-photo Ormerod set in branding/ is NOT rights-cleared (guardrail D5). No
@@ -29,9 +32,14 @@ import Image from 'next/image';
 import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
 
+import { HeroPicture } from '@/components/ui/HeroPicture';
+import { StudioBottomScrim, StudioHeroMedia } from '@/components/ui/StudioHeroLayers';
+import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
 import type { ShowFact } from '@/lib/data/show-facts';
 import { type HeroFact, normaliseHeroFacts } from '@/lib/hero-facts';
 import heroSourceWidths from '@/lib/hero-source-widths.json';
+import { heroSettingsFor, studioStyle } from '@/lib/hero-studio';
+import { mirroredCopyScrimGradient } from '@/lib/interior-hero';
 
 import { heroCropFor, heroPhotoFor } from './hero-photos';
 import { NosSubNav } from './NosSubNav';
@@ -42,10 +50,25 @@ import { subNavGroupFor } from './nos-subnav-groups';
 // up to its native width (lib/image-loader.ts), so it is never stretched on a high-density screen.
 const FULL_BLEED_QUALITY = 88;
 
-// DS-1 (c): the photo box is 62% wide from 1024px (38% to the right edge), 42% from 768px, a full-width band below it.
-// From 768 to 1023 the box is narrower than the 1.9:1 crop is wide at hero height, so object-fit: cover
-// paints the crop at height x aspect (about 1126px at the tallest hero measured there, 563px).
-const INNER_PHOTO_SIZES = '(min-width: 1024px) min(62vw, 1150px), (min-width: 768px) max(62vw, 1200px), 100vw';
+// The inner photo hero (Brad, 30 Nov 2026: the production layout, zoomed out so the whole flower shows). Below
+// 1024px the photograph is a full-width 2:1 band above the copy, so no text sits over it. From 1024px it fills a
+// 2:1 frame flush right at the content-tall hero's height, never wider than INNER_FRAME_MAX_PX (Brad 18 Nov: never
+// upscale) or 62% of the width (nos-structure.css, DS-1 (c) .ihero, zoomed out). The copy column sits on the eased copy
+// scrim in the NOS ink (--black, rgb 11 10 20; lib/interior-hero.ts), clear over the frame's bloom side.
+const INNER_BAND_ASPECT = 2;
+const INNER_FRAME_MAX_PX = 1150;
+const INNER_SCRIM = mirroredCopyScrimGradient('11 10 20', 'var(--hero-copy-end)');
+
+/**
+ * The `sizes` of the inner photograph. A cover image paints at the larger of the box width and box height x its
+ * aspect: the band is 100vw wide and 50vw tall; from 1024 the frame is at most 1150px wide, and a 2:1 frame
+ * narrowed by the 62% cap is height-driven to its 2:1 width, which is also at most 1150px at the hero's height.
+ */
+function innerPhotoSizes(src: string): string {
+  const aspect = heroSourceAspect(src);
+  const bandCover = aspect > INNER_BAND_ASPECT ? `max(100vw, calc(${100 / INNER_BAND_ASPECT}vw * ${aspect}))` : '100vw';
+  return `(min-width: 1024px) ${INNER_FRAME_MAX_PX}px, ${bandCover}`;
+}
 
 // HB-3: the hub photo's painted width per band, from the box it fills with object-fit: cover on the
 // 3:2 source. At 767px and below the media is a fixed-height band (height x aspect wide); from
@@ -54,6 +77,15 @@ const HUB_PHONE_BAND_HEIGHT_PX = 300;
 const HUB_DESKTOP_MAX_HEIGHT_PX = 820;
 const HUB_SOURCE_ASPECT = 1.5;
 const HUB_PHOTO_SIZES = `(max-width: 767px) max(100vw, ${Math.round(HUB_PHONE_BAND_HEIGHT_PX * HUB_SOURCE_ASPECT)}px), (min-width: 1024px) max(100vw, ${Math.round(HUB_DESKTOP_MAX_HEIGHT_PX * HUB_SOURCE_ASPECT)}px), 100vw`;
+
+// The hub's slow pan (Brad, 27 Nov 2026: "Slow pan on the home pages only") is the SAOC home hero's drift,
+// reused as is: globals.css `.home-hero-drift`, a linear 4% zoom about `--hero-pos` over the carousel interval
+// plus 1400ms, held at its end, and off under prefers-reduced-motion. The interval is the SAOC home carousel's
+// (components/home/Hero.tsx CAROUSEL_INTERVAL_MS; a client module, so its export cannot be read here). The
+// origin is the Cattleya bloom, so the bloom stays put while the edges move out and the masked copy side stays
+// dark. Inner heroes never drift (check-rendered.mjs motion, A7).
+const HUB_DRIFT_INTERVAL_MS = 7000;
+const HUB_DRIFT_ORIGIN = '55% 50%';
 
 // LT-1: an inner h1 longer than this gets `.is-long`, a smaller clamp that holds it to one line in the 62% column.
 const LONG_TITLE_CHARS = 20;
@@ -174,26 +206,67 @@ export async function NosHero({
   const isHub = titleSize === 'display';
   const kind = isHub ? 'hub' : 'inner';
   const photo = isHub ? heroPhotoFor(route) : heroCropFor(route);
-  const variant = photo ? 'photo' : 'type';
+  // An approved Hero Studio pick for the route replaces the photograph, crop, scrim and height at every size.
+  const studio = heroSettingsFor('nos', route);
+  const variant = photo || studio ? 'photo' : 'type';
   const heroFacts = normaliseHeroFacts(facts);
   const titleClass =
     !isHub && typeof title === 'string' && title.length > LONG_TITLE_CHARS
       ? 'nos-hero-title is-long'
       : 'nos-hero-title';
   const group = NO_SUBNAV_ROUTES.has(route) ? null : subNavGroupFor(route, await getVisibleNav());
+  const head = (
+    <>
+      {eyebrow ? (
+        <p data-nos-hero-eyebrow="" className="nos-hero-eyebrow">
+          {eyebrow}
+        </p>
+      ) : null}
+      {crumbs ??
+        (crumbLabel ? (
+          <nav className="nk-crumbs" aria-label="Breadcrumb">
+            <Link href="/">National Orchid Show</Link>
+            <span className="nk-crumb">
+              <span className="nk-sep" aria-hidden="true">
+                <span className="sr-only">–</span>
+              </span>
+              <span aria-current="page">{crumbLabel}</span>
+            </span>
+          </nav>
+        ) : null)}
+      {titleAs === 'p' ? (
+        // Restates the heading rule in nos-theme.css (`.nos-theme :is(h1...)`), which a p misses,
+        // so the fallback is identical to the h1 it stands in for on the first frame.
+        <p className={titleClass} style={FALLBACK_TITLE_STYLE}>
+          {title}
+        </p>
+      ) : (
+        <h1 className={titleClass}>{title}</h1>
+      )}
+    </>
+  );
 
   return (
     <>
       <section
         data-nos-hero={kind}
         data-nos-hero-variant={variant}
+        data-hero-studio={studio ? '' : undefined}
+        style={studio ? studioStyle(studio) : undefined}
         // nos-on-dark: every hero renders over near-black, so focus rings and status
         // colours inside it read the on-dark aliases (see nos-theme.css).
-        className={['nos-on-dark', 'nos-hero', `nos-hero-${kind}`, `nos-hero-${variant}`, className]
+        className={[
+          'nos-on-dark',
+          'nos-hero',
+          `nos-hero-${kind}`,
+          studio ? 'nos-hero-studio' : `nos-hero-${variant}`,
+          className,
+        ]
           .filter(Boolean)
           .join(' ')}
       >
-        {photo ? (
+        {studio ? <StudioHeroMedia page={studio} priority={priority} /> : null}
+        {!studio && photo ? (
           <div
             data-nos-hero-media=""
             className="nos-hero-media"
@@ -203,57 +276,64 @@ export async function NosHero({
                 : undefined
             }
           >
-            <Image
-              src={photo.src}
-              alt=""
-              fill
-              priority={priority}
-              fetchPriority={priority ? 'high' : undefined}
-              sizes={isHub ? HUB_PHOTO_SIZES : INNER_PHOTO_SIZES}
-              quality={photo.src in heroSourceWidths ? FULL_BLEED_QUALITY : undefined}
-              className="nos-hero-img"
-            />
+            {isHub ? (
+              <div
+                data-nos-hero-drift=""
+                className="home-hero-drift absolute inset-0"
+                style={
+                  {
+                    '--hero-interval': `${HUB_DRIFT_INTERVAL_MS}ms`,
+                    '--hero-pos': HUB_DRIFT_ORIGIN,
+                  } as CSSProperties
+                }
+              >
+                <Image
+                  src={photo.src}
+                  alt=""
+                  fill
+                  priority={priority}
+                  fetchPriority={priority ? 'high' : undefined}
+                  sizes={HUB_PHOTO_SIZES}
+                  quality={photo.src in heroSourceWidths ? FULL_BLEED_QUALITY : undefined}
+                  className="nos-hero-img"
+                />
+              </div>
+            ) : (
+              <HeroPicture
+                src={photo.src}
+                priority={priority}
+                sizes={innerPhotoSizes(photo.src)}
+                className="nos-hero-img"
+              />
+            )}
           </div>
         ) : null}
-        {isHub && photo ? <div aria-hidden="true" className="nos-hero-scrim" /> : null}
+        {!studio && isHub && photo ? <div aria-hidden="true" className="nos-hero-scrim" /> : null}
+        {!studio && !isHub && photo ? (
+          <div
+            data-hero-scrim="copy"
+            aria-hidden="true"
+            className="nos-hero-copy-scrim"
+            style={{ '--scrim-gradient': INNER_SCRIM } as CSSProperties}
+          />
+        ) : null}
         <div className="nos-hero-copy">
-          {eyebrow ? (
-            <p data-nos-hero-eyebrow="" className="nos-hero-eyebrow">
-              {eyebrow}
-            </p>
-          ) : null}
-          {crumbs ??
-            (crumbLabel ? (
-              <nav className="nk-crumbs" aria-label="Breadcrumb">
-                <Link href="/">National Orchid Show</Link>
-                <span className="nk-crumb">
-                  <span className="nk-sep" aria-hidden="true">
-                    <span className="sr-only">–</span>
-                  </span>
-                  <span aria-current="page">{crumbLabel}</span>
-                </span>
-              </nav>
-            ) : null)}
-          {titleAs === 'p' ? (
-            // Restates the heading rule in nos-theme.css (`.nos-theme :is(h1...)`), which a p misses,
-            // so the fallback is identical to the h1 it stands in for on the first frame.
-            <p className={titleClass} style={FALLBACK_TITLE_STYLE}>
-              {title}
-            </p>
-          ) : (
-            <h1 className={titleClass}>{title}</h1>
-          )}
+          {studio ? <StudioBottomScrim /> : null}
           {isHub ? (
-            <div className="nos-hero-body">
-              {lede ? (
-                <p data-nos-hero-lede="" data-nos-hero-text="lede" className="nos-hero-lede">
-                  {lede}
-                </p>
-              ) : null}
-              {actions}
-            </div>
+            <>
+              {head}
+              <div className="nos-hero-body">
+                {lede ? (
+                  <p data-nos-hero-lede="" data-nos-hero-text="lede" className="nos-hero-lede">
+                    {lede}
+                  </p>
+                ) : null}
+                {actions}
+              </div>
+            </>
           ) : (
             <>
+              {head}
               {lede ? (
                 <p
                   data-nos-hero-lede=""
