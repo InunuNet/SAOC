@@ -13,7 +13,7 @@ export const LOCAL_ONLY_MESSAGE =
   'The launch E2E suite only runs against localhost or *.localhost origins.';
 const DEFAULT_SAOC_ORIGIN = 'http://localhost:3002';
 const DEFAULT_NOS_ORIGIN = 'http://nos.localhost:3002';
-const RUN_ID_PATTERN = /^[a-z0-9]{3,24}$/i;
+const RUN_ID_PATTERN = /^e2e[a-z0-9]{6,20}$/i;
 const GMAIL_POLL_INTERVAL_MS = 5_000;
 const GMAIL_POLL_TIMEOUT_MS = 120_000;
 const GWS_MAX_BUFFER = 20 * 1024 * 1024;
@@ -34,7 +34,7 @@ export function nosOrigin(): string {
 
 export function runId(): string {
   const id = process.env.E2E_RUN_ID ?? '';
-  if (!RUN_ID_PATTERN.test(id)) throw new Error('E2E_RUN_ID must be 3-24 letters or digits.');
+  if (!RUN_ID_PATTERN.test(id)) throw new Error('E2E_RUN_ID must be e2e followed by 6-20 letters or digits.');
   return id;
 }
 
@@ -128,7 +128,11 @@ async function readMessage(id: string): Promise<MailMessage> {
  * Polls the inbox (read-only) for mail to a plus-address whose subject matches. Records the id.
  * Never trashes or modifies anything.
  */
-export async function waitForMail(to: string, subject: RegExp): Promise<MailMessage> {
+export async function waitForMail(
+  to: string,
+  subject: RegExp,
+  mustContain: string | null = null,
+): Promise<MailMessage> {
   const deadline = Date.now() + GMAIL_POLL_TIMEOUT_MS;
   const query = `to:${to} newer_than:1h`;
   while (Date.now() < deadline) {
@@ -137,7 +141,9 @@ export async function waitForMail(to: string, subject: RegExp): Promise<MailMess
     ])) as { messages?: Array<{ id: string }> };
     for (const { id } of listed.messages ?? []) {
       const message = await readMessage(id);
-      if (subject.test(message.subject)) {
+      const haystack = `${message.subject}\n${message.text}`.toLowerCase();
+      const needleFound = !mustContain || haystack.includes(mustContain.toLowerCase());
+      if (subject.test(message.subject) && needleFound) {
         recordMessage(message.id, message.subject);
         return message;
       }
@@ -145,6 +151,24 @@ export async function waitForMail(to: string, subject: RegExp): Promise<MailMess
     await new Promise((resolve) => setTimeout(resolve, GMAIL_POLL_INTERVAL_MS));
   }
   throw new Error(`No mail to ${to} matching ${subject} within ${GMAIL_POLL_TIMEOUT_MS} ms.`);
+}
+
+/**
+ * Admin notices never reach the plus-addresses: the server redirects them to
+ * ADMIN_NOTICE_TEST_REDIRECT. E2E_ADMIN_REDIRECT must hold that same value. The needle (the run
+ * id by default, or a buyer address) must appear in the subject or body.
+ */
+export async function waitForAdminMail(subject: RegExp, needle: string = runId()): Promise<MailMessage> {
+  const redirect = process.env.E2E_ADMIN_REDIRECT ?? '';
+  if (!redirect) throw new Error('E2E_ADMIN_REDIRECT must equal the server ADMIN_NOTICE_TEST_REDIRECT.');
+  return waitForMail(redirect, subject, needle);
+}
+
+/** Fails unless a link taken from an email points at a local host; returns it unchanged. */
+export function requireLocalLink(link: string): string {
+  const { hostname } = new URL(link);
+  if (!isLocalHostname(hostname)) throw new Error(`${LOCAL_ONLY_MESSAGE} Email link host "${hostname}".`);
+  return link;
 }
 
 // ---- Page helpers -------------------------------------------------------------------------

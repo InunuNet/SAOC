@@ -1,7 +1,7 @@
 // One mixed multi-line order from the hub order page: one generic buyer email, one admin notice.
 import { expect, test } from '@playwright/test';
 
-import { nosOrigin, plusAddress, waitForMail } from './helpers';
+import { nosOrigin, plusAddress, waitForAdminMail, waitForMail } from './helpers';
 import { payAndRelay, submitCheckout } from './ticket-flow';
 
 const ORDER_ITEMS = 'vip:1,wosa-conference:1';
@@ -15,5 +15,5 @@ test('mixed hub order settles and sends one generic confirmation', async ({ page
 
   const mail = await waitForMail(buyerEmail, /national orchid show order is confirmed/i);
   expect(mail.text).toContain(reference);
-  await waitForMail(buyerEmail, /ticket payment received/i);
+  await waitForAdminMail(/ticket payment received/i, buyerEmail);
 });

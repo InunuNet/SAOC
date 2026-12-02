@@ -4,12 +4,12 @@
  * manifest, outside this script (Brad only, see learned.md).
  *
  * Usage:
- *   E2E_RUN_ID=l1203a pnpm exec tsx scripts/ops/purge-run-manifest.mts
- *   E2E_RUN_ID=l1203a pnpm exec tsx scripts/ops/purge-run-manifest.mts --fixture <snapshot.json>
+ *   E2E_RUN_ID=e2el1203a pnpm exec tsx scripts/ops/purge-run-manifest.mts
+ *   E2E_RUN_ID=e2el1203a pnpm exec tsx scripts/ops/purge-run-manifest.mts --fixture <snapshot.json>
  *
- * Selection: a document belongs to the run when its serialised body contains the run id
- * (case-insensitive), which covers name tags ("E2E l1203a Vip") and plus-addresses
- * (inbox+nos-ticket-l1203a@domain). Storage paths are the Storage references found inside the
+ * Selection: a document belongs to the run only through specific fields: an email whose
+ * plus-tag carries the run id as a whole token (inbox+nos-ticket-<run>-vip@domain), or a
+ * name-like field containing "E2E <run>". The id must look like e2e<6-20 alphanumerics>. Storage paths are the Storage references found inside the
  * selected documents. Exit codes: 0 ok, 2 usage or refusal. Never prints an environment value.
  * Output stays inside .tmp/sandbox/e2e-launch/<run>/manifest.json.
  */
@@ -31,7 +31,7 @@ type RunCollection = (typeof COLLECTIONS)[number];
 
 const EXPECTED_PROJECT_ID = 'saoc-webapp';
 const ENV_FILE = '.env.local';
-const RUN_ID_PATTERN = /^[a-z0-9]{3,24}$/i;
+const RUN_ID_PATTERN = /^e2e[a-z0-9]{6,20}$/i;
 const SCHEMA_VERSION = 1;
 const PROJECT_ROOT = path.resolve(import.meta.dirname, '../..');
 const OUT_ROOT = path.join(PROJECT_ROOT, '.tmp', 'sandbox', 'e2e-launch');
@@ -82,14 +82,41 @@ function collectStringValues(value: unknown, into: string[]): void {
   }
 }
 
+const NAME_KEY = /name|company|business|organisation|organization|subject|message|society/i;
+const PLUS_EMAIL = /^([^@\s+]+)\+([^@\s]+)@[^@\s]+$/;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** True when a field value ties the document to the run (email plus-tag or E2E name tag). */
+function valueBelongsToRun(key: string, value: string, runId: string): boolean {
+  const email = PLUS_EMAIL.exec(value);
+  if (email) return email[2].toLowerCase().split('-').includes(runId.toLowerCase());
+  return NAME_KEY.test(key) && new RegExp(`E2E ${escapeRegExp(runId)}\\b`, 'i').test(value);
+}
+
+function docBelongsToRun(value: unknown, key: string, runId: string): boolean {
+  if (typeof value === 'string') return valueBelongsToRun(key, value, runId);
+  if (Array.isArray(value)) return value.some((entry) => docBelongsToRun(entry, key, runId));
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).some(([name, entry]) =>
+      docBelongsToRun(entry, name, runId),
+    );
+  }
+  return false;
+}
+
 export function selectRun(snapshot: Snapshot, runId: string): Pick<Manifest, 'collections' | 'storagePaths'> {
-  const needle = runId.toLowerCase();
+  if (!RUN_ID_PATTERN.test(runId)) {
+    throw new ExitError(2, 'selectRun needs a valid run id (e2e followed by 6-20 letters or digits)');
+  }
   const collections = {} as Manifest['collections'];
   const storage = new Set<string>();
   for (const name of COLLECTIONS) {
     collections[name] = [];
     for (const [id, doc] of Object.entries(snapshot[name] ?? {})) {
-      if (!JSON.stringify(doc).toLowerCase().includes(needle)) continue;
+      if (!docBelongsToRun(doc, '', runId)) continue;
       collections[name].push(id);
       const strings: string[] = [];
       collectStringValues(doc, strings);
@@ -130,7 +157,7 @@ async function main(): Promise<void> {
   const { values } = parseArgs({ options: { fixture: { type: 'string' } } });
   const runId = process.env.E2E_RUN_ID ?? '';
   if (!RUN_ID_PATTERN.test(runId)) {
-    throw new ExitError(2, 'E2E_RUN_ID must be 3-24 letters or digits');
+    throw new ExitError(2, 'E2E_RUN_ID must be e2e followed by 6-20 letters or digits');
   }
   const source = values.fixture ? 'fixture' : 'live';
   const snapshot = values.fixture ? readFixture(values.fixture) : await readLive();

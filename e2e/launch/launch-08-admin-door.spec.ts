@@ -21,12 +21,15 @@ test('admin tables and CSV show this run', async ({ browser }) => {
 });
 
 test('door scan before the show window is refused', async ({ browser }) => {
-  const admin = await adminContext(browser);
-  const response = await admin.request.post(`${saocOrigin()}/api/admin/checkin`, {
-    data: { qr: process.env.E2E_DOOR_QR ?? '' },
-  });
   test.skip(!process.env.E2E_DOOR_QR, 'E2E_DOOR_QR (a run ticket QR payload) not supplied');
-  expect(response.status()).toBe(403);
-  expect(await response.text()).toMatch(SHOW_CLOSED);
-  await admin.close();
+  const admin = await adminContext(browser);
+  try {
+    const response = await admin.request.post(`${saocOrigin()}/api/admin/checkin`, {
+      data: { qr: process.env.E2E_DOOR_QR },
+    });
+    expect(response.status()).toBe(403);
+    expect(await response.text()).toMatch(SHOW_CLOSED);
+  } finally {
+    await admin.close();
+  }
 });

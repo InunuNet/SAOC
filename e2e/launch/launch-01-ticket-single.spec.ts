@@ -2,8 +2,7 @@
 // buyer email (with attachments) and the admin notice, which must arrive at the redirect inbox.
 import { expect, test } from '@playwright/test';
 
-import { plusAddress } from './helpers';
-import { waitForMail } from './helpers';
+import { waitForAdminMail, waitForMail } from './helpers';
 import { buySingle } from './ticket-flow';
 
 const PRODUCTS = [
@@ -22,7 +21,7 @@ for (const slug of PRODUCTS) {
     expect(buyerMail.attachmentNames.some((name) => /\.pdf$/i.test(name))).toBe(true);
     expect(buyerMail.text).toContain('nos.localhost');
 
-    const adminMail = await waitForMail(plusAddress('nos', 'ticket', slug), /ticket payment received/i);
+    const adminMail = await waitForAdminMail(/ticket payment received/i, buyerEmail);
     expect(adminMail.subject).toMatch(/testing only, not live/i);
   });
 }

@@ -4,7 +4,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
-  adminContext, fillVisibleFields, nosOrigin, plusAddress, runId, tag, waitForMail,
+  adminContext, fillVisibleFields, nosOrigin, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail,
 } from './helpers';
 import { captureOzowReturn, relayToLocalNotify, STAND_NOTIFY_PATH } from './ozow-relay';
 
@@ -36,7 +36,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   expect(applied.status()).toBe(201);
   const { id: applicationId } = (await applied.json()) as { id: string };
   await waitForMail(vendorEmail, /received your vendor application/i);
-  await waitForMail(plusAddress('nos', 'form', 'vendor'), /new vendor application submitted/i);
+  await waitForAdminMail(/new vendor application submitted/i);
 
   // 2. Admin approves the application with the saved admin session.
   const admin = await adminContext(browser);
@@ -50,7 +50,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   const approvalMail = await waitForMail(vendorEmail, /vendor registration has been approved|approved/i);
   const registerLink = REGISTER_LINK.exec(approvalMail.text)?.[0];
   expect(registerLink, 'registration link in approval email').toBeTruthy();
-  await page.goto(decodeLink(registerLink ?? ''));
+  await page.goto(requireLocalLink(decodeLink(registerLink ?? '')));
   await page.waitForLoadState('networkidle');
   const codeEntry = page.locator('#vendor-register-code-entry-code');
   if ((await codeEntry.count()) > 0) {
@@ -79,7 +79,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   const payMail = await waitForMail(vendorEmail, /pay for your national orchid show stand/i);
   const payLink = PAYMENT_LINK.exec(payMail.text)?.[0];
   expect(payLink, 'payment link in email').toBeTruthy();
-  await page.goto(decodeLink(payLink ?? ''));
+  await page.goto(requireLocalLink(decodeLink(payLink ?? '')));
   await page.getByRole('button', { name: /pay|continue/i }).first().click();
   await page.waitForURL(/ozow\.com/, { timeout: 60_000 });
   const fields = await captureOzowReturn(page, '/vendors/payment/status');
