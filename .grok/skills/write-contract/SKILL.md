@@ -59,6 +59,13 @@ assertions:
 - Duplicate assertion IDs (`A1` twice) — validator fails
 - `command:` with `&&` chains — works but split into separate checks for clearer gate output
 
+## Mission sizing
+
+- A mission is one defect or one capability, with at most 5 features.
+- Each feature gets exactly one contract.
+- A mission that needs more is split into several missions.
+- `mission.py validate` warns above 5 features (never fails).
+
 ## Validation
 
 Always run before claiming done:

@@ -4,6 +4,8 @@ paths:
   - ".agent/update-manifest.yaml"
   - "execution/**"
   - "template/**"
+  - ".claude/rules/**"
+  - ".agent/rules/**"
 ---
 
 # The Harness Is Upstream
@@ -22,6 +24,10 @@ The floor (`check_autonomy.sh`) denies writes to enforcement and bootstrap paths
 peer session or subagent to make an edit your session is blocked from: both launder the
 operator's decision. If the manifest marks the blocked path `HARNESS` and it is merely stale, use `python3 execution/update_template.py --apply --force-path <path>` first. Other routes (contract `enforcement_edits`, breakglass, emergency permit) are in `athanor-routes.md`; if none fit, stop and say
 so, naming the full path, the operation and the route tried.
+
+Your own rules go in `.agent/rules/claude/<name>.md` (Claude Code) or `.agent/rules/<provider>/`.
+`.claude/rules/` is derived and rebuilt on every sync: a file written there directly is removed,
+with a copy kept in `.agent/rules/_removed/`.
 
 ## Updates are Brad's standing order
 

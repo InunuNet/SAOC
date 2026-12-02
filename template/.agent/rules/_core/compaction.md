@@ -12,7 +12,8 @@ your working context, 350k the hard ceiling, and 500k only the automatic fallbac
 - When `compact.py status` prints `compact: DUE` (200k, or 75% of a smaller model window;
   never at 100k: a session restarts near 100k, so that trigger thrashes), run the full
   wrap-up first so whatever drops out of context stays recallable:
-  update `learned.md` and `backlog.md`, run `brain.py wrap-up --summary ... --next ... --facts ...`,
+  record each lesson with `python3 execution/learned.py add --group "<topic>" --text "<imperative sentence>"`,
+  update `backlog.md`, run `brain.py wrap-up --summary ... --next ... --facts ...`,
   confirm it stored with `brain.py last-session --quiet`, and only then
   `python3 execution/compact.py now`; `python3 execution/compact.py restore` once resumed.
 - Never mid-edit or while waiting on an operator answer: `compact.py delay`, finish, then compact.

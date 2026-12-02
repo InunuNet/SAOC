@@ -52,6 +52,7 @@ WORKSPACE_DEFAULT_DECIDER = "workspace default (profile.json)"
 SCHEMA = "athanor.mission/v1"
 FEATURE_RE = re.compile(r"^F[0-9]+$")
 MILESTONE_RE = re.compile(r"^M[0-9]+$")
+MAX_FEATURES = 5
 VALID_STATUS = {"pending", "in_progress", "done", "blocked", "skipped", "paused", "abandoned"}
 VALID_FEATURE_STATUS = {"pending", "in_progress", "done", "blocked", "skipped"}
 VALID_MISSION_STATUS = {"pending", "in_progress", "done", "paused", "abandoned", "close_out"}
@@ -710,6 +711,9 @@ def cmd_validate(args):
 
     print(f"Valid: {args.mission}")
     print(f"  {len(features)} feature(s), {len(milestones)} milestone(s), status={status}")
+    if len(features) > MAX_FEATURES:
+        print(f"  WARN: {len(features)} features (more than {MAX_FEATURES}): a mission is one "
+              "defect or one capability; split it into missions that each close in one session.")
 
 
 def _feature_summary(fm: dict) -> dict:

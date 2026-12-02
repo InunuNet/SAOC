@@ -2,7 +2,9 @@
 
 Craft lessons that hold in every project. Everything below was paid for once and
 should not be paid for twice. Add what THIS project learns; nothing here is about
-any other project's history.
+any other project's history. Record a lesson with `python3 execution/learned.py add --group
+"<topic>" --text "<sentence>"`; an entry is one imperative sentence that names the exact
+tool, flag or file.
 
 ## Testing and verification
 
