@@ -580,14 +580,17 @@ h3.font-serif {
   }
 }
 /* From 1440px the photograph and its fade keep the studio's 1440 by 631 composition at every wider width (the
-   hero grows in height with the width, and the fade's stops are percentages of it), while the copy stays at
-   its 1440 sizes (hero-fit, Brad 1 Dec 2026: "shrunk down ... so it fits within the fade"). Only the copy's
-   place scales: its left inset and top are the 1440 frame's 52.5px and 126.6px times W/1440, and the slide
-   controls sit 55.5px x W/1440 from the bottom. So the block is the Desktop 1440 frame's, at the same spot,
-   with more fade around it. */
+   hero grows in height with the width, and the fade's stops are percentages of it). The copy is half way
+   between the compact block (its 1440 sizes, inset 52.5px x W/1440) and the container-axis block that grows
+   with the width (hero-halfway, Brad 2 Dec 2026: "half way between what's on beta and what's on dev"): its left
+   inset is the mean of those two insets, and the block is scaled by --hero-s below. Its top is the 1440
+   frame's 126.6px times W/1440 (both had it there), and the slide controls sit 55.5px x W/1440 from the
+   bottom. */
 @media (min-width: 1440px) {
   .home-hero {
-    --hero-copy-inset: calc(100vw * 52.5 / 1440);
+    --hero-copy-inset: calc(
+      (100vw * 52.5 / 1440 + max(0px, (100vw - var(--container-max)) / 2) + var(--container-pad)) / 2
+    );
     display: flex;
     flex-direction: column;
     min-height: calc(100vw * 631 / 1440);
@@ -608,7 +611,8 @@ h3.font-serif {
     margin-top: auto;
     padding-top: calc(var(--hu) * 140);
   }
-  /* SAOC inner heroes: the copy column starts at 52% as below 1440 and keeps its 1440 width and sizes. */
+  /* SAOC inner heroes: the copy column starts at 52% as below 1440 and keeps its 1440 width and sizes, zoomed
+     by --hero-s (below). */
   [data-page-hero] [data-page-hero-copy] {
     width: 631.5px;
     padding-inline: 0;
@@ -662,6 +666,35 @@ h3.font-serif {
     padding-block: calc(var(--hu) * 64);
     /* The column starts at 52%, or 8px into a studio fade's dark zone where that starts later (`--hs-dark-d`). */
     margin-left: max(52%, calc(var(--hs-dark-d, 0) * 1% + 8px));
+  }
+}
+/* From 1440px every hero's copy block is its 1440 layout zoomed by --hero-s, the mean of 1 (the compact block)
+   and W/1440 (the block grown with the width): 1.025 at 1512, 1.1 at 1728, 1.394 at 2576 (hero-halfway, Brad
+   2 Dec 2026). Fonts, buttons, gaps, captions and controls scale together. Inside a zoomed element Chrome
+   multiplies every length, vw included, by the zoom, so a cap or offset measured on the page is divided by
+   --hero-s there; a ratio of two lengths (100vw / 1440px) is unchanged. Where typed division is unsupported the
+   block keeps its 1440 sizes. The NOS heroes do the same (nos-structure.css). */
+@supports (zoom: calc(100vw / 1440px)) {
+  @media (min-width: 1440px) {
+    .home-hero,
+    [data-page-hero] {
+      --hero-s: calc((1 + 100vw / 1440px) / 2);
+    }
+    .home-hero {
+      /* Read by the h1 and the button row inside the zoomed block: the dark zone in the block's own units. */
+      --hero-copy-cap: calc(
+        (var(--hs-dark-d, 100) * 1vw - var(--hero-copy-inset) - 16px) / var(--hero-s)
+      );
+    }
+    .home-hero [data-hero-copy] > div {
+      zoom: var(--hero-s);
+    }
+    /* SAOC inner heroes: the column keeps its place (52%, or 8px into the dark zone) and its padding. */
+    [data-page-hero] [data-page-hero-copy] {
+      zoom: var(--hero-s);
+      padding-block: calc(var(--hu) * 64 / var(--hero-s));
+      margin-left: max(52%, calc(var(--hs-dark-d, 0) * 1% + 8px / var(--hero-s)));
+    }
   }
 }
 @keyframes home-hero-drift {

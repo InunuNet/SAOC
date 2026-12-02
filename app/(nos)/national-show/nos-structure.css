@@ -5158,4 +5158,26 @@ html[data-hub-sticky] {
     padding-block: 46.08px;
   }
 }
+/* From 1440px the copy is its 1440 layout zoomed by --hero-s, the mean of 1 and W/1440, as on the SAOC heroes
+   (globals.css, hero-halfway, Brad 2 Dec 2026). The column keeps its place: inside the zoomed copy every length,
+   vw included, is multiplied by the zoom, so the inset, the vertical padding and the dark-zone cap are divided
+   by --hero-s there. */
+@supports (zoom: calc(100vw / 1440px)) {
+  @media (min-width: 1440px) {
+    .nos-theme .nos-hero.nos-hero-studio {
+      --hero-s: calc((1 + 100vw / 1440px) / 2);
+      --hs-copy-cap: calc(
+        (var(--hs-dark-d, 100) * 1vw - var(--hs-copy-inset) - 16px) / var(--hero-s)
+      );
+    }
+    .nos-theme .nos-hero.nos-hero-studio .nos-hero-copy {
+      zoom: var(--hero-s);
+      padding-left: calc(var(--hs-copy-inset) / var(--hero-s));
+    }
+    .nos-theme .nos-hero.nos-hero-studio.nos-hero-inner .nos-hero-copy {
+      width: calc(var(--hs-copy-inset) / var(--hero-s) + min(620px, 43.06vw, var(--hs-copy-cap)));
+      padding-block: calc(46.08px / var(--hero-s));
+    }
+  }
+}
 
