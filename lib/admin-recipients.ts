@@ -17,6 +17,7 @@
  * This is a notification list only. It has zero authorization meaning and is never consulted
  * by the /admin login boundary.
  */
+import { isHostedRuntime } from './fixture-route-guard';
 import { getVendorAdminNotifyRecipients } from './vendor-admin-notify-recipients';
 import type { Site } from './site-hosts';
 
@@ -52,10 +53,23 @@ function otherSiteAddresses(site: AdminNoticeSite): readonly string[] {
   return other.filter((address) => !own.includes(address));
 }
 
+/**
+ * Local E2E safety net: off the hosted runtime (K_SERVICE unset), `ADMIN_NOTICE_TEST_REDIRECT`
+ * replaces the whole recipient list (required and allowlist addresses included) so a test run
+ * never mails a real person. On the hosted runtime the variable is ignored entirely.
+ */
+function testRedirectRecipient(): string | null {
+  if (isHostedRuntime()) return null;
+  const candidate = process.env['ADMIN_NOTICE_TEST_REDIRECT']?.trim().toLowerCase() ?? '';
+  return SIMPLE_EMAIL.test(candidate) ? candidate : null;
+}
+
 export function resolveAdminNoticeRecipients(
   site: AdminNoticeSite,
   extra: readonly string[] = [],
 ): string[] {
+  const redirect = testRedirectRecipient();
+  if (redirect) return [redirect];
   const excluded = otherSiteAddresses(site);
   const optional = [...getVendorAdminNotifyRecipients(), ...extra.map((entry) => entry.trim().toLowerCase())]
     .filter((entry) => !excluded.includes(entry));

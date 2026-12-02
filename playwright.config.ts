@@ -62,6 +62,8 @@ async function buildConfig() {
 
   return defineConfig({
     testDir: './e2e',
+    // The launch suite has its own config (playwright.launch.config.ts) and must never run here.
+    testIgnore: '**/launch/**',
     fullyParallel: true,
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 1 : 0,

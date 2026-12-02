@@ -1,0 +1,204 @@
+// Shared helpers for the launch E2E suite. Nothing here writes to a live service except through
+// the local dev server under test. The inbox address comes ONLY from the E2E_INBOX env var.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+const execFileAsync = promisify(execFile);
+
+export const LOCAL_ONLY_MESSAGE =
+  'The launch E2E suite only runs against localhost or *.localhost origins.';
+const DEFAULT_SAOC_ORIGIN = 'http://localhost:3002';
+const DEFAULT_NOS_ORIGIN = 'http://nos.localhost:3002';
+const RUN_ID_PATTERN = /^[a-z0-9]{3,24}$/i;
+const GMAIL_POLL_INTERVAL_MS = 5_000;
+const GMAIL_POLL_TIMEOUT_MS = 120_000;
+const GWS_MAX_BUFFER = 20 * 1024 * 1024;
+export const OUT_ROOT = path.resolve(process.cwd(), '.tmp', 'sandbox', 'e2e-launch');
+export const ADMIN_STATE_FILE = path.join(OUT_ROOT, 'admin-state.json');
+
+export function isLocalHostname(hostname: string): boolean {
+  return hostname === 'localhost' || hostname.endsWith('.localhost');
+}
+
+export function saocOrigin(): string {
+  return process.env.E2E_SAOC_ORIGIN ?? DEFAULT_SAOC_ORIGIN;
+}
+
+export function nosOrigin(): string {
+  return process.env.E2E_NOS_ORIGIN ?? DEFAULT_NOS_ORIGIN;
+}
+
+export function runId(): string {
+  const id = process.env.E2E_RUN_ID ?? '';
+  if (!RUN_ID_PATTERN.test(id)) throw new Error('E2E_RUN_ID must be 3-24 letters or digits.');
+  return id;
+}
+
+/** Display tag put in every name, company and message body: "E2E l1203a <label>". */
+export function tag(label: string): string {
+  return `E2E ${runId()} ${label}`;
+}
+
+/** Plus-address in the operator's own inbox: local+<site>-<kind>-<run>@domain. */
+export function plusAddress(site: 'saoc' | 'nos', kind: string, suffix = ''): string {
+  const inbox = process.env.E2E_INBOX ?? '';
+  const at = inbox.lastIndexOf('@');
+  if (at < 1) throw new Error('E2E_INBOX must be set to the inbox that receives test mail.');
+  const extra = suffix ? `-${suffix}` : '';
+  return `${inbox.slice(0, at)}+${site}-${kind}-${runId()}${extra}${inbox.slice(at)}`;
+}
+
+export function runDir(): string {
+  const dir = path.join(OUT_ROOT, runId());
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Appends a message id to the run's mail log so the purge step can list it. */
+export function recordMessage(id: string, subject: string): void {
+  fs.appendFileSync(path.join(runDir(), 'messages.jsonl'), `${JSON.stringify({ id, subject })}\n`);
+}
+
+export async function adminContext(browser: Browser): Promise<BrowserContext> {
+  if (!fs.existsSync(ADMIN_STATE_FILE)) {
+    throw new Error(`Admin state missing. Sign in once and save it to ${ADMIN_STATE_FILE}.`);
+  }
+  return browser.newContext({ storageState: ADMIN_STATE_FILE });
+}
+
+// ---- Gmail (read-only, through the gws CLI) ----------------------------------------------
+
+interface GmailPart {
+  mimeType?: string;
+  filename?: string;
+  body?: { data?: string };
+  parts?: GmailPart[];
+}
+
+export interface MailMessage {
+  id: string;
+  subject: string;
+  from: string;
+  to: string;
+  text: string;
+  attachmentNames: string[];
+}
+
+async function gws(args: string[]): Promise<unknown> {
+  const { stdout } = await execFileAsync('gws', args, { maxBuffer: GWS_MAX_BUFFER });
+  return JSON.parse(stdout) as unknown;
+}
+
+function walkParts(part: GmailPart, into: GmailPart[]): void {
+  into.push(part);
+  part.parts?.forEach((child) => walkParts(child, into));
+}
+
+function decodeBody(data: string): string {
+  return Buffer.from(data.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+}
+
+async function readMessage(id: string): Promise<MailMessage> {
+  const raw = (await gws([
+    'gmail', 'users', 'messages', 'get', '--params', JSON.stringify({ userId: 'me', id, format: 'full' }),
+  ])) as { payload: GmailPart & { headers?: Array<{ name: string; value: string }> } };
+  const header = (name: string): string =>
+    raw.payload.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? '';
+  const parts: GmailPart[] = [];
+  walkParts(raw.payload, parts);
+  const text = parts
+    .filter((p) => (p.mimeType === 'text/plain' || p.mimeType === 'text/html') && p.body?.data)
+    .map((p) => decodeBody(p.body?.data ?? ''))
+    .join('\n');
+  return {
+    id,
+    subject: header('subject'),
+    from: header('from'),
+    to: header('to'),
+    text,
+    attachmentNames: parts.map((p) => p.filename ?? '').filter(Boolean),
+  };
+}
+
+/**
+ * Polls the inbox (read-only) for mail to a plus-address whose subject matches. Records the id.
+ * Never trashes or modifies anything.
+ */
+export async function waitForMail(to: string, subject: RegExp): Promise<MailMessage> {
+  const deadline = Date.now() + GMAIL_POLL_TIMEOUT_MS;
+  const query = `to:${to} newer_than:1h`;
+  while (Date.now() < deadline) {
+    const listed = (await gws([
+      'gmail', 'users', 'messages', 'list', '--params', JSON.stringify({ userId: 'me', q: query }),
+    ])) as { messages?: Array<{ id: string }> };
+    for (const { id } of listed.messages ?? []) {
+      const message = await readMessage(id);
+      if (subject.test(message.subject)) {
+        recordMessage(message.id, message.subject);
+        return message;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, GMAIL_POLL_INTERVAL_MS));
+  }
+  throw new Error(`No mail to ${to} matching ${subject} within ${GMAIL_POLL_TIMEOUT_MS} ms.`);
+}
+
+// ---- Page helpers -------------------------------------------------------------------------
+
+export async function fillIfPresent(page: Page, selector: string, value: string): Promise<void> {
+  const field = page.locator(selector);
+  if ((await field.count()) > 0) await field.first().fill(value);
+}
+
+export async function expectOk(page: Page, url: string): Promise<void> {
+  const response = await page.goto(url);
+  expect(response?.status(), url).toBe(200);
+}
+
+const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'file', 'image', 'reset']);
+
+/**
+ * Best-effort filler for long forms whose fields are not individually named here. Fills every
+ * visible, empty, enabled text-like input, picks the first real option of an empty select,
+ * chooses the first radio of each group and ticks every unchecked required checkbox.
+ * Email fields get `email`, other text fields get the run tag.
+ */
+export async function fillVisibleFields(page: Page, email: string, label: string): Promise<void> {
+  const text = tag(label);
+  const inputs = page.locator('form input:visible:not([disabled]):not([readonly])');
+  const count = await inputs.count();
+  const seenRadioGroups = new Set<string>();
+  for (let index = 0; index < count; index += 1) {
+    const input = inputs.nth(index);
+    const type = (await input.getAttribute('type')) ?? 'text';
+    if (SKIPPED_INPUT_TYPES.has(type)) continue;
+    if (type === 'radio') {
+      const group = (await input.getAttribute('name')) ?? String(index);
+      if (!seenRadioGroups.has(group)) {
+        seenRadioGroups.add(group);
+        await input.check({ force: true });
+      }
+    } else if (type === 'checkbox') {
+      if ((await input.getAttribute('required')) !== null && !(await input.isChecked())) {
+        await input.check({ force: true });
+      }
+    } else if ((await input.inputValue()) === '') {
+      const value =
+        type === 'email' ? email : type === 'tel' ? '0821234567' : type === 'number' ? '1' : text;
+      await input.fill(value);
+    }
+  }
+  const selects = page.locator('form select:visible:not([disabled])');
+  for (let index = 0; index < (await selects.count()); index += 1) {
+    const select = selects.nth(index);
+    if ((await select.inputValue()) === '') await select.selectOption({ index: 1 });
+  }
+  const areas = page.locator('form textarea:visible:not([disabled])');
+  for (let index = 0; index < (await areas.count()); index += 1) {
+    if ((await areas.nth(index).inputValue()) === '') await areas.nth(index).fill(text);
+  }
+}
