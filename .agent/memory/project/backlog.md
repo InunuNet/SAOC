@@ -185,3 +185,11 @@ Brad-only: review and send Lee-Ann's invoice before year end; go-live 1 Dec.
   - DONE (25 Nov 19:2x): #263 judging groups merged (4bde5b18); #264 mobile QA fixes merged (3425b981). Preview/local at e798397f has everything. ONLY OPEN: #260 NOS heroes (QA PASS e9ce8677), waiting on Brad's preview OK.
   - P3 (27 Nov): check-tap-targets.mjs (nos-audit-fixes) has 10 stale failures on main: 8 old (TicketTypeCard focus-ring, missing DayQuantityPicker, TicketPurchaseForm submit x6) + VenueCard keep-list (font-mono, hover:text-accent) stale since the NOS restyle. Fold into the stale-browser-checks sweep.
 - P3 2026-11-27: check-workshop-session-pricing.mjs (conference-workshop-tickets-f1) fails locally, price 350 vs golden 800, pre-existing, seen during PR 269. Find out which one is right against Lee-Ann's price doc.
+
+## Hero fit-fade, 2 Dec 2026 02:20 SAST (preview/local only, not on beta)
+- DONE on dev, independent designer PASS: copy fits inside each slide's dark fade from 1024 to 2576; the studio (v55) matches the site within a few px; Brad's fresh picks are applied; neutral slide labels.
+- Brad, morning, in Hero Studio (contrast below WCAG AA, comes from his fade values):
+  - desktop home slide 1 (orange Phalaenopsis, U106-cut): gold accent 2.7, small text 3.9–4.2;
+  - phone and tablet fades for home slides 0 and 7 and /contact (contact tablet 1.9 is the worst);
+  - NOS hub phone lede 4.26.
+- Next: beta only on Brad's go. Then an automated studio-vs-site parity check (compare shots at 1512 and 2576) as a standing gate for hero changes.

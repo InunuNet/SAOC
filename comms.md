@@ -3485,3 +3485,7 @@ Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question
 ## [SAOC -> OPERATOR] 2026-11-30 21:34 — session waiting on a permission prompt
 
 Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "Desktop: if we drop the dark block, the photo has to fill the whole hero width, like the SAOC home and Contact heroes. With the current photo files, that crops the flower. Which way do you want to go?", "header": "Desktop", "options": [{"label": "Extend photos sideways", Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
+
+## [SAOC -> OPERATOR] 2026-12-02 01:15 — session waiting on a permission prompt
+
+Claude needs your permission. Waiting: AskUserQuestion {"questions": [{"question": "The memory steward says the dev.saoc.co.za server has grown to about 2.9 GB. Restarting it frees about 1.5 GB, and its startup also generates the missing photo crops for home slides 1 and 2 and Contact. dev.saoc.co.za would be down for about 2\u20134 minutes. Restart it  Nothing proceeds until someone answers it in the terminal. (permission_gate.sh; one notice per 30 min)
