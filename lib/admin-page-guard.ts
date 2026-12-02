@@ -59,6 +59,18 @@ export async function pageCapabilityAllowed(
   if (LEGACY_FALLBACK_CAPABILITIES.has(capability)) {
     return adminHasCapability(decodedToken, capability);
   }
+  return strictCapabilityAllowed(decodedToken, capability);
+}
+
+/**
+ * The strict check (no legacy no-roles fallback) the vendor, payment and newsletter-unsubscribe
+ * routes run. A page uses it to show a control only to someone the matching route will accept,
+ * even when the page itself admitted them through the legacy fallback.
+ */
+export async function strictCapabilityAllowed(
+  decodedToken: DecodedIdToken,
+  capability: Capability,
+): Promise<boolean> {
   const now = new Date();
   const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
   return hasCapability(decodedToken, NATIONAL_SHOW_ID, capability, { now, lookupShowWindow });

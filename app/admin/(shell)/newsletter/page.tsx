@@ -1,7 +1,7 @@
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_SECONDARY } from '@/components/admin/tokens';
 import { NewsletterSubscribersTable, type SubscriberRow } from '@/components/admin/NewsletterSubscribersTable';
-import { requireAdminPage } from '@/lib/admin-page-guard';
+import { requireAdminPage, strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
 import {
   listCounts,
@@ -25,9 +25,10 @@ function pickFilter<T extends string>(value: string | string[] | undefined, allo
 }
 
 export default async function NewsletterAdminPage({ searchParams }: { searchParams: SearchParams }) {
-  // Subscribers are buyer data: the page needs the buyer-export capability (the API route
-  // enforces it again), so every viewer may also remove subscribers.
-  await requireAdminPage('export-buyer-data');
+  // Subscribers are buyer data: the page needs the buyer-export capability. The unsubscribe route
+  // is strict (no legacy no-roles fallback), so the control is shown by that same strict check.
+  const session = await requireAdminPage('export-buyer-data');
+  const canManage = await strictCapabilityAllowed(session.decodedToken, 'export-buyer-data');
   const params = await searchParams;
   const list: NewsletterListFilter = pickFilter(params.list, NEWSLETTER_LIST_FILTERS, 'all');
   const status: NewsletterStatusFilter = pickFilter(params.status, NEWSLETTER_STATUS_FILTERS, 'all');
@@ -78,7 +79,7 @@ export default async function NewsletterAdminPage({ searchParams }: { searchPara
         list={list}
         status={status}
         counts={listCounts(sorted, status)}
-        canManage
+        canManage={canManage}
       />
     </PageShell>
   );

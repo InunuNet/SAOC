@@ -202,3 +202,14 @@ test('guard: owner passes every capability, and a session-only page needs no cap
   }
   assert.equal((await loadGuard({ token: DOOR_STAFF }).requireAdminPage()).decodedToken, DOOR_STAFF);
 });
+
+test('newsletter: a no-roles admin is admitted but the unsubscribe control is hidden', async () => {
+  const guard = loadGuard({ token: NO_ROLES });
+  const session = await guard.requireAdminPage('export-buyer-data');
+  assert.equal(await guard.strictCapabilityAllowed(session.decodedToken, 'export-buyer-data'), false);
+  const owner = loadGuard({ token: OWNER });
+  assert.equal(await owner.strictCapabilityAllowed(OWNER, 'export-buyer-data'), true);
+  const page = readFileSync(path.join(SHELL, 'newsletter', 'page.tsx'), 'utf8');
+  assert.match(page, /canManage = await strictCapabilityAllowed\(session\.decodedToken, 'export-buyer-data'\)/);
+  assert.match(page, /canManage=\{canManage\}/);
+});
