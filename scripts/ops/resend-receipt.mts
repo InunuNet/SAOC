@@ -23,7 +23,7 @@ import { parseArgs } from 'node:util';
 export const EXPECTED_PROJECT_ID = 'saoc-webapp';
 const ENV_FILE = '.env.local';
 const PAID_STATUS = 'paid';
-/** The Ozow sandbox amount; stricter than purge-select.mts isTestEvidence: any sandbox amount blocks a resend. */
+/** The Ozow sandbox amount; any order carrying it is never resent. */
 const SANDBOX_AMOUNT = 0.01;
 const CONFIRMED_TICKET_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
 const EXIT_OK = 0;
@@ -41,8 +41,8 @@ export interface ResendPosition {
 export interface ResendOrder {
   orderId: string;
   status: string;
-  /** Test evidence (flag, or the sandbox amount whatever the flag says); never resent. */
-  issuedInTestMode: boolean;
+  /** True unless the order is positively real (issuedInTestMode false, no sandbox amount). */
+  notProvablyReal: boolean;
   reference: string;
   amount: number;
   buyerEmail: string;
@@ -121,8 +121,8 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
     deps.say(`refusing to send: order status is '${order.status}', not '${PAID_STATUS}'`);
     return EXIT_NOT_PAID;
   }
-  if (order.issuedInTestMode) {
-    deps.say('refusing to send: this order was issued in test mode');
+  if (order.notProvablyReal) {
+    deps.say('refusing to send: the order is a test order or not provably a real sale');
     return EXIT_NOT_PAID;
   }
   if (order.positions.length === 0) {
@@ -137,7 +137,7 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
     return EXIT_SEND_FAILED;
   }
   await deps.record({ orderId: order.orderId, failed: false });
-  deps.say('receipt sent and recorded');
+  deps.say('receipt sent. The status record is best effort: check receiptEmail on the order.');
   return EXIT_OK;
 }
 
@@ -194,9 +194,9 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
       return {
         orderId,
         status: String(data.status ?? ''),
-        // A contradictory order (flagged real but carrying the sandbox amount) is refused too.
-        issuedInTestMode:
-          data.issuedInTestMode === true || data.expectedGatewayAmount === SANDBOX_AMOUNT,
+        // Fail closed: only an order flagged real, with no sandbox amount, is ever resent.
+        notProvablyReal:
+          data.issuedInTestMode !== false || data.expectedGatewayAmount === SANDBOX_AMOUNT,
         reference: String(data.m_payment_id ?? ''),
         amount: Number(data.amount ?? 0),
         buyerEmail: String(data.buyerEmail ?? ''),

@@ -157,7 +157,7 @@ function harness(orderOverrides = {}, { sendFails = false, missing = false } = {
   const order = {
     orderId: 'order-1',
     status: 'paid',
-    issuedInTestMode: false,
+    notProvablyReal: false,
     reference: 'SAOC-2027-ABC',
     amount: 150,
     buyerEmail: 'buyer@example.com',
@@ -206,8 +206,8 @@ test('resend --apply refuses an order that is not paid', async () => {
   }
 });
 
-test('resend --apply refuses a paid order issued in test mode', async () => {
-  const { log, deps } = harness({ issuedInTestMode: true });
+test('resend --apply refuses a paid order that is not provably real', async () => {
+  const { log, deps } = harness({ notProvablyReal: true });
   assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 3);
   assert.equal(log.sent.length + log.recorded.length, 0);
 });

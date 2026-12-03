@@ -349,7 +349,7 @@ threw," both rendered as a success-shaped body. Fixed by `reconcile-response-acc
   `pnpm exec tsx scripts/ops/resend-receipt.mts --ref <bookingRef>` is a dry run (order reference,
   buyer address masked as `b***@domain`, `receiptEmail` status, ticket count; sends nothing). Add
   `--apply` to send through the same `sendConfirmationEmail` the payment handler uses, then record
-  the outcome with `recordReceiptOutcome`. It refuses unless the order is `paid`, and refuses an order issued in test mode. Exit codes: 0 ok,
+  the outcome with `recordReceiptOutcome`. It refuses unless the order is `paid`, and refuses any order not positively flagged real (`issuedInTestMode: false`, no sandbox amount), so test orders and older unflagged orders are never resent. Exit codes: 0 ok,
   1 send failed, 2 usage or not found, 3 order not paid. `<bookingRef>` is any ticket of the order.
 
 ## Sources
