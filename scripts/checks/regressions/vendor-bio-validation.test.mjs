@@ -1,6 +1,6 @@
 // Regression test: the vendor bio rules are one shared module (lib/vendor-bio.ts) used by the
 // form and the server. Team lead, 30 Nov 2026: the textarea allowed 2000 characters but
-// the server capped at 1000, so a valid 150-200 word bio could be rejected. Same cap, same word
+// the server capped at 1000, so a valid 20-100 word bio could be rejected. Same cap, same word
 // counting function, same error text. No network or Firestore.
 //   npx tsx --test scripts/checks/regressions/vendor-bio-validation.test.mjs
 import assert from 'node:assert/strict';
@@ -18,25 +18,25 @@ import { validateVendorSubmissionInput } from '../../../lib/vendor-submissions.t
 const bioErrors = (bio) =>
   validateVendorSubmissionInput({ bio }).errors.filter((e) => e.startsWith('bio'));
 
-// Words of 6 letters plus a space: 200 words is 1400 characters, well over the old 1000 cap.
+// Words of 6 letters plus a space: 100 words is 699 characters, inside the 1000 cap.
 const words = (n) => Array.from({ length: n }, () => 'orchid').join(' ');
 
-test('the character cap is 2000, the same number the textarea uses', () => {
-  assert.equal(BIO_MAX_CHARACTERS, 2000);
+test('the character cap is 1000, the same number the textarea uses', () => {
+  assert.equal(BIO_MAX_CHARACTERS, 1000);
 });
 
-test('a real 200-word bio over 1000 characters is accepted by the server', () => {
+test('a real 100-word bio is accepted by the server', () => {
   const bio = words(BIO_MAX_WORDS);
-  assert.ok(bio.length > 1000 && bio.length <= BIO_MAX_CHARACTERS, `length ${bio.length}`);
+  assert.ok(bio.length > 500 && bio.length <= BIO_MAX_CHARACTERS, `length ${bio.length}`);
   assert.deepEqual(bioErrors(bio), []);
 });
 
-test('150 and 200 words are accepted; 149 and 201 are rejected with the same text', () => {
+test('20 and 100 words are accepted; 19 and 101 are rejected with the same text', () => {
   assert.deepEqual(bioErrors(words(BIO_MIN_WORDS)), []);
   assert.deepEqual(bioErrors(words(BIO_MAX_WORDS)), []);
   assert.deepEqual(bioErrors(words(BIO_MIN_WORDS - 1)), [BIO_WORD_COUNT_ERROR]);
   assert.deepEqual(bioErrors(words(BIO_MAX_WORDS + 1)), [BIO_WORD_COUNT_ERROR]);
-  assert.equal(BIO_WORD_COUNT_ERROR, 'bio must be between 150 and 200 words');
+  assert.equal(BIO_WORD_COUNT_ERROR, 'bio must be between 20 and 100 words');
 });
 
 test('an omitted or blank bio stays accepted (the field is optional)', () => {

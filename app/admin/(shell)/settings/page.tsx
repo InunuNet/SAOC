@@ -1,9 +1,7 @@
-import { redirect } from 'next/navigation';
-
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { SettingsProfile } from '@/components/admin/SettingsProfile';
 import { SettingsSignOut } from '@/components/admin/SettingsSignOut';
-import { getAdminSession } from '@/lib/admin-auth';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Settings' };
@@ -35,10 +33,7 @@ function roleLinesFromClaim(roles: unknown): string[] {
  * client. Payment settings live at /admin/payments behind their own owner-only gate.
  */
 export default async function AdminSettingsPage() {
-  const session = await getAdminSession();
-  if (!session.ok) {
-    redirect('/admin/login');
-  }
+  const session = await requireAdminPage();
 
   const token = session.decodedToken;
   const provider = token.firebase?.sign_in_provider;

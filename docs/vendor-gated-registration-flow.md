@@ -636,7 +636,7 @@ M2 (features F13-F21, gated and passed) corrects the full registration form agai
 - `signatureFullName?: string` (free-text field, not Position or Business Name, which are read-only from existing fields)
 
 **Bio Constraints (F15)** — existing `bio` field gains word-count validation:
-- `bio?: string` now must be 150–200 words (counted as whitespace-separated runs, not characters) if supplied; omitting is still valid
+- `bio?: string` now must be 20–100 words (counted as whitespace-separated runs, not characters) if supplied; omitting is still valid
 
 ### Deprecated-in-Place Fields (Still Present, Not Rendered)
 
@@ -708,7 +708,7 @@ The full registration form now renders:
 - **VendorContactFieldset** — Online presence fields (5 new social handles) added alongside existing website field; VendorEmergencyContactFieldset folded in (no separate section heading).
 - **VendorCategoryFieldset** — Food certification checklist (6 items, gated to food retailers only).
 - **VendorBoothFieldset** — Radio group for booth size (3 fixed options); tables/chairs inputs kept with rate-TBD disclosure; electrical repeating-row editor; gas repeating-row editor (food retailers only); 7 discrete vehicle-registration text inputs.
-- **VendorMarketingFieldset** — Bio textarea with live word-count indicator (150–200 word validation); logo + 3 product-photo upload controls; marketing-permission radio group (2 options).
+- **VendorMarketingFieldset** — Bio textarea with live word-count indicator (20–100 word validation); logo + 3 product-photo upload controls; marketing-permission radio group (2 options).
 - **New signature block** — Displays existing fields read-only (contactPosition, businessName) + new `signatureFullName` input + read-only `submittedAt` display + 6-point declaration list (verbatim from source) + full 14-clause T&Cs block (verbatim, including 90-day clause) + declaration checkbox.
 
 ---

@@ -38,6 +38,7 @@ const REAL = {
   '@/lib/admin-recipients': 'lib/admin-recipients.ts',
   '@/lib/vendor-admin-notify-recipients': 'lib/vendor-admin-notify-recipients.ts',
   './vendor-admin-notify-recipients': 'lib/vendor-admin-notify-recipients.ts',
+  './fixture-route-guard': 'lib/fixture-route-guard.ts',
   '@/lib/vendor-approval-confirmation': 'lib/vendor-approval-confirmation.ts',
   '@/lib/confirmation-email': null,
   '@/lib/vendor-registration-link': 'lib/vendor-registration-link.ts',

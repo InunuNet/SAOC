@@ -12,7 +12,7 @@ import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/li
 import { describeDuplicatePayment } from '@/lib/duplicate-payment';
 import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
-import { recordReceiptOutcome } from '@/lib/receipt-record';
+import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
 import { safeErrorType } from '@/lib/safe-log';
 import { saocUrl } from '@/lib/site-hosts';
 import { loadChosenDays } from '@/lib/ticket-pdf-data';
@@ -84,6 +84,28 @@ export function notificationAmountMatches(
   const orderAmountCents = Number.isNaN(orderAmount) ? null : Math.round(orderAmount * 100);
   if (grossAmountCents === null || orderAmountCents === null) return false;
   return Math.abs(grossAmountCents - orderAmountCents) < AMOUNT_MATCH_TOLERANCE_CENTS;
+}
+
+/** Hard cap on the buyer receipt send, so a hung send cannot hold back the admin notice. */
+export const RECEIPT_SEND_CAP_MS = 8000;
+
+/**
+ * Bounds the receipt send. On timeout it rejects with ReceiptSendTimeoutError (counted as a failed
+ * receipt). The underlying send is NOT aborted or retried: it may still deliver late, and its
+ * eventual rejection is swallowed so it cannot become an unhandled rejection.
+ */
+async function withReceiptSendCap(send: () => Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new ReceiptSendTimeoutError()), RECEIPT_SEND_CAP_MS);
+  });
+  const sending = send();
+  sending.catch(() => undefined);
+  try {
+    await Promise.race([sending, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function POST(
@@ -370,7 +392,7 @@ export async function POST(
   let receiptFailed = false;
   let receiptError: unknown;
   await deliverConfirmationEmailAfterCommit(
-    async () => {
+    () => withReceiptSendCap(async () => {
       // Per-ticket-type email facts (used only once TICKET_TYPE_EMAILS_LIVE is on): the stored
       // order price, and the buyer's chosen day read back from the paid order (never throws).
       const chosenDays = await loadChosenDays(reference);
@@ -384,7 +406,7 @@ export async function POST(
         positions: outcome.positions,
         ...buildOrderEmailFields(lookup.amount, firstChosenDay),
       });
-    },
+    }),
     (error) => {
       receiptFailed = true;
       receiptError = error;
@@ -421,6 +443,7 @@ export async function POST(
         positions: outcome.positions,
         total: lookup.amount,
         adminUrl: saocUrl('/admin/tickets'),
+        receiptFailed,
       }),
     (error) => {
       console.error('[tickets/itn] Admin ticket-sale notice failed — payment already committed, not rolled back', {

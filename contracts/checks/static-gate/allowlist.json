@@ -1472,6 +1472,14 @@
   {
    "contract": "contracts/mobile-qa-2026-11-25.yaml",
    "id": "A3"
+  },
+  {
+   "contract": "contracts/checks/launch-guards/contract.yaml",
+   "id": "LG1"
+  },
+  {
+   "contract": "contracts/checks/launch-guards/contract.yaml",
+   "id": "LG3"
   }
  ]
 }

@@ -143,7 +143,7 @@ const VENDOR_FOOD_CERTIFICATIONS: readonly VendorFoodCertification[] = [
 
 const VENDOR_MARKETING_PERMISSIONS: readonly VendorMarketingPermission[] = ['full', 'listing-only'];
 
-// M2 F15 -- the bio's 150-200 word rule lives in lib/vendor-bio.ts, shared with the form.
+// M2 F15 -- the bio's 20-100 word rule lives in lib/vendor-bio.ts, shared with the form.
 
 // Exported (not just module-private) so lib/vendor-applications.ts (mission
 // vendor-gated-registration-flow F1) can reuse the exact same patterns for its own
