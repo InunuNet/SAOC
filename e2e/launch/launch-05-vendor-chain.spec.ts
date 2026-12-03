@@ -48,7 +48,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   const approvalMail = await waitForMail(vendorEmail, /vendor registration has been approved|approved/i);
   const registerLink = REGISTER_LINK.exec(approvalMail.text)?.[0];
   expect(registerLink, 'registration link in approval email').toBeTruthy();
-  await page.goto(requireLocalLink(decodeLink(registerLink ?? '')));
+  await page.goto(requireLocalLink(decodeLink(registerLink ?? '')), { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('networkidle');
   const codeEntry = page.locator('#vendor-register-code-entry-code');
   if ((await codeEntry.count()) > 0) {
@@ -77,7 +77,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   const payMail = await waitForMail(vendorEmail, /pay for your national orchid show stand/i);
   const payLink = PAYMENT_LINK.exec(payMail.text)?.[0];
   expect(payLink, 'payment link in email').toBeTruthy();
-  await page.goto(requireLocalLink(decodeLink(payLink ?? '')));
+  await page.goto(requireLocalLink(decodeLink(payLink ?? '')), { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /pay|continue/i }).first().click();
   await page.waitForURL(/ozow\.com/, { timeout: 60_000 });
   const fields = await captureOzowReturn(page, '/vendors/payment/status');

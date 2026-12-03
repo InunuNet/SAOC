@@ -8,7 +8,7 @@ const ORDER_ITEMS = 'vip:1,wosa-conference:1';
 
 test('mixed hub order settles and sends one generic confirmation', async ({ page, request }) => {
   const buyerEmail = plusAddress('nos', 'ticket', 'hub');
-  await page.goto(`${nosOrigin()}/tickets/order?items=${ORDER_ITEMS}`);
+  await page.goto(`${nosOrigin()}/tickets/order?items=${ORDER_ITEMS}`, { waitUntil: 'domcontentloaded' });
   await submitCheckout(page, buyerEmail, 'hub order');
   const reference = await payAndRelay(page, request);
   expect(reference).toBeTruthy();

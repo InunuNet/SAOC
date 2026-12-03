@@ -10,12 +10,12 @@ const SHOW_CLOSED = /the show is not open today/i;
 test('admin tables and CSV show this run', async ({ browser }) => {
   const admin = await adminContext(browser);
   const page = await admin.newPage();
-  await page.goto(`${saocOrigin()}/admin/tickets`);
+  await page.goto(`${saocOrigin()}/admin/tickets`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByText(runId(), { exact: false }).first()).toBeVisible();
   const csv = await apiCall(admin.request, 'GET', `${saocOrigin()}/api/admin/export-csv?type=tickets`);
   expect(csv.status()).toBe(200);
   expect(await csv.text()).toContain(runId());
-  await page.goto(`${saocOrigin()}/admin/vendors`);
+  await page.goto(`${saocOrigin()}/admin/vendors`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByText(runId(), { exact: false }).first()).toBeVisible();
   await admin.close();
 });

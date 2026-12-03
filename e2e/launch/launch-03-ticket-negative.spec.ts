@@ -12,7 +12,7 @@ test('unticked terms never reach the checkout API', async ({ page }) => {
     posted = true;
     await route.continue();
   });
-  await page.goto(`${nosOrigin()}/tickets/vip`);
+  await page.goto(`${nosOrigin()}/tickets/vip`, { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: /continue to payment/i }).click();
   expect(posted).toBe(false);
@@ -26,7 +26,7 @@ test('workshops are refused at checkout', async ({ request }) => {
 });
 
 test('cancelling on Ozow shows the cancelled page and leaves the order unpaid', async ({ page }) => {
-  await page.goto(`${nosOrigin()}/tickets/vip`);
+  await page.goto(`${nosOrigin()}/tickets/vip`, { waitUntil: 'domcontentloaded' });
   await submitCheckout(page, plusAddress('nos', 'ticket', 'cancel'), 'cancel');
   await page.waitForURL(/ozow\.com/, { timeout: 60_000 });
   await chooseOzowTestOutcome(page, 'cancelled');
@@ -35,7 +35,7 @@ test('cancelling on Ozow shows the cancelled page and leaves the order unpaid', 
 });
 
 test('a replayed notification is accepted without a second send', async ({ page, request }) => {
-  await page.goto(`${nosOrigin()}/tickets/early-bird`);
+  await page.goto(`${nosOrigin()}/tickets/early-bird`, { waitUntil: 'domcontentloaded' });
   await submitCheckout(page, plusAddress('nos', 'ticket', 'replay'), 'replay');
   await page.waitForURL(/ozow\.com/, { timeout: 60_000 });
   const fields = await captureOzowReturn(page, '/tickets/confirmation');

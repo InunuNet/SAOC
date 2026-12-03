@@ -14,6 +14,7 @@ export interface PurchaseResult {
 
 /** Fills the buyer and attendee fields on a buy page or order page and submits to payment. */
 export async function submitCheckout(page: Page, email: string, label: string): Promise<void> {
+  await page.getByRole('button', { name: /continue to payment/i }).waitFor({ state: 'visible' });
   await page.waitForLoadState('networkidle');
   await fillVisibleFields(page, email, label);
   const terms = page.locator('#checkout-terms');
@@ -41,7 +42,7 @@ export async function buySingle(
   label: string,
 ): Promise<PurchaseResult> {
   const buyerEmail = plusAddress('nos', 'ticket', slug);
-  await page.goto(`${nosOrigin()}/tickets/${slug}`);
+  await page.goto(`${nosOrigin()}/tickets/${slug}`, { waitUntil: 'domcontentloaded' });
   await submitCheckout(page, buyerEmail, label);
   const reference = await payAndRelay(page, request);
   return { buyerEmail, reference };

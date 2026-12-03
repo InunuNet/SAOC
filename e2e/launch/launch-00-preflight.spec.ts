@@ -32,7 +32,7 @@ test.describe('launch preflight', () => {
   });
 
   test('the hub lists the on-sale products and workshops are Coming soon', async ({ page }) => {
-    await page.goto(`${nosOrigin()}/tickets`);
+    await page.goto(`${nosOrigin()}/tickets`, { waitUntil: 'domcontentloaded' });
     for (const name of HUB_CARD_HEADINGS) {
       await expect(page.getByRole('heading', { level: 3, name }).first()).toBeVisible();
     }
@@ -40,7 +40,7 @@ test.describe('launch preflight', () => {
   });
 
   test('payment state is readable and the sandbox is on', async ({ page }) => {
-    await page.goto(`${nosOrigin()}/tickets`);
+    await page.goto(`${nosOrigin()}/tickets`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByText(/testing only/i).first()).toBeVisible();
   });
 });

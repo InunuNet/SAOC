@@ -18,7 +18,7 @@ test('a wrong password is refused', async ({ request }) => {
 test('purchase with the supplied password', async ({ page, request }) => {
   const password = process.env.E2E_SPEAKERS_PARTNER_PASSWORD;
   test.skip(!password, 'E2E_SPEAKERS_PARTNER_PASSWORD not supplied');
-  await page.goto(`${nosOrigin()}${GATE_PATH}`);
+  await page.goto(`${nosOrigin()}${GATE_PATH}`, { waitUntil: 'domcontentloaded' });
   await page.getByLabel(/password/i).fill(password ?? '');
   await page.getByRole('button', { name: /continue|enter|unlock|submit/i }).click();
   const buyerEmail = plusAddress('nos', 'ticket', 'speakers');

@@ -7,7 +7,7 @@ import { apiCall, isLocalHostname, nosOrigin } from './helpers';
 test('plant entry page renders with live links only', async ({ page, request }) => {
   // Visit the NOS origin path directly: the internal /national-show/ path 308s off localhost
   // when NEXT_PUBLIC_NOS_SITE_URL is the production URL.
-  const response = await page.goto(`${nosOrigin()}/plant-entry`);
+  const response = await page.goto(`${nosOrigin()}/plant-entry`, { waitUntil: 'domcontentloaded' });
   expect(response?.status()).toBe(200);
   expect(isLocalHostname(new URL(page.url()).hostname), page.url()).toBe(true);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
