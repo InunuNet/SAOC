@@ -6,6 +6,7 @@ import { expect, test } from './fixtures';
 import { adminContext, apiCall, runId, saocOrigin } from './helpers';
 
 const SHOW_CLOSED = /the show is not open today/i;
+const BOOKING_REF = /^SAOC-\d{4}-/;
 
 test('admin tables and CSV show this run', async ({ browser }) => {
   const admin = await adminContext(browser);
@@ -21,14 +22,21 @@ test('admin tables and CSV show this run', async ({ browser }) => {
 });
 
 test('door scan before the show window is refused', async ({ browser }) => {
-  test.skip(!process.env.E2E_DOOR_QR, 'E2E_DOOR_QR (a run ticket QR payload) not supplied');
   const admin = await adminContext(browser);
   try {
+    const csv = await apiCall(admin.request, 'GET', `${saocOrigin()}/api/admin/export-csv?type=tickets`);
+    expect(csv.status()).toBe(200);
+    const row = (await csv.text()).split(/\r?\n/).find((line) => line.includes(runId()));
+    expect(row, 'a ticket row for this run in the CSV export').toBeTruthy();
+    const bookingRef = (row ?? '').split(',')[0].replace(/^"|"$/g, '');
+    expect(bookingRef, 'bookingRef in the first CSV column').toMatch(BOOKING_REF);
     const response = await apiCall(admin.request, 'POST', `${saocOrigin()}/api/admin/checkin`, {
-      data: { qr: process.env.E2E_DOOR_QR },
+      data: { bookingRef },
     });
     expect(response.status()).toBe(403);
-    expect(await response.text()).toMatch(SHOW_CLOSED);
+    const body = (await response.json()) as { code?: string; error?: string };
+    expect(body.code).toBe('not_show_day');
+    expect(body.error ?? '').toMatch(SHOW_CLOSED);
   } finally {
     await admin.close();
   }
