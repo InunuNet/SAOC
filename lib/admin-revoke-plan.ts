@@ -18,6 +18,17 @@ export interface RevokePlan {
 }
 
 /**
+ * True when exactly one of `--role` / `--show` was given, or either was given with no value.
+ * Such a call must print usage and stop: falling through to the no-target branch of
+ * `computeRevokePlan` would be a FULL revoke the operator never asked for (round 2, A-BUG 5).
+ * Pass `undefined` for a flag that was not on the command line and `''` for one with no value.
+ */
+export function isHalfSpecifiedScope(role: string | undefined, show: string | undefined): boolean {
+  const anyFlag = role !== undefined || show !== undefined;
+  return anyFlag && !(role && show);
+}
+
+/**
  * No `target` → full revoke (`newRoles: {}`, `fullRevoke: true`). A `target` → removes that
  * role from that show's array, pruning the show's key entirely if the array becomes empty
  * (keeps the ~1000-byte custom-claim budget, per spec §5.4, from accumulating empty entries).
