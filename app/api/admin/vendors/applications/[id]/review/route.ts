@@ -22,6 +22,7 @@ import type { VendorApplicationStatus } from '@/types/index';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { commitReviewTransition } from '@/lib/admin-review-transaction';
+import { approvalEmailNotice } from '@/lib/vendor-review-email-notice';
 
 /**
  * POST /api/admin/vendors/applications/[id]/review -- admin-only status-transition action
@@ -239,6 +240,7 @@ export async function POST(
       return NextResponse.json({ error: outcome.error }, { status: 409 });
     }
 
+    let approvalEmailDelivered = true;
     if (minted) {
       // Captured into a const so the closure below keeps TypeScript's narrowing -- `minted`
       // itself is a `let`, which loses narrowing inside a nested function expression.
@@ -246,15 +248,17 @@ export async function POST(
       const registrationLink = buildVendorRegistrationLink(data.businessName, mintedCode.codeId);
 
       await deliverConfirmationEmailAfterCommit(
-        () =>
-          sendVendorApprovalConfirmationEmail({
+        async () => {
+          await sendVendorApprovalConfirmationEmail({
             businessName: data.businessName,
             contactPersonName: data.contactPersonName,
             contactEmail: data.contactEmail,
             registrationCode: mintedCode.codeId,
             registrationLink,
-          }),
+          });
+        },
         (error) => {
+          approvalEmailDelivered = false;
           console.error(
             '[admin/vendors/applications/review] Failed to send approval confirmation email:',
             error instanceof Error ? error.message : 'unknown error',
@@ -263,7 +267,11 @@ export async function POST(
       );
     }
 
-    return NextResponse.json({ success: true, status: decision.patch.status });
+    return NextResponse.json({
+      success: true,
+      status: decision.patch.status,
+      ...approvalEmailNotice(approvalEmailDelivered),
+    });
   } catch (error) {
     console.error(
       '[admin/vendors/applications/review] Failed to apply status transition:',

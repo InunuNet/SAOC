@@ -95,6 +95,7 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
       const body = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as {
         success?: boolean;
         status?: string;
+        emailError?: string;
         error?: string;
       };
 
@@ -107,6 +108,8 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
       setRows((current) =>
         current.map((row) => (row.id === id ? { ...row, status: nextStatus } : row)),
       );
+      // The decision is saved at this point; surface a failed vendor email in the same banner.
+      if (body.emailError) setError(body.emailError);
       // The sidebar's pending badge is server-rendered in the shell layout.
       router.refresh();
     } catch {

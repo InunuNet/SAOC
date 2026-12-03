@@ -16,6 +16,7 @@ import type { VendorSubmissionStatus } from '@/types/index';
 import { nosUrl } from '@/lib/site-hosts';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { commitReviewTransition } from '@/lib/admin-review-transaction';
+import { approvalEmailNotice } from '@/lib/vendor-review-email-notice';
 import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
@@ -120,6 +121,7 @@ export async function POST(
       return NextResponse.json({ error: outcome.error }, { status: 409 });
     }
 
+    let approvalEmailsDelivered = true;
     if (body.action === 'approve') {
       const data = outcome.data;
       await deliverConfirmationEmailAfterCommit(
@@ -142,6 +144,7 @@ export async function POST(
             loadOutSlot: data.loadOutSlot ?? null,
           }),
         (error) => {
+          approvalEmailsDelivered = false;
           console.error(
             '[admin/vendors/review] Failed to send approval confirmation email:',
             error instanceof Error ? error.message : 'unknown error',
@@ -156,6 +159,7 @@ export async function POST(
       // POST /api/admin/vendors/[id]/resend-payment-link.
       const paymentTokenSecret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
       if (!paymentTokenSecret) {
+        approvalEmailsDelivered = false;
         console.error(
           '[admin/vendors/review] VENDOR_STAND_PAYMENT_TOKEN_SECRET is unset; stand-payment link not sent (approval unaffected).',
         );
@@ -175,6 +179,7 @@ export async function POST(
             });
           },
           (error) => {
+            approvalEmailsDelivered = false;
             console.error(
               '[admin/vendors/review] Failed to send stand-payment link email:',
               error instanceof Error ? error.message : 'unknown error',
@@ -184,7 +189,11 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ success: true, status: decision.patch.status });
+    return NextResponse.json({
+      success: true,
+      status: decision.patch.status,
+      ...approvalEmailNotice(approvalEmailsDelivered),
+    });
   } catch (error) {
     console.error(
       '[admin/vendors/review] Failed to apply status transition:',
