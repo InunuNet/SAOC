@@ -11,6 +11,7 @@ import {
   type APIResponse,
   type Browser,
   type BrowserContext,
+  type Locator,
   type Page,
 } from '@playwright/test';
 
@@ -288,70 +289,129 @@ const VENDOR_EMERGENCY_PHONE_NATIONAL = '831234567';
 const VENDOR_FORM_TIMEOUT_MS = 15_000;
 const VENDOR_SUBMIT_ERROR_TIMEOUT_MS = 10_000;
 
-async function chooseRadio(page: Page, group: string | RegExp, option: string | RegExp): Promise<void> {
-  await page.getByRole('group', { name: group }).getByRole('radio', { name: option }).check();
+async function chooseRadio(
+  form: Locator,
+  group: string | RegExp,
+  option: string | RegExp,
+): Promise<void> {
+  await form.getByRole('group', { name: group }).getByRole('radio', { name: option }).check();
+}
+
+/** Fills one text input and asserts it kept the value, so a reset names the field at once. */
+async function fillChecked(input: Locator, value: string, label: string): Promise<void> {
+  await input.fill(value);
+  await expect(input, `${label} kept its value`).toHaveValue(value);
+}
+
+/** Phone inputs may format the number with spaces, so compare the digits only. */
+async function fillPhoneChecked(input: Locator, national: string, label: string): Promise<void> {
+  await input.fill(national);
+  const spaced = new RegExp(`^\\s*${national.split('').join('\\s*')}\\s*$`);
+  await expect(input, `${label} kept its value`).toHaveValue(spaced);
 }
 
 /**
  * Fills the full vendor registration form field by field, after the code step's Continue.
- * Values satisfy lib/vendor-submissions.ts: phones are SA mobiles typed as the national number
- * (the country picker already reads +27), the category is the first checkbox, every radio group
- * is answered and the terms are accepted. The run tag is in the contact name for admin lookup.
+ * The verify step ends in window.location.reload(), so the server-rendered form is visible before
+ * React hydrates; anything typed then is reset. The submit button stays disabled until hydration,
+ * so waiting for it to be enabled is the hydration gate. Every fill is scoped to the form and
+ * checked with toHaveValue. Values satisfy lib/vendor-submissions.ts: phones are SA mobiles typed
+ * as the national number (the country picker already reads +27), the category is the first
+ * checkbox, every radio group is answered and the terms are accepted. The run tag is in the
+ * contact name for the admin lookup.
  */
 export async function fillVendorRegistration(page: Page, email: string, runTag: string): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Contact & business details' })).toBeVisible({
     timeout: VENDOR_FORM_TIMEOUT_MS,
   });
-  const business = page.getByLabel('Vendor / business name', { exact: true });
-  if ((await business.inputValue()) === '') await business.fill(tag(`${runTag} Vendor Co`));
-  await chooseRadio(page, 'Business entity type', 'Company');
-  await chooseRadio(page, 'VAT Vendor', 'No');
-  await page.getByLabel('Physical business address', { exact: true }).fill('1 Test Street, Stellenbosch, 7600');
-  await page.getByLabel('Postal address same as physical address').check();
-  await page.getByLabel('Contact person full name', { exact: true }).fill(tag(`${runTag} Contact`));
-  await page.getByLabel('Monitored email address', { exact: true }).fill(email);
-  await page.getByLabel('Cell phone contact number', { exact: true }).fill(VENDOR_PHONE_NATIONAL);
-  await page.getByLabel('Emergency contact full name', { exact: true }).fill(tag(`${runTag} Emergency`));
-  await page
-    .getByLabel('Emergency contact cell phone number', { exact: true })
-    .fill(VENDOR_EMERGENCY_PHONE_NATIONAL);
+  await page.waitForLoadState('networkidle');
+  const form = page.locator('main form');
+  await expect(
+    form.getByRole('button', { name: /submit registration/i }),
+    'form hydrated (submit enabled)',
+  ).toBeEnabled({ timeout: VENDOR_FORM_TIMEOUT_MS });
 
-  await page
-    .getByRole('group', { name: /Vendor category/ })
-    .getByRole('checkbox')
-    .first()
-    .check();
-  await page.getByLabel(/Brief description of products/).fill(tag(`${runTag} orchids and growing supplies`));
-  await chooseRadio(page, /CITES-listed/, 'No');
+  const business = form.getByLabel('Vendor / business name', { exact: true });
+  if ((await business.inputValue()) === '') {
+    await fillChecked(business, tag(`${runTag} Vendor Co`), 'Vendor / business name');
+  }
+  await chooseRadio(form, 'Business entity type', 'Company');
+  await chooseRadio(form, 'VAT Vendor', 'No');
+  await fillChecked(
+    form.getByLabel('Physical business address', { exact: true }),
+    '1 Test Street, Stellenbosch, 7600',
+    'Physical business address',
+  );
+  await form.getByLabel('Postal address same as physical address').check();
+  await fillChecked(
+    form.getByLabel('Contact person full name', { exact: true }),
+    tag(`${runTag} Contact`),
+    'Contact person full name',
+  );
+  await fillChecked(form.getByLabel('Monitored email address', { exact: true }), email, 'Monitored email address');
+  await fillPhoneChecked(
+    form.getByLabel('Cell phone contact number', { exact: true }),
+    VENDOR_PHONE_NATIONAL,
+    'Cell phone contact number',
+  );
+  await fillChecked(
+    form.getByLabel('Emergency contact full name', { exact: true }),
+    tag(`${runTag} Emergency`),
+    'Emergency contact full name',
+  );
+  await fillPhoneChecked(
+    form.getByLabel('Emergency contact cell phone number', { exact: true }),
+    VENDOR_EMERGENCY_PHONE_NATIONAL,
+    'Emergency contact cell phone number',
+  );
 
-  await page.getByRole('group', { name: 'Booth size required' }).getByRole('radio').first().check();
-  await chooseRadio(page, /Booth position/, 'No preference');
-  await chooseRadio(page, 'Adjacent booth requested?', 'No');
-  await chooseRadio(page, 'Power required?', 'No');
-  await chooseRadio(page, 'Water access required?', 'No');
-  await chooseRadio(page, /Wastewater/, 'No');
-  await page.getByRole('checkbox', { name: /can be left in your booth overnight/ }).check();
-  await page.getByRole('group', { name: /Waste generated/ }).getByRole('checkbox').first().check();
+  await form.getByRole('group', { name: /Vendor category/ }).getByRole('checkbox').first().check();
+  await fillChecked(
+    form.getByLabel(/Brief description of products/),
+    tag(`${runTag} orchids and growing supplies`),
+    'Brief description of products',
+  );
+  await chooseRadio(form, /CITES-listed/, 'No');
+
+  await form.getByRole('group', { name: 'Booth size required' }).getByRole('radio').first().check();
+  await chooseRadio(form, /Booth position/, 'No preference');
+  await chooseRadio(form, 'Adjacent booth requested?', 'No');
+  await chooseRadio(form, 'Power required?', 'No');
+  await chooseRadio(form, 'Water access required?', 'No');
+  await chooseRadio(form, /Wastewater/, 'No');
+  await form.getByRole('checkbox', { name: /can be left in your booth overnight/ }).check();
+  await form.getByRole('group', { name: /Waste generated/ }).getByRole('checkbox').first().check();
 
   const bio = Array(BIO_MIN_WORDS).fill('orchid').join(' ');
   expect(bio.length, 'vendor bio within the character cap').toBeLessThanOrEqual(BIO_MAX_CHARACTERS);
-  await page.getByLabel(/Short vendor bio/).fill(bio);
-  await page
-    .getByRole('group', { name: 'Marketing permission' })
-    .getByRole('radio')
+  await fillChecked(form.getByLabel(/Short vendor bio/), bio, 'Short vendor bio');
+  await form.getByRole('group', { name: 'Marketing permission' }).getByRole('radio').first().check();
+  await form
+    .getByRole('group', { name: /On-site payment methods/ })
+    .getByRole('checkbox')
     .first()
     .check();
-  await page.getByRole('group', { name: /On-site payment methods/ }).getByRole('checkbox').first().check();
 
-  await page.getByRole('checkbox', { name: /I confirm I have read and agree to the Vendor Terms/ }).check();
-  await page.getByLabel('Full name (signature)', { exact: true }).fill(tag(`${runTag} Contact`));
+  await form
+    .getByRole('checkbox', { name: /I confirm I have read and agree to the Vendor Terms/ })
+    .check();
+  await fillChecked(
+    form.getByLabel('Full name (signature)', { exact: true }),
+    tag(`${runTag} Contact`),
+    'Full name (signature)',
+  );
 }
 
-/** Fails fast when the form's error summary shows after a submit click. */
+/** Fails fast when the form's error summary shows after a submit click, listing the errors. */
 export async function expectNoVendorFormErrors(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
-  await expect(
-    page.getByRole('alert').filter({ hasText: /check the highlighted fields|is required/i }),
-    'vendor form error summary',
-  ).toBeHidden({ timeout: VENDOR_SUBMIT_ERROR_TIMEOUT_MS });
+  const summary = page
+    .getByRole('alert')
+    .filter({ hasText: /check the highlighted fields|is required/i });
+  try {
+    await expect(summary).toBeHidden({ timeout: VENDOR_SUBMIT_ERROR_TIMEOUT_MS });
+  } catch (error) {
+    const text = (await summary.first().innerText()).replace(/\s+/g, ' ');
+    throw new Error(`Vendor form error summary: ${text}`, { cause: error });
+  }
 }
