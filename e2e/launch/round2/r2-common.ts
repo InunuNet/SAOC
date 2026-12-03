@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { test, type TestInfo } from '@playwright/test';
+import { test, type APIRequestContext, type TestInfo } from '@playwright/test';
 
 import { installLocalOnlyGuard } from '../helpers';
 
@@ -58,13 +58,13 @@ export interface TableCase<T> {
 export function registerCases<T>(
   area: string,
   cases: ReadonlyArray<TableCase<T>>,
-  run: (input: T, info: TestInfo) => Promise<string | void>,
+  run: (input: T, info: TestInfo, request: APIRequestContext) => Promise<string | void>,
 ): void {
   for (const row of cases) {
-    test(`${row.id} ${row.title}`, async ({ context }, info) => {
+    test(`${row.id} ${row.title}`, async ({ context, request }, info) => {
       await installLocalOnlyGuard(context);
       try {
-        const note = (await run(row.input, info)) ?? '';
+        const note = (await run(row.input, info, request)) ?? '';
         recordResult(area, { id: row.id, verdict: 'PASS', note: `${row.title} ${note}` });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
