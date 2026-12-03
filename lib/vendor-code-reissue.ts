@@ -15,3 +15,19 @@ export const REISSUE_REGISTERED_ERROR =
 export function isRegistrationConsumed(data: RegistrationConsumedFields): boolean {
   return Boolean(data.registrationTokenConsumedAt) || Boolean(data.registrationCodeConsumedAt);
 }
+
+export const REISSUE_NOT_APPROVED_ERROR = 'Cannot reissue a code: this application is not approved.';
+
+/**
+ * The reissue decision, evaluated against the document as the transaction reads it (so a
+ * registration claim that commits between an earlier read and the write is seen). Pure: Firestore
+ * may run it more than once.
+ */
+export function decideReissue(
+  data: RegistrationConsumedFields & { status?: unknown },
+  patch: object,
+): { ok: true; patch: object } | { ok: false; error: string } {
+  if (data.status !== 'approved') return { ok: false, error: REISSUE_NOT_APPROVED_ERROR };
+  if (isRegistrationConsumed(data)) return { ok: false, error: REISSUE_REGISTERED_ERROR };
+  return { ok: true, patch };
+}

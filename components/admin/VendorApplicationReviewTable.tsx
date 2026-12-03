@@ -10,6 +10,7 @@ import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { isCodeLockInForce } from '@/lib/vendor-code-lock-display';
+import { isRegistrationConsumed, REISSUE_REGISTERED_ERROR } from '@/lib/vendor-code-reissue';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
@@ -331,7 +332,10 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
                     {pendingId === selected.id ? 'Saving…' : 'Undo decline'}
                   </button>
                 ) : null}
-                {selected.status === 'approved' ? (
+                {selected.status === 'approved' && isRegistrationConsumed(selected) ? (
+                  <p className="text-[13px] text-muted">{REISSUE_REGISTERED_ERROR}</p>
+                ) : null}
+                {selected.status === 'approved' && !isRegistrationConsumed(selected) ? (
                   <button
                     type="button"
                     disabled={pendingId === selected.id}

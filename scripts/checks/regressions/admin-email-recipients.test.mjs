@@ -35,6 +35,8 @@ const ADMIN_NOTICE_SENDERS = [
 
 // Real modules loaded from disk; everything else must be an explicit stub.
 const REAL = {
+  '@/lib/vendor-code-reissue': 'lib/vendor-code-reissue.ts',
+  '@/lib/admin-review-transaction': 'lib/admin-review-transaction.ts',
   '@/lib/admin-recipients': 'lib/admin-recipients.ts',
   '@/lib/vendor-admin-notify-recipients': 'lib/vendor-admin-notify-recipients.ts',
   './vendor-admin-notify-recipients': 'lib/vendor-admin-notify-recipients.ts',
@@ -255,15 +257,21 @@ function loadReissueRoute({ sendFails = false, updateFails = false, contactEmail
       'firebase-admin/firestore': {
         FieldValue: { increment: (n) => ({ increment: n }) },
         Timestamp: { fromDate: (d) => d },
-        getFirestore: () => ({ collection: () => ({ doc: () => ref }) }),
+        getFirestore: () => ({
+          collection: () => ({ doc: () => ref }),
+          // Runs the transaction body against the same fake ref: reads via ref.get, writes via ref.update.
+          // Writes are buffered and applied after the body, like a real transaction's commit.
+          runTransaction: async (work) => {
+            const writes = [];
+            const result = await work({ get: (r) => r.get(), update: (r, patch) => writes.push(() => r.update(patch)) });
+            for (const write of writes) await write();
+            return result;
+          },
+        }),
       },
       '@/lib/secrets': { getSecret: () => 'secret' },
       // The cross-site guard has its own test (lib/admin-request-guard.test.ts).
       '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
-      '@/lib/vendor-code-reissue': {
-        isRegistrationConsumed: () => false,
-        REISSUE_REGISTERED_ERROR: 'registered',
-      },
       '@/lib/admin-auth': {
         getAdminSession: async () => ({ ok: true, decodedToken: {} }),
         hasCapability: () => true,
