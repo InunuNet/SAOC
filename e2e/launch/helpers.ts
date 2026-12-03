@@ -225,6 +225,17 @@ export async function expectOk(page: Page, url: string): Promise<void> {
   expect(response?.status(), url).toBe(200);
 }
 
+/** Opens each attendee's society multi-select and ticks its first option (the field is required). */
+async function chooseSocieties(page: Page): Promise<void> {
+  const dropdowns = page.locator('button[id$="-societies"]:visible');
+  for (let index = 0; index < (await dropdowns.count()); index += 1) {
+    const trigger = dropdowns.nth(index);
+    await trigger.click();
+    await page.locator('[role="group"] input[type="checkbox"]:visible').first().check();
+    await trigger.click();
+  }
+}
+
 const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'file', 'image', 'reset']);
 
 /**
@@ -235,6 +246,7 @@ const SKIPPED_INPUT_TYPES = new Set(['hidden', 'submit', 'button', 'file', 'imag
  */
 export async function fillVisibleFields(page: Page, email: string, label: string): Promise<void> {
   const text = tag(label);
+  await chooseSocieties(page);
   const inputs = page.locator('form input:visible:not([disabled]):not([readonly])');
   const count = await inputs.count();
   const seenRadioGroups = new Set<string>();

@@ -4,8 +4,9 @@ import { expect, test } from './fixtures';
 
 import { apiCall, isLocalHostname, nosOrigin, runId, saocOrigin } from './helpers';
 
-const HUB_SLUGS = [
-  'vip', 'sunset-cocktails-single', 'weekend-pass', 'early-bird', 'saoc-symposium', 'wosa-conference',
+const HUB_CARD_HEADINGS = [
+  /^VIP Ticket$/, /^Sunset Cocktails/, /^Weekend Pass$/, /^Early-Bird Exhibition Ticket$/,
+  /Symposium$/, /^WOSA Conference$/,
 ];
 
 test.describe('launch preflight', () => {
@@ -32,8 +33,8 @@ test.describe('launch preflight', () => {
 
   test('the hub lists the on-sale products and workshops are Coming soon', async ({ page }) => {
     await page.goto(`${nosOrigin()}/tickets`);
-    for (const slug of HUB_SLUGS) {
-      await expect(page.locator(`a[href*="${slug}"], [data-slug="${slug}"]`).first()).toBeVisible();
+    for (const name of HUB_CARD_HEADINGS) {
+      await expect(page.getByRole('heading', { level: 3, name }).first()).toBeVisible();
     }
     await expect(page.getByText(/coming soon/i).first()).toBeVisible();
   });

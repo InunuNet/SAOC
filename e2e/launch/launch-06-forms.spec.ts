@@ -50,8 +50,8 @@ test('newsletter subscribe then unsubscribe', async ({ page }) => {
   if ((await topics.count()) > 0) await topics.first().check();
   await footer.getByRole('button', { name: /subscribe|sign up|join/i }).first().click();
   await expect(footer.getByText(/thank|subscribed|check/i).first()).toBeVisible();
-  await page.goto(`${saocOrigin()}/newsletter/unsubscribe`);
-  await page.getByLabel(/email/i).first().fill(email);
-  await page.getByRole('button', { name: /unsubscribe/i }).first().click();
-  await expect(page.getByText(/unsubscribed|removed/i).first()).toBeVisible();
+  await page.goto(`${saocOrigin()}/unsubscribe`);
+  await page.locator('#unsubscribe-email').fill(email);
+  await page.locator('main').getByRole('button', { name: /unsubscribe/i }).first().click();
+  await expect(page.getByRole('status')).toBeVisible();
 });

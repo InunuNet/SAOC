@@ -15,6 +15,7 @@ const OZOW_FIELDS = [
   'Hash',
 ] as const;
 const RETURN_WAIT_MS = 240_000;
+const OZOW_PAGE_WAIT_MS = 60_000;
 
 export type OzowFields = Record<string, string>;
 
@@ -33,15 +34,30 @@ function fieldsFromRequest(request: Request): OzowFields {
 }
 
 /**
+ * Presses one of the published test-response buttons on Ozow's sandbox page ("Test successful
+ * response", "Test cancelled response", ...). Nothing else is entered on the page.
+ */
+export async function chooseOzowTestOutcome(
+  page: Page,
+  outcome: 'successful' | 'cancelled',
+): Promise<void> {
+  const option = page.getByText(new RegExp(`^Test ${outcome} response$`, 'i')).first();
+  await option.waitFor({ state: 'visible', timeout: OZOW_PAGE_WAIT_MS });
+  await option.click();
+}
+
+/**
  * Resolves with the signed fields when the browser lands on a URL containing `returnPathPart`
  * (e.g. "/tickets/confirmation"). Rejects when Ozow's return carries no Hash, which means
  * option A does not work and the fallback (option B) is needed.
  */
 export async function captureOzowReturn(page: Page, returnPathPart: string): Promise<OzowFields> {
-  const request = await page.waitForRequest(
+  const waiting = page.waitForRequest(
     (candidate) => candidate.url().includes(returnPathPart) && Object.keys(fieldsFromRequest(candidate)).length > 0,
     { timeout: RETURN_WAIT_MS },
   );
+  await chooseOzowTestOutcome(page, 'successful');
+  const request = await waiting;
   const fields = fieldsFromRequest(request);
   if (!fields.Hash || !fields.TransactionId) {
     throw new Error('Ozow return carried no Hash or TransactionId: option A unavailable, use option B.');

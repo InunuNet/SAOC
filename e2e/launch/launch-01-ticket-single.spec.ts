@@ -14,7 +14,7 @@ for (const slug of PRODUCTS) {
     const { buyerEmail, reference } = await buySingle(page, request, slug, slug);
     expect(reference).toBeTruthy();
 
-    const buyerMail = await waitForMail(buyerEmail, /order|ticket|confirm/i);
+    const buyerMail = await waitForMail(buyerEmail, /your|order|ticket|confirm/i, reference);
     expect(buyerMail.subject).toMatch(/testing only, not live/i);
     expect(buyerMail.text).toContain(reference);
     expect(buyerMail.attachmentNames.some((name) => /^qr-.*\.png$/i.test(name))).toBe(true);

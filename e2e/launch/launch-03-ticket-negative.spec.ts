@@ -3,7 +3,7 @@
 import { expect, test } from './fixtures';
 
 import { apiCall, nosOrigin, plusAddress } from './helpers';
-import { captureOzowReturn, relayToLocalNotify, TICKET_NOTIFY_PATH } from './ozow-relay';
+import { captureOzowReturn, chooseOzowTestOutcome, relayToLocalNotify, TICKET_NOTIFY_PATH } from './ozow-relay';
 import { submitCheckout } from './ticket-flow';
 
 test('unticked terms never reach the checkout API', async ({ page }) => {
@@ -29,7 +29,7 @@ test('cancelling on Ozow shows the cancelled page and leaves the order unpaid', 
   await page.goto(`${nosOrigin()}/tickets/vip`);
   await submitCheckout(page, plusAddress('nos', 'ticket', 'cancel'), 'cancel');
   await page.waitForURL(/ozow\.com/, { timeout: 60_000 });
-  // The operator presses Cancel on the Ozow page; the browser returns to our cancelled page.
+  await chooseOzowTestOutcome(page, 'cancelled');
   await page.waitForURL(/\/tickets\/cancelled/, { timeout: 240_000 });
   await expect(page.getByText(/cancel/i).first()).toBeVisible();
 });
