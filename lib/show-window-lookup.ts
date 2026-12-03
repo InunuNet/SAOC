@@ -43,6 +43,7 @@ interface ShowWindowCacheEntry {
  */
 export class ShowWindowCache {
   private entry: ShowWindowCacheEntry | null = null;
+  private lastReadFailed = false;
 
   constructor(
     private readonly source: ShowWindowSource,
@@ -68,6 +69,7 @@ export class ShowWindowCache {
         operation: 'ShowWindowCache.ensureFresh',
         error,
       });
+      this.lastReadFailed = true;
       // A failed read is not an answer: never cache it. Keep the last good window and
       // restart its TTL so the source is retried after one more interval. With no good
       // entry nothing is cached, so the next call retries and read() stays null (closed).
@@ -75,8 +77,15 @@ export class ShowWindowCache {
       return;
     }
 
+    this.lastReadFailed = false;
     // A null here is the source's answer ("no active show"), so it is cached as such.
     this.entry = { window, fetchedAt: now };
+  }
+
+  /** True when the most recent refresh threw and no good window is being served, i.e. the
+   *  null from `read` means "could not find out", not "no active show". */
+  failedWithoutWindow(now: Date): boolean {
+    return this.lastReadFailed && this.read(now) === null;
   }
 
   /** Returns the cached window only if an entry exists and is strictly younger than `ttlMs`
@@ -245,4 +254,21 @@ export async function resolveShowWindowLookup(
     if (queryShowId !== showId) return null;
     return cache.read(now);
   };
+}
+
+/**
+ * Strict variant for door check-in only. Identical to `resolveShowWindowLookup`, except it
+ * throws when the source failed and no good window is held, so the caller can answer with its
+ * retryable infrastructure error instead of refusing a valid ticket as "not a show day".
+ * Capability and page guards keep the non-throwing variant, which fails closed to "no window".
+ */
+export async function resolveShowWindowLookupStrict(
+  showId: string,
+  now: Date,
+  deps?: { cache?: ShowWindowCache }
+): Promise<ShowWindowLookup> {
+  const cache = deps?.cache ?? getProductionShowWindowCache();
+  const lookup = await resolveShowWindowLookup(showId, now, { cache });
+  if (cache.failedWithoutWindow(now)) throw new Error('Show window unavailable');
+  return lookup;
 }
