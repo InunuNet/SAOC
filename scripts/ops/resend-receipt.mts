@@ -23,6 +23,8 @@ import { parseArgs } from 'node:util';
 export const EXPECTED_PROJECT_ID = 'saoc-webapp';
 const ENV_FILE = '.env.local';
 const PAID_STATUS = 'paid';
+/** The Ozow sandbox amount; same test-evidence rule as purge-select.mts isTestEvidence. */
+const SANDBOX_AMOUNT = 0.01;
 const CONFIRMED_TICKET_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
 const EXIT_OK = 0;
 const EXIT_SEND_FAILED = 1;
@@ -39,7 +41,7 @@ export interface ResendPosition {
 export interface ResendOrder {
   orderId: string;
   status: string;
-  /** True for an order issued while ticketing was in test mode; never resent to a buyer. */
+  /** Test evidence (flag, or sandbox amount with no explicit real flag); never resent. */
   issuedInTestMode: boolean;
   reference: string;
   amount: number;
@@ -192,7 +194,9 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
       return {
         orderId,
         status: String(data.status ?? ''),
-        issuedInTestMode: data.issuedInTestMode === true,
+        issuedInTestMode:
+          data.issuedInTestMode === true ||
+          (data.issuedInTestMode !== false && data.expectedGatewayAmount === SANDBOX_AMOUNT),
         reference: String(data.m_payment_id ?? ''),
         amount: Number(data.amount ?? 0),
         buyerEmail: String(data.buyerEmail ?? ''),
