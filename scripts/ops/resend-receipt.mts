@@ -39,6 +39,8 @@ export interface ResendPosition {
 export interface ResendOrder {
   orderId: string;
   status: string;
+  /** True for an order issued while ticketing was in test mode; never resent to a buyer. */
+  issuedInTestMode: boolean;
   reference: string;
   amount: number;
   buyerEmail: string;
@@ -93,10 +95,6 @@ function parseOptions(argv: string[]): { ref: string; apply: boolean } | null {
   }
 }
 
-function errorType(error: unknown): string {
-  return error instanceof Error ? error.name : typeof error;
-}
-
 export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   const options = parseOptions(argv);
   if (!options) {
@@ -121,6 +119,10 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
     deps.say(`refusing to send: order status is '${order.status}', not '${PAID_STATUS}'`);
     return EXIT_NOT_PAID;
   }
+  if (order.issuedInTestMode) {
+    deps.say('refusing to send: this order was issued in test mode');
+    return EXIT_NOT_PAID;
+  }
   if (order.positions.length === 0) {
     deps.say('refusing to send: the order has no confirmed tickets');
     return EXIT_USAGE;
@@ -129,7 +131,7 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
     await deps.send(buildSendInput(order, deps.emailFields(order)));
   } catch (error) {
     await deps.record({ orderId: order.orderId, failed: true, error });
-    deps.say(`send failed (${errorType(error)}); the failure is recorded on the order`);
+    deps.say('send failed; the failure is recorded on the order');
     return EXIT_SEND_FAILED;
   }
   await deps.record({ orderId: order.orderId, failed: false });
@@ -190,6 +192,7 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
       return {
         orderId,
         status: String(data.status ?? ''),
+        issuedInTestMode: data.issuedInTestMode === true,
         reference: String(data.m_payment_id ?? ''),
         amount: Number(data.amount ?? 0),
         buyerEmail: String(data.buyerEmail ?? ''),
@@ -209,8 +212,8 @@ async function main(): Promise<void> {
   const projectRoot = path.resolve(path.dirname(entry), '../..');
   try {
     process.exitCode = await run(process.argv.slice(2), await defaultDeps(projectRoot));
-  } catch (error) {
-    process.stdout.write(`could not run (${errorType(error)})\n`);
+  } catch {
+    process.stdout.write('could not run: setup or lookup failed (details withheld)\n');
     process.exitCode = EXIT_USAGE;
   }
 }

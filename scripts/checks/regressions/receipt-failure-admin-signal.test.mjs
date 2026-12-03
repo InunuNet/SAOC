@@ -157,6 +157,7 @@ function harness(orderOverrides = {}, { sendFails = false, missing = false } = {
   const order = {
     orderId: 'order-1',
     status: 'paid',
+    issuedInTestMode: false,
     reference: 'SAOC-2027-ABC',
     amount: 150,
     buyerEmail: 'buyer@example.com',
@@ -205,6 +206,12 @@ test('resend --apply refuses an order that is not paid', async () => {
   }
 });
 
+test('resend --apply refuses a paid order issued in test mode', async () => {
+  const { log, deps } = harness({ issuedInTestMode: true });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 3);
+  assert.equal(log.sent.length + log.recorded.length, 0);
+});
+
 test('resend --apply on a paid order sends once with the handler arguments and records sent', async () => {
   const { log, deps } = harness();
   assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 0);
@@ -220,6 +227,12 @@ test('resend --apply records a failed send and never prints the error message', 
   assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 1);
   assert.equal(log.recorded.length, 1);
   assert.equal(log.recorded[0].failed, true);
+  const hostile = harness({}, { sendFails: true });
+  hostile.deps.send = async () => {
+    throw Object.assign(new Error('x'), { name: 'buyer@example.com' });
+  };
+  await resend.run(['--ref', 'REF1', '--apply'], hostile.deps);
+  assert.ok(!hostile.log.lines.slice(5).join('\n').includes('buyer@example.com'));
   assert.ok(!log.lines.join('\n').includes('boom'));
 });
 
