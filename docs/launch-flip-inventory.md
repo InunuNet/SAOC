@@ -45,9 +45,11 @@ console or Drive access. This section changes no configuration; it records the o
    checkouts charge R0.01 and issue tickets the door refuses, until the toggle is off. The flip PR
    (`feat/payments-go-live-flip`, #271) removes that window, but only when #271 is the build that deploys.
 2. **Rename and prove the Ozow secrets before the #271 rollout.** Write `OZOW_SITE_CODE`, `OZOW_PRIVATE_KEY` and
-   `OZOW_API_KEY` (the live site-code values) into `SAOC_PAYMENT_SECRETS`. Prove they authenticate with
-   `scripts/ops/ozow-credential-probe.mts`; a written secret is not a working secret. Confirm Ozow has enabled live
-   mode on the site code.
+   `OZOW_API_KEY` (the live site-code values) into `SAOC_PAYMENT_SECRETS`. Prove they authenticate before the
+   rollout; a written secret is not a working secret. `scripts/ops/ozow-credential-probe.mts` reads only the
+   `OZOW_SANDBOX_*` names today, so it proves the sandbox bundle, not the live one: point it at the live names (a
+   code change, not part of this PR) or prove the live keys another way before the flip. Confirm Ozow has enabled
+   live mode on the site code.
 3. **Reissue every complimentary ticket after the flip.** Comps issued before it carry the test stamp
    (`lib/orders.ts` derives `issuedInTestMode` from the constants), so the door refuses them once the site is live.
 4. **Public-launch environment changes are not part of the flip.** In `apphosting.yaml` add
