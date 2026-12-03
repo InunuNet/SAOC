@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { validateVendorApplicationInput } from './vendor-applications.ts';
-import { validateVendorSubmissionInput } from './vendor-submissions.ts';
+import {
+  buildVendorSubmission,
+  validateVendorSubmissionInput,
+  type VendorSubmissionDraft,
+} from './vendor-submissions.ts';
 
 const REQUIRED_APPLICATION = 'businessName is required and must be a non-empty string';
 const REQUIRED_SUBMISSION_FIELDS = [
@@ -92,4 +96,23 @@ test('submission: a thousand duplicate categories are refused', () => {
     vendorCategory: Array.from({ length: 1000 }, () => 'orchids'),
   });
   assert.ok(result.errors.some((e) => e.startsWith('vendorCategory')), result.errors.join('|'));
+});
+
+// Lead addition: bio is optional (vendor-submissions.ts validateBioWordCount), so a blank bio
+// must be stored as not provided -- the key is absent -- never as spaces.
+test('builder: a whitespace-only bio is stored as not provided', () => {
+  const built = buildVendorSubmission(
+    { businessName: 'Orchid Co', bio: '   ' } as unknown as VendorSubmissionDraft,
+    new Date('2026-12-03T10:00:00Z'),
+  );
+  assert.equal('bio' in built, false);
+});
+
+test('builder: a real bio is stored unchanged', () => {
+  const bio = 'Growers of fine orchids';
+  const built = buildVendorSubmission(
+    { businessName: 'Orchid Co', bio } as unknown as VendorSubmissionDraft,
+    new Date('2026-12-03T10:00:00Z'),
+  );
+  assert.equal(built.bio, bio);
 });

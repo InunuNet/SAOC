@@ -1097,7 +1097,7 @@ export function buildVendorSubmission(
     vehicleRegistrations: input.vehicleRegistrations,
     loadInSlot: input.loadInSlot,
     loadOutSlot: input.loadOutSlot,
-    bio: input.bio,
+    bio: typeof input.bio === 'string' && input.bio.trim() === '' ? undefined : input.bio,
     paymentMethodsAccepted: input.paymentMethodsAccepted,
     paymentReference: input.paymentReference,
     termsAccepted: input.termsAccepted,
