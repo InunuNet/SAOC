@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { test, type APIRequestContext, type TestInfo } from '@playwright/test';
+import { test, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
 import { installLocalOnlyGuard } from '../helpers';
 
@@ -65,6 +65,37 @@ export function registerCases<T>(
       await installLocalOnlyGuard(context);
       try {
         const note = (await run(row.input, info, request)) ?? '';
+        recordResult(area, { id: row.id, verdict: 'PASS', note: `${row.title} ${note}` });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        recordResult(area, { id: row.id, verdict: 'FAIL', note: `${row.title} :: ${message}` });
+        throw error;
+      }
+    });
+  }
+}
+
+const OZOW_STUB_HTML = '<!doctype html><title>ozow stub</title><h1>Ozow stub (test)</h1>';
+
+/**
+ * Like registerCases, but hands each case a Playwright `page`. A distinct synthetic IP header is
+ * set per case, and every Ozow hand-off is answered locally by a stub page, so nothing here ever
+ * reaches the real Ozow sandbox (only tier 3 does).
+ */
+export function registerBrowserCases<T>(
+  area: string,
+  cases: ReadonlyArray<TableCase<T>>,
+  run: (input: T, page: Page, info: TestInfo) => Promise<string | void>,
+): void {
+  for (const row of cases) {
+    test(`${row.id} ${row.title}`, async ({ context, page }, info) => {
+      await installLocalOnlyGuard(context);
+      await context.setExtraHTTPHeaders(ipHeaders(row.id, `${area}${process.env.E2E_RUN_ID ?? ''}`));
+      await context.route(/^https:\/\/([^/]+\.)?ozow\.com\//, (route) =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: OZOW_STUB_HTML }),
+      );
+      try {
+        const note = (await run(row.input, page, info)) ?? '';
         recordResult(area, { id: row.id, verdict: 'PASS', note: `${row.title} ${note}` });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
