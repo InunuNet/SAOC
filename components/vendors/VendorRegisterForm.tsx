@@ -12,7 +12,9 @@ import {
   type VendorRegisterResponseDescription,
 } from '@/lib/vendor-register-response';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
+import { vendorRegisterErrorsByKey } from '@/lib/vendor-register-field-errors';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
+import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorContactFieldset } from './VendorContactFieldset';
 import { VendorCategoryFieldset } from './VendorCategoryFieldset';
 import { VendorBoothFieldset } from './VendorBoothFieldset';
@@ -49,6 +51,7 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
   const [hp, setHp] = useState(''); // honeypot -- never sent to the API
   const [status, setStatus] = useState<Status>('idle');
   const [descriptor, setDescriptor] = useState<VendorRegisterResponseDescription | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const bannerRef = useRef<HTMLDivElement>(null);
   // Submit stays disabled until React has attached the onSubmit handler, so a pre-hydration
   // submit can never fall through to a native form submission.
@@ -70,6 +73,13 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
 
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
     setState((prev) => ({ ...prev, [key]: value }));
+    // An edited field drops its own inline error; the summary above stays until the next submit.
+    setFieldErrors((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Map(prev);
+      next.delete(key);
+      return next;
+    });
   };
 
   async function handleSubmit(e: React.FormEvent) {
@@ -85,6 +95,7 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
     const clientErrors = validateVendorRegisterFormClientSide(state);
     if (clientErrors.length > 0) {
       setStatus('error');
+      setFieldErrors(vendorRegisterErrorsByKey(clientErrors));
       setDescriptor({
         kind: 'validation-error',
         message: 'Please check the highlighted fields.',
@@ -95,6 +106,7 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
 
     setStatus('submitting');
     setDescriptor(null);
+    setFieldErrors(new Map());
 
     try {
       const res = await fetch('/api/vendors/register', {
@@ -105,6 +117,11 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
       const body = await res.json().catch(() => undefined);
       const result = describeVendorRegistrationResponse(res.status, body);
       setDescriptor(result);
+      setFieldErrors(
+        result.kind === 'validation-error'
+          ? vendorRegisterErrorsByKey(result.fieldErrors)
+          : new Map(),
+      );
       setStatus(result.kind === 'success' ? 'success' : 'error');
     } catch {
       setDescriptor(describeVendorRegistrationResponse(0, undefined));
@@ -126,14 +143,16 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
         </div>
       ) : null}
 
-      <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorBoothFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorPaymentFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorDeclarationFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+      <VendorFieldErrorsContext.Provider value={fieldErrors}>
+        <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorBoothFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorPaymentFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorDeclarationFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+      </VendorFieldErrorsContext.Provider>
 
       {/* Honeypot -- visually hidden, tab-unreachable, aria-hidden. Mirrors ContactForm.tsx. */}
       <div className="hidden" aria-hidden="true">

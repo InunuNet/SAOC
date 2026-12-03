@@ -10,6 +10,7 @@
 // puts aria-required on a required input (R82: no visible suffix; the one optional field's label
 // says so in its own text), `error` renders a linked inline message (aria-describedby + aria-invalid).
 import { PhoneField } from '@/components/forms/PhoneField';
+import { useVendorFieldError } from './VendorFieldErrorsContext';
 
 interface VendorFormFieldProps {
   fieldKey: string;
@@ -54,9 +55,10 @@ export function VendorFormField({
   autoComplete,
   inputMode,
   showRequirement = false,
-  error,
+  error: errorProp,
   inputClassName,
 }: VendorFormFieldProps) {
+  const error = useVendorFieldError(fieldKey, errorProp);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
   const describedBy = error ? errorId : undefined;
