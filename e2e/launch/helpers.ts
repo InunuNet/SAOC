@@ -5,7 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import {
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test';
 
 const execFileAsync = promisify(execFile);
 
@@ -70,6 +77,23 @@ export async function adminContext(browser: Browser): Promise<BrowserContext> {
   const context = await browser.newContext({ storageState: ADMIN_STATE_FILE });
   await installLocalOnlyGuard(context);
   return context;
+}
+
+type ApiOptions = NonNullable<Parameters<APIRequestContext['get']>[1]>;
+
+/**
+ * The ONLY way e2e/launch code may call an APIRequestContext (context.route does not intercept
+ * it). Refuses a non-local URL and never follows redirects: a 3xx is a result to assert on.
+ */
+export async function apiCall(
+  request: APIRequestContext,
+  method: 'GET' | 'POST',
+  url: string,
+  options: ApiOptions = {},
+): Promise<APIResponse> {
+  const { hostname } = new URL(url);
+  if (!isLocalHostname(hostname)) throw new Error(`${LOCAL_ONLY_MESSAGE} Refusing API call to "${hostname}".`);
+  return request.fetch(url, { ...options, method, maxRedirects: 0 });
 }
 
 /** Ozow sandbox payment hosts (OZOW_PAY_URL and OZOW_TRANSACTION_STATUS_URL in lib/ozow.ts). */

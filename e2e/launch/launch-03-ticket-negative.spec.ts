@@ -2,7 +2,7 @@
 // payment leaves the order unpaid, and a replayed notification does not double-send.
 import { expect, test } from './fixtures';
 
-import { nosOrigin, plusAddress } from './helpers';
+import { apiCall, nosOrigin, plusAddress } from './helpers';
 import { captureOzowReturn, relayToLocalNotify, TICKET_NOTIFY_PATH } from './ozow-relay';
 import { submitCheckout } from './ticket-flow';
 
@@ -19,7 +19,7 @@ test('unticked terms never reach the checkout API', async ({ page }) => {
 });
 
 test('workshops are refused at checkout', async ({ request }) => {
-  const response = await request.post(`${nosOrigin()}/api/tickets/checkout`, {
+  const response = await apiCall(request, 'POST', `${nosOrigin()}/api/tickets/checkout`, {
     data: { lineItems: [{ slug: 'workshops', quantity: 1 }] },
   });
   expect(response.status()).toBeGreaterThanOrEqual(400);

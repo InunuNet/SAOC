@@ -2,14 +2,14 @@
 // supplies E2E_SPEAKERS_PARTNER_PASSWORD at run time; otherwise that part is skipped.
 import { expect, test } from './fixtures';
 
-import { nosOrigin, plusAddress, waitForMail } from './helpers';
+import { apiCall, nosOrigin, plusAddress, waitForMail } from './helpers';
 import { payAndRelay, submitCheckout } from './ticket-flow';
 
 const GATE_PATH = '/tickets/speakers-partner';
 const AUTH_PATH = '/api/tickets/speakers-partner/auth';
 
 test('a wrong password is refused', async ({ request }) => {
-  const response = await request.post(`${nosOrigin()}${AUTH_PATH}`, {
+  const response = await apiCall(request, 'POST', `${nosOrigin()}${AUTH_PATH}`, {
     data: { password: 'definitely-not-the-password' },
   });
   expect(response.status()).toBeGreaterThanOrEqual(400);

@@ -3,9 +3,7 @@
 // stand-payment notify route -> status page. Needs the admin storage state (see the run guide).
 import { expect, test } from './fixtures';
 
-import {
-  adminContext, fillVisibleFields, nosOrigin, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail,
-} from './helpers';
+import { adminContext, apiCall, fillVisibleFields, nosOrigin, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail } from './helpers';
 import { captureOzowReturn, relayToLocalNotify, STAND_NOTIFY_PATH } from './ozow-relay';
 
 const VENDOR_CATEGORY = 'orchids';
@@ -23,7 +21,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   const business = tag('Vendor Co');
 
   // 1. Apply (public API, as the apply form posts it) and read the application id.
-  const applied = await request.post(`${nosOrigin()}/api/vendors/apply`, {
+  const applied = await apiCall(request, 'POST', `${nosOrigin()}/api/vendors/apply`, {
     data: {
       businessName: business,
       contactPersonName: tag('Vendor Contact'),
@@ -40,7 +38,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
 
   // 2. Admin approves the application with the saved admin session.
   const admin = await adminContext(browser);
-  const approved = await admin.request.post(
+  const approved = await apiCall(admin.request, 'POST', 
     `${nosOrigin()}/api/admin/vendors/applications/${applicationId}/review`,
     { data: { action: 'approve' } },
   );
@@ -63,14 +61,14 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   await waitForMail(vendorEmail, /received your vendor registration/i);
 
   // 4. Admin finds the submission for this run and approves it.
-  const listed = await admin.request.get(`${nosOrigin()}/api/admin/vendors`);
+  const listed = await apiCall(admin.request, 'GET', `${nosOrigin()}/api/admin/vendors`);
   expect(listed.status()).toBe(200);
   const rows = (await listed.json()) as unknown;
   const submission = JSON.stringify(rows).includes(runId())
     ? findSubmissionId(rows, runId())
     : null;
   expect(submission, 'submission for this run in the admin list').toBeTruthy();
-  const reviewed = await admin.request.post(`${nosOrigin()}/api/admin/vendors/${submission}/review`, {
+  const reviewed = await apiCall(admin.request, 'POST', `${nosOrigin()}/api/admin/vendors/${submission}/review`, {
     data: { action: 'approve' },
   });
   expect(reviewed.status()).toBeLessThan(300);

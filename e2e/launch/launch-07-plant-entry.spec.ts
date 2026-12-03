@@ -2,7 +2,7 @@
 // links resolve. There is nothing to submit.
 import { expect, test } from './fixtures';
 
-import { isLocalHostname, nosOrigin } from './helpers';
+import { apiCall, isLocalHostname, nosOrigin } from './helpers';
 
 test('plant entry page renders with live links only', async ({ page, request }) => {
   // Visit the NOS origin path directly: the internal /national-show/ path 308s off localhost
@@ -16,8 +16,8 @@ test('plant entry page renders with live links only', async ({ page, request }) 
     .evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
   for (const href of new Set(hrefs)) {
     if (!href.startsWith('http') || href.includes('#')) continue;
-    if (!new URL(href).hostname.endsWith('localhost')) continue;
-    const linked = await request.get(href);
+    if (!isLocalHostname(new URL(href).hostname)) continue;
+    const linked = await apiCall(request, 'GET', href);
     expect(linked.status(), href).toBeLessThan(400);
   }
   await expect(page.locator('main a[href=""], main a[href="#"]')).toHaveCount(0);

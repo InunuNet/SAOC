@@ -3,7 +3,7 @@
 // Uses the saved admin session. Reads only, except the scan, which a closed show refuses.
 import { expect, test } from './fixtures';
 
-import { adminContext, runId, saocOrigin } from './helpers';
+import { adminContext, apiCall, runId, saocOrigin } from './helpers';
 
 const SHOW_CLOSED = /the show is not open today/i;
 
@@ -12,7 +12,7 @@ test('admin tables and CSV show this run', async ({ browser }) => {
   const page = await admin.newPage();
   await page.goto(`${saocOrigin()}/admin/tickets`);
   await expect(page.getByText(runId(), { exact: false }).first()).toBeVisible();
-  const csv = await admin.request.get(`${saocOrigin()}/api/admin/export-csv?type=tickets`);
+  const csv = await apiCall(admin.request, 'GET', `${saocOrigin()}/api/admin/export-csv?type=tickets`);
   expect(csv.status()).toBe(200);
   expect(await csv.text()).toContain(runId());
   await page.goto(`${saocOrigin()}/admin/vendors`);
@@ -24,7 +24,7 @@ test('door scan before the show window is refused', async ({ browser }) => {
   test.skip(!process.env.E2E_DOOR_QR, 'E2E_DOOR_QR (a run ticket QR payload) not supplied');
   const admin = await adminContext(browser);
   try {
-    const response = await admin.request.post(`${saocOrigin()}/api/admin/checkin`, {
+    const response = await apiCall(admin.request, 'POST', `${saocOrigin()}/api/admin/checkin`, {
       data: { qr: process.env.E2E_DOOR_QR },
     });
     expect(response.status()).toBe(403);

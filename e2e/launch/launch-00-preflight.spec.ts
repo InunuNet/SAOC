@@ -2,7 +2,7 @@
 // Reads only. Changes no setting.
 import { expect, test } from './fixtures';
 
-import { isLocalHostname, nosOrigin, runId, saocOrigin } from './helpers';
+import { apiCall, isLocalHostname, nosOrigin, runId, saocOrigin } from './helpers';
 
 const HUB_SLUGS = [
   'vip', 'sunset-cocktails-single', 'weekend-pass', 'early-bird', 'saoc-symposium', 'wosa-conference',
@@ -15,15 +15,17 @@ test.describe('launch preflight', () => {
       expect(isLocalHostname(new URL(origin).hostname)).toBe(true);
     }
     expect(process.env.E2E_INBOX, 'E2E_INBOX must be set').toBeTruthy();
-    // Ask the server under test, not the env: the redirect must be live and valid on THAT process.
-    const probe = await request.get(`${saocOrigin()}/api/dev/admin-notice-redirect`);
-    expect(probe.status(), 'redirect probe').toBe(200);
-    expect((await probe.json()).active, 'ADMIN_NOTICE_TEST_REDIRECT active on the server').toBe(true);
+    // Ask the server under test, not the env: the redirect must be live and valid on BOTH sites.
+    for (const origin of [saocOrigin(), nosOrigin()]) {
+      const probe = await apiCall(request, 'GET', `${origin}/api/dev/admin-notice-redirect`);
+      expect(probe.status(), `redirect probe ${origin}`).toBe(200);
+      expect((await probe.json()).active, `ADMIN_NOTICE_TEST_REDIRECT active on ${origin}`).toBe(true);
+    }
   });
 
   test('both sites answer', async ({ request }) => {
     for (const origin of [saocOrigin(), nosOrigin()]) {
-      const response = await request.get(origin);
+      const response = await apiCall(request, 'GET', origin);
       expect(response.status(), origin).toBe(200);
     }
   });

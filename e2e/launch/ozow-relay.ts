@@ -5,7 +5,7 @@
 // target, so a relay can never settle an order on a deployed host.
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 
-import { isLocalHostname, LOCAL_ONLY_MESSAGE } from './helpers';
+import { apiCall, isLocalHostname, LOCAL_ONLY_MESSAGE } from './helpers';
 
 export const TICKET_NOTIFY_PATH = '/api/tickets/ozow-itn';
 export const STAND_NOTIFY_PATH = '/api/vendors/stand-payment/ozow-itn';
@@ -58,6 +58,6 @@ export async function relayToLocalNotify(
 ): Promise<number> {
   const { hostname } = new URL(origin);
   if (!isLocalHostname(hostname)) throw new Error(`${LOCAL_ONLY_MESSAGE} Refusing relay to "${hostname}".`);
-  const response = await request.post(`${origin}${notifyPath}`, { form: fields });
+  const response = await apiCall(request, 'POST', `${origin}${notifyPath}`, { form: fields });
   return response.status();
 }
