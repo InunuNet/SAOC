@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
+import { useHydrated } from '@/lib/hooks/useHydrated';
 import type { NewsletterTopic } from '@/lib/newsletter-topics';
 
 type View = 'form' | 'none';
@@ -45,6 +46,7 @@ function ownTopicFirst(site: 'saoc' | 'nos', topics: readonly NewsletterTopic[])
 }
 
 export function PreferencesForm({ token, site, maskedEmail, allRemoved, topics, available }: PreferencesFormProps) {
+  const hydrated = useHydrated();
   const [view, setView] = useState<View>(allRemoved ? 'none' : 'form');
   const [offered, setOffered] = useState<NewsletterTopic[]>(available);
   const [selected, setSelected] = useState<NewsletterTopic[]>(topics);
@@ -150,7 +152,7 @@ export function PreferencesForm({ token, site, maskedEmail, allRemoved, topics, 
           </button>
         </div>
       ) : (
-        <form onSubmit={(event) => void save(event)} noValidate>
+        <form method="post" aria-busy={!hydrated} onSubmit={(event) => void save(event)} noValidate>
           <fieldset className="mt-6 flex flex-col">
             <legend className="sr-only">{NEWSLETTER_COPY.prefsHeading}</legend>
             {ownTopicFirst(site, offered).map((topic) => (
@@ -168,7 +170,7 @@ export function PreferencesForm({ token, site, maskedEmail, allRemoved, topics, 
             ))}
           </fieldset>
           <div className="mt-6">
-            <button type="submit" disabled={busy} aria-busy={busy} className={PRIMARY_BUTTON}>
+            <button type="submit" disabled={busy || !hydrated} aria-busy={busy} className={PRIMARY_BUTTON}>
               {NEWSLETTER_COPY.prefsSave}
             </button>
           </div>

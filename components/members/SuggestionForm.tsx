@@ -11,7 +11,7 @@
 // collection or API route.
 // =============================================================
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
@@ -52,6 +52,11 @@ export function SuggestionForm() {
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const successHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (status === 'success') successHeading.current?.focus();
+  }, [status]);
 
   function clearFieldError(key: FieldKey) {
     setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
@@ -106,8 +111,14 @@ export function SuggestionForm() {
 
   if (status === 'success') {
     return (
-      <div className="border border-rule bg-parchment p-8">
-        <h3 className="font-serif font-normal text-[22px] text-ink">Thank you</h3>
+      <div role="status" aria-live="polite" className="border border-rule bg-parchment p-8">
+        <h3
+          ref={successHeading}
+          tabIndex={-1}
+          className="font-serif font-normal text-[22px] text-ink outline-none"
+        >
+          Thank you
+        </h3>
         <p className="mt-3 font-sans text-[16px] leading-[1.55] text-ink/80">
           Your suggestion has reached the SAOC secretariat. We&apos;ll take it into account as
           the Members Portal is built.
