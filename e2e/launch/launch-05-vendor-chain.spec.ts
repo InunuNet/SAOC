@@ -26,7 +26,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
       businessName: business,
       contactPersonName: tag('Vendor Contact'),
       contactEmail: vendorEmail,
-      contactCellPhone: '0821234567',
+      contactCellPhone: '+27821234567',
       vendorCategory: [VENDOR_CATEGORY],
       indicativeBoothCount: 1,
     },
