@@ -21,6 +21,7 @@ import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confi
 import type { VendorApplicationStatus } from '@/types/index';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { commitReviewTransition } from '@/lib/admin-review-transaction';
 
 /**
  * POST /api/admin/vendors/applications/[id]/review -- admin-only status-transition action
@@ -190,11 +191,22 @@ export async function POST(
 
   try {
     // One additive patch: F2's 3-key decision plus, on approval, the code fields -- so an
-    // application can never be left `approved` with no code issued against it.
-    await ref.update(
-      minted
-        ? {
-            ...decision.patch,
+    // application can never be left `approved` with no code issued against it. Round 2 BUG 17:
+    // the status is re-read and re-decided inside the write's own transaction, so a second admin
+    // acting at the same moment is refused rather than minting and emailing a second code.
+    const outcome = await commitReviewTransition(db, ref, (fresh) => {
+      const freshDecision = decideVendorApplicationTransition({
+        currentStatus: fresh.status as VendorApplicationStatus,
+        action: body.action as VendorApplicationReviewAction,
+        reviewerEmail,
+        now,
+      });
+      if (!freshDecision.ok) return freshDecision;
+      if (minted) {
+        return {
+          ok: true,
+          patch: {
+            ...freshDecision.patch,
             registrationCodeId: minted.codeId,
             registrationCodeNameSlug: minted.nameSlug,
             registrationCodeIssuedAt: Timestamp.fromDate(now),
@@ -207,13 +219,25 @@ export async function POST(
             // code can never be claimed. FieldValue.increment is atomic and creates the field
             // at 1 on an application that has never held a code.
             registrationCodeGeneration: FieldValue.increment(1),
-          }
-        : body.action === 'decline'
-          ? // Recorded so a later undo-decline (see lib/vendor-application-undo-decline.ts) can show
-            // what the application was before.
-            { ...decision.patch, declinedFromStatus: currentStatus }
-          : decision.patch,
-    );
+          },
+        };
+      }
+      return {
+        ok: true,
+        // Recorded so a later undo-decline (see lib/vendor-application-undo-decline.ts) can show
+        // what the application was before.
+        patch:
+          body.action === 'decline'
+            ? { ...freshDecision.patch, declinedFromStatus: fresh.status }
+            : freshDecision.patch,
+      };
+    });
+    if (outcome.kind === 'not-found') {
+      return NextResponse.json({ error: 'Vendor application not found.' }, { status: 404 });
+    }
+    if (outcome.kind === 'refused') {
+      return NextResponse.json({ error: outcome.error }, { status: 409 });
+    }
 
     if (minted) {
       // Captured into a const so the closure below keeps TypeScript's narrowing -- `minted`

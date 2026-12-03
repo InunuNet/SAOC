@@ -15,6 +15,7 @@ import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-no
 import type { VendorSubmissionStatus } from '@/types/index';
 import { nosUrl } from '@/lib/site-hosts';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { commitReviewTransition } from '@/lib/admin-review-transaction';
 import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
@@ -102,10 +103,25 @@ export async function POST(
   }
 
   try {
-    await ref.update(decision.patch);
+    // Round 2 BUG 17: re-read and re-decide inside the write's own transaction, so a second
+    // admin acting at the same moment is refused rather than sending a second set of emails.
+    const outcome = await commitReviewTransition(db, ref, (fresh) =>
+      decideVendorStatusTransition({
+        currentStatus: fresh.status as VendorSubmissionStatus,
+        action: body.action as VendorReviewAction,
+        reviewerEmail,
+        now,
+      }),
+    );
+    if (outcome.kind === 'not-found') {
+      return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
+    }
+    if (outcome.kind === 'refused') {
+      return NextResponse.json({ error: outcome.error }, { status: 409 });
+    }
 
     if (body.action === 'approve') {
-      const data = snapshot.data() ?? {};
+      const data = outcome.data;
       await deliverConfirmationEmailAfterCommit(
         () =>
           sendVendorApprovalConfirmationEmail({
