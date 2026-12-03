@@ -9,8 +9,8 @@ function source(relative: string): string {
   return readFileSync(path.join(process.cwd(), relative), 'utf8');
 }
 
-test('a delivered approval email adds nothing to the response', () => {
-  assert.deepEqual(approvalEmailNotice(true), {});
+test('a delivered approval email reports emailSent true and no error', () => {
+  assert.deepEqual(approvalEmailNotice(true), { emailSent: true });
 });
 
 test('a failed approval email reports emailSent false with the admin message', () => {
