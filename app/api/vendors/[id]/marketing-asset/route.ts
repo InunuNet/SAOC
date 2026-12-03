@@ -4,7 +4,7 @@ import { getStorage } from 'firebase-admin/storage';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { getStorageBucketName, initAdmin } from '@/lib/firebase-admin';
-import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
+import { VENDOR_SUBMISSIONS_COLLECTION, isUploadLockedStatus } from '@/lib/vendor-submissions';
 import { base64BodyLimitBytes, isFirestoreAutoId, readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { MARKETING_ASSET_MAX_BYTES } from '@/lib/vendor-marketing-upload';
 import {
@@ -136,7 +136,7 @@ export async function POST(
         // (the handler's response is identical whether or not the submission exists).
         if (!isFirestoreAutoId(submissionId)) return false;
         const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
-        return snapshot.exists;
+        return snapshot.exists && !isUploadLockedStatus(snapshot.data()?.status);
       },
       uploadFile: async (plan, fileBase64, mimeType) => {
         const bucket = getStorage(initAdmin()).bucket();
