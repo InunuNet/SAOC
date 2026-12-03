@@ -184,6 +184,9 @@ export function SearchableCombobox({
         role="listbox"
         aria-label={label ?? ariaLabel}
         hidden={!open}
+        // A scrollable box with no focusable child is a Tab stop in Chrome; the list closes on
+        // blur, so focus would drop to the page body. Options are reached with the arrow keys.
+        tabIndex={-1}
         className={listClass}
         // Inline so a page's prose rules (".doc-prose ul": bullets, indent, margins) cannot reach
         // the popup, whatever stylesheet layer they live in.
