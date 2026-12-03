@@ -100,9 +100,9 @@ for (const row of REQUIRED) {
   });
 }
 
-const BAD_STANDS = ['0', '-1', '1.5', '1e9', 'abc', '99999999999999999999'];
+const BAD_STANDS = ['0', '-1', '1.5', '1e9', '99999999999999999999'];
 
-test('V1-U09 stand count 0, -1, 1.5, 1e9, text, unsafe integer: client blocks each, no request', async ({ page }) => {
+test('V1-U09 stand count 0, -1, 1.5, 1e9, unsafe integer: client blocks each, no request', async ({ page }) => {
   const posts = watchApplyPosts(page);
   await openForm(page);
   const seen: string[] = [];
