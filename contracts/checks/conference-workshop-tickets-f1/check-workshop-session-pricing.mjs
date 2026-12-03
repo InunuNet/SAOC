@@ -1,122 +1,93 @@
-// F1 (conference-workshop-tickets, M1) — A5: WORKSHOP_SESSION_PRICE (100) and
-// WORKSHOP_SESSION_CAPACITY (10) exist as real, Brad-sourced constants (not the old
-// 120-estimate), WORKSHOP_PRICING_STRUCTURE carries the same real figures with a
-// sourceCitation, and WORKSHOP_FIELD_TRIP_PRODUCTS (sunset-cocktails-single/couple,
-// field-trip) is byte-unchanged by this mission.
+// F1 (conference-workshop-tickets, M1) -- A5, rewritten 3 Dec 2026 as a source-text check.
+// WORKSHOP_SESSION_PRICE (100) and WORKSHOP_SESSION_CAPACITY (10) are real, Brad-sourced
+// constants, WORKSHOP_PRICING_STRUCTURE carries the same figures with a Brad sourceCitation, and
+// the WORKSHOP_FIELD_TRIP_PRODUCTS rows (sunset-cocktails-single/couple, field-trip) keep their
+// shape and read their prices from the named constants.
 //
-// "Byte-unchanged" is checked structurally (deep-equal against the exact pre-mission
-// values), not by a line-count or hash of the whole file, so an edit to WORKSHOP_FIELD_TRIP_
-// PRODUCTS itself is caught even if an unrelated part of the file also changed length.
+// The old version deep-equalled the products against a frozen pre-mission copy (cocktails single
+// 800, field trip 200) and went stale when Lee-Ann's 16 Nov list set the live figures. The
+// expected prices below are the current lib/provisional-figures.ts constants
+// SUNSET_COCKTAILS_SINGLE_PRICE (350), SUNSET_COCKTAILS_COUPLE_PRICE (1500) and
+// FIELD_TRIP_FLAT_PRICE (150). Reads source text only: no tsx, no node_modules.
 //
 // Run as: node contracts/checks/conference-workshop-tickets-f1/check-workshop-session-pricing.mjs
-// (also runs under `npx tsx` directly). Registers tsx's ESM loader programmatically — see
-// check-retired-conference-slugs.mjs's own comment for why.
 
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { register } from 'tsx/esm/api';
-
-register();
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const {
-  WORKSHOP_SESSION_PRICE,
-  WORKSHOP_SESSION_CAPACITY,
-  WORKSHOP_PRICING_STRUCTURE,
-  WORKSHOP_FIELD_TRIP_PRODUCTS,
-} = await import(path.join(__dirname, '../../../lib/provisional-figures.ts'));
+const source = readFileSync(path.join(__dirname, '../../../lib/provisional-figures.ts'), 'utf8');
 
 const failures = [];
 
-if (WORKSHOP_SESSION_PRICE !== 100) {
-  failures.push(`WORKSHOP_SESSION_PRICE is ${JSON.stringify(WORKSHOP_SESSION_PRICE)}, expected 100`);
-}
-if (WORKSHOP_SESSION_CAPACITY !== 10) {
-  failures.push(`WORKSHOP_SESSION_CAPACITY is ${JSON.stringify(WORKSHOP_SESSION_CAPACITY)}, expected 10`);
+function constant(name) {
+  const match = source.match(new RegExp(`const ${name}\\s*=\\s*(\\d+);`));
+  return match ? Number(match[1]) : null;
 }
 
-if (WORKSHOP_PRICING_STRUCTURE?.estimatedSessionPrice !== 100) {
-  failures.push(
-    `WORKSHOP_PRICING_STRUCTURE.estimatedSessionPrice is ` +
-      `${JSON.stringify(WORKSHOP_PRICING_STRUCTURE?.estimatedSessionPrice)}, expected 100`,
-  );
-}
-if (WORKSHOP_PRICING_STRUCTURE?.model !== 'per-session') {
-  failures.push(`WORKSHOP_PRICING_STRUCTURE.model is ${JSON.stringify(WORKSHOP_PRICING_STRUCTURE?.model)}, expected 'per-session'`);
-}
-if (WORKSHOP_PRICING_STRUCTURE?.provisional !== false) {
-  failures.push(
-    `WORKSHOP_PRICING_STRUCTURE.provisional is ${JSON.stringify(WORKSHOP_PRICING_STRUCTURE?.provisional)}, ` +
-      'expected false — Brad gave a direct, unambiguous figure, not an estimate',
-  );
-}
-if (!WORKSHOP_PRICING_STRUCTURE?.sourceCitation) {
-  failures.push('WORKSHOP_PRICING_STRUCTURE.sourceCitation is falsy, expected a non-null citation');
-}
-if (!/brad/i.test(String(WORKSHOP_PRICING_STRUCTURE?.sourceCitation ?? ''))) {
-  failures.push(`WORKSHOP_PRICING_STRUCTURE.sourceCitation does not mention Brad: ${JSON.stringify(WORKSHOP_PRICING_STRUCTURE?.sourceCitation)}`);
+const EXPECTED_CONSTANTS = {
+  WORKSHOP_SESSION_PRICE: 100,
+  WORKSHOP_SESSION_CAPACITY: 10,
+  SUNSET_COCKTAILS_SINGLE_PRICE: 350,
+  SUNSET_COCKTAILS_COUPLE_PRICE: 1500,
+  FIELD_TRIP_FLAT_PRICE: 150,
+  SUNSET_COCKTAILS_POOL_CAPACITY: 100,
+  FIELD_TRIP_POOL_CAPACITY: 60,
+};
+for (const [name, expected] of Object.entries(EXPECTED_CONSTANTS)) {
+  const actual = constant(name);
+  if (actual !== expected) failures.push(`${name} is ${JSON.stringify(actual)}, expected ${expected}`);
 }
 
-// The exact pre-mission WORKSHOP_FIELD_TRIP_PRODUCTS value, transcribed from
-// lib/provisional-figures.ts before this feature touched the file. Any field drift here —
-// added, removed, renamed, or re-valued — fails this check.
-const EXPECTED_WORKSHOP_FIELD_TRIP_PRODUCTS = [
-  {
-    slug: 'sunset-cocktails-single',
-    name: 'Sunset Cocktails (Single)',
-    category: 'workshop-field-trip',
-    description: 'Sunset Cocktails evening reception. 18+ event.',
-    price: 800,
-    capacity: 100,
-    releasedQuantity: null,
-    earlyBirdCutoff: null,
-    requiresDaySelection: false,
-    requiresAttendeeNames: true,
-    provisional: true,
-    capacityPool: 'sunset-cocktails',
-    headcountPerUnit: 1,
-    sourceCitation: "Lee-Ann's 13.1 Ticketing system details.docx, line 305-314",
-  },
-  {
-    slug: 'sunset-cocktails-couple',
-    name: 'Sunset Cocktails (Couple)',
-    category: 'workshop-field-trip',
-    description: 'Admission to the Sunset Cocktails evening reception for two guests. 18+ event.',
-    price: 1500,
-    capacity: 100,
-    releasedQuantity: null,
-    earlyBirdCutoff: null,
-    requiresDaySelection: false,
-    requiresAttendeeNames: true,
-    provisional: true,
-    capacityPool: 'sunset-cocktails',
-    headcountPerUnit: 2,
-    sourceCitation: "Lee-Ann's 13.1 Ticketing system details.docx, line 305-314",
-  },
-  {
-    slug: 'field-trip',
-    name: 'Field Trip (per outing)',
-    category: 'workshop-field-trip',
-    description: 'Transport and entry for one guided field trip outing.',
-    price: 200,
-    capacity: 60,
-    releasedQuantity: null,
-    earlyBirdCutoff: null,
-    requiresDaySelection: false,
-    requiresAttendeeNames: true,
-    provisional: true,
-    capacityPool: 'field-trip',
-    headcountPerUnit: 1,
-    sourceCitation: "Lee-Ann's 13.1 Ticketing system details.docx, line 158-162",
-  },
-];
+const structure = source.match(/export const WORKSHOP_PRICING_STRUCTURE = \{([\s\S]*?)\n\} as const;/);
+if (!structure) {
+  failures.push('WORKSHOP_PRICING_STRUCTURE block not found');
+} else {
+  const body = structure[1];
+  if (!/estimatedSessionPrice: WORKSHOP_SESSION_PRICE,/.test(body)) {
+    failures.push('WORKSHOP_PRICING_STRUCTURE.estimatedSessionPrice no longer reads WORKSHOP_SESSION_PRICE');
+  }
+  if (!/model: 'per-session'/.test(body)) failures.push("WORKSHOP_PRICING_STRUCTURE.model is not 'per-session'");
+  if (!/provisional: false/.test(body)) {
+    failures.push('WORKSHOP_PRICING_STRUCTURE.provisional is not false (Brad gave a direct figure)');
+  }
+  if (!/sourceCitation: WORKSHOP_SESSION_SOURCE_CITATION/.test(body)) {
+    failures.push('WORKSHOP_PRICING_STRUCTURE.sourceCitation is not WORKSHOP_SESSION_SOURCE_CITATION');
+  }
+}
+const citation = source.match(/const WORKSHOP_SESSION_SOURCE_CITATION =\s*([\s\S]*?);\n/);
+if (!citation || !/brad/i.test(citation[1])) {
+  failures.push('WORKSHOP_SESSION_SOURCE_CITATION does not mention Brad');
+}
 
-if (JSON.stringify(WORKSHOP_FIELD_TRIP_PRODUCTS) !== JSON.stringify(EXPECTED_WORKSHOP_FIELD_TRIP_PRODUCTS)) {
-  failures.push(
-    'WORKSHOP_FIELD_TRIP_PRODUCTS changed — expected byte-unchanged. ' +
-      `Actual: ${JSON.stringify(WORKSHOP_FIELD_TRIP_PRODUCTS)}`,
-  );
+const products = source.match(/export const WORKSHOP_FIELD_TRIP_PRODUCTS[^=]*=\s*\[([\s\S]*?)\n\];/);
+if (!products) {
+  failures.push('WORKSHOP_FIELD_TRIP_PRODUCTS block not found');
+} else {
+  const EXPECTED_PRODUCTS = [
+    ['sunset-cocktails-single', 'SUNSET_COCKTAILS_SINGLE_PRICE', 'SUNSET_COCKTAILS_POOL_CAPACITY', 'sunset-cocktails', 1],
+    ['sunset-cocktails-couple', 'SUNSET_COCKTAILS_COUPLE_PRICE', 'SUNSET_COCKTAILS_POOL_CAPACITY', 'sunset-cocktails', 2],
+    ['field-trip', 'FIELD_TRIP_FLAT_PRICE', 'FIELD_TRIP_POOL_CAPACITY', 'field-trip', 1],
+  ];
+  const rows = products[1].split(/\n  \},?/).filter((r) => r.includes('slug:'));
+  if (rows.length !== EXPECTED_PRODUCTS.length) {
+    failures.push(`WORKSHOP_FIELD_TRIP_PRODUCTS has ${rows.length} rows, expected ${EXPECTED_PRODUCTS.length}`);
+  }
+  EXPECTED_PRODUCTS.forEach(([slug, price, capacity, pool, headcount], i) => {
+    const row = rows[i] ?? '';
+    const want = [
+      `slug: '${slug}'`,
+      `price: ${price},`,
+      `capacity: ${capacity},`,
+      `capacityPool: '${pool}'`,
+      `headcountPerUnit: ${headcount},`,
+      "category: 'workshop-field-trip'",
+    ];
+    for (const fragment of want) {
+      if (!row.includes(fragment)) failures.push(`WORKSHOP_FIELD_TRIP_PRODUCTS[${i}] (${slug}) lacks ${fragment}`);
+    }
+  });
 }
 
 if (failures.length > 0) {
@@ -127,5 +98,5 @@ if (failures.length > 0) {
 console.log(
   'PASS: WORKSHOP_SESSION_PRICE (100) / WORKSHOP_SESSION_CAPACITY (10) are real and ' +
     'Brad-sourced, WORKSHOP_PRICING_STRUCTURE carries the same figures, and ' +
-    'WORKSHOP_FIELD_TRIP_PRODUCTS is byte-unchanged.',
+    'WORKSHOP_FIELD_TRIP_PRODUCTS keeps its shape and current prices.',
 );

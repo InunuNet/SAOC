@@ -90,3 +90,12 @@ without any code change (admission rule 4: no mutable external file). Its siblin
 Green but left out because they are not provably stable or need install: `launch-weekend/contract-f8`
 F8-A1 and `contract-f30` F30-A4 (diff against `origin/main`: PR-scope guards), `contract-f18` A21
 and `contract-ticketing-f4-roles-claim` / `ticketing-f5-buyers` A6 (`node --import tsx/esm`).
+
+## Launch guards, 3 Dec 2026
+
+`checks/launch-guards/contract.yaml` LG1 (WOSA `#ticket-wosa` anchor) and LG3 (the "[Testing only,
+not live]" subject prefix applies only in test mode) are allowlisted. LG2 (no pending or null subject
+in `lib/ticket-email-copy.ts`) is written and green only after PR #289 merges, because on main
+`sunset-cocktails` still has subject `[To be confirmed]`, and the runner has no expected-fail mode.
+Add `{contract: "contracts/checks/launch-guards/contract.yaml", id: "LG2"}` once #289 is on main and
+`node contracts/checks/launch-guards/check-launch-guards.mjs lg2` exits 0.
