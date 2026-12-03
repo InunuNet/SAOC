@@ -95,7 +95,7 @@ export function VendorRegistrationCodeEntryForm({
         htmlType="text"
         value={businessName}
         onChange={setBusinessName}
-        disabled={disabled}
+        disabled={disabled || !hydrated}
         required
         maxLength={200}
       />
@@ -114,7 +114,7 @@ export function VendorRegistrationCodeEntryForm({
           required
           value={codeId}
           onChange={(e) => setCodeId(e.target.value.replace(/\D/g, '').slice(0, 4))}
-          disabled={disabled}
+          disabled={disabled || !hydrated}
           placeholder="0000"
           className="w-full rounded-sm border border-rule bg-ivory px-3.5 py-2.5 font-sans text-[15px] tracking-[0.3em] text-ink placeholder:text-muted outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60"
         />

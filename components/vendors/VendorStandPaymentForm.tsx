@@ -14,6 +14,7 @@ import {
   type VendorStandBoothSizeValue,
 } from '@/lib/vendor-stand-pricing';
 import { VENDOR_STAND_FORFEITURE_NOTICE } from '@/lib/vendor-stand-forfeiture-notice';
+import { useHydrated } from '@/lib/hooks/useHydrated';
 
 interface VendorStandPaymentFormProps {
   token: string;
@@ -36,6 +37,7 @@ interface InitiateResponse {
  * server-side -- never trusted for the actual charge, purely a UX preview.
  */
 export function VendorStandPaymentForm({ token, businessName }: VendorStandPaymentFormProps) {
+  const hydrated = useHydrated();
   const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(1);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +89,8 @@ export function VendorStandPaymentForm({ token, businessName }: VendorStandPayme
   }
 
   return (
-    <form className="space-y-8" onSubmit={handleSubmit}>
+    // method="post" and no action: a pre-hydration submit can never rewrite the URL and drop `?token=`.
+    <form method="post" className="space-y-8" onSubmit={handleSubmit}>
       <OzowSandboxTestModeBanner />
       <p className="font-sans text-[15px] text-ink">
         Stand payment for <strong>{businessName}</strong>.
@@ -107,6 +110,7 @@ export function VendorStandPaymentForm({ token, businessName }: VendorStandPayme
               name="boothSize"
               value={size}
               checked={boothSize === size}
+              disabled={!hydrated}
               onChange={() => setBoothSize(size)}
               className="outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
             />
@@ -137,7 +141,7 @@ export function VendorStandPaymentForm({ token, businessName }: VendorStandPayme
 
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || !hydrated}
         className="rounded-sm border border-rule bg-ivory px-4 py-2 font-sans text-[14px] font-medium text-ink transition-colors hover:bg-parchment disabled:cursor-not-allowed disabled:opacity-50 outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
       >
         {submitting ? 'Starting payment…' : 'Pay Now'}
