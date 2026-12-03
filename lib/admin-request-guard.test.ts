@@ -10,8 +10,7 @@ const NOS = 'https://nos.saoc.co.za';
 const ADMIN_API_DIR = path.join(process.cwd(), 'app', 'api', 'admin');
 // Authenticated by a bearer secret and called by Cloud Scheduler: no browser headers.
 const SERVER_TO_SERVER_ROUTES = new Set(['reconcile-orders/route.ts']);
-// Not cookie-authenticated state changes: sign-in carries its own idToken, sign-out must always work.
-const UNGUARDED_ROUTES = new Set(['session/route.ts']);
+const UNGUARDED_ROUTES = new Set<string>();
 
 function withEnv(env: Record<string, string>, run: () => void): void {
   const keys = ['NODE_ENV', 'NEXT_PUBLIC_SAOC_SITE_URL', 'NEXT_PUBLIC_NOS_SITE_URL'];
@@ -135,7 +134,7 @@ function routeFiles(dir: string): string[] {
   });
 }
 
-test('every state-changing admin route calls the guard, except the server-to-server and session routes', () => {
+test('every state-changing admin route calls the guard, except the server-to-server route', () => {
   const missing: string[] = [];
   for (const file of routeFiles(ADMIN_API_DIR)) {
     const relative = path.relative(ADMIN_API_DIR, file).split(path.sep).join('/');
@@ -145,4 +144,54 @@ test('every state-changing admin route calls the guard, except the server-to-ser
     if (changesState && !source.includes('refuseCrossSiteAdminRequest(')) missing.push(relative);
   }
   assert.deepEqual(missing, []);
+});
+
+const SESSION_URL = 'https://saoc.co.za/api/admin/session';
+const session = (headers: Record<string, string>, method: string): Request =>
+  new Request(SESSION_URL, { method, headers });
+
+test('session POST and DELETE: cross-site, same-site and text/plain are refused', () => {
+  withEnv(PROD, () => {
+    for (const method of ['POST', 'DELETE']) {
+      const crossSiteHeaders: Record<string, string>[] = [
+        { origin: 'https://old.saoc.co.za' },
+        { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' },
+        { 'sec-fetch-site': 'same-site', origin: 'https://old.saoc.co.za' },
+        { 'content-type': 'text/plain', 'sec-fetch-site': 'same-site' },
+        {},
+      ];
+      for (const headers of crossSiteHeaders) {
+        assert.equal(refuseCrossSiteAdminRequest(session(headers, method))?.status, 403);
+      }
+    }
+  });
+});
+
+test('session POST and DELETE: same-origin passes on both production hosts', () => {
+  withEnv(PROD, () => {
+    for (const method of ['POST', 'DELETE']) {
+      for (const origin of [SAOC, NOS]) {
+        assert.equal(refuseCrossSiteAdminRequest(session({ origin }, method)), null);
+        assert.equal(
+          refuseCrossSiteAdminRequest(session({ 'sec-fetch-site': 'same-origin', origin }, method)),
+          null,
+        );
+      }
+    }
+  });
+});
+
+test('session POST and DELETE: same-origin passes on both localhost dev hosts', () => {
+  withEnv(DEV, () => {
+    for (const method of ['POST', 'DELETE']) {
+      for (const origin of ['http://localhost:3002', 'http://nos.localhost:3002']) {
+        assert.equal(refuseCrossSiteAdminRequest(session({ origin }, method)), null);
+      }
+    }
+  });
+});
+
+test('the session route calls the same guard in POST and DELETE', () => {
+  const source = readFileSync(path.join(ADMIN_API_DIR, 'session', 'route.ts'), 'utf8');
+  assert.equal(source.split('refuseCrossSiteAdminRequest(request)').length - 1, 2);
 });
