@@ -43,9 +43,11 @@ install/auth required.
 
 Method:
   1. Resolve the GCP project id from .firebaserc, and the App Hosting backend id
-     + region by parsing the backend's URL out of apphosting.yaml (e.g.
-     "saoc-prod--saoc-webapp.europe-west4.hosted.app" -> backend=saoc-prod,
-     region=europe-west4).
+     + region: --backend/--region if given; else by parsing the backend's URL out of
+     apphosting.yaml (e.g. "saoc-prod--saoc-webapp.europe-west4.hosted.app" ->
+     backend=saoc-prod, region=europe-west4); else, when that URL is absent, from the
+     App Hosting REST API's backend list (`locations/-`), accepted only if exactly one
+     backend exists (several -> pass --backend).
   2. Resolve --commit to a full 40-hex SHA via the LOCAL git repo (`git rev-parse`).
      Also check whether that SHA is reachable from any local remote-tracking branch
      (`git branch -r --contains`) — this distinguishes a genuinely pushed commit that
@@ -134,6 +136,7 @@ FIREBASE_TOOLS_CLIENT_SECRET = "j9iVZfS8kkCEFUPaAeJV0sAi"
 
 COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 BACKEND_URL_RE = re.compile(r"([a-z0-9-]+)--[a-z0-9-]+\.([a-z0-9-]+)\.hosted\.app")
+BACKEND_NAME_RE = re.compile(r"^projects/[^/]+/locations/([^/]+)/backends/([^/]+)$")
 # The App Hosting build-id tag Cloud Build carries for every build it creates on
 # behalf of a backend: "build-YYYY-MM-DD-NNN" for automatic (push-triggered)
 # builds, "build-manual-<epoch>" for manually-triggered ones. This same string is
@@ -159,14 +162,70 @@ def resolve_project_id() -> str | None:
     return data.get("projects", {}).get("default")
 
 
-def resolve_backend_and_region() -> tuple[str, str] | None:
+def backend_from_yaml() -> tuple[str, str] | None:
+    """First source: the backend's *.hosted.app URL inside apphosting.yaml. That URL is
+    not guaranteed to stay there (commit 7a8804f3 replaced it with the custom domain),
+    so a miss here is expected and handled by the API fallback, not an error."""
     if not APPHOSTING_YAML.exists():
         return None
-    text = APPHOSTING_YAML.read_text()
-    match = BACKEND_URL_RE.search(text)
+    match = BACKEND_URL_RE.search(APPHOSTING_YAML.read_text())
     if not match:
         return None
     return match.group(1), match.group(2)
+
+
+def list_backends(project_id: str, token: str) -> list[tuple[str, str]]:
+    """Second source: every App Hosting backend in the project, across all locations
+    (`locations/-`), as (backend_id, region) pairs parsed from each resource name
+    "projects/<p>/locations/<region>/backends/<id>"."""
+    url = (
+        f"https://firebaseapphosting.googleapis.com/v1/projects/{project_id}"
+        "/locations/-/backends"
+    )
+    found: list[tuple[str, str]] = []
+    for item in list_all_pages(url, token, {"pageSize": 100}, "backends"):
+        match = BACKEND_NAME_RE.match(item.get("name", ""))
+        if match:
+            found.append((match.group(2), match.group(1)))
+    return found
+
+
+def resolve_backend_and_region(
+    project_id: str, token: str, backend_arg: str | None, region_arg: str | None,
+) -> tuple[tuple[str, str] | None, str]:
+    """Return ((backend, region), "") on success or (None, reason) on failure, where the
+    reason states every source tried. Order: --backend/--region overrides, then the
+    apphosting.yaml URL, then the App Hosting API backend list."""
+    if backend_arg and region_arg:
+        return (backend_arg, region_arg), ""
+
+    tried = []
+    from_yaml = backend_from_yaml()
+    if from_yaml and (not backend_arg or backend_arg == from_yaml[0]):
+        return (from_yaml[0], region_arg or from_yaml[1]), ""
+    tried.append(f"no usable *.hosted.app URL in {APPHOSTING_YAML}")
+
+    try:
+        backends = list_backends(project_id, token)
+    except (urllib.error.URLError, urllib.error.HTTPError) as exc:
+        tried.append(f"App Hosting backends API call failed: {exc}")
+        return None, "; ".join(tried)
+
+    matches = [
+        (b, r) for b, r in backends
+        if (not backend_arg or b == backend_arg) and (not region_arg or r == region_arg)
+    ]
+    if len(matches) == 1:
+        return matches[0], ""
+    listing = ", ".join(f"{b} ({r})" for b, r in backends) or "none"
+    if not matches:
+        tried.append(
+            f"API listed backends [{listing}], none match "
+            f"--backend={backend_arg!r} --region={region_arg!r}"
+        )
+    else:
+        tried.append(f"API listed several backends [{listing}]; pass --backend <id>")
+    return None, "; ".join(tried)
 
 
 def get_access_token() -> str | None:
@@ -362,16 +421,17 @@ def main() -> int:
         "--commit", required=True,
         help="commit SHA (full or abbreviated) — an EXACT pin, not a lower bound",
     )
+    parser.add_argument(
+        "--backend", help="App Hosting backend id; overrides/disambiguates auto-resolution",
+    )
+    parser.add_argument(
+        "--region", help="App Hosting region; overrides/disambiguates auto-resolution",
+    )
     args = parser.parse_args()
 
     project_id = resolve_project_id()
     if not project_id:
         return fail_setup(f"could not resolve GCP project id from {FIREBASERC}")
-
-    backend_region = resolve_backend_and_region()
-    if not backend_region:
-        return fail_setup(f"could not resolve backend/region from {APPHOSTING_YAML}")
-    backend, region = backend_region
 
     commit_full = resolve_full_commit(args.commit)
     if not commit_full:
@@ -383,6 +443,13 @@ def main() -> int:
             "could not obtain an access token from the cached firebase-tools "
             f"refresh token at {FIREBASE_TOOLS_CONFIGSTORE} — run `firebase login` first"
         )
+
+    backend_region, reason = resolve_backend_and_region(
+        project_id, token, args.backend, args.region,
+    )
+    if not backend_region:
+        return fail_setup(f"could not resolve backend/region: {reason}")
+    backend, region = backend_region
 
     try:
         builds = list_cloud_builds(project_id, region, token)
