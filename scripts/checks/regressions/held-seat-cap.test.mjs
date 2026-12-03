@@ -85,7 +85,7 @@ test('the buyer email is stored only as a keyed hash', () => {
 test('route wiring: cap read inside the transaction, uniform 429, before any write', () => {
   const route = readFileSync(path.join(ROOT, 'app/api/tickets/checkout/route.ts'), 'utf8');
   const tx = route.slice(route.indexOf('async function reserveTicket'));
-  const capAt = tx.indexOf('wouldExceedHeldSeatCap');
+  const capAt = tx.indexOf('isOverHeldSeatCap');
   assert.ok(capAt > tx.indexOf('db.runTransaction'), 'cap check is inside the transaction');
   assert.ok(capAt < tx.indexOf('writeMultiReservationPair('), 'cap check precedes the write');
   assert.match(tx, /\.where\('status', '==', RESERVED_STATUS\)\s*\.where\(field, '==', value\)/);
@@ -103,4 +103,28 @@ test('stored fields never carry undefined (Firestore write safety)', () => {
   const builder = readFileSync(path.join(ROOT, 'lib/checkout-reservation.ts'), 'utf8');
   assert.match(builder, /holdIpHash: input\.holdIpHash \?\? null/);
   assert.match(builder, /holdBuyerEmailHash: input\.holdBuyerEmailHash \?\? null/);
+});
+
+test('email cap key: plus tags, case, whitespace and gmail dots collapse to one mailbox', () => {
+  const n = cap.normaliseHoldEmail;
+  assert.equal(n(' Alice+1@Example.com '), 'alice@example.com');
+  assert.equal(n('alice+2@example.com'), 'alice@example.com');
+  assert.equal(n('Alice.B+x@gmail.com'), 'aliceb@gmail.com');
+  assert.equal(n('a.l.i.c.e@googlemail.com'), 'alice@googlemail.com');
+  assert.equal(n('a.lice@example.com'), 'a.lice@example.com');
+  assert.notEqual(n('bob@example.com'), n('alice@example.com'));
+});
+
+test('a missing index skips the cap with one PII-free warning; other errors propagate', async () => {
+  const warnings = [];
+  const missing = () => Promise.reject(Object.assign(new Error('9 FAILED_PRECONDITION: needs index alice@x.com'), { code: 9 }));
+  const over = await cap.isOverHeldSeatCap({ ip: missing, email: missing }, 20, (m) => warnings.push(m));
+  assert.equal(over, false);
+  assert.equal(warnings.length, 1);
+  assert.ok(!warnings[0].includes('alice'));
+  const boom = () => Promise.reject(new Error('unavailable'));
+  await assert.rejects(cap.isOverHeldSeatCap({ ip: null, email: boom }, 1, () => {}), /unavailable/);
+  const full = () => Promise.resolve({ size: 40 });
+  assert.equal(await cap.isOverHeldSeatCap({ ip: null, email: full }, 1, () => {}), true);
+  assert.equal(await cap.isOverHeldSeatCap({ ip: null, email: () => Promise.resolve({ size: 0 }) }, 40, () => {}), false);
 });

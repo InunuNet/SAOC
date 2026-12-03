@@ -81,7 +81,8 @@ import {
   HOLD_IP_FIELD,
   hashHoldBuyerEmail,
   hashHoldIpKey,
-  wouldExceedHeldSeatCap,
+  isOverHeldSeatCap,
+  normaliseHoldEmail,
 } from '@/lib/held-seat-cap';
 
 // Re-exported (not just imported) so contracts/checks/ticketing-multi-line-item-cart/
@@ -1401,7 +1402,7 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
       const holdIpHash = hashHoldIpKey(input.recoveryTokenSecret, input.holdIpKey);
       const holdBuyerEmailHash = hashHoldBuyerEmail(
         input.recoveryTokenSecret,
-        input.lineItems[0].attendeeEmail
+        normaliseHoldEmail(input.lineItems[0].attendeeEmail)
       );
       const requestedSeats = input.lineItems.length;
       const activeHoldsOf = (field: string, value: string) =>
@@ -1412,14 +1413,15 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
             .where('expiresAt', '>', Timestamp.now())
             .limit(HELD_SEAT_CAP_PER_ACTOR + 1)
         );
-      const heldByIp = holdIpHash ? await activeHoldsOf(HOLD_IP_FIELD, holdIpHash) : null;
-      const heldByEmail = await activeHoldsOf(HOLD_EMAIL_FIELD, holdBuyerEmailHash);
-      if (
-        wouldExceedHeldSeatCap(heldByIp?.size ?? 0, requestedSeats) ||
-        wouldExceedHeldSeatCap(heldByEmail.size, requestedSeats)
-      ) {
-        return { kind: 'held-seat-cap' };
-      }
+      const overCap = await isOverHeldSeatCap(
+        {
+          ip: holdIpHash ? () => activeHoldsOf(HOLD_IP_FIELD, holdIpHash) : null,
+          email: () => activeHoldsOf(HOLD_EMAIL_FIELD, holdBuyerEmailHash),
+        },
+        requestedSeats,
+        console.warn
+      );
+      if (overCap) return { kind: 'held-seat-cap' };
 
       // Every line item mints its own, independent bookingRef (own door code) — the
       // document id is derived from it, so a collision fails the create instead of

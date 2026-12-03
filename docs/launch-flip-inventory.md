@@ -44,8 +44,9 @@ order and the missing items.
 
 1. **Deploy the Firestore indexes before the code that queries them (Brad).** The held-seat cap queries `tickets` by
    `status`, `holdIpHash` or `holdBuyerEmailHash`, and `expiresAt` (`firestore.indexes.json`). Run
-   `firebase deploy --only firestore:indexes` and wait until both new indexes show Enabled. If the code deploys first,
-   every checkout fails with a 500 until they build. Indexes cost no reads.
+   `firebase deploy --only firestore:indexes` and wait until both new indexes show Enabled. Required for the cap to take
+   effect: until both indexes show Enabled the cap is skipped with a log warning and checkout works as before.
+   Indexes cost no reads.
 2. **Turn the R0.01 sandbox test-mode toggle OFF before the flip deploy.** If it is turned off after the deploy, live
    checkouts charge R0.01 and issue tickets the door refuses, until the toggle is off. The flip PR
    (`feat/payments-go-live-flip`, #271) removes that window, but only when #271 is the build that deploys.
