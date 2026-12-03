@@ -73,6 +73,10 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
     ? findSubmissionId(rows, runId())
     : null;
   expect(submission, 'submission for this run in the admin list').toBeTruthy();
+  const started = await apiCall(admin.request, 'POST', `${nosOrigin()}/api/admin/vendors/${submission}/review`, {
+    data: { action: 'start-review' },
+  });
+  expect(started.status(), 'start-review before approve').toBeLessThan(300);
   const reviewed = await apiCall(admin.request, 'POST', `${nosOrigin()}/api/admin/vendors/${submission}/review`, {
     data: { action: 'approve' },
   });
