@@ -141,6 +141,8 @@ export function NewsletterSignup({
           inputMode="email"
           spellCheck={false}
           required
+          // Read-only until hydration, which would otherwise reset anything typed before it.
+          readOnly={!hydrated}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder={placeholder}
@@ -158,6 +160,7 @@ export function NewsletterSignup({
                   type="checkbox"
                   name="topics"
                   value={topic}
+                  disabled={!hydrated}
                   checked={topics.includes(topic)}
                   onChange={(event) => toggleTopic(topic, event.target.checked)}
                   aria-invalid={topicsInvalid ? 'true' : undefined}
