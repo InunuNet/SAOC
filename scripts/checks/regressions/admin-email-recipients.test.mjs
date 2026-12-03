@@ -258,6 +258,12 @@ function loadReissueRoute({ sendFails = false, updateFails = false, contactEmail
         getFirestore: () => ({ collection: () => ({ doc: () => ref }) }),
       },
       '@/lib/secrets': { getSecret: () => 'secret' },
+      // The cross-site guard has its own test (lib/admin-request-guard.test.ts).
+      '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
+      '@/lib/vendor-code-reissue': {
+        isRegistrationConsumed: () => false,
+        REISSUE_REGISTERED_ERROR: 'registered',
+      },
       '@/lib/admin-auth': {
         getAdminSession: async () => ({ ok: true, decodedToken: {} }),
         hasCapability: () => true,
