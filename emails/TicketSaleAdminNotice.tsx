@@ -42,8 +42,8 @@ export default function TicketSaleAdminNotice({
       <ShellHeading>Ticket Payment Received</ShellHeading>
       {receiptFailed ? (
         <ShellText>
-          The buyer&apos;s confirmation email failed to send. Resend it with
-          scripts/ops/resend-receipt.mts.
+          The buyer&apos;s confirmation email could not be confirmed as sent. Check with the
+          buyer before resending with scripts/ops/resend-receipt.mts.
         </ShellText>
       ) : null}
       <ShellText>

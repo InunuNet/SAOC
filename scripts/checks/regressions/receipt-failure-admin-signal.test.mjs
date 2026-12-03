@@ -15,9 +15,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const MARKER_SUBJECT = '[Receipt NOT sent] ';
+const MARKER_SUBJECT = '[Receipt not confirmed] ';
 const MARKER_BODY =
-  "The buyer's confirmation email failed to send. Resend it with scripts/ops/resend-receipt.mts.";
+  "The buyer's confirmation email could not be confirmed as sent. Check with the buyer before resending with scripts/ops/resend-receipt.mts.";
 const TEST_PREFIX = '[Testing only, not live] ';
 const BASE_SUBJECT = 'Ticket payment received — SAOC';
 
@@ -131,7 +131,7 @@ test('sent receipt: the admin notice is unchanged', async () => {
   }
   const plain = renderBody(BASE_PROPS);
   assert.equal(plain, renderBody({ ...BASE_PROPS, receiptFailed: false }));
-  assert.ok(!plain.includes('failed to send'));
+  assert.ok(!plain.includes('could not be confirmed'));
   assert.equal((await sendNotice(BASE_INPUT, true)).subject, `${TEST_PREFIX}${BASE_SUBJECT}`);
 });
 

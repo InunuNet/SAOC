@@ -348,9 +348,10 @@ threw," both rendered as a success-shaped body. Fixed by `reconcile-response-acc
   notice, which carries the marker. The send is not aborted or retried, so a late success may
   still deliver; resending after a timeout can therefore email the buyer twice.
 - **Failed receipt signal and resend.** When the receipt send failed, the admin ticket-sale notice
-  for that order carries the subject prefix `[Receipt NOT sent] ` (after any test-mode prefix) and
-  one line near the top: "The buyer's confirmation email failed to send. Resend it with
-  scripts/ops/resend-receipt.mts." A sent receipt leaves the notice unchanged. To resend:
+  for that order carries the subject prefix `[Receipt not confirmed] ` (after any test-mode prefix) and
+  one line near the top: "The buyer's confirmation email could not be confirmed as sent. Check with the
+  buyer before resending with scripts/ops/resend-receipt.mts." The wording is deliberate: a send that
+  timed out may still deliver late. A sent receipt leaves the notice unchanged. To resend:
   `pnpm exec tsx scripts/ops/resend-receipt.mts --ref <bookingRef>` is a dry run (order reference,
   buyer address masked as `b***@domain`, `receiptEmail` status, ticket count; sends nothing). Add
   `--apply` to send through the same `sendConfirmationEmail` the payment handler uses, then record
