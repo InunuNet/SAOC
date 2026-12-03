@@ -20,6 +20,7 @@ import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import type { VendorApplicationStatus } from '@/types/index';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * POST /api/admin/vendors/applications/[id]/review -- admin-only status-transition action
@@ -61,6 +62,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;

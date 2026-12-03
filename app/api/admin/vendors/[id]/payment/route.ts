@@ -8,6 +8,7 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { decideVendorPaymentUpdate } from '@/lib/vendor-payment';
 import type { VendorSubmissionStatus } from '@/types/index';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * POST /api/admin/vendors/[id]/payment -- admin-only office-use payment/booth-allocation
@@ -28,6 +29,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;

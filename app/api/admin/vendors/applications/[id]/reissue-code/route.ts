@@ -15,6 +15,7 @@ import {
   normalizeVendorCodeName,
   VENDOR_REGISTRATION_CODE_DEFAULT_TTL_MS,
 } from '@/lib/vendor-registration-code';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * POST /api/admin/vendors/applications/[id]/reissue-code -- mission
@@ -43,9 +44,12 @@ const REISSUE_EMAIL_FAILED_MESSAGE =
   'The code was reissued, but the email to the vendor could not be sent. Please send them the new code yourself.';
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;

@@ -11,6 +11,7 @@ import {
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * Door check-in endpoint. Auth only — every admission rule lives in lib/checkin.ts
@@ -52,6 +53,9 @@ async function refuseNotAuthorized(request: Request, status: 401 | 403): Promise
 }
 
 export async function POST(request: Request) {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     return refuseNotAuthorized(

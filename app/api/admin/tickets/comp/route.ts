@@ -6,6 +6,7 @@ import { buildCompOrderInput } from '@/lib/comp-tickets';
 import { createOrderWithPosition } from '@/lib/orders';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * F8 (ticketing-foundation) — comp-ticket issuance endpoint (spec §4.5). Gated on
@@ -60,6 +61,9 @@ function isValidCompBody(
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;

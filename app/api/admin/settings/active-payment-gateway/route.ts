@@ -8,6 +8,7 @@ import { writeAuditedSettingChange } from '@/lib/payment-settings-audit';
 import { isValidGatewayId, resolveActiveGateway } from '@/lib/payments/active-gateway';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * GET/PUT /api/admin/settings/active-payment-gateway -- admin-only active-gateway setting
@@ -53,6 +54,9 @@ export async function GET(): Promise<NextResponse> {
 }
 
 export async function PUT(request: NextRequest): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const gate = await checkGate();
   if (!gate.ok) return gate.response;
 
