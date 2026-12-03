@@ -12,7 +12,7 @@ import {
   type VendorRegisterResponseDescription,
 } from '@/lib/vendor-register-response';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
-import { vendorRegisterErrorsByKey } from '@/lib/vendor-register-field-errors';
+import { placeVendorRegisterErrors } from '@/lib/vendor-register-field-errors';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorContactFieldset } from './VendorContactFieldset';
@@ -95,7 +95,7 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
     const clientErrors = validateVendorRegisterFormClientSide(state);
     if (clientErrors.length > 0) {
       setStatus('error');
-      setFieldErrors(vendorRegisterErrorsByKey(clientErrors));
+      setFieldErrors(placeVendorRegisterErrors(clientErrors).placed);
       setDescriptor({
         kind: 'validation-error',
         message: 'Please check the highlighted fields.',
@@ -119,7 +119,7 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
       setDescriptor(result);
       setFieldErrors(
         result.kind === 'validation-error'
-          ? vendorRegisterErrorsByKey(result.fieldErrors)
+          ? placeVendorRegisterErrors(result.fieldErrors).placed
           : new Map(),
       );
       setStatus(result.kind === 'success' ? 'success' : 'error');

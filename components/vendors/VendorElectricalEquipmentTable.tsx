@@ -1,4 +1,5 @@
 import type { VendorElectricalEquipmentEntryFormRow } from '@/lib/vendor-register-form-payload';
+import { useVendorFieldError } from './VendorFieldErrorsContext';
 
 // M2 F14/F17 (vendor-gated-registration-flow) -- repeating-row editor for the "Equipment /
 // Quantity / Wattage / Running time per day" electricity table, replacing the deprecated-in-
@@ -22,6 +23,7 @@ const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
 const labelClass = 'block font-mono text-[10.5px] tracking-[0.12em] text-muted';
 const inputClass =
   'w-full rounded-sm border border-rule bg-ivory px-3 py-2 font-sans text-[14px] text-ink outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const buttonClass =
   'rounded-sm border border-rule bg-ivory px-3 py-1.5 font-sans text-[13px] font-medium text-ink transition-colors hover:bg-bone focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -30,6 +32,9 @@ export function VendorElectricalEquipmentTable({
   onChange,
   disabled,
 }: VendorElectricalEquipmentTableProps) {
+  const error = useVendorFieldError('electricalEquipmentEntries');
+  const errorId = 'vendor-register-electricalEquipmentEntries-error';
+
   function updateRow(index: number, patch: Partial<VendorElectricalEquipmentEntryFormRow>) {
     onChange(value.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
@@ -39,7 +44,12 @@ export function VendorElectricalEquipmentTable({
   }
 
   return (
-    <fieldset id="vendor-register-electricalEquipmentEntries" className="space-y-3">
+    <fieldset
+      id="vendor-register-electricalEquipmentEntries"
+      className="space-y-3"
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? errorId : undefined}
+    >
       <legend className={legendClass}>Electrical equipment (equipment / quantity / wattage / running time per day)</legend>
       {value.map((row, index) => (
         <div key={index} className="grid grid-cols-1 gap-2 border border-rule-soft p-3 sm:grid-cols-4">
@@ -50,6 +60,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-equipment`}
               type="text"
+              aria-describedby={error ? errorId : undefined}
               value={row.equipment}
               onChange={(e) => updateRow(index, { equipment: e.target.value })}
               disabled={disabled}
@@ -64,6 +75,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-quantity`}
               type="number"
+              aria-describedby={error ? errorId : undefined}
               min={1}
               step={1}
               value={row.quantity}
@@ -79,6 +91,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-wattage`}
               type="text"
+              aria-describedby={error ? errorId : undefined}
               value={row.wattage}
               onChange={(e) => updateRow(index, { wattage: e.target.value })}
               disabled={disabled}
@@ -97,6 +110,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-runningTimePerDay`}
               type="text"
+              aria-describedby={error ? errorId : undefined}
               value={row.runningTimePerDay}
               onChange={(e) => updateRow(index, { runningTimePerDay: e.target.value })}
               disabled={disabled}
@@ -123,6 +137,11 @@ export function VendorElectricalEquipmentTable({
       >
         Add equipment row
       </button>
+      {error ? (
+        <p id={errorId} className={errorClass}>
+          {error}
+        </p>
+      ) : null}
     </fieldset>
   );
 }

@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { INITIAL_STATE } from '../../lib/vendor-register-form-initial-state';
 import { validateVendorRegisterFormClientSide } from '../../lib/vendor-register-form-validation';
-import { vendorRegisterErrorsByKey } from '../../lib/vendor-register-field-errors';
+import { placeVendorRegisterErrors } from '../../lib/vendor-register-field-errors';
 import { humaniseFieldError } from '../../lib/vendor-register-response';
 import { VendorBoothFieldset } from './VendorBoothFieldset';
 import { VendorContactFieldset } from './VendorContactFieldset';
@@ -40,7 +40,9 @@ function tagFor(html: string, id: string): string {
 
 // round2 G17: the sentence the summary prints for a field is also shown at that field.
 test('an empty submit hands every reported field its own error sentence', () => {
-  const errors = vendorRegisterErrorsByKey(validateVendorRegisterFormClientSide(INITIAL_STATE));
+  const errors = placeVendorRegisterErrors(
+    validateVendorRegisterFormClientSide(INITIAL_STATE),
+  ).placed;
   assert.equal(errors.get('businessName'), 'Business name is required.');
   assert.equal(errors.get('boothSize'), 'Booth size required is required.');
   assert.equal(errors.get('termsAccepted'), 'Terms and Conditions must be accepted.');

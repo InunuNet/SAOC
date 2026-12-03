@@ -36,8 +36,8 @@ export const vendorFieldLabelClass = 'font-mono text-[11px] tracking-[0.16em] te
 const requirementLabelClass = 'nos-form-label';
 export const vendorFieldInputClass =
   'block rounded-[8px] border border-muted bg-ivory px-3.5 py-2.5 font-sans text-[15px] text-ink placeholder:text-muted outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
-const inputErrorClass = 'border-[var(--status-error)]';
-const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
+export const vendorFieldInputErrorClass = 'border-[var(--status-error)]';
+export const vendorFieldErrorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 
 export function VendorFormField({
   fieldKey,
@@ -62,7 +62,7 @@ export function VendorFormField({
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
   const describedBy = error ? errorId : undefined;
-  const baseClass = error ? `${vendorFieldInputClass} ${inputErrorClass}` : vendorFieldInputClass;
+  const baseClass = error ? `${vendorFieldInputClass} ${vendorFieldInputErrorClass}` : vendorFieldInputClass;
   const fieldClass = `${baseClass} ${inputClassName ?? 'w-full'}`;
 
   return (
@@ -124,7 +124,7 @@ export function VendorFormField({
         />
       )}
       {error ? (
-        <p id={errorId} className={errorClass}>
+        <p id={errorId} className={vendorFieldErrorClass}>
           {error}
         </p>
       ) : null}
