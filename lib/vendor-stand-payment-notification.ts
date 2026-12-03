@@ -274,13 +274,15 @@ export async function POST(
       // moves this call to run exactly ONCE, here, before any transaction -- see this block's
       // opening comment.
       const confirmation = await paymentProvider.confirmNotification(notification);
+      // Only a status check that failed to RUN asks the gateway to retry (503); every other
+      // unconfirmed outcome is still acknowledged below. Either way the guard returns before the write.
+      statusCheckFailed = !confirmation.confirmed && confirmation.reason === 'request-failed';
       if (!confirmation.confirmed) {
         console.error('[vendors/stand-payment] Server confirmation failed -- rejecting notification', {
           provider: paymentProvider.id,
           vendorSubmissionId,
           reason: confirmation.reason,
         });
-        statusCheckFailed = confirmation.reason === 'request-failed';
         return;
       }
 
