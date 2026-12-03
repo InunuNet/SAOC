@@ -24,6 +24,21 @@ interface PaymentRequestBody {
   paymentReceived?: unknown;
 }
 
+/** Firestore hands back a Timestamp (has toDate) for a stored date; anything else is "not set". */
+function storedDate(value: unknown): Date | null {
+  if (value instanceof Date) return value;
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'toDate' in value &&
+    typeof value.toDate === 'function'
+  ) {
+    const date: unknown = value.toDate();
+    return date instanceof Date ? date : null;
+  }
+  return null;
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -70,6 +85,10 @@ export async function POST(
     confirmedBy: session.decodedToken.email ?? '',
     now,
     allocatedBoothNumbers,
+    currentPaymentReceived: data?.paymentReceived === true,
+    currentPaymentConfirmedBy:
+      typeof data?.paymentConfirmedBy === 'string' ? data.paymentConfirmedBy : null,
+    currentPaymentConfirmedAt: storedDate(data?.paymentConfirmedAt),
   });
 
   if (!decision.ok) {
