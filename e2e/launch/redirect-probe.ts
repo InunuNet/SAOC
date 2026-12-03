@@ -1,6 +1,6 @@
 // Proves each server under test has ADMIN_NOTICE_TEST_REDIRECT live, via the local-only probe
 // route. Used by globalSetup so no spec can run without it.
-import { isLocalHostname } from './network-policy';
+import { isLocalHostname } from './network-policy.ts';
 
 export const REDIRECT_PROBE_PATH = '/api/dev/admin-notice-redirect';
 
