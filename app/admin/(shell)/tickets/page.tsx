@@ -1,4 +1,3 @@
-import { redirect } from 'next/navigation';
 import { getFirestore, type Timestamp } from 'firebase-admin/firestore';
 
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
@@ -7,17 +6,14 @@ import {
   type TicketRegistrationView,
   type TicketRow,
 } from '@/components/admin/TicketsTable';
-import { getAdminSession } from '@/lib/admin-auth';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 import { initAdmin } from '@/lib/firebase-admin';
 
 // Firestore is read at request time only; see app/admin/(shell)/page.tsx.
 export const dynamic = 'force-dynamic';
 
 export default async function AdminTicketsPage() {
-  const session = await getAdminSession();
-  if (!session.ok) {
-    redirect('/admin/login');
-  }
+  await requireAdminPage('search-buyers');
 
   const tickets = await fetchTickets();
 

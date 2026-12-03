@@ -7,6 +7,7 @@ import { serializeVendorSubmission } from '@/lib/firestore-serialization';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { VendorReviewTable } from '@/components/admin/VendorReviewTable';
 import type { VendorSubmission, VendorStandOrderStatus } from '@/types/index';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 
 /**
  * /admin/vendors — vendor application review listing (mission vendor-registration F6).
@@ -24,6 +25,7 @@ import type { VendorSubmission, VendorStandOrderStatus } from '@/types/index';
 export const dynamic = 'force-dynamic';
 
 export default async function VendorsAdminPage() {
+  await requireAdminPage('review-vendor-applications');
   const [submissions, standPaymentStatusById] = await Promise.all([
     fetchVendorSubmissions(),
     fetchStandPaymentStatusById(),

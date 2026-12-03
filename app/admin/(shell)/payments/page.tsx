@@ -9,6 +9,7 @@ import {
   type PaymentSettingsChange,
 } from '@/lib/payment-settings-audit';
 import { resolveActiveGateway } from '@/lib/payments/active-gateway';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 
 export const metadata = { title: 'Payment gateway settings' };
 
@@ -18,6 +19,7 @@ export const metadata = { title: 'Payment gateway settings' };
  * existing /api/admin/settings/* routes. A failed audit read degrades to an inline message.
  */
 export default async function AdminPaymentsPage() {
+  await requireAdminPage('manage-payment-settings');
   const [gateway, testAmount] = await Promise.all([
     resolveActiveGateway(),
     isOzowSandboxTestModeEnabled(),
