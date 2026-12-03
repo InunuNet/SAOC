@@ -8,6 +8,7 @@ import type { VendorSubmission, VendorSubmissionStatus, VendorStandOrderStatus }
 import type { VendorReviewAction } from '@/lib/vendor-review';
 import { isVendorListingEligible } from '@/lib/vendor-listing';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
+import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
@@ -114,7 +115,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
 
     try {
       const res = await fetch(`/api/admin/vendors/${id}/resend-payment-link`, { method: 'POST' });
-      const body = (await res.json()) as { success?: boolean; paymentUrl?: string; error?: string };
+      const body = await readAdminResponseBody<{ success?: boolean; paymentUrl?: string; error?: string }>(res);
 
       if (!res.ok || !body.success || !body.paymentUrl) {
         setError(body.error ?? 'Failed to generate the payment link.');
@@ -147,7 +148,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
 
     try {
       const res = await fetch(`/api/admin/vendors/${id}/resend-photo-link`, { method: 'POST' });
-      const body = (await res.json()) as { success?: boolean; photoUrl?: string; error?: string };
+      const body = await readAdminResponseBody<{ success?: boolean; photoUrl?: string; error?: string }>(res);
 
       if (!res.ok || !body.success || !body.photoUrl) {
         setError(body.error ?? 'Failed to generate the photo upload link.');
@@ -183,12 +184,12 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ acknowledgeNoConsent }),
       });
-      const body = (await res.json()) as {
+      const body = await readAdminResponseBody<{
         success?: boolean;
         outcome?: 'created' | 'already-listed';
         reason?: string;
         error?: string;
-      };
+      }>(res);
 
       if (res.status === 409 && body.reason === 'consent-missing' && !acknowledgeNoConsent) {
         if (window.confirm(LISTING_CONSENT_CONFIRM)) {

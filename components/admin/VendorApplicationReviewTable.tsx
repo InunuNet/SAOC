@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { VendorApplication, VendorApplicationStatus } from '@/types/index';
 import type { VendorApplicationReviewAction } from '@/lib/vendor-application-review';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
+import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { isCodeLockInForce } from '@/lib/vendor-code-lock-display';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
@@ -165,13 +166,13 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
         method: 'POST',
       });
 
-      const body = (await res.json()) as {
+      const body = await readAdminResponseBody<{
         success?: boolean;
         registrationCodeId?: string;
         emailSent?: boolean;
         emailError?: string;
         error?: string;
-      };
+      }>(res);
 
       if (!res.ok || !body.success || !body.registrationCodeId) {
         setError(body.error ?? 'Failed to reissue a registration code.');
