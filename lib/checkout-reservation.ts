@@ -386,6 +386,10 @@ export function effectiveCapacity(
   return Math.min(capacity, releasedQuantity);
 }
 
+const DATE_ONLY_CUTOFF = /^\d{4}-\d{2}-\d{2}$/;
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
 /**
  * `cutoffIso === null | undefined` => always true (no window restriction). Otherwise: true
  * through the END of the cutoff date (i.e. up to but not including the start of the day
@@ -397,9 +401,17 @@ export function isWithinEarlyBirdWindow(
   cutoffIso: string | null | undefined
 ): boolean {
   if (cutoffIso === null || cutoffIso === undefined) return true;
-  const cutoffEndExclusive = new Date(cutoffIso);
-  cutoffEndExclusive.setUTCDate(cutoffEndExclusive.getUTCDate() + 1);
-  return now.getTime() < cutoffEndExclusive.getTime();
+  if (DATE_ONLY_CUTOFF.test(cutoffIso)) {
+    const cutoffEndExclusive = new Date(cutoffIso);
+    cutoffEndExclusive.setUTCDate(cutoffEndExclusive.getUTCDate() + 1);
+    return now.getTime() < cutoffEndExclusive.getTime();
+  }
+  // A full instant (what a Sanity datetime holds): the window ends at 23:59:59 SAST on the SAST
+  // calendar day of the stored value, whether it was stored as the start or the end of that day.
+  // SAST is UTC+2 with no daylight saving, so day arithmetic on the shifted epoch is exact.
+  const sastDayIndex = Math.floor((new Date(cutoffIso).getTime() + SAST_OFFSET_MS) / MS_PER_DAY);
+  const cutoffEndExclusiveMs = (sastDayIndex + 1) * MS_PER_DAY - SAST_OFFSET_MS;
+  return now.getTime() < cutoffEndExclusiveMs;
 }
 
 /**

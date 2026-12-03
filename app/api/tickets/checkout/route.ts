@@ -1141,6 +1141,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           outcome.reason === 'expired'
             ? 'This reservation expired. Please start again.'
             : 'This ticket has already been paid for.',
+        // Machine-readable, never shown: tells the client this key is finished, so the next press
+        // starts a fresh order instead of replaying the same refusal.
+        ...(outcome.reason === 'expired' ? { reservationExpired: true } : {}),
       },
       { status: 409 }
     );
