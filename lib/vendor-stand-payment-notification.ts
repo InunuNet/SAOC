@@ -97,13 +97,6 @@ interface PaidNotice {
   amount: number;
 }
 
-/** Round2 BUG 2 -- the admin-notice fields for a flagged superseded paid attempt. */
-interface SupersededNotice {
-  businessName: string;
-  contactPersonName: string;
-  standOrderRef: string;
-}
-
 export interface VendorStandPaymentNotificationDeps {
   db?: ReturnType<typeof getFirestore>;
 }
@@ -164,9 +157,8 @@ export async function POST(
   // settlement transaction below (the only place submissionRef's data is read), but sent
   // strictly AFTER that transaction resolves.
   let paidNotice: PaidNotice | null = null;
-  let supersededNotice: SupersededNotice | null = null;
 
-  type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string; supersededPaidAttempt?: unknown };
+  type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string };
 
   // F6 -- everything below runs inside a nested, VOID-returning closure so every guard exit can
   // use a bare `return;` (mirroring the pre-F6 shape, where these same guards lived inside a
@@ -178,61 +170,6 @@ export async function POST(
   // Audit F5: the vendor may have paid and we could not ask the gateway. Answering 200 would stop
   // the retries and nothing reconciles stand orders, so the order would stay pending for good.
   if (statusCheckFailed) return retryLater();
-
-  /** Round2 BUG 2 -- a gateway-confirmed paid notification whose attempt is no longer the stored
-   *  one. Confirms with the gateway once (outside the transaction, as the paid path does), then
-   *  writes ONE `supersededPaidAttempt` marker and captures the admin notice. The order stays
-   *  pending: nothing is settled. A replay finds the marker and does nothing. */
-  async function flagSupersededPaidAttempt(attemptId: string): Promise<void> {
-    const confirmation = await paymentProvider.confirmNotification(notification);
-    statusCheckFailed = !confirmation.confirmed && confirmation.reason === 'request-failed';
-    if (!confirmation.confirmed) {
-      console.error('[vendors/stand-payment] Superseded paid notification not confirmed -- ignoring', {
-        provider: paymentProvider.id,
-        vendorSubmissionId,
-        reason: confirmation.reason,
-      });
-      return;
-    }
-    await db.runTransaction(async (transaction) => {
-      supersededNotice = null;
-      const orderDoc = await transaction.get(standOrderRef);
-      const order = orderDoc.data() as StandOrder | undefined;
-      if (
-        !orderDoc.exists ||
-        order?.gateway !== paymentProvider.id ||
-        order?.status !== 'pending' ||
-        !order?.attemptId ||
-        order.attemptId === attemptId ||
-        order.supersededPaidAttempt
-      ) {
-        return;
-      }
-      const submissionDoc = await transaction.get(submissionRef);
-      const submission = submissionDoc.data() as
-        | { businessName?: string; contactPersonName?: string }
-        | undefined;
-      transaction.update(standOrderRef, {
-        supersededPaidAttempt: {
-          attemptId,
-          amount: notification.grossAmountCents === null ? null : notification.grossAmountCents / 100,
-          at: Timestamp.now(),
-        },
-      });
-      if (submission?.businessName && submission.contactPersonName) {
-        supersededNotice = {
-          businessName: submission.businessName,
-          contactPersonName: submission.contactPersonName,
-          standOrderRef: notification.reference,
-        };
-      } else {
-        console.error(
-          '[vendors/stand-payment] Superseded paid attempt flagged but submission is missing businessName/contactPersonName -- no admin notice sent',
-          { vendorSubmissionId },
-        );
-      }
-    });
-  }
 
   async function settle(): Promise<void> {
     // F6 (vendor-stand-payment-confirm-gate) -- fixes a defect IN F1's OWN fix. F1 originally
@@ -307,11 +244,6 @@ export async function POST(
           '[vendors/stand-payment] Notification belongs to a superseded payment attempt -- ignoring',
           { vendorSubmissionId },
         );
-        // Round2 BUG 2 -- money for a superseded attempt must reach an admin, never vanish. The
-        // order is NOT settled here (that is a separate decision); it is only flagged.
-        if (status === 'paid' && notificationAttemptId) {
-          await flagSupersededPaidAttempt(notificationAttemptId);
-        }
         return;
       }
     }
@@ -504,30 +436,6 @@ export async function POST(
         rawStatus: notification.rawStatus,
       });
     }
-  }
-
-  // Round2 BUG 2 -- admin notice for a flagged superseded paid attempt: same sender as the paid
-  // path, fired once (the marker transaction only captures a notice the first time it writes).
-  if (supersededNotice) {
-    const notice: SupersededNotice = supersededNotice;
-    await deliverConfirmationEmailAfterCommit(
-      () =>
-        withTimeout(
-          sendVendorPaymentAdminNoticeEmail({
-            businessName: notice.businessName,
-            contactPersonName: notice.contactPersonName,
-            standOrderRef: notice.standOrderRef,
-            reviewUrl: saocUrl('/admin/vendors'),
-          }),
-          EMAIL_SEND_TIMEOUT_MS,
-        ),
-      (error) => {
-        console.error(
-          '[vendors/stand-payment] Superseded payment admin notice email failed (non-fatal):',
-          error instanceof Error ? redactEmailAddresses(error.message) : 'unknown error',
-        );
-      },
-    );
   }
 
   // 5. G1 (vendor-flow-notifications) -- fired STRICTLY OUTSIDE the transaction above, once,
