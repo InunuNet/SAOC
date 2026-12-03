@@ -53,15 +53,50 @@ function otherSiteAddresses(site: AdminNoticeSite): readonly string[] {
   return other.filter((address) => !own.includes(address));
 }
 
+const GMAIL_DOMAINS: readonly string[] = ['gmail.com', 'googlemail.com'];
+
+/** Lowercased address with the +tag removed (and Gmail dots ignored), or null when not an address. */
+function baseAddress(address: string): string | null {
+  const value = address.trim().toLowerCase();
+  if (!SIMPLE_EMAIL.test(value)) return null;
+  const at = value.lastIndexOf('@');
+  const domain = value.slice(at + 1);
+  let local = value.slice(0, at).split('+')[0];
+  if (GMAIL_DOMAINS.includes(domain)) local = local.replaceAll('.', '');
+  return `${local}@${domain === 'googlemail.com' ? 'gmail.com' : domain}`;
+}
+
 /**
- * Local E2E safety net: off the hosted runtime (K_SERVICE unset), `ADMIN_NOTICE_TEST_REDIRECT`
- * replaces the whole recipient list (required and allowlist addresses included) so a test run
- * never mails a real person. On the hosted runtime the variable is ignored entirely.
+ * A redirect target is valid only when it is a plus-address (so it can never be a bare real
+ * mailbox) whose base is not any normal recipient other than Brad's own: Lee-Ann's addresses
+ * and every ADMIN_EMAIL_ALLOWLIST entry are refused, with or without a +tag.
+ */
+function isValidRedirectTarget(candidate: string): boolean {
+  const at = candidate.lastIndexOf('@');
+  if (!SIMPLE_EMAIL.test(candidate) || !candidate.slice(0, at).includes('+')) return false;
+  const base = baseAddress(candidate);
+  if (!base || base.startsWith('@')) return false;
+  const brad = baseAddress(BRAD_ADMIN_ADDRESS);
+  const protectedBases = [...ALL_REQUIRED_ADMIN_NOTICE_RECIPIENTS, ...getVendorAdminNotifyRecipients()]
+    .map(baseAddress)
+    .filter((entry): entry is string => entry !== null && entry !== brad);
+  return !protectedBases.includes(base);
+}
+
+function configuredRedirect(): string {
+  return process.env['ADMIN_NOTICE_TEST_REDIRECT']?.trim().toLowerCase() ?? '';
+}
+
+/**
+ * Local E2E safety net: off the hosted runtime (K_SERVICE unset), a VALID
+ * `ADMIN_NOTICE_TEST_REDIRECT` replaces the whole recipient list (required and allowlist
+ * addresses included) so a test run never mails a real person. An invalid value is treated as
+ * unset (normal list). On the hosted runtime the variable is ignored entirely.
  */
 function testRedirectRecipient(): string | null {
   if (isHostedRuntime()) return null;
-  const candidate = process.env['ADMIN_NOTICE_TEST_REDIRECT']?.trim().toLowerCase() ?? '';
-  if (SIMPLE_EMAIL.test(candidate)) return candidate;
+  const candidate = configuredRedirect();
+  if (isValidRedirectTarget(candidate)) return candidate;
   warnRedirectUnsetOnce();
   return null;
 }
@@ -73,7 +108,7 @@ function warnRedirectUnsetOnce(): void {
   if (warnedRedirectUnset || typeof console === 'undefined') return;
   warnedRedirectUnset = true;
   console.warn(
-    '[admin-recipients] WARNING: ADMIN_NOTICE_TEST_REDIRECT is unset or invalid on a non-hosted ' +
+    '[admin-recipients] WARNING: ADMIN_NOTICE_TEST_REDIRECT is unset or invalid (it must be a plus-address that is not a real admin recipient) on a non-hosted ' +
       'runtime. Admin notices will go to the REAL admin recipients.',
   );
 }
@@ -81,7 +116,7 @@ function warnRedirectUnsetOnce(): void {
 /** True only off the hosted runtime with a valid redirect address set. Never exposes the address. */
 export function isAdminNoticeRedirectActive(): boolean {
   if (isHostedRuntime()) return false;
-  return SIMPLE_EMAIL.test(process.env['ADMIN_NOTICE_TEST_REDIRECT']?.trim().toLowerCase() ?? '');
+  return isValidRedirectTarget(configuredRedirect());
 }
 
 export function resolveAdminNoticeRecipients(

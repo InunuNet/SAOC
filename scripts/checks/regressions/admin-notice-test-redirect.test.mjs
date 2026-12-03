@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const REDIRECT_VALUE = 'redirect-target@example.test';
+const REDIRECT_VALUE = 'redirect+e2e@example.test';
 const ENV_KEYS = ['K_SERVICE', 'ADMIN_NOTICE_TEST_REDIRECT', 'ADMIN_EMAIL_ALLOWLIST'];
 
 const NEXT_SERVER_STUB = {
@@ -124,5 +124,36 @@ test('probe route: local valid is active and never returns the address', async (
     const response = loadLib(ROUTE).GET();
     assert.deepEqual({ ...(await response.json()) }, { active: true });
     assert.ok(!response.body.includes(REDIRECT_VALUE));
+  });
+});
+
+test('an invalid redirect target is inactive and the normal list is used', async () => {
+  const cases = [
+    '2027national@gmail.com',
+    '2027.national+x@gmail.com',
+    'info+x@saoc.co.za',
+    'INFO@saoc.co.za',
+    'door+x@example.test',
+    'plain@example.test',
+  ];
+  for (const value of cases) {
+    await withEnv({ ADMIN_NOTICE_TEST_REDIRECT: value, ADMIN_EMAIL_ALLOWLIST: 'door@example.test' }, async () => {
+      const { isAdminNoticeRedirectActive, resolveAdminNoticeRecipients } = loadLib('admin-recipients');
+      assert.equal(isAdminNoticeRedirectActive(), false, value);
+      assert.deepEqual([...resolveAdminNoticeRecipients('nos')], [
+        'brad@inunu.net',
+        '2027national@gmail.com',
+        'door@example.test',
+      ]);
+      assert.deepEqual({ ...(await loadLib(ROUTE).GET().json()) }, { active: false });
+    });
+  }
+});
+
+test('a plus-address on the owner base is active', () => {
+  withEnv({ ADMIN_NOTICE_TEST_REDIRECT: 'brad+e2e@inunu.net', ADMIN_EMAIL_ALLOWLIST: 'brad@inunu.net' }, () => {
+    const { isAdminNoticeRedirectActive, resolveAdminNoticeRecipients } = loadLib('admin-recipients');
+    assert.equal(isAdminNoticeRedirectActive(), true);
+    assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], ['brad+e2e@inunu.net']);
   });
 });

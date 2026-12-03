@@ -23,7 +23,7 @@ starts no server: it uses the dev server already running on `:3002`.
 | `E2E_RUN_ID` | `e2e` plus 6-20 letters or digits, tags every record (e.g. `e2el1203a`) |
 | `E2E_INBOX` | the inbox that receives all test mail |
 | `E2E_ADMIN_REDIRECT` | same value as the server's `ADMIN_NOTICE_TEST_REDIRECT`; admin notices are read from this address |
-| `ADMIN_NOTICE_TEST_REDIRECT` | set on the DEV SERVER, same inbox; preflight probes `GET /api/dev/admin-notice-redirect` and fails unless `active` is true |
+| `ADMIN_NOTICE_TEST_REDIRECT` | set on the DEV SERVER, same inbox, and it must be a plus-address (`name+tag@domain`) that is not a normal admin recipient (Lee-Ann's addresses and every allowlist entry are refused, tagged or not), else it reads inactive; preflight probes `GET /api/dev/admin-notice-redirect` and fails unless `active` is true |
 | `E2E_SAOC_ORIGIN` / `E2E_NOS_ORIGIN` | default `http://localhost:3002` / `http://nos.localhost:3002` |
 | `E2E_SPEAKERS_PARTNER_PASSWORD` | optional, enables the Speakers Partner purchase |
 | `E2E_DOOR_QR` | optional QR payload of a run ticket for the door-scan check |
