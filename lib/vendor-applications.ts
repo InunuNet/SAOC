@@ -16,6 +16,7 @@
 
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { isValidPhone } from './phone.ts';
+import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { EMAIL_PATTERN } from './vendor-submissions.ts';
 import type {
   VendorApplication,
@@ -111,7 +112,7 @@ function requireNonEmptyString(
   maxLength: number,
 ): void {
   const value = record[field];
-  if (typeof value !== 'string' || value.length === 0) {
+  if (typeof value !== 'string' || value.trim().length === 0) {
     errors.push(`${field} is required and must be a non-empty string`);
     return;
   }
@@ -144,6 +145,13 @@ function validateVendorApplicationCategory(value: unknown, errors: string[]): vo
     errors.push('vendorCategory is required and must be a non-empty array');
     return;
   }
+  if (
+    value.length > VENDOR_APPLICATION_CATEGORIES.length ||
+    new Set(value).size !== value.length
+  ) {
+    errors.push(`vendorCategory contains invalid value(s): ${duplicateSummary(value)}`);
+    return;
+  }
   const invalid = value.filter(
     (entry) => !VENDOR_APPLICATION_CATEGORIES.includes(entry as VendorApplicationCategory),
   );
@@ -153,7 +161,7 @@ function validateVendorApplicationCategory(value: unknown, errors: string[]): vo
 }
 
 function validatePositiveInteger(value: unknown, field: string, errors: string[]): void {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
     errors.push(`${field} is required and must be a positive integer`);
   }
 }
