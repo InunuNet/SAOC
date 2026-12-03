@@ -14,6 +14,10 @@ import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-notice';
 import type { VendorSubmissionStatus } from '@/types/index';
 import { nosUrl } from '@/lib/site-hosts';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { commitReviewTransition } from '@/lib/admin-review-transaction';
+import { approvalEmailNotice } from '@/lib/vendor-review-email-notice';
+import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
  * POST /api/admin/vendors/[id]/review -- admin-only status-transition action (mission
@@ -47,6 +51,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -61,12 +68,9 @@ export async function POST(
 
   const { id } = await params;
 
-  let body: ReviewRequestBody;
-  try {
-    body = (await request.json()) as ReviewRequestBody;
-  } catch {
-    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
-  }
+  const parsedBody = await readAdminJsonObject(request);
+  if (!parsedBody.ok) return invalidAdminBodyResponse();
+  const body: ReviewRequestBody = parsedBody.body;
 
   if (typeof body.action !== 'string' || !VALID_ACTIONS.includes(body.action as VendorReviewAction)) {
     return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
@@ -100,10 +104,26 @@ export async function POST(
   }
 
   try {
-    await ref.update(decision.patch);
+    // Round 2 BUG 17: re-read and re-decide inside the write's own transaction, so a second
+    // admin acting at the same moment is refused rather than sending a second set of emails.
+    const outcome = await commitReviewTransition(db, ref, (fresh) =>
+      decideVendorStatusTransition({
+        currentStatus: fresh.status as VendorSubmissionStatus,
+        action: body.action as VendorReviewAction,
+        reviewerEmail,
+        now,
+      }),
+    );
+    if (outcome.kind === 'not-found') {
+      return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
+    }
+    if (outcome.kind === 'refused') {
+      return NextResponse.json({ error: outcome.error }, { status: 409 });
+    }
 
+    let approvalEmailsDelivered = true;
     if (body.action === 'approve') {
-      const data = snapshot.data() ?? {};
+      const data = outcome.data;
       await deliverConfirmationEmailAfterCommit(
         () =>
           sendVendorApprovalConfirmationEmail({
@@ -124,6 +144,7 @@ export async function POST(
             loadOutSlot: data.loadOutSlot ?? null,
           }),
         (error) => {
+          approvalEmailsDelivered = false;
           console.error(
             '[admin/vendors/review] Failed to send approval confirmation email:',
             error instanceof Error ? error.message : 'unknown error',
@@ -138,6 +159,7 @@ export async function POST(
       // POST /api/admin/vendors/[id]/resend-payment-link.
       const paymentTokenSecret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
       if (!paymentTokenSecret) {
+        approvalEmailsDelivered = false;
         console.error(
           '[admin/vendors/review] VENDOR_STAND_PAYMENT_TOKEN_SECRET is unset; stand-payment link not sent (approval unaffected).',
         );
@@ -157,6 +179,7 @@ export async function POST(
             });
           },
           (error) => {
+            approvalEmailsDelivered = false;
             console.error(
               '[admin/vendors/review] Failed to send stand-payment link email:',
               error instanceof Error ? error.message : 'unknown error',
@@ -166,7 +189,11 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ success: true, status: decision.patch.status });
+    return NextResponse.json({
+      success: true,
+      status: decision.patch.status,
+      ...approvalEmailNotice(approvalEmailsDelivered),
+    });
   } catch (error) {
     console.error(
       '[admin/vendors/review] Failed to apply status transition:',

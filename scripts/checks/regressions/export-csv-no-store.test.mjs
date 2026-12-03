@@ -19,7 +19,8 @@ function loadRoute(session) {
     'firebase-admin/firestore': { getFirestore: () => db },
     '@/lib/admin-auth': { getAdminSession: async () => session },
     '@/lib/admin-capability-gate': { adminHasCapability: async () => true },
-    '@/lib/csv-field': { csvField: (value) => value },
+    '@/lib/csv-field': { csvField: (value) => value, CSV_BYTE_ORDER_MARK: '\uFEFF' },
+    '@/lib/admin-format': { formatAdminDateTime: (value) => String(value) },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/registration': { formatDietary: (r) => r.dietary === 'Other' && r.dietaryOther ? `Other: ${r.dietaryOther}` : (r.dietary ?? '') },
   };

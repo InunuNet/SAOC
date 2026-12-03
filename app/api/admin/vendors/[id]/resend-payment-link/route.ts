@@ -10,6 +10,7 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { nosUrl } from '@/lib/site-hosts';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * POST /api/admin/vendors/[id]/resend-payment-link -- the escape hatch for a lost/failed
@@ -31,9 +32,12 @@ function buildVendorStandPaymentUrl(token: string): string {
 }
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;

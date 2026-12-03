@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+import { isSameSiteAdminRequest, refuseCrossSiteAdminRequest } from './admin-request-guard';
+
+const SAOC = 'https://saoc.co.za';
+const NOS = 'https://nos.saoc.co.za';
+const ADMIN_API_DIR = path.join(process.cwd(), 'app', 'api', 'admin');
+// Authenticated by a bearer secret and called by Cloud Scheduler: no browser headers.
+const SERVER_TO_SERVER_ROUTES = new Set(['reconcile-orders/route.ts']);
+const UNGUARDED_ROUTES = new Set<string>();
+
+function withEnv(env: Record<string, string>, run: () => void): void {
+  const keys = ['NODE_ENV', 'NEXT_PUBLIC_SAOC_SITE_URL', 'NEXT_PUBLIC_NOS_SITE_URL'];
+  const saved = keys.map((key) => [key, process.env[key]] as const);
+  const mutable = process.env as Record<string, string | undefined>;
+  for (const key of keys) delete mutable[key];
+  Object.assign(mutable, env);
+  try {
+    run();
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete mutable[key];
+      else mutable[key] = value;
+    }
+  }
+}
+
+function post(headers: Record<string, string>, method = 'POST'): Request {
+  return new Request('https://saoc.co.za/api/admin/tickets/comp', { method, headers });
+}
+
+const PROD = { NODE_ENV: 'production', NEXT_PUBLIC_SAOC_SITE_URL: SAOC, NEXT_PUBLIC_NOS_SITE_URL: NOS };
+const DEV = { NODE_ENV: 'development' };
+
+test('production: same-origin Sec-Fetch-Site passes on both site hosts', () => {
+  withEnv(PROD, () => {
+    assert.equal(isSameSiteAdminRequest(post({ 'sec-fetch-site': 'same-origin' })), true);
+    assert.equal(
+      isSameSiteAdminRequest(post({ 'sec-fetch-site': 'same-origin', origin: NOS })),
+      true,
+    );
+  });
+});
+
+test('production: a sibling-subdomain Origin is refused with 403 Forbidden', async () => {
+  await withEnvAsync(PROD, async () => {
+    const request = post({ origin: 'https://old.saoc.co.za', 'sec-fetch-site': 'same-site' });
+    const refused = refuseCrossSiteAdminRequest(request);
+    assert.equal(refused?.status, 403);
+    assert.deepEqual(await refused?.json(), { error: 'Forbidden' });
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'https://old.saoc.co.za' })), false);
+  });
+});
+
+test('production: a text/plain cross-site POST is refused', () => {
+  withEnv(PROD, () => {
+    const request = post({
+      'content-type': 'text/plain',
+      'sec-fetch-site': 'cross-site',
+      origin: 'https://evil.example',
+    });
+    assert.equal(isSameSiteAdminRequest(request), false);
+    assert.equal(isSameSiteAdminRequest(post({ 'sec-fetch-site': 'same-site' })), false);
+  });
+});
+
+test('production: without Sec-Fetch-Site the configured origins pass, other origins are refused', () => {
+  withEnv(PROD, () => {
+    assert.equal(isSameSiteAdminRequest(post({ origin: SAOC })), true);
+    assert.equal(isSameSiteAdminRequest(post({ origin: NOS })), true);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'null' })), false);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'http://localhost:3002' })), false);
+    assert.equal(
+      isSameSiteAdminRequest(post({ 'content-type': 'text/plain', origin: 'https://evil.example' })),
+      false,
+    );
+  });
+});
+
+test('production: a request with neither Sec-Fetch-Site nor Origin is a non-browser client and passes the guard', () => {
+  withEnv(PROD, () => {
+    assert.equal(isSameSiteAdminRequest(post({})), true);
+    assert.equal(refuseCrossSiteAdminRequest(post({})), null);
+  });
+});
+
+test('PUT and DELETE are guarded; GET is not', () => {
+  withEnv(PROD, () => {
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'https://evil.example' }, 'PUT')), false);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'https://evil.example' }, 'DELETE')), false);
+    assert.equal(isSameSiteAdminRequest(post({}, 'GET')), true);
+  });
+});
+
+test('development: localhost and nos.localhost on any port pass; a foreign origin does not', () => {
+  withEnv(DEV, () => {
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'http://localhost:3002' })), true);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'http://nos.localhost:3002' })), true);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'http://localhost:3333' })), true);
+    assert.equal(isSameSiteAdminRequest(post({ 'sec-fetch-site': 'same-origin' })), true);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'http://evil.localhost.example' })), false);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'https://evil.example' })), false);
+  });
+});
+
+test('development: a plain-HTTP preview host passes only when Origin equals the request host', () => {
+  withEnv(DEV, () => {
+    const own = new Request('http://dev.saoc.co.za/api/admin/checkin', {
+      method: 'POST',
+      headers: { origin: 'http://dev.saoc.co.za', host: 'dev.saoc.co.za' },
+    });
+    assert.equal(isSameSiteAdminRequest(own), true);
+    const sibling = new Request('http://dev.saoc.co.za/api/admin/checkin', {
+      method: 'POST',
+      headers: { origin: 'http://other.saoc.co.za', host: 'dev.saoc.co.za' },
+    });
+    assert.equal(isSameSiteAdminRequest(sibling), false);
+  });
+});
+
+async function withEnvAsync(env: Record<string, string>, run: () => Promise<void>): Promise<void> {
+  const keys = ['NODE_ENV', 'NEXT_PUBLIC_SAOC_SITE_URL', 'NEXT_PUBLIC_NOS_SITE_URL'];
+  const saved = keys.map((key) => [key, process.env[key]] as const);
+  const mutable = process.env as Record<string, string | undefined>;
+  for (const key of keys) delete mutable[key];
+  Object.assign(mutable, env);
+  try {
+    await run();
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete mutable[key];
+      else mutable[key] = value;
+    }
+  }
+}
+
+function routeFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const full = path.join(dir, entry);
+    return statSync(full).isDirectory() ? routeFiles(full) : entry === 'route.ts' ? [full] : [];
+  });
+}
+
+test('every state-changing admin route calls the guard, except the server-to-server route', () => {
+  const missing: string[] = [];
+  for (const file of routeFiles(ADMIN_API_DIR)) {
+    const relative = path.relative(ADMIN_API_DIR, file).split(path.sep).join('/');
+    if (SERVER_TO_SERVER_ROUTES.has(relative) || UNGUARDED_ROUTES.has(relative)) continue;
+    const source = readFileSync(file, 'utf8');
+    const changesState = /export async function (POST|PUT|PATCH|DELETE)\b/.test(source);
+    if (changesState && !source.includes('refuseCrossSiteAdminRequest(')) missing.push(relative);
+  }
+  assert.deepEqual(missing, []);
+});
+
+const SESSION_URL = 'https://saoc.co.za/api/admin/session';
+const session = (headers: Record<string, string>, method: string): Request =>
+  new Request(SESSION_URL, { method, headers });
+
+test('session POST and DELETE: cross-site, same-site and text/plain are refused', () => {
+  withEnv(PROD, () => {
+    for (const method of ['POST', 'DELETE']) {
+      const crossSiteHeaders: Record<string, string>[] = [
+        { origin: 'https://old.saoc.co.za' },
+        { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' },
+        { 'sec-fetch-site': 'same-site', origin: 'https://old.saoc.co.za' },
+        { 'content-type': 'text/plain', 'sec-fetch-site': 'same-site' },
+        { 'content-type': 'text/plain', origin: 'https://evil.example' },
+        { origin: 'null' },
+      ];
+      for (const headers of crossSiteHeaders) {
+        assert.equal(refuseCrossSiteAdminRequest(session(headers, method))?.status, 403);
+      }
+    }
+  });
+});
+
+test('session POST and DELETE: a header-less request passes the guard and meets the normal auth', () => {
+  withEnv(PROD, () => {
+    for (const method of ['POST', 'DELETE']) {
+      assert.equal(refuseCrossSiteAdminRequest(session({}, method)), null);
+    }
+  });
+});
+
+test('session POST and DELETE: same-origin passes on both production hosts', () => {
+  withEnv(PROD, () => {
+    for (const method of ['POST', 'DELETE']) {
+      for (const origin of [SAOC, NOS]) {
+        assert.equal(refuseCrossSiteAdminRequest(session({ origin }, method)), null);
+        assert.equal(
+          refuseCrossSiteAdminRequest(session({ 'sec-fetch-site': 'same-origin', origin }, method)),
+          null,
+        );
+      }
+    }
+  });
+});
+
+test('session POST and DELETE: same-origin passes on both localhost dev hosts', () => {
+  withEnv(DEV, () => {
+    for (const method of ['POST', 'DELETE']) {
+      for (const origin of ['http://localhost:3002', 'http://nos.localhost:3002']) {
+        assert.equal(refuseCrossSiteAdminRequest(session({ origin }, method)), null);
+      }
+    }
+  });
+});
+
+test('the session route calls the same guard in POST and DELETE', () => {
+  const source = readFileSync(path.join(ADMIN_API_DIR, 'session', 'route.ts'), 'utf8');
+  assert.equal(source.split('refuseCrossSiteAdminRequest(request)').length - 1, 2);
+});
