@@ -110,6 +110,7 @@ export function VendorStandPaymentForm({ token, businessName }: VendorStandPayme
               name="boothSize"
               value={size}
               checked={boothSize === size}
+              disabled={!hydrated}
               onChange={() => setBoothSize(size)}
               className="outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
             />

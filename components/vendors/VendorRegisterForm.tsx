@@ -116,9 +116,7 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
     return <VendorRegisterSuccess descriptor={descriptor} />;
   }
 
-  // Fields are also disabled until hydration: hydration resets state to INITIAL_STATE, which
-  // would wipe anything typed into the server-rendered form in the first seconds.
-  const disabled = status === 'submitting' || !hydrated;
+  const disabled = status === 'submitting';
 
   return (
     <form method="post" onSubmit={handleSubmit} className="space-y-10 sm:space-y-12" noValidate>
@@ -154,7 +152,7 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
 
       <button
         type="submit"
-        disabled={disabled}
+        disabled={disabled || !hydrated}
         className="rounded-sm bg-accent px-5 py-2.5 font-sans text-[14px] font-medium text-ink hover:bg-accent-soft transition-colors disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
       >
         {status === 'submitting' ? 'Submitting…' : 'Submit registration'}

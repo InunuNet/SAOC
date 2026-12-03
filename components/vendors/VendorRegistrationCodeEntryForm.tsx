@@ -1,11 +1,13 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 
 import { Button } from '@/components/nos/Button';
 import { VendorFormField } from './VendorFormField';
 import { useHydrated } from '@/lib/hooks/useHydrated';
+import { verifyVendorCode } from './verify-code-request';
 
 /**
  * F23 (vendor-gated-registration-flow, M4) -- the gate in front of the full registration form.
@@ -15,8 +17,8 @@ import { useHydrated } from '@/lib/hooks/useHydrated';
  * contracts/golden/vendor-gated-registration-flow-m4/README.md's "Format" section.
  *
  * POSTs to /api/vendors/register/verify-code, which sets an HttpOnly session cookie on
- * success -- this component never sees or handles that artifact. On success it reloads the
- * page so the gated registration page's server component re-evaluates the cookie and renders
+ * success -- this component never sees or handles that artifact. On success it refreshes
+ * the route so the gated registration page's server component re-evaluates the cookie and renders
  * VendorRegisterForm; a submit alone is never itself the gate.
  */
 
@@ -27,13 +29,12 @@ interface VendorRegistrationCodeEntryFormProps {
 
 type Status = 'idle' | 'submitting' | 'error';
 
-const GENERIC_ERROR_FALLBACK = 'Something went wrong. Please try again.';
-
 export function VendorRegistrationCodeEntryForm({
   initialBusinessName = '',
   initialCodeId = '',
 }: VendorRegistrationCodeEntryFormProps) {
   const hydrated = useHydrated();
+  const router = useRouter();
   const [businessName, setBusinessName] = useState(initialBusinessName);
   const [codeId, setCodeId] = useState(initialCodeId);
   const [status, setStatus] = useState<Status>('idle');
@@ -46,28 +47,18 @@ export function VendorRegistrationCodeEntryForm({
     setStatus('submitting');
     setErrorMessage(null);
 
-    try {
-      const res = await fetch('/api/vendors/register/verify-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ businessName, codeId }),
-      });
-      const body = (await res.json().catch(() => undefined)) as { ok?: boolean; error?: string } | undefined;
-
-      if (res.ok && body?.ok) {
-        // The session cookie is already set by the response above -- reload so the server
-        // component re-checks it and renders the full form. Never render the form from client
-        // state alone; the server-side cookie check remains the only gate.
-        window.location.reload();
-        return;
-      }
-
-      setStatus('error');
-      setErrorMessage(body?.error ?? GENERIC_ERROR_FALLBACK);
-    } catch {
-      setStatus('error');
-      setErrorMessage('Failed to reach the server. Please try again.');
+    const result = await verifyVendorCode({ businessName, codeId, fetchImpl: fetch });
+    if (result.ok) {
+      // The HttpOnly session cookie is already set by the response above. refresh() re-renders
+      // the server component, which re-checks the cookie and swaps in VendorRegisterForm as a
+      // client-side mount (already hydrated, so no server-rendered form to lose typing in).
+      // The server-side cookie check remains the only gate.
+      router.refresh();
+      return;
     }
+
+    setStatus('error');
+    setErrorMessage(result.message);
   }
 
   const disabled = status === 'submitting';
