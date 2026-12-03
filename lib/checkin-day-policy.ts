@@ -54,7 +54,8 @@ export function decideDayAdmission({ ticket, now, window, requiresDaySelection }
       return { ok: false, code: 'wrong_day', httpStatus: 403, error: `Valid on ${label}` };
     }
   }
-  const pass = ticket.ticketType === 'weekend-pass' || ticket.ticketType === 'weekend-pass-early-bird';
+  const pass = ticket.ticketType === 'weekend-pass' || ticket.ticketType === 'weekend-pass-early-bird' ||
+    ticket.ticketType === 'speakers-partner';
   const first = ticket.checkedInAt;
   const hasFirst = Object.prototype.toString.call(first) === '[object Date]' &&
     first !== null && first !== undefined && Number.isFinite(first.getTime());
