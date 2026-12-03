@@ -19,15 +19,17 @@ const realFirestore = await import('firebase-admin/firestore');
 const { Timestamp } = realFirestore;
 
 const HOUR_MS = 60 * 60 * 1000;
+const RECEIPT_SEND_CAP_MS = 8000; // lib/tickets-notification.ts
 const NOW_MS = Date.now();
 const SHOW_ID = 'show-1';
 const RESPONSE_CAP_MS = 3500; // the 2 s assessment cap plus the 2 s write cap never stack in a hang
 
 const store = { orders: new Map(), tickets: new Map(), updates: 0 };
 const counters = { soldCountReads: 0, soldReadStatuses: [], sanityCalls: 0, sanityAborts: 0 };
-const mail = { deliveries: 0, sends: [] };
+const mail = { deliveries: 0, sends: [], notices: [] };
 const behaviour = {
   mailFails: false,
+  mailHangs: false,
   recordWrite: 'normal', // 'normal' | 'hang' | 'throw' (the receiptEmail status write)
   soldThrows: false,
   sanity: 'normal',
@@ -119,6 +121,7 @@ mock.module(new URL('../../../lib/confirmation-email.ts', import.meta.url).href,
   exports: {
     sendConfirmationEmail: async (input) => {
       mail.sends.push(input);
+      if (behaviour.mailHangs) return new Promise(() => {});
       if (behaviour.mailFails) throw new Error('mailer down for buyer@saoc-check.invalid');
       mail.deliveries += 1;
     },
@@ -132,7 +135,7 @@ mock.module(new URL('../../../lib/confirmation-email.ts', import.meta.url).href,
   },
 });
 mock.module(new URL('../../../lib/ticket-sale-admin-notice.ts', import.meta.url).href, {
-  exports: { sendTicketSaleAdminNotice: async () => {} },
+  exports: { sendTicketSaleAdminNotice: async (input) => void mail.notices.push(input) },
 });
 mock.module(new URL('../../../lib/ticket-pdf-data.ts', import.meta.url).href, {
   exports: { loadChosenDays: async () => new Map() },
@@ -264,9 +267,10 @@ beforeEach(() => {
   store.tickets.clear();
   store.updates = 0;
   Object.assign(counters, { soldCountReads: 0, soldReadStatuses: [], sanityCalls: 0, sanityAborts: 0 });
-  Object.assign(mail, { deliveries: 0, sends: [] });
+  Object.assign(mail, { deliveries: 0, sends: [], notices: [] });
   Object.assign(behaviour, {
     mailFails: false,
+    mailHangs: false,
     recordWrite: 'normal',
     soldThrows: false,
     sanity: 'normal',
@@ -395,6 +399,39 @@ test('receipt failure is recorded as failed, with the error type only', async ()
   assert.equal('attempts' in order.receiptEmail, false, 'no attempts counter');
   assert.equal(order.receiptEmail.lastErrorType, 'Error');
   assert.equal(JSON.stringify(order.receiptEmail).includes('buyer@'), false, 'raw error never stored');
+  assert.equal(mail.notices.length, 1, 'the admin notice is still sent');
+  assert.equal(mail.notices[0].receiptFailed, true, 'and it says the receipt failed');
+});
+
+test('a receipt send that never settles is capped: failed record, marked admin notice, no hang', async () => {
+  behaviour.mailHangs = true;
+  seedOrder({ expiresAtMs: NOW_MS + HOUR_MS });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let done = false;
+    const pending = POST(provider, request).then((response) => {
+      done = true;
+      return response;
+    });
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(done, false, 'still waiting on the hung send before the cap');
+    mock.timers.tick(RECEIPT_SEND_CAP_MS - 1);
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(done, false, 'one millisecond short of the cap');
+    mock.timers.tick(1);
+    const response = await pending;
+    assert.equal(response.status, 200);
+    const order = store.orders.get('order-1');
+    assert.equal(order.status, 'paid');
+    assert.equal(order.receiptEmail.status, 'failed');
+    assert.equal(order.receiptEmail.lastErrorType, 'ReceiptSendTimeout');
+    assert.equal(mail.sends.length, 1, 'the send is not retried');
+    assert.equal(mail.notices.length, 1);
+    assert.equal(mail.notices[0].receiptFailed, true);
+  } finally {
+    mock.timers.reset();
+    behaviour.mailHangs = false;
+  }
 });
 
 test('receipt sent: records sent, with no error type', async () => {
@@ -405,6 +442,7 @@ test('receipt sent: records sent, with no error type', async () => {
   assert.equal(record.lastErrorType, null);
   assert.ok(record.lastAttemptAt instanceof Timestamp);
   assert.deepEqual(Object.keys(record).sort(), ['lastAttemptAt', 'lastErrorType', 'status']);
+  assert.equal(mail.notices[0].receiptFailed, false, 'a sent receipt does not flag the admin notice');
 });
 
 test('the receipt send is made exactly once, with the unchanged arguments', async () => {
