@@ -14,23 +14,19 @@ export function withHttpsScheme(value: string): string {
 }
 
 const WEB_PROTOCOLS = new Set(['http:', 'https:']);
-// Whitespace or any Unicode category C character (control C0/C1, format such as zero-width and bidi
-// overrides, surrogates, private use, unassigned) anywhere in the text: new URL() would silently
-// strip or encode it. Letters outside ASCII stay allowed, so IDN hosts pass.
-const UNSAFE_CHARACTERS = /[\s\p{C}]/u;
-// Category C is also checked on the untrimmed input: String.trim() strips U+FEFF at the edges.
-const CATEGORY_C = /\p{C}/u;
+// Whitespace or a control character anywhere in the text: new URL() would silently strip or encode it.
+const UNSAFE_CHARACTERS = /[\s\x00-\x1f\x7f]/;
 
 /**
  * The one website rule, shared by the vendor and sponsor paths. Returns the trimmed text with the
  * scheme applied, or null when it is refused. Accepted only when, after the https:// prepend, it
  * parses as an http or https URL with no embedded credentials and a host that contains a dot (so
- * "https://localhost" and "https://x" are refused). Whitespace and category C characters anywhere
+ * "https://localhost" and "https://x" are refused). Whitespace and control characters anywhere
  * in the text are refused.
  */
 export function parseWebUrl(value: string): string | null {
   const text = withHttpsScheme(value);
-  if (CATEGORY_C.test(value) || UNSAFE_CHARACTERS.test(text)) return null;
+  if (UNSAFE_CHARACTERS.test(text)) return null;
   try {
     const url = new URL(text);
     const ok =
