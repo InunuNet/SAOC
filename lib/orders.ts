@@ -1,5 +1,6 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
+import { isLookupableRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
 import { PENDING_PAYMENT_HOLD_MINUTES } from '@/lib/payments/pending-hold';
 import type { PaymentStatus } from '@/lib/payments/types';
@@ -848,7 +849,7 @@ export async function getConfirmedOrderForDisplay(
     generateQrDataUri?: (bookingRef: string) => Promise<string>;
   } = {}
 ): Promise<ConfirmedOrderDisplay | null> {
-  if (reference.trim().length === 0) {
+  if (reference.trim().length === 0 || !isLookupableRef(reference)) {
     return null;
   }
 

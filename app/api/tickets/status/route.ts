@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { isLookupableRef } from '@/lib/booking-ref';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   const ref = request.nextUrl.searchParams.get('ref');
-  if (!ref || ref.trim().length === 0) {
+  if (!ref || ref.trim().length === 0 || !isLookupableRef(ref)) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
 

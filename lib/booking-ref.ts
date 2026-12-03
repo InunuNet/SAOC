@@ -41,3 +41,16 @@ export function generateBookingRef(): string {
 export function normalizeBookingRefParam(ref: string | string[] | undefined): string {
   return typeof ref === 'string' ? ref.trim() : '';
 }
+
+/** Longest reference either generator produces is 22 characters; 64 leaves room and stops abuse. */
+const MAX_REF_LENGTH = 64;
+const REF_SHAPE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * A reference worth looking up: short and made of letters, digits, hyphen and underscore. Anything
+ * else cannot exist, so lookups answer "not found" without reaching Firestore, which rejects
+ * very long query values with an error.
+ */
+export function isLookupableRef(ref: string): boolean {
+  return ref.length <= MAX_REF_LENGTH && REF_SHAPE.test(ref);
+}
