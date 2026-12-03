@@ -6,7 +6,7 @@
 
 import { isValidPhone } from './phone.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
-import { withHttpsScheme } from './website-url.ts';
+import { parseWebUrl } from './website-url.ts';
 
 export const SPONSOR_LEVELS = [
   { value: 'gold', label: 'Gold' },
@@ -31,7 +31,6 @@ export const MESSAGE_MAX_LENGTH = 5000;
 
 // The contact API's own email test (app/api/contact/route.ts).
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
-const WEB_PROTOCOLS = new Set(['http:', 'https:']);
 
 // Sourced from ContactForm and the newsletter copy; INVALID_FIELD is functional text, not prose.
 export const FIELD_REQUIRED = 'Required';
@@ -129,12 +128,8 @@ function parsePhone(raw: unknown): Parsed<string | null> {
 function parseWebsite(raw: unknown): Parsed<string | null> {
   const text = optionalText(raw, WEBSITE_MAX_LENGTH);
   if (!text.ok || text.value === null) return text;
-  const value = withHttpsScheme(text.value);
-  try {
-    return WEB_PROTOCOLS.has(new URL(value).protocol) ? { ok: true, value } : { ok: false, error: FIELD_INVALID };
-  } catch {
-    return { ok: false, error: FIELD_INVALID };
-  }
+  const value = parseWebUrl(text.value);
+  return value === null ? { ok: false, error: FIELD_INVALID } : { ok: true, value };
 }
 
 /** Level is optional: absent, null and '' (the select's empty option) all store null. */
