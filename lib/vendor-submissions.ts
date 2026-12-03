@@ -17,7 +17,6 @@ import { isKnownCountry } from './countries.ts';
 import { isValidPhone } from './phone.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
-import { withHttpsScheme } from './website-url.ts';
 import {
   BIO_MAX_CHARACTERS,
   BIO_WORD_COUNT_ERROR,
@@ -1065,7 +1064,7 @@ export function buildVendorSubmission(
     physicalAddress: input.physicalAddress,
     cipcNumber: input.cipcNumber,
     vatNumber: input.vatNumber,
-    website: input.website === undefined ? undefined : withHttpsScheme(input.website),
+    website: input.website,
     socialMediaHandle: input.socialMediaHandle,
     vendorCategory: input.vendorCategory,
     // M2 F13 (vendor-gated-registration-flow) — vendorCategoryOther is deprecated in place:
