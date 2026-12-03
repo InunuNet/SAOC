@@ -43,6 +43,7 @@ interface ShowWindowCacheEntry {
  */
 export class ShowWindowCache {
   private entry: ShowWindowCacheEntry | null = null;
+  private lastReadFailed = false;
 
   constructor(
     private readonly source: ShowWindowSource,
@@ -64,14 +65,37 @@ export class ShowWindowCache {
     try {
       window = await this.source();
     } catch (error) {
-      console.error('[show-window-lookup] ShowWindowSource threw; treating as no active show', {
+      console.error('[show-window-lookup] ShowWindowSource threw; keeping the last good window', {
         operation: 'ShowWindowCache.ensureFresh',
         error,
       });
-      window = null;
+      this.lastReadFailed = true;
+      // A failed read is not an answer: never cache it. Keep the last good window and
+      // restart its TTL so the source is retried after one more interval. With no good
+      // entry nothing is cached, so the next call retries and read() stays null (closed).
+      //
+      // Accepted trade-offs (lead ruling 3 Dec 2026: specs/launch-round2-fixes/goldens/
+      // BUGS-TO-FIX.md, Batch F, T-BUG 5):
+      // 1. Capability checks use the non-throwing lookup and fail closed: on a cold cache with
+      //    a failed read, a show-scoped door-staff account gets 403 until a read succeeds.
+      //    Deliberate (permissions never fail open) and predates this change.
+      // 2. After one good read, a failed refresh keeps serving the last good window with no
+      //    maximum age, so the door stays open through a content-system outage. The window's
+      //    own start and end dates still bound admission.
+      // Open for the owner: the wording of that 403, and whether to cap stale age.
+      if (this.entry?.window) this.entry = { window: this.entry.window, fetchedAt: now };
+      return;
     }
 
+    this.lastReadFailed = false;
+    // A null here is the source's answer ("no active show"), so it is cached as such.
     this.entry = { window, fetchedAt: now };
+  }
+
+  /** True when the most recent refresh threw and no good window is being served, i.e. the
+   *  null from `read` means "could not find out", not "no active show". */
+  failedWithoutWindow(now: Date): boolean {
+    return this.lastReadFailed && this.read(now) === null;
   }
 
   /** Returns the cached window only if an entry exists and is strictly younger than `ttlMs`
@@ -129,8 +153,8 @@ interface ActiveShowWindowDoc extends ShowActivationFields {
  * The production `ShowWindowSource`. Queries every `show` document's `_id`/`active`/
  * `startDate`/`endDate`, resolves the active one via the EXISTING, already-proven
  * `resolveActiveShow()` (reused, not reimplemented), then `buildShowWindow()`s that
- * document's date fields. Never throws — any Sanity fetch error is caught, logged, and
- * treated as null. Deliberately takes no `showId` argument — see the golden README's "Why
+ * document's date fields. A Sanity fetch error is logged and rethrown (null means only "no
+ * active show"); `ShowWindowCache.ensureFresh` catches it. Deliberately takes no `showId` argument — see the golden README's "Why
  * `showId` is not a Sanity `_id`": there is exactly one active show at a time by
  * construction, and the Firestore `showId` scoping value has no Sanity-`_id` counterpart to
  * look up by.
@@ -151,7 +175,8 @@ export const fetchActiveShowWindow: ShowWindowSource = async () => {
       operation: 'fetchActiveShowWindow',
       error,
     });
-    return null;
+    // Rethrown so ShowWindowCache can tell a failed read from "no active show".
+    throw error;
   }
 };
 
@@ -239,4 +264,21 @@ export async function resolveShowWindowLookup(
     if (queryShowId !== showId) return null;
     return cache.read(now);
   };
+}
+
+/**
+ * Strict variant for door check-in only. Identical to `resolveShowWindowLookup`, except it
+ * throws when the source failed and no good window is held, so the caller can answer with its
+ * retryable infrastructure error instead of refusing a valid ticket as "not a show day".
+ * Capability and page guards keep the non-throwing variant, which fails closed to "no window".
+ */
+export async function resolveShowWindowLookupStrict(
+  showId: string,
+  now: Date,
+  deps?: { cache?: ShowWindowCache }
+): Promise<ShowWindowLookup> {
+  const cache = deps?.cache ?? getProductionShowWindowCache();
+  const lookup = await resolveShowWindowLookup(showId, now, { cache });
+  if (cache.failedWithoutWindow(now)) throw new Error('Show window unavailable');
+  return lookup;
 }

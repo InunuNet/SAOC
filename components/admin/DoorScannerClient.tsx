@@ -6,6 +6,7 @@ import { Html5Qrcode, type CameraCapabilities } from 'html5-qrcode';
 import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorResultBanner';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
+import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 type TorchFeature = ReturnType<CameraCapabilities['torchFeature']>;
@@ -61,6 +62,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
   const [torchOn, setTorchOn] = useState(false);
   const [checkedInCount, setCheckedInCount] = useState(initialCheckedInCount);
   const scanningRef = useRef<boolean>(false);
+  const lastAdmittedRef = useRef<AdmittedScan | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const manualInputRef = useRef<HTMLInputElement | null>(null);
@@ -146,10 +148,11 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
     };
   }, []);
 
-  async function handleCheckIn(bookingRef: string): Promise<void> {
+  async function handleCheckIn(bookingRef: string, fromCamera = false): Promise<void> {
     if (scanningRef.current) return;
     const trimmed = bookingRef.trim();
     if (!trimmed) return;
+    if (fromCamera && isRepeatOfAdmitted(lastAdmittedRef.current, trimmed, Date.now())) return;
 
     scanningRef.current = true;
     try {
@@ -159,6 +162,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         body: JSON.stringify({ bookingRef: trimmed }),
       });
       const data = (await res.json()) as CheckInResult;
+      if (data.success) lastAdmittedRef.current = { code: trimmed, at: Date.now() };
       applyResult(data);
     } catch {
       applyResult({ success: false, error: 'Network error — try again' });
@@ -178,7 +182,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         { facingMode: 'environment' },
         SCAN_CONFIG,
         (decodedText) => {
-          void handleCheckIn(decodedText);
+          void handleCheckIn(decodedText, true);
         },
         undefined // per-frame "no QR found" noise — expected during normal scanning, not an error
       )
