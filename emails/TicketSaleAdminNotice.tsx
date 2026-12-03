@@ -19,6 +19,7 @@ interface TicketSaleAdminNoticeProps {
   lines: TicketSaleAdminNoticeLine[];
   total: number;
   adminUrl: string;
+  receiptFailed?: boolean;
 }
 
 /**
@@ -33,11 +34,18 @@ export default function TicketSaleAdminNotice({
   lines,
   total,
   adminUrl,
+  receiptFailed = false,
 }: TicketSaleAdminNoticeProps) {
   return (
     <EmailShell family="C" preview="Ticket payment received — SAOC">
       <TestingNotice />
       <ShellHeading>Ticket Payment Received</ShellHeading>
+      {receiptFailed ? (
+        <ShellText>
+          The buyer&apos;s confirmation email failed to send. Resend it with
+          scripts/ops/resend-receipt.mts.
+        </ShellText>
+      ) : null}
       <ShellText>
         <strong>{buyerName}</strong> ({buyerEmail}) has paid for tickets to the National Orchid
         Show.

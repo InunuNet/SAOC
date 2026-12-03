@@ -38,7 +38,12 @@ export interface TicketSaleAdminNoticeInput {
   positions: TicketSalePosition[];
   total: number;
   adminUrl: string;
+  /** True when the buyer's receipt email failed to send; flags the notice so it is not missed. */
+  receiptFailed?: boolean;
 }
+
+/** Subject prefix (after any test-mode prefix) when the buyer's receipt failed to send. */
+export const RECEIPT_NOT_SENT_SUBJECT_PREFIX = '[Receipt NOT sent] ';
 
 /** Deliberately narrow -- matches only what lib/email.ts's real `sendEmail` already satisfies
  *  structurally, same pattern as every other admin-notice sender's mailer interface. */
@@ -89,12 +94,16 @@ export async function sendTicketSaleAdminNotice(
     lines: buildTicketSaleLines(input.positions),
     total: input.total,
     adminUrl: input.adminUrl,
+    ...(input.receiptFailed === true ? { receiptFailed: true } : {}),
   });
+  const subject = withTestSubjectPrefix(
+    `${input.receiptFailed === true ? RECEIPT_NOT_SENT_SUBJECT_PREFIX : ''}Ticket payment received — SAOC`,
+  );
 
   await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
-        subject: withTestSubjectPrefix('Ticket payment received — SAOC'),
+        subject,
         react,
         from: FORMS_FROM_ADDRESS,
       }),

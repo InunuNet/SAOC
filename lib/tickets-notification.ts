@@ -421,6 +421,7 @@ export async function POST(
         positions: outcome.positions,
         total: lookup.amount,
         adminUrl: saocUrl('/admin/tickets'),
+        receiptFailed,
       }),
     (error) => {
       console.error('[tickets/itn] Admin ticket-sale notice failed — payment already committed, not rolled back', {

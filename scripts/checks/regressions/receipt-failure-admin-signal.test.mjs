@@ -1,0 +1,240 @@
+// Regression test: a failed buyer receipt is never silent (launch-readiness-dec7, M2-F4).
+//  (a) failed receipt -> the admin ticket-sale notice subject and body carry the marker;
+//  (b) sent receipt  -> the admin notice is unchanged (same subject, same props, same body);
+//  (c) the resend script's dry run sends nothing; --apply refuses a non-paid order, sends once for a
+//      paid one and records the outcome; the buyer address is always masked.
+// Real source files are transpiled in memory; the mailer, Firestore and the shell components are
+// stubbed, so no email is sent and no network, SDK or secret is touched.
+//   node scripts/checks/regressions/receipt-failure-admin-signal.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const MARKER_SUBJECT = '[Receipt NOT sent] ';
+const MARKER_BODY =
+  "The buyer's confirmation email failed to send. Resend it with scripts/ops/resend-receipt.mts.";
+const TEST_PREFIX = '[Testing only, not live] ';
+const BASE_SUBJECT = 'Ticket payment received — SAOC';
+
+function loadTs(relPath, stubs) {
+  const code = ts.transpileModule(readFileSync(path.join(ROOT, relPath), 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+      esModuleInterop: true,
+    },
+  }).outputText;
+  const mod = { exports: {} };
+  const require = (name) => {
+    if (Object.hasOwn(stubs, name)) return stubs[name];
+    return assert.fail(`Unapproved module: ${name} (from ${relPath})`);
+  };
+  vm.runInNewContext(
+    code,
+    { module: mod, exports: mod.exports, require, React: stubs.react, process: { argv: [], env: {} }, Promise, Object, Array, String, Number },
+    { filename: relPath, timeout: 5000 },
+  );
+  return mod.exports;
+}
+
+// ---- admin notice ------------------------------------------------------------------------
+
+const h = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() });
+const shell = (name) => (props) => h(name, props, props.children);
+const SHELL_STUBS = {
+  react: { createElement: h },
+  './_shared/EmailShell': {
+    __esModule: true,
+    default: shell('EmailShell'),
+    ShellButton: shell('ShellButton'),
+    ShellDetailRow: shell('ShellDetailRow'),
+    ShellHeading: shell('ShellHeading'),
+    ShellText: shell('ShellText'),
+  },
+  './_shared/TestingNotice': { TestingNotice: shell('TestingNotice') },
+};
+
+function textOf(node) {
+  if (node === null || node === undefined || node === false) return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (typeof node.type === 'function') return textOf(node.type({ ...node.props, children: node.children }));
+  return textOf(node.children);
+}
+
+function renderBody(props) {
+  const template = loadTs('emails/TicketSaleAdminNotice.tsx', SHELL_STUBS).default;
+  return textOf(template(props)).replace(/\s+/g, ' ');
+}
+
+async function sendNotice(input, testMode = false) {
+  const sends = [];
+  const { sendTicketSaleAdminNotice } = loadTs('lib/ticket-sale-admin-notice.ts', {
+    react: { createElement: (component, props) => ({ component, props }) },
+    '@/lib/email': { sendEmail: async () => {}, FORMS_FROM_ADDRESS: 'forms' },
+    '@/lib/admin-recipients': {
+      resolveAdminNoticeRecipients: () => ['admin@example.com'],
+      sendToAllRecipients: async (recipients, fn) => {
+        for (const to of recipients) await fn(to);
+      },
+    },
+    '@/emails/TicketSaleAdminNotice': { __esModule: true, default: () => null },
+    '@/lib/ticketing-test-mode': {
+      withTestSubjectPrefix: (subject) => (testMode ? `${TEST_PREFIX}${subject}` : subject),
+    },
+  });
+  await sendTicketSaleAdminNotice(input, { mailer: { send: async (args) => void sends.push(args) } });
+  assert.equal(sends.length, 1);
+  return sends[0];
+}
+
+const BASE_INPUT = {
+  orderReference: 'SAOC-2027-ABC',
+  buyerName: 'Pat',
+  buyerEmail: 'pat@example.com',
+  positions: [{ ticketType: 'adult', chosenDay: null }],
+  total: 100,
+  adminUrl: 'https://example.com/admin/tickets',
+};
+const BASE_PROPS = {
+  orderReference: 'SAOC-2027-ABC',
+  buyerName: 'Pat',
+  buyerEmail: 'pat@example.com',
+  lines: [{ product: 'adult', quantity: 1, days: [] }],
+  total: 100,
+  adminUrl: 'https://example.com/admin/tickets',
+};
+
+test('failed receipt: the admin notice subject and body carry the marker', async () => {
+  const mail = await sendNotice({ ...BASE_INPUT, receiptFailed: true });
+  assert.equal(mail.subject, `${MARKER_SUBJECT}${BASE_SUBJECT}`);
+  assert.equal(mail.react.props.receiptFailed, true);
+  assert.ok(renderBody({ ...BASE_PROPS, receiptFailed: true }).includes(MARKER_BODY));
+});
+
+test('failed receipt: the marker follows an existing test-mode prefix', async () => {
+  const mail = await sendNotice({ ...BASE_INPUT, receiptFailed: true }, true);
+  assert.equal(mail.subject, `${TEST_PREFIX}${MARKER_SUBJECT}${BASE_SUBJECT}`);
+});
+
+test('sent receipt: the admin notice is unchanged', async () => {
+  for (const input of [BASE_INPUT, { ...BASE_INPUT, receiptFailed: false }]) {
+    const mail = await sendNotice(input);
+    assert.equal(mail.subject, BASE_SUBJECT);
+    assert.deepEqual(Object.keys(mail.react.props).sort(), Object.keys(BASE_PROPS).sort());
+  }
+  const plain = renderBody(BASE_PROPS);
+  assert.equal(plain, renderBody({ ...BASE_PROPS, receiptFailed: false }));
+  assert.ok(!plain.includes('failed to send'));
+  assert.equal((await sendNotice(BASE_INPUT, true)).subject, `${TEST_PREFIX}${BASE_SUBJECT}`);
+});
+
+test('the payment handler passes the receipt outcome to the admin notice', () => {
+  const source = readFileSync(path.join(ROOT, 'lib/tickets-notification.ts'), 'utf8');
+  assert.match(source, /sendTicketSaleAdminNotice\(\{[^}]*\breceiptFailed,/s);
+  assert.ok(
+    source.indexOf('receiptFailed = true') < source.indexOf('sendTicketSaleAdminNotice({'),
+    'the flag is set by the receipt send, which runs before the notice',
+  );
+});
+
+// ---- resend script -----------------------------------------------------------------------
+
+const resend = loadTs('scripts/ops/resend-receipt.mts', {
+  'node:fs': {},
+  'node:path': path,
+  'node:util': { parseArgs: (await import('node:util')).parseArgs },
+});
+
+function harness(orderOverrides = {}, { sendFails = false, missing = false } = {}) {
+  const log = { lines: [], sent: [], recorded: [], loads: [] };
+  const order = {
+    orderId: 'order-1',
+    status: 'paid',
+    reference: 'SAOC-2027-ABC',
+    amount: 150,
+    buyerEmail: 'buyer@example.com',
+    buyerName: 'Pat Buyer',
+    recoveryToken: 'tok',
+    receiptStatus: 'failed',
+    positions: [
+      { bookingRef: 'REF1', attendeeName: 'Pat', ticketType: 'adult', chosenDay: '2027-09-23' },
+      { bookingRef: 'REF2', attendeeName: 'Sam', ticketType: 'adult', chosenDay: null },
+    ],
+    ...orderOverrides,
+  };
+  const deps = {
+    say: (line) => log.lines.push(line),
+    loadOrder: async (ref) => {
+      log.loads.push(ref);
+      return missing ? null : order;
+    },
+    emailFields: () => ({ amountPaid: 'R150.00', paymentStatus: 'Paid' }),
+    send: async (input) => {
+      if (sendFails) throw new TypeError('boom buyer@example.com');
+      log.sent.push(input);
+    },
+    record: async (input) => void log.recorded.push(input),
+  };
+  return { log, deps };
+}
+
+test('resend dry run sends and writes nothing, and masks the buyer address', async () => {
+  const { log, deps } = harness();
+  assert.equal(await resend.run(['--ref', 'REF1'], deps), 0);
+  assert.equal(log.sent.length, 0);
+  assert.equal(log.recorded.length, 0);
+  const out = log.lines.join('\n');
+  assert.ok(out.includes('SAOC-2027-ABC') && out.includes('b***@example.com'));
+  assert.ok(out.includes('receiptEmail status: failed') && out.includes('tickets: 2'));
+  assert.ok(!out.includes('buyer@example.com') && !out.includes('tok'));
+});
+
+test('resend --apply refuses an order that is not paid', async () => {
+  for (const status of ['reserved', 'cancelled', 'refunded', '']) {
+    const { log, deps } = harness({ status });
+    assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 3, status);
+    assert.equal(log.sent.length, 0);
+    assert.equal(log.recorded.length, 0);
+  }
+});
+
+test('resend --apply on a paid order sends once with the handler arguments and records sent', async () => {
+  const { log, deps } = harness();
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 0);
+  assert.equal(log.sent.length, 1);
+  assert.equal(log.sent[0].positions.map((p) => p.bookingRef).join(','), 'REF1,REF2');
+  assert.equal(log.sent[0].orderReference, 'SAOC-2027-ABC');
+  assert.equal(log.sent[0].buyerEmail, 'buyer@example.com');
+  assert.equal(JSON.stringify(log.recorded), JSON.stringify([{ orderId: 'order-1', failed: false }]));
+});
+
+test('resend --apply records a failed send and never prints the error message', async () => {
+  const { log, deps } = harness({}, { sendFails: true });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 1);
+  assert.equal(log.recorded.length, 1);
+  assert.equal(log.recorded[0].failed, true);
+  assert.ok(!log.lines.join('\n').includes('boom'));
+});
+
+test('resend needs --ref, and an unknown booking reference sends nothing', async () => {
+  for (const argv of [[], ['--apply'], ['--ref', 'X', '--bogus']]) {
+    const { log, deps } = harness();
+    assert.equal(await resend.run(argv, deps), 2, JSON.stringify(argv));
+    assert.equal(log.loads.length, 0);
+  }
+  const { log, deps } = harness({}, { missing: true });
+  assert.equal(await resend.run(['--ref', 'NOPE', '--apply'], deps), 2);
+  assert.equal(log.sent.length, 0);
+});
+
+test('maskEmail keeps only the first character and the domain', () => {
+  assert.equal(resend.maskEmail('buyer@example.com'), 'b***@example.com');
+  assert.equal(resend.maskEmail('nonsense'), '***');
+});

@@ -340,9 +340,17 @@ threw," both rendered as a success-shaped body. Fixed by `reconcile-response-acc
   (`lib/receipt-record.ts`, capped at 2 s, never throws, only from the call that settled the
   order): `orders/{id}.receiptEmail = { status: 'sent' | 'failed', lastAttemptAt, lastErrorType }`
   (error type name only). A failed receipt is therefore visible as `receiptEmail.status ==
-  'failed'`; for now it is resent manually. An automatic retry and an admin resend are future
-  work (a retry was built and withdrawn before launch as too much concurrent state on the payment
-  path).
+  'failed'`. An automatic retry was built and withdrawn before launch as too much concurrent
+  state on the payment path.
+- **Failed receipt signal and resend.** When the receipt send failed, the admin ticket-sale notice
+  for that order carries the subject prefix `[Receipt NOT sent] ` (after any test-mode prefix) and
+  one line near the top: "The buyer's confirmation email failed to send. Resend it with
+  scripts/ops/resend-receipt.mts." A sent receipt leaves the notice unchanged. To resend:
+  `pnpm exec tsx scripts/ops/resend-receipt.mts --ref <bookingRef>` is a dry run (order reference,
+  buyer address masked as `b***@domain`, `receiptEmail` status, ticket count; sends nothing). Add
+  `--apply` to send through the same `sendConfirmationEmail` the payment handler uses, then record
+  the outcome with `recordReceiptOutcome`. It refuses unless the order is `paid`. Exit codes: 0 ok,
+  1 send failed, 2 usage or not found, 3 order not paid. `<bookingRef>` is any ticket of the order.
 
 ## Sources
 

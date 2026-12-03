@@ -25,7 +25,7 @@ const RESPONSE_CAP_MS = 3500; // the 2 s assessment cap plus the 2 s write cap n
 
 const store = { orders: new Map(), tickets: new Map(), updates: 0 };
 const counters = { soldCountReads: 0, soldReadStatuses: [], sanityCalls: 0, sanityAborts: 0 };
-const mail = { deliveries: 0, sends: [] };
+const mail = { deliveries: 0, sends: [], notices: [] };
 const behaviour = {
   mailFails: false,
   recordWrite: 'normal', // 'normal' | 'hang' | 'throw' (the receiptEmail status write)
@@ -132,7 +132,7 @@ mock.module(new URL('../../../lib/confirmation-email.ts', import.meta.url).href,
   },
 });
 mock.module(new URL('../../../lib/ticket-sale-admin-notice.ts', import.meta.url).href, {
-  exports: { sendTicketSaleAdminNotice: async () => {} },
+  exports: { sendTicketSaleAdminNotice: async (input) => void mail.notices.push(input) },
 });
 mock.module(new URL('../../../lib/ticket-pdf-data.ts', import.meta.url).href, {
   exports: { loadChosenDays: async () => new Map() },
@@ -264,7 +264,7 @@ beforeEach(() => {
   store.tickets.clear();
   store.updates = 0;
   Object.assign(counters, { soldCountReads: 0, soldReadStatuses: [], sanityCalls: 0, sanityAborts: 0 });
-  Object.assign(mail, { deliveries: 0, sends: [] });
+  Object.assign(mail, { deliveries: 0, sends: [], notices: [] });
   Object.assign(behaviour, {
     mailFails: false,
     recordWrite: 'normal',
@@ -395,6 +395,8 @@ test('receipt failure is recorded as failed, with the error type only', async ()
   assert.equal('attempts' in order.receiptEmail, false, 'no attempts counter');
   assert.equal(order.receiptEmail.lastErrorType, 'Error');
   assert.equal(JSON.stringify(order.receiptEmail).includes('buyer@'), false, 'raw error never stored');
+  assert.equal(mail.notices.length, 1, 'the admin notice is still sent');
+  assert.equal(mail.notices[0].receiptFailed, true, 'and it says the receipt failed');
 });
 
 test('receipt sent: records sent, with no error type', async () => {
@@ -405,6 +407,7 @@ test('receipt sent: records sent, with no error type', async () => {
   assert.equal(record.lastErrorType, null);
   assert.ok(record.lastAttemptAt instanceof Timestamp);
   assert.deepEqual(Object.keys(record).sort(), ['lastAttemptAt', 'lastErrorType', 'status']);
+  assert.equal(mail.notices[0].receiptFailed, false, 'a sent receipt does not flag the admin notice');
 });
 
 test('the receipt send is made exactly once, with the unchanged arguments', async () => {
