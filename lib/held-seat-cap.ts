@@ -16,14 +16,6 @@ export function hashHoldIpKey(secret: string, ipKey: string | null): string | nu
   return createHmac('sha256', secret).update(`held-seat-ip:${ipKey}`).digest('hex');
 }
 
-/** Number of held positions whose hold has not yet expired at `nowMs`. */
-export function countActiveHeldSeats(
-  holds: readonly { expiresAt: { toMillis(): number } | null | undefined }[],
-  nowMs: number
-): number {
-  return holds.filter((hold) => hold.expiresAt != null && hold.expiresAt.toMillis() > nowMs).length;
-}
-
 /** True when taking `requested` more seats would put the actor above the cap. */
 export function wouldExceedHeldSeatCap(activeHeld: number, requested: number): boolean {
   return activeHeld + requested > HELD_SEAT_CAP_PER_ACTOR;

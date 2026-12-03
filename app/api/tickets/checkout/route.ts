@@ -70,11 +70,15 @@ import {
   SPEAKERS_PARTNER_COOKIE_NAME,
   SPEAKERS_PARTNER_FIXED_QUANTITY,
 } from '@/lib/speakers-partner';
-import { MAX_LINE_ITEMS, NATIONAL_SHOW_ID, RESERVATION_TTL_MINUTES } from '@/lib/tickets-constants';
+import {
+  HELD_SEAT_CAP_PER_ACTOR,
+  MAX_LINE_ITEMS,
+  NATIONAL_SHOW_ID,
+  RESERVATION_TTL_MINUTES,
+} from '@/lib/tickets-constants';
 import {
   HOLD_EMAIL_FIELD,
   HOLD_IP_FIELD,
-  countActiveHeldSeats,
   hashHoldIpKey,
   wouldExceedHeldSeatCap,
 } from '@/lib/held-seat-cap';
@@ -1390,34 +1394,25 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
 
       // Held-seat cap (audit F1 stop-gap): refuse before any write when this checkout would
       // take the limiter key's IP, or the buyer email, above HELD_SEAT_CAP_PER_ACTOR unpaid
-      // seats. Reads only; both are equality queries on auto-indexed single fields, a subset of
-      // the reserved/paid scan above, so no composite index and no extra cost class. Expired
-      // holds and paid orders (status filter) never count.
+      // seats. Reads only. Each query asks Firestore for unexpired `reserved` holds of ONE actor
+      // (composite indexes in firestore.indexes.json) and stops at cap + 1, so expired holds are
+      // never read and the read volume is bounded per checkout. Paid orders never match.
       const holdIpHash = hashHoldIpKey(input.recoveryTokenSecret, input.holdIpKey);
       const holdBuyerEmail = input.lineItems[0].attendeeEmail;
       const requestedSeats = input.lineItems.length;
-      const nowMs = Date.now();
-      const heldByIp = holdIpHash
-        ? await transaction.get(
-            tickets.where('status', '==', RESERVED_STATUS).where(HOLD_IP_FIELD, '==', holdIpHash)
-          )
-        : null;
-      const heldByEmail = await transaction.get(
-        tickets.where('status', '==', RESERVED_STATUS).where(HOLD_EMAIL_FIELD, '==', holdBuyerEmail)
-      );
-      const activeByIp = heldByIp
-        ? countActiveHeldSeats(
-            heldByIp.docs.map((doc) => ({ expiresAt: doc.data()['expiresAt'] as Timestamp })),
-            nowMs
-          )
-        : 0;
-      const activeByEmail = countActiveHeldSeats(
-        heldByEmail.docs.map((doc) => ({ expiresAt: doc.data()['expiresAt'] as Timestamp })),
-        nowMs
-      );
+      const activeHoldsOf = (field: string, value: string) =>
+        transaction.get(
+          tickets
+            .where('status', '==', RESERVED_STATUS)
+            .where(field, '==', value)
+            .where('expiresAt', '>', Timestamp.now())
+            .limit(HELD_SEAT_CAP_PER_ACTOR + 1)
+        );
+      const heldByIp = holdIpHash ? await activeHoldsOf(HOLD_IP_FIELD, holdIpHash) : null;
+      const heldByEmail = await activeHoldsOf(HOLD_EMAIL_FIELD, holdBuyerEmail);
       if (
-        wouldExceedHeldSeatCap(activeByIp, requestedSeats) ||
-        wouldExceedHeldSeatCap(activeByEmail, requestedSeats)
+        wouldExceedHeldSeatCap(heldByIp?.size ?? 0, requestedSeats) ||
+        wouldExceedHeldSeatCap(heldByEmail.size, requestedSeats)
       ) {
         return { kind: 'held-seat-cap' };
       }

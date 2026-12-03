@@ -33,9 +33,6 @@ function loadTs(file, modules = {}) {
 const constants = loadTs('lib/tickets-constants.ts');
 const cap = loadTs('lib/held-seat-cap.ts', { './tickets-constants': constants });
 const CAP = constants.HELD_SEAT_CAP_PER_ACTOR;
-const NOW = Date.parse('2027-01-01T10:00:00Z');
-const hold = (offsetMs) => ({ expiresAt: { toMillis: () => NOW + offsetMs } });
-const holds = (n, offsetMs = 60_000) => Array.from({ length: n }, () => hold(offsetMs));
 
 test('the cap is 40', () => {
   assert.equal(CAP, 40);
@@ -48,18 +45,23 @@ test('40 seats are allowed, 41 are refused', () => {
   assert.equal(cap.wouldExceedHeldSeatCap(40, 1), true);
 });
 
-test('expired holds are ignored, live ones counted', () => {
-  const mixed = [...holds(30), ...holds(25, -1), hold(0), { expiresAt: null }];
-  assert.equal(cap.countActiveHeldSeats(mixed, NOW), 30);
-  // 30 live + 10 requested = 40 allowed; the 25 expired holds must not tip it over.
-  assert.equal(cap.wouldExceedHeldSeatCap(cap.countActiveHeldSeats(mixed, NOW), 10), false);
+test('another actor is unaffected: counts are per actor, never pooled', () => {
+  assert.equal(cap.wouldExceedHeldSeatCap(40, 1), true);
+  assert.equal(cap.wouldExceedHeldSeatCap(0, 1), false);
 });
 
-test('another actor is unaffected: counts are per actor, never pooled', () => {
-  const busy = cap.countActiveHeldSeats(holds(40), NOW);
-  const other = cap.countActiveHeldSeats([], NOW);
-  assert.equal(cap.wouldExceedHeldSeatCap(busy, 1), true);
-  assert.equal(cap.wouldExceedHeldSeatCap(other, 1), false);
+test('expired holds are excluded by the query, and the read is bounded and indexed', () => {
+  const route = readFileSync(path.join(ROOT, 'app/api/tickets/checkout/route.ts'), 'utf8');
+  assert.match(route, /\.where\('expiresAt', '>', Timestamp\.now\(\)\)\s*\.limit\(HELD_SEAT_CAP_PER_ACTOR \+ 1\)/);
+  const indexes = JSON.parse(readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8')).indexes;
+  for (const field of ['holdIpHash', 'holdBuyerEmail']) {
+    const found = indexes.some(
+      (index) =>
+        index.collectionGroup === 'tickets' &&
+        index.fields.map((f) => f.fieldPath).join(',') === `status,${field},expiresAt`
+    );
+    assert.ok(found, `composite index for ${field}`);
+  }
 });
 
 test('the IP key is hashed, keyed, deterministic and never raw', () => {
@@ -78,7 +80,9 @@ test('route wiring: cap read inside the transaction, uniform 429, before any wri
   const capAt = tx.indexOf('wouldExceedHeldSeatCap');
   assert.ok(capAt > tx.indexOf('db.runTransaction'), 'cap check is inside the transaction');
   assert.ok(capAt < tx.indexOf('writeMultiReservationPair('), 'cap check precedes the write');
-  assert.match(tx, /status', '==', RESERVED_STATUS\)\.where\(HOLD_IP_FIELD/);
+  assert.match(tx, /\.where\('status', '==', RESERVED_STATUS\)\s*\.where\(field, '==', value\)/);
+  assert.match(tx, /activeHoldsOf\(HOLD_IP_FIELD, holdIpHash\)/);
+  assert.match(tx, /activeHoldsOf\(HOLD_EMAIL_FIELD, holdBuyerEmail\)/);
   assert.match(tx, /hashHoldIpKey\(input\.recoveryTokenSecret, input\.holdIpKey\)/);
   assert.match(route, /TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts\. Please try again later\.'/);
   assert.match(
