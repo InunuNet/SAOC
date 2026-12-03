@@ -12,14 +12,3 @@ export function withHttpsScheme(value: string): string {
   if (text === '' || text.startsWith('//') || SCHEME_PREFIX.test(text)) return text;
   return `https://${text}`;
 }
-
-const WEB_PROTOCOLS = new Set(['http:', 'https:']);
-
-/** True when the value, after the https:// prepend rule, parses as an http or https URL. */
-export function isWebUrl(value: string): boolean {
-  try {
-    return WEB_PROTOCOLS.has(new URL(withHttpsScheme(value)).protocol);
-  } catch {
-    return false;
-  }
-}

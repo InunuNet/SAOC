@@ -17,7 +17,7 @@ import { isKnownCountry } from './countries.ts';
 import { isValidPhone } from './phone.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
-import { isWebUrl, withHttpsScheme } from './website-url.ts';
+import { withHttpsScheme } from './website-url.ts';
 import {
   BIO_MAX_CHARACTERS,
   BIO_WORD_COUNT_ERROR,
@@ -344,9 +344,6 @@ export function validateVendorSubmissionInput(input: unknown): {
   validateOptionalStringMaxLength(record, 'cipcNumber', errors, FIELD_MAX_LENGTHS.cipcNumber);
   validateOptionalStringMaxLength(record, 'vatNumber', errors, FIELD_MAX_LENGTHS.vatNumber);
   validateOptionalStringMaxLength(record, 'website', errors, FIELD_MAX_LENGTHS.website);
-  if (typeof record.website === 'string' && record.website.trim() !== '' && !isWebUrl(record.website)) {
-    errors.push('website must be a valid web address');
-  }
   validateOptionalStringMaxLength(
     record,
     'socialMediaHandle',
