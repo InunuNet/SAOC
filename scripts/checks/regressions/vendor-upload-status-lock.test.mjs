@@ -64,9 +64,12 @@ function makeLoader(stubs) {
   return load;
 }
 
+// `status` may be a list: each read of the submission returns the next entry (the last repeats),
+// which models an admin deciding while an upload is in flight.
 function fakeWorld(status) {
+  const statuses = Array.isArray(status) ? [...status] : [status];
   const state = {
-    docs: { [SUBMISSION_ID]: { status } },
+    docs: { [SUBMISSION_ID]: { status: statuses[0] } },
     saved: [],
     updates: [],
   };
@@ -76,7 +79,12 @@ function fakeWorld(status) {
       getFirestore: () => ({
         collection: () => ({
           doc: (id) => ({
-            get: async () => ({ exists: state.docs[id] !== undefined, data: () => state.docs[id] }),
+            get: async () => {
+              if (state.docs[id] !== undefined) {
+                state.docs[id] = { status: statuses.length > 1 ? statuses.shift() : statuses[0] };
+              }
+              return { exists: state.docs[id] !== undefined, data: () => state.docs[id] };
+            },
             update: async (patch) => void state.updates.push({ id, patch }),
           }),
         }),
@@ -143,5 +151,15 @@ for (const routeName of Object.keys(ROUTES)) {
     assert.deepEqual(result.body, { accepted: true });
     assert.equal(result.state.saved.length, 0);
     assert.equal(result.state.updates.length, 0);
+  });
+}
+
+for (const routeName of Object.keys(ROUTES)) {
+  test(`${routeName}: a decision made while the upload is in flight stops the save`, async () => {
+    const result = await upload(routeName, ['submitted', 'approved']);
+    assert.equal(result.status, 202);
+    assert.deepEqual(result.body, { accepted: true });
+    assert.equal(result.state.saved.length, 0, 'nothing may be stored');
+    assert.equal(result.state.updates.length, 0, 'nothing may be written');
   });
 }
