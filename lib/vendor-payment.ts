@@ -108,6 +108,10 @@ export interface VendorPaymentUpdateInput {
   confirmedBy: string;
   now: Date;
   allocatedBoothNumbers: string[];
+  /** Stored payment state, so a request that omits `paymentReceived` leaves it unchanged. */
+  currentPaymentReceived?: boolean;
+  currentPaymentConfirmedBy?: string | null;
+  currentPaymentConfirmedAt?: Date | null;
 }
 
 export interface VendorPaymentPatch {
@@ -133,6 +137,10 @@ export type VendorPaymentDecision =
  * additive-only 4-key patch. `now`/`confirmedBy` are always taken verbatim from the input,
  * never derived internally.
  */
+function normaliseBoothNumber(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 export function decideVendorPaymentUpdate(
   input: VendorPaymentUpdateInput,
 ): VendorPaymentDecision {
@@ -145,20 +153,36 @@ export function decideVendorPaymentUpdate(
 
   const boothNumber = input.boothNumber ?? null;
 
-  if (boothNumber !== null && input.allocatedBoothNumbers.includes(boothNumber)) {
+  if (
+    boothNumber !== null &&
+    input.allocatedBoothNumbers.some(
+      (allocated) => normaliseBoothNumber(allocated) === normaliseBoothNumber(boothNumber),
+    )
+  ) {
     return {
       ok: false,
       error: `Booth number '${boothNumber}' is already allocated to another approved submission.`,
     };
   }
 
+  // A request that omits paymentReceived leaves the stored payment (and who/when confirmed it)
+  // as it is; only an explicit value is stamped with the caller and `now`.
+  const storedBy = input.currentPaymentConfirmedBy;
+  const storedAt = input.currentPaymentConfirmedAt;
+  const keepStored =
+    input.paymentReceived === undefined &&
+    input.currentPaymentReceived === true &&
+    typeof storedBy === 'string' &&
+    storedBy.length > 0 &&
+    storedAt instanceof Date;
+
   return {
     ok: true,
     patch: {
       boothNumber,
-      paymentReceived: input.paymentReceived ?? false,
-      paymentConfirmedBy: input.confirmedBy,
-      paymentConfirmedAt: input.now,
+      paymentReceived: input.paymentReceived ?? input.currentPaymentReceived ?? false,
+      paymentConfirmedBy: keepStored ? storedBy : input.confirmedBy,
+      paymentConfirmedAt: keepStored ? storedAt : input.now,
     },
   };
 }
