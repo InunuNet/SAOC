@@ -1,6 +1,6 @@
 // Regression test (round2 BUG 2): a gateway-confirmed PAID notification for a superseded stand
 // payment attempt must not vanish. The order stays pending (no auto-settle), a
-// `supersededPaidAttempt` marker is written, and the admin payment notice is sent once. A
+// `supersededPaidAttempts` entry (per attempt) is written, and the admin payment notice is sent once. A
 // replay writes no second marker and sends no second notice. The normal single-attempt payment
 // still settles exactly as before. Real handler, fake provider and fake Firestore; no network.
 //   node --test scripts/checks/regressions/stand-payment-superseded-paid.test.mjs
@@ -95,10 +95,10 @@ function fakeWorld() {
     runTransaction: async (fn) =>
       fn({ get: async (ref) => snapshot(ref), update: (ref, data) => apply(ref, data) }),
   };
-  return { docs, db };
+  return { docs, db, confirmCalls: { n: 0 } };
 }
 
-const provider = (reference, { rawStatus = 'paid', confirmation = { confirmed: true } } = {}) => ({
+const provider = (reference, { rawStatus = 'paid', confirmation = { confirmed: true }, calls = { n: 0 } } = {}) => ({
   id: 'fake',
   verifyNotification: async () => ({
     verified: true,
@@ -107,13 +107,16 @@ const provider = (reference, { rawStatus = 'paid', confirmation = { confirmed: t
     },
   }),
   mapStatus: (raw) => raw,
-  confirmNotification: async () => confirmation,
+  confirmNotification: async () => {
+    calls.n += 1;
+    return confirmation;
+  },
 });
 
 async function deliver(world, sent, attemptId, options) {
   const POST = loadHandler(sent);
   const response = await POST(
-    provider(`VSO-${VSID}::${attemptId}`, options),
+    provider(`VSO-${VSID}::${attemptId}`, { ...options, calls: world.confirmCalls }),
     { headers: new Headers() },
     { db: world.db },
   );
@@ -129,10 +132,11 @@ test('a confirmed paid notification for a superseded attempt is flagged and noti
   assert.equal(await deliver(world, sent, OLD_ATTEMPT), 200);
   const order = world.docs.vendorStandOrders[VSID];
   assert.equal(order.status, 'pending', 'a superseded attempt is never auto-settled');
-  assert.equal(order.supersededPaidAttempt.attemptId, OLD_ATTEMPT);
-  assert.equal(order.supersededPaidAttempt.amount, AMOUNT_RAND);
-  assert.equal(order.supersededPaidAttempt.at, NOW);
-  assert.equal(hasUndefinedOwn(order.supersededPaidAttempt), false);
+  const entry = order.supersededPaidAttempts[OLD_ATTEMPT];
+  assert.equal(entry.amountCents, AMOUNT_RAND * 100);
+  assert.equal(entry.recordedAt, NOW);
+  assert.equal(entry.transactionId, 'gw-paid');
+  assert.equal(hasUndefinedOwn(entry), false);
   assert.equal(world.docs.vendorSubmissions[VSID].paymentReceived, undefined);
   assert.equal(sent.admin.length, 1);
   assert.equal(sent.admin[0].businessName, 'Fynbos Pottery');
@@ -143,9 +147,11 @@ test('replaying the superseded notification writes no second marker and sends no
   const world = fakeWorld();
   const sent = freshSent();
   await deliver(world, sent, OLD_ATTEMPT);
-  const marker = world.docs.vendorStandOrders[VSID].supersededPaidAttempt;
-  assert.equal(await deliver(world, sent, OLD_ATTEMPT), 200);
-  assert.equal(world.docs.vendorStandOrders[VSID].supersededPaidAttempt, marker);
+  const marker = world.docs.vendorStandOrders[VSID].supersededPaidAttempts;
+  world.confirmCalls.n = 0;
+  assert.equal(await deliver(world, sent, OLD_ATTEMPT, { confirmation: { confirmed: false, reason: 'request-failed' } }), 200);
+  assert.equal(world.confirmCalls.n, 0, 'a replay must not call the gateway');
+  assert.equal(world.docs.vendorStandOrders[VSID].supersededPaidAttempts, marker);
   assert.equal(sent.admin.length, 1);
 });
 
@@ -156,7 +162,7 @@ test('an unconfirmed superseded paid notification is still ignored', async () =>
     confirmation: { confirmed: false, reason: 'not-valid' },
   });
   assert.equal(status, 200);
-  assert.equal(world.docs.vendorStandOrders[VSID].supersededPaidAttempt, undefined);
+  assert.equal(world.docs.vendorStandOrders[VSID].supersededPaidAttempts, undefined);
   assert.equal(sent.admin.length, 0);
 });
 
@@ -174,7 +180,7 @@ test('a superseded non-paid notification is still ignored', async () => {
   assert.equal(await deliver(world, sent, OLD_ATTEMPT, { rawStatus: 'cancelled' }), 200);
   const order = world.docs.vendorStandOrders[VSID];
   assert.equal(order.status, 'pending');
-  assert.equal(order.supersededPaidAttempt, undefined);
+  assert.equal(order.supersededPaidAttempts, undefined);
   assert.equal(sent.admin.length, 0);
 });
 
@@ -184,8 +190,42 @@ test('regression: the current attempt paying settles exactly as before, with no 
   assert.equal(await deliver(world, sent, CURRENT_ATTEMPT), 200);
   const order = world.docs.vendorStandOrders[VSID];
   assert.equal(order.status, 'paid');
-  assert.equal(order.supersededPaidAttempt, undefined);
+  assert.equal(order.supersededPaidAttempts, undefined);
   assert.equal(world.docs.vendorSubmissions[VSID].paymentReceived, true);
   assert.equal(sent.admin.length, 1);
   assert.equal(sent.vendor.length, 1);
+});
+
+test('a second, different superseded attempt gets its own entry and its own notice', async () => {
+  const world = fakeWorld();
+  const sent = freshSent();
+  await deliver(world, sent, OLD_ATTEMPT);
+  await deliver(world, sent, 'attemptZ');
+  const map = world.docs.vendorStandOrders[VSID].supersededPaidAttempts;
+  assert.deepEqual(Object.keys(map).sort(), [OLD_ATTEMPT, 'attemptZ']);
+  assert.equal(sent.admin.length, 2);
+  assert.equal(world.docs.vendorStandOrders[VSID].status, 'pending');
+});
+
+test('an order already settled by one attempt records a paid notification for a different attempt', async () => {
+  const world = fakeWorld();
+  const sent = freshSent();
+  await deliver(world, sent, CURRENT_ATTEMPT);
+  assert.equal(sent.admin.length, 1);
+  assert.equal(await deliver(world, sent, OLD_ATTEMPT), 200);
+  const order = world.docs.vendorStandOrders[VSID];
+  assert.equal(order.status, 'paid');
+  assert.ok(order.supersededPaidAttempts[OLD_ATTEMPT]);
+  assert.equal(sent.admin.length, 2, 'the second charge reaches an admin');
+  assert.equal(await deliver(world, sent, OLD_ATTEMPT), 200);
+  assert.equal(sent.admin.length, 2, 'replay is silent');
+});
+
+test('a replay of the settling attempt on a paid order stays a silent no-op', async () => {
+  const world = fakeWorld();
+  const sent = freshSent();
+  await deliver(world, sent, CURRENT_ATTEMPT);
+  await deliver(world, sent, CURRENT_ATTEMPT);
+  assert.equal(world.docs.vendorStandOrders[VSID].supersededPaidAttempts, undefined);
+  assert.equal(sent.admin.length, 1);
 });

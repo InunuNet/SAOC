@@ -277,7 +277,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return { ok: false as const, message: PENDING_NOTICE_BODY };
     }
 
+    // Round2 BUG 2 -- a new Pay Now overwrites the whole order, so any paid-for-a-superseded-
+    // attempt record is carried over; it must never be erased by a later attempt.
+    const carriedSupersededAttempts = orderSnapshot.data()?.supersededPaidAttempts;
     transaction.set(standOrderRef, {
+      ...(carriedSupersededAttempts ? { supersededPaidAttempts: carriedSupersededAttempts } : {}),
       id: vendorSubmissionId,
       vendorSubmissionId,
       businessName: submissionData.businessName ?? '',
