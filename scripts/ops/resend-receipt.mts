@@ -23,7 +23,7 @@ import { parseArgs } from 'node:util';
 export const EXPECTED_PROJECT_ID = 'saoc-webapp';
 const ENV_FILE = '.env.local';
 const PAID_STATUS = 'paid';
-/** The Ozow sandbox amount; same test-evidence rule as purge-select.mts isTestEvidence. */
+/** The Ozow sandbox amount; stricter than purge-select.mts isTestEvidence: any sandbox amount blocks a resend. */
 const SANDBOX_AMOUNT = 0.01;
 const CONFIRMED_TICKET_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
 const EXIT_OK = 0;
@@ -41,7 +41,7 @@ export interface ResendPosition {
 export interface ResendOrder {
   orderId: string;
   status: string;
-  /** Test evidence (flag, or sandbox amount with no explicit real flag); never resent. */
+  /** Test evidence (flag, or the sandbox amount whatever the flag says); never resent. */
   issuedInTestMode: boolean;
   reference: string;
   amount: number;
@@ -194,9 +194,9 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
       return {
         orderId,
         status: String(data.status ?? ''),
+        // A contradictory order (flagged real but carrying the sandbox amount) is refused too.
         issuedInTestMode:
-          data.issuedInTestMode === true ||
-          (data.issuedInTestMode !== false && data.expectedGatewayAmount === SANDBOX_AMOUNT),
+          data.issuedInTestMode === true || data.expectedGatewayAmount === SANDBOX_AMOUNT,
         reference: String(data.m_payment_id ?? ''),
         amount: Number(data.amount ?? 0),
         buyerEmail: String(data.buyerEmail ?? ''),
