@@ -5,8 +5,8 @@ import test from 'node:test';
 
 import { isSameSiteAdminRequest, refuseCrossSiteAdminRequest } from './admin-request-guard';
 
-const SAOC = 'https://saoc.co.za';
-const NOS = 'https://nos.saoc.co.za';
+const SAOC = 'https://saoc.example';
+const NOS = 'https://nos.saoc.example';
 const ADMIN_API_DIR = path.join(process.cwd(), 'app', 'api', 'admin');
 // Authenticated by a bearer secret and called by Cloud Scheduler: no browser headers.
 const SERVER_TO_SERVER_ROUTES = new Set(['reconcile-orders/route.ts']);
@@ -29,7 +29,7 @@ function withEnv(env: Record<string, string>, run: () => void): void {
 }
 
 function post(headers: Record<string, string>, method = 'POST'): Request {
-  return new Request('https://saoc.co.za/api/admin/tickets/comp', { method, headers });
+  return new Request('https://saoc.example/api/admin/tickets/comp', { method, headers });
 }
 
 const PROD = { NODE_ENV: 'production', NEXT_PUBLIC_SAOC_SITE_URL: SAOC, NEXT_PUBLIC_NOS_SITE_URL: NOS };
@@ -47,11 +47,11 @@ test('production: same-origin Sec-Fetch-Site passes on both site hosts', () => {
 
 test('production: a sibling-subdomain Origin is refused with 403 Forbidden', async () => {
   await withEnvAsync(PROD, async () => {
-    const request = post({ origin: 'https://old.saoc.co.za', 'sec-fetch-site': 'same-site' });
+    const request = post({ origin: 'https://old.saoc.example', 'sec-fetch-site': 'same-site' });
     const refused = refuseCrossSiteAdminRequest(request);
     assert.equal(refused?.status, 403);
     assert.deepEqual(await refused?.json(), { error: 'Forbidden' });
-    assert.equal(isSameSiteAdminRequest(post({ origin: 'https://old.saoc.co.za' })), false);
+    assert.equal(isSameSiteAdminRequest(post({ origin: 'https://old.saoc.example' })), false);
   });
 });
 
@@ -108,14 +108,14 @@ test('development: localhost and nos.localhost on any port pass; a foreign origi
 
 test('development: a plain-HTTP preview host passes only when Origin equals the request host', () => {
   withEnv(DEV, () => {
-    const own = new Request('http://dev.saoc.co.za/api/admin/checkin', {
+    const own = new Request('http://dev.saoc.example/api/admin/checkin', {
       method: 'POST',
-      headers: { origin: 'http://dev.saoc.co.za', host: 'dev.saoc.co.za' },
+      headers: { origin: 'http://dev.saoc.example', host: 'dev.saoc.example' },
     });
     assert.equal(isSameSiteAdminRequest(own), true);
-    const sibling = new Request('http://dev.saoc.co.za/api/admin/checkin', {
+    const sibling = new Request('http://dev.saoc.example/api/admin/checkin', {
       method: 'POST',
-      headers: { origin: 'http://other.saoc.co.za', host: 'dev.saoc.co.za' },
+      headers: { origin: 'http://other.saoc.example', host: 'dev.saoc.example' },
     });
     assert.equal(isSameSiteAdminRequest(sibling), false);
   });
@@ -156,7 +156,7 @@ test('every state-changing admin route calls the guard, except the server-to-ser
   assert.deepEqual(missing, []);
 });
 
-const SESSION_URL = 'https://saoc.co.za/api/admin/session';
+const SESSION_URL = 'https://saoc.example/api/admin/session';
 const session = (headers: Record<string, string>, method: string): Request =>
   new Request(SESSION_URL, { method, headers });
 
@@ -164,9 +164,9 @@ test('session POST and DELETE: cross-site, same-site and text/plain are refused'
   withEnv(PROD, () => {
     for (const method of ['POST', 'DELETE']) {
       const crossSiteHeaders: Record<string, string>[] = [
-        { origin: 'https://old.saoc.co.za' },
+        { origin: 'https://old.saoc.example' },
         { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' },
-        { 'sec-fetch-site': 'same-site', origin: 'https://old.saoc.co.za' },
+        { 'sec-fetch-site': 'same-site', origin: 'https://old.saoc.example' },
         { 'content-type': 'text/plain', 'sec-fetch-site': 'same-site' },
         { 'content-type': 'text/plain', origin: 'https://evil.example' },
         { origin: 'null' },

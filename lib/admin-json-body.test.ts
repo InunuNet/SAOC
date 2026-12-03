@@ -6,7 +6,7 @@ import test from 'node:test';
 import { invalidAdminBodyResponse, readAdminJsonObject } from './admin-json-body';
 
 function bodyOf(text: string): Request {
-  return new Request('https://saoc.co.za/api/admin/x', { method: 'POST', body: text });
+  return new Request('https://saoc.example/api/admin/x', { method: 'POST', body: text });
 }
 
 test('a JSON object is returned as is', async () => {
