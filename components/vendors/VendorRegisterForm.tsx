@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import {
   buildVendorRegistrationPayload,
@@ -36,6 +36,8 @@ type Status = 'idle' | 'submitting' | 'success' | 'error';
 // body field the browser controls.
 const subscribeNever = () => () => {};
 
+const NO_FIELD_ERRORS: ReadonlyMap<string, string> = new Map();
+
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 interface VendorRegisterFormProps {
@@ -51,11 +53,20 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
   const [hp, setHp] = useState(''); // honeypot -- never sent to the API
   const [status, setStatus] = useState<Status>('idle');
   const [descriptor, setDescriptor] = useState<VendorRegisterResponseDescription | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const bannerRef = useRef<HTMLDivElement>(null);
   // Submit stays disabled until React has attached the onSubmit handler, so a pre-hydration
   // submit can never fall through to a native form submission.
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+
+  // The marks on the fields are a pure function of the error list the summary shows: a field is
+  // marked if and only if the summary currently lists its error.
+  const fieldErrors = useMemo(
+    () =>
+      descriptor?.kind === 'validation-error'
+        ? placeVendorRegisterErrors(descriptor.fieldErrors).placed
+        : NO_FIELD_ERRORS,
+    [descriptor],
+  );
 
   // The form runs to 30+ fields -- long enough that a banner rendered above the fieldsets is
   // off-screen for anyone submitting from the bottom. Without this, a real validation error
@@ -73,13 +84,6 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
 
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
     setState((prev) => ({ ...prev, [key]: value }));
-    // An edited field drops its own inline error; the summary above stays until the next submit.
-    setFieldErrors((prev) => {
-      if (!prev.has(key)) return prev;
-      const next = new Map(prev);
-      next.delete(key);
-      return next;
-    });
   };
 
   async function handleSubmit(e: React.FormEvent) {
@@ -95,7 +99,6 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
     const clientErrors = validateVendorRegisterFormClientSide(state);
     if (clientErrors.length > 0) {
       setStatus('error');
-      setFieldErrors(placeVendorRegisterErrors(clientErrors).placed);
       setDescriptor({
         kind: 'validation-error',
         message: 'Please check the highlighted fields.',
@@ -106,7 +109,6 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
 
     setStatus('submitting');
     setDescriptor(null);
-    setFieldErrors(new Map());
 
     try {
       const res = await fetch('/api/vendors/register', {
@@ -117,11 +119,6 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
       const body = await res.json().catch(() => undefined);
       const result = describeVendorRegistrationResponse(res.status, body);
       setDescriptor(result);
-      setFieldErrors(
-        result.kind === 'validation-error'
-          ? placeVendorRegisterErrors(result.fieldErrors).placed
-          : new Map(),
-      );
       setStatus(result.kind === 'success' ? 'success' : 'error');
     } catch {
       setDescriptor(describeVendorRegistrationResponse(0, undefined));

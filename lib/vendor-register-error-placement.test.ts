@@ -209,3 +209,47 @@ test('a table with an error marks the group and its inputs, and without one mark
   const clean = render(new Map());
   assert.doesNotMatch(clean, /aria-invalid|aria-describedby|-error"/);
 });
+
+// The marks are a pure function of the summary's error list (G17 round 2).
+const SUMMARY_LIST = [
+  'wattage is required and must be a non-empty string',
+  'runningTimePerDay is required and must be a non-empty string',
+];
+
+test('two table errors in the summary give one table line carrying both', () => {
+  const { placed, unplaced } = placeVendorRegisterErrors(SUMMARY_LIST);
+  assert.deepEqual([...placed.keys()], ['electricalEquipmentEntries']);
+  assert.deepEqual(unplaced, []);
+  const line = placed.get('electricalEquipmentEntries') ?? '';
+  assert.match(line, /Wattage is required\./);
+  assert.match(line, /Running time per day is required\./);
+});
+
+test('an edit that leaves the summary list unchanged leaves the marks unchanged', () => {
+  assert.deepEqual(
+    [...placeVendorRegisterErrors(SUMMARY_LIST).placed],
+    [...placeVendorRegisterErrors([...SUMMARY_LIST]).placed],
+  );
+  const form = source('../components/vendors/VendorRegisterForm.tsx');
+  assert.doesNotMatch(form, /setFieldErrors|\.delete\(/);
+  assert.match(form, /useMemo\(/);
+  assert.match(form, /placeVendorRegisterErrors\(descriptor\.fieldErrors\)/);
+});
+
+test('an empty summary list gives no marks and no aria attributes', () => {
+  const { placed, unplaced } = placeVendorRegisterErrors([]);
+  assert.equal(placed.size, 0);
+  assert.deepEqual(unplaced, []);
+  const html = renderToStaticMarkup(
+    createElement(
+      VendorFieldErrorsContext.Provider,
+      { value: placed },
+      createElement(VendorContactFieldset, {
+        state: INITIAL_STATE,
+        onFieldChange: () => {},
+        disabled: false,
+      }),
+    ),
+  );
+  assert.doesNotMatch(html, /aria-invalid|aria-describedby|-error"/);
+});
