@@ -765,6 +765,7 @@ function drawEmergencyFootnote(ctx: Ctx, visit: TicketPdfVisit): void {
 function drawFooter(
   ctx: Ctx,
   input: TicketPdfInput,
+  position: TicketPdfPosition,
   index: number
 ): void {
   const { fonts, logos, pendingLabel } = ctx;
@@ -798,7 +799,7 @@ function drawFooter(
     x,
     y3 + FOOTER_LINE_PITCH
   );
-  drawText(ctx, input.orderReference ? `Order ${input.orderReference} · ${page}` : page, {
+  drawText(ctx, `Order ${position.bookingRef} · ${page}`, {
     x: RIGHT_X,
     y: FOOTER_TEXT_Y,
     font: fonts.body,
@@ -851,7 +852,7 @@ function drawPage(
   drawTimesColumn(ctx, position, input.visit);
   drawDatesColumn(ctx, input.visit);
   drawEmergencyFootnote(ctx, input.visit);
-  drawFooter(ctx, input, index);
+  drawFooter(ctx, input, position, index);
   if (ctx.testMode) drawTestWatermark(ctx);
 }
 
