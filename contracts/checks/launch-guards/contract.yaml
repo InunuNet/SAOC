@@ -1,0 +1,28 @@
+schema: athanor.contract/v1
+slug: launch-guards
+goal: Static CI guards for the WOSA ticket anchor, pending email subjects and the test-mode subject prefix.
+created_at: '2026-12-03'
+autonomy: high
+
+# LG2 is deliberately NOT in static-gate/allowlist.json. On main, ticket-email-copy.ts still has
+# subject '[To be confirmed]' for sunset-cocktails until PR #289 (fix/launch-copy-blockers) merges,
+# and the runner has no expected-fail mode. After #289 merges, add {contract, id: LG2} to the
+# allowlist in the same change that confirms `node check-launch-guards.mjs lg2` exits 0.
+
+features:
+  - id: F1
+    name: launch guards
+    status: pending
+
+assertions:
+  phase: 4
+  checks:
+    - id: LG1
+      description: /tickets keeps id ticket-${productId} on TicketCard and lists the wosa product
+      command: node contracts/checks/launch-guards/check-launch-guards.mjs lg1
+    - id: LG2
+      description: no ticket email entry has a pending or null subject (allowlist after PR 289)
+      command: node contracts/checks/launch-guards/check-launch-guards.mjs lg2
+    - id: LG3
+      description: the Testing only subject prefix is applied only in test mode
+      command: node contracts/checks/launch-guards/check-launch-guards.mjs lg3
