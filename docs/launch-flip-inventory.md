@@ -43,7 +43,7 @@ top to bottom. Steps marked Brad need console or Drive access. This section chan
 order and the missing items.
 
 1. **Deploy the Firestore indexes before the code that queries them (Brad).** The held-seat cap queries `tickets` by
-   `status`, `holdIpHash` or `holdBuyerEmail`, and `expiresAt` (`firestore.indexes.json`). Run
+   `status`, `holdIpHash` or `holdBuyerEmailHash`, and `expiresAt` (`firestore.indexes.json`). Run
    `firebase deploy --only firestore:indexes` and wait until both new indexes show Enabled. If the code deploys first,
    every checkout fails with a 500 until they build. Indexes cost no reads.
 2. **Turn the R0.01 sandbox test-mode toggle OFF before the flip deploy.** If it is turned off after the deploy, live

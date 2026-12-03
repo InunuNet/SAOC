@@ -54,7 +54,7 @@ test('expired holds are excluded by the query, and the read is bounded and index
   const route = readFileSync(path.join(ROOT, 'app/api/tickets/checkout/route.ts'), 'utf8');
   assert.match(route, /\.where\('expiresAt', '>', Timestamp\.now\(\)\)\s*\.limit\(HELD_SEAT_CAP_PER_ACTOR \+ 1\)/);
   const indexes = JSON.parse(readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8')).indexes;
-  for (const field of ['holdIpHash', 'holdBuyerEmail']) {
+  for (const field of ['holdIpHash', 'holdBuyerEmailHash']) {
     const found = indexes.some(
       (index) =>
         index.collectionGroup === 'tickets' &&
@@ -74,6 +74,14 @@ test('the IP key is hashed, keyed, deterministic and never raw', () => {
   assert.equal(cap.hashHoldIpKey('secret-a', null), null);
 });
 
+test('the buyer email is stored only as a keyed hash', () => {
+  const h = cap.hashHoldBuyerEmail('secret-a', 'alice@example.com');
+  assert.match(h, /^[0-9a-f]{64}$/);
+  assert.ok(!h.includes('alice'));
+  assert.notEqual(h, cap.hashHoldBuyerEmail('secret-a', 'bob@example.com'));
+  assert.notEqual(h, cap.hashHoldIpKey('secret-a', 'alice@example.com'));
+});
+
 test('route wiring: cap read inside the transaction, uniform 429, before any write', () => {
   const route = readFileSync(path.join(ROOT, 'app/api/tickets/checkout/route.ts'), 'utf8');
   const tx = route.slice(route.indexOf('async function reserveTicket'));
@@ -82,7 +90,7 @@ test('route wiring: cap read inside the transaction, uniform 429, before any wri
   assert.ok(capAt < tx.indexOf('writeMultiReservationPair('), 'cap check precedes the write');
   assert.match(tx, /\.where\('status', '==', RESERVED_STATUS\)\s*\.where\(field, '==', value\)/);
   assert.match(tx, /activeHoldsOf\(HOLD_IP_FIELD, holdIpHash\)/);
-  assert.match(tx, /activeHoldsOf\(HOLD_EMAIL_FIELD, holdBuyerEmail\)/);
+  assert.match(tx, /activeHoldsOf\(HOLD_EMAIL_FIELD, holdBuyerEmailHash\)/);
   assert.match(tx, /hashHoldIpKey\(input\.recoveryTokenSecret, input\.holdIpKey\)/);
   assert.match(route, /TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts\. Please try again later\.'/);
   assert.match(
@@ -94,5 +102,5 @@ test('route wiring: cap read inside the transaction, uniform 429, before any wri
 test('stored fields never carry undefined (Firestore write safety)', () => {
   const builder = readFileSync(path.join(ROOT, 'lib/checkout-reservation.ts'), 'utf8');
   assert.match(builder, /holdIpHash: input\.holdIpHash \?\? null/);
-  assert.match(builder, /holdBuyerEmail: input\.holdBuyerEmail \?\? firstLineItem\.attendeeEmail/);
+  assert.match(builder, /holdBuyerEmailHash: input\.holdBuyerEmailHash \?\? null/);
 });

@@ -55,7 +55,7 @@
           "order": "ASCENDING"
         },
         {
-          "fieldPath": "holdBuyerEmail",
+          "fieldPath": "holdBuyerEmailHash",
           "order": "ASCENDING"
         },
         {

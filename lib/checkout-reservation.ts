@@ -259,9 +259,9 @@ export interface BuildMultiReservationDocsInput {
   /** Held-seat cap (audit F1) — keyed hash of the limiter's IP key, stored on every position so
    *  later checkouts can count what this actor already holds. Null when no address resolved. */
   holdIpHash?: string | null;
-  /** Held-seat cap (audit F1) — the normalised buyer email (first line item), stored on every
-   *  position for the same count. Defaults to the first line item's email. */
-  holdBuyerEmail?: string;
+  /** Held-seat cap (audit F1) — keyed hash of the normalised buyer email (first line item),
+   *  stored on every position for the same count. Never the raw address. */
+  holdBuyerEmailHash?: string | null;
   /** Terms 5.1 and 7 — what the buyer accepted at checkout and when (server time). Callers that
    *  carry no acceptance (none in production) get explicit nulls, never undefined. */
   terms?: {
@@ -276,7 +276,7 @@ export interface MultiReservationDocs {
   positions: (Omit<Ticket, 'id'> & {
     idempotencyKey: string;
     holdIpHash: string | null;
-    holdBuyerEmail: string;
+    holdBuyerEmailHash: string | null;
   })[];
 }
 
@@ -338,7 +338,7 @@ export function buildMultiReservationDocs(
       expiresAt: input.expiresAt,
       idempotencyKey: input.idempotencyKey,
       holdIpHash: input.holdIpHash ?? null,
-      holdBuyerEmail: input.holdBuyerEmail ?? firstLineItem.attendeeEmail,
+      holdBuyerEmailHash: input.holdBuyerEmailHash ?? null,
       chosenDay: lineItem.chosenDay,
       // An unflagged ticket keeps exactly today's keys: no registration key at all.
       ...(lineItem.registration

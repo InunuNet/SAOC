@@ -79,6 +79,7 @@ import {
 import {
   HOLD_EMAIL_FIELD,
   HOLD_IP_FIELD,
+  hashHoldBuyerEmail,
   hashHoldIpKey,
   wouldExceedHeldSeatCap,
 } from '@/lib/held-seat-cap';
@@ -1398,7 +1399,10 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
       // (composite indexes in firestore.indexes.json) and stops at cap + 1, so expired holds are
       // never read and the read volume is bounded per checkout. Paid orders never match.
       const holdIpHash = hashHoldIpKey(input.recoveryTokenSecret, input.holdIpKey);
-      const holdBuyerEmail = input.lineItems[0].attendeeEmail;
+      const holdBuyerEmailHash = hashHoldBuyerEmail(
+        input.recoveryTokenSecret,
+        input.lineItems[0].attendeeEmail
+      );
       const requestedSeats = input.lineItems.length;
       const activeHoldsOf = (field: string, value: string) =>
         transaction.get(
@@ -1409,7 +1413,7 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
             .limit(HELD_SEAT_CAP_PER_ACTOR + 1)
         );
       const heldByIp = holdIpHash ? await activeHoldsOf(HOLD_IP_FIELD, holdIpHash) : null;
-      const heldByEmail = await activeHoldsOf(HOLD_EMAIL_FIELD, holdBuyerEmail);
+      const heldByEmail = await activeHoldsOf(HOLD_EMAIL_FIELD, holdBuyerEmailHash);
       if (
         wouldExceedHeldSeatCap(heldByIp?.size ?? 0, requestedSeats) ||
         wouldExceedHeldSeatCap(heldByEmail.size, requestedSeats)
@@ -1469,7 +1473,7 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         gateway: input.gateway,
         expectedGatewayAmount: input.expectedGatewayAmount,
         holdIpHash,
-        holdBuyerEmail,
+        holdBuyerEmailHash,
       });
 
       writeMultiReservationPair(transaction, { orderRef, positionRefs }, docs);
