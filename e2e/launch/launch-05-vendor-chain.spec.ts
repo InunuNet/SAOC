@@ -52,7 +52,11 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   await page.waitForLoadState('networkidle');
   const codeEntry = page.locator('#vendor-register-code-entry-code');
   if ((await codeEntry.count()) > 0) {
-    const code = /\b(\d{4}|\d{2}\s?\d{2})\b/.exec(approvalMail.text)?.[1] ?? '';
+    const spaced = /\b(\d)\s(\d)\s(\d)\s(\d)\b/.exec(approvalMail.text);
+    const code =
+      new URL(decodeLink(registerLink ?? '')).searchParams.get('code') ??
+      (spaced ? spaced.slice(1, 5).join('') : '');
+    expect(code, 'registration code in approval email').toMatch(/^\d{4}$/);
     await codeEntry.fill(code);
     await page.getByRole('button', { name: /continue|verify|submit/i }).click();
   }
