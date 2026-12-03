@@ -39,6 +39,12 @@ function acknowledge(): NextResponse {
   return NextResponse.json({ received: true }, { status: 200 });
 }
 
+/** 503 so the gateway retries: only for a status check that FAILED to run (timeout or 5xx), not
+ *  for an answer. Mirrors retryLater() in lib/tickets-notification.ts. */
+function retryLater(): NextResponse {
+  return NextResponse.json({ received: false }, { status: 503 });
+}
+
 /** F2 (vendor-stand-payment-confirm-gate) -- a hung downstream email send must not block its
  *  sibling send or the gateway's 200 ack, now that the two sends below are fired concurrently.
  *  See contracts/golden/vendor-stand-payment-confirm-gate/README.md "Choosing the timeout
@@ -159,7 +165,11 @@ export async function POST(
   // void-returning transaction callback) while POST itself still always acknowledges HTTP 200
   // exactly ONCE, at the very end (step 5 below, after the paidNotice email section) --
   // unchanged from this file's "always 200" contract.
+  let statusCheckFailed = false;
   await settle();
+  // Audit F5: the vendor may have paid and we could not ask the gateway. Answering 200 would stop
+  // the retries and nothing reconciles stand orders, so the order would stay pending for good.
+  if (statusCheckFailed) return retryLater();
 
   async function settle(): Promise<void> {
     // F6 (vendor-stand-payment-confirm-gate) -- fixes a defect IN F1's OWN fix. F1 originally
@@ -270,6 +280,7 @@ export async function POST(
           vendorSubmissionId,
           reason: confirmation.reason,
         });
+        statusCheckFailed = confirmation.reason === 'request-failed';
         return;
       }
 

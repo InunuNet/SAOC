@@ -71,6 +71,13 @@ import {
   SPEAKERS_PARTNER_FIXED_QUANTITY,
 } from '@/lib/speakers-partner';
 import { MAX_LINE_ITEMS, NATIONAL_SHOW_ID, RESERVATION_TTL_MINUTES } from '@/lib/tickets-constants';
+import {
+  HOLD_EMAIL_FIELD,
+  HOLD_IP_FIELD,
+  countActiveHeldSeats,
+  hashHoldIpKey,
+  wouldExceedHeldSeatCap,
+} from '@/lib/held-seat-cap';
 
 // Re-exported (not just imported) so contracts/checks/ticketing-multi-line-item-cart/
 // check-parse-line-items-cap.mjs, which imports MAX_LINE_ITEMS from this route module,
@@ -409,6 +416,8 @@ type ReservationOutcome =
       expectedGatewayAmount: number | null;
     }
   | { kind: 'over-capacity'; ticketTypes: string[] }
+  // Held-seat cap (audit F1): this actor already holds too many unpaid seats.
+  | { kind: 'held-seat-cap' }
   | { kind: 'key-payload-mismatch' }
   | { kind: 'key-not-payable'; reason: 'status' | 'expired' }
   // F2 Codex GPT-5.5 review (2026-08-22): a replay whose request providerId disagrees with
@@ -429,6 +438,9 @@ interface ReservationInput {
   termsVersion: string;
   refundPolicyVersion: string;
   recoveryTokenSecret: string;
+  /** Held-seat cap (audit F1) — the limiter's IP key for this request (null when unresolved).
+   *  Hashed before it is stored; never written raw. */
+  holdIpKey: string | null;
   /** F2 (ozow-payment-provider) — the resolved providerId, threaded onto the order's own
    *  `gateway` field. Never re-derived, never defaulted — see checkout-reservation.ts's
    *  BuildMultiReservationDocsInput.gateway. */
@@ -495,6 +507,9 @@ const CHECKOUT_RATE_LIMIT_WINDOW_MS = 10 * 60_000;
 
 const checkoutAttempts = createAttemptStore(CHECKOUT_RATE_LIMIT_WINDOW_MS);
 
+/** Shared by the rate limiter and the held-seat cap: one body for both 429 refusals. */
+const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Please try again later.';
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const ip = rateLimitKeyFromHeaders(request.headers);
   const limit = consumeRateLimit(
@@ -505,7 +520,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   );
   if (!limit.allowed) {
     return NextResponse.json(
-      { error: 'Too many attempts. Please try again later.' },
+      { error: TOO_MANY_ATTEMPTS_MESSAGE },
       { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
     );
   }
@@ -1076,6 +1091,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       termsVersion: CURRENT_TERMS_VERSIONS.termsVersion,
       refundPolicyVersion: CURRENT_TERMS_VERSIONS.refundPolicyVersion,
       recoveryTokenSecret,
+      holdIpKey: ip,
       gateway: providerId,
       expectedGatewayAmount: resolveExpectedGatewayAmount(providerId, ozowSandboxTestModeEnabled),
       ozowSandboxTestMode: ozowSandboxTestModeEnabled,
@@ -1089,6 +1105,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       { error: 'Failed to reserve ticket. Please try again.' },
       { status: 500 }
     );
+  }
+
+  if (outcome.kind === 'held-seat-cap') {
+    console.error('[tickets/checkout] held-seat cap reached for this actor');
+    return NextResponse.json({ error: TOO_MANY_ATTEMPTS_MESSAGE }, { status: 429 });
   }
 
   if (outcome.kind === 'over-capacity') {
@@ -1367,6 +1388,40 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         return { kind: 'over-capacity', ticketTypes: capacityResult.ticketTypes };
       }
 
+      // Held-seat cap (audit F1 stop-gap): refuse before any write when this checkout would
+      // take the limiter key's IP, or the buyer email, above HELD_SEAT_CAP_PER_ACTOR unpaid
+      // seats. Reads only; both are equality queries on auto-indexed single fields, a subset of
+      // the reserved/paid scan above, so no composite index and no extra cost class. Expired
+      // holds and paid orders (status filter) never count.
+      const holdIpHash = hashHoldIpKey(input.recoveryTokenSecret, input.holdIpKey);
+      const holdBuyerEmail = input.lineItems[0].attendeeEmail;
+      const requestedSeats = input.lineItems.length;
+      const nowMs = Date.now();
+      const heldByIp = holdIpHash
+        ? await transaction.get(
+            tickets.where('status', '==', RESERVED_STATUS).where(HOLD_IP_FIELD, '==', holdIpHash)
+          )
+        : null;
+      const heldByEmail = await transaction.get(
+        tickets.where('status', '==', RESERVED_STATUS).where(HOLD_EMAIL_FIELD, '==', holdBuyerEmail)
+      );
+      const activeByIp = heldByIp
+        ? countActiveHeldSeats(
+            heldByIp.docs.map((doc) => ({ expiresAt: doc.data()['expiresAt'] as Timestamp })),
+            nowMs
+          )
+        : 0;
+      const activeByEmail = countActiveHeldSeats(
+        heldByEmail.docs.map((doc) => ({ expiresAt: doc.data()['expiresAt'] as Timestamp })),
+        nowMs
+      );
+      if (
+        wouldExceedHeldSeatCap(activeByIp, requestedSeats) ||
+        wouldExceedHeldSeatCap(activeByEmail, requestedSeats)
+      ) {
+        return { kind: 'held-seat-cap' };
+      }
+
       // Every line item mints its own, independent bookingRef (own door code) — the
       // document id is derived from it, so a collision fails the create instead of
       // silently issuing a duplicate door code. The order-level reference is the FIRST
@@ -1418,6 +1473,8 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         },
         gateway: input.gateway,
         expectedGatewayAmount: input.expectedGatewayAmount,
+        holdIpHash,
+        holdBuyerEmail,
       });
 
       writeMultiReservationPair(transaction, { orderRef, positionRefs }, docs);

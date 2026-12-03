@@ -256,6 +256,12 @@ export interface BuildMultiReservationDocsInput {
    *  for PayFast or Ozow with the sandbox test-mode flag off. See
    *  contracts/golden/ozow-sandbox-toggle-f1/README.md §3b. */
   expectedGatewayAmount: number | null;
+  /** Held-seat cap (audit F1) — keyed hash of the limiter's IP key, stored on every position so
+   *  later checkouts can count what this actor already holds. Null when no address resolved. */
+  holdIpHash?: string | null;
+  /** Held-seat cap (audit F1) — the normalised buyer email (first line item), stored on every
+   *  position for the same count. Defaults to the first line item's email. */
+  holdBuyerEmail?: string;
   /** Terms 5.1 and 7 — what the buyer accepted at checkout and when (server time). Callers that
    *  carry no acceptance (none in production) get explicit nulls, never undefined. */
   terms?: {
@@ -267,7 +273,11 @@ export interface BuildMultiReservationDocsInput {
 
 export interface MultiReservationDocs {
   order: Omit<Order, 'id'>;
-  positions: (Omit<Ticket, 'id'> & { idempotencyKey: string })[];
+  positions: (Omit<Ticket, 'id'> & {
+    idempotencyKey: string;
+    holdIpHash: string | null;
+    holdBuyerEmail: string;
+  })[];
 }
 
 /**
@@ -309,7 +319,7 @@ export function buildMultiReservationDocs(
     refundPolicyVersion: input.terms?.refundPolicyVersion ?? null,
   };
 
-  const positions: (Omit<Ticket, 'id'> & { idempotencyKey: string })[] = input.lineItems.map(
+  const positions: MultiReservationDocs['positions'] = input.lineItems.map(
     (lineItem) => ({
       issuedInTestMode,
       bookingRef: lineItem.bookingRef,
@@ -327,6 +337,8 @@ export function buildMultiReservationDocs(
       compedBy: null,
       expiresAt: input.expiresAt,
       idempotencyKey: input.idempotencyKey,
+      holdIpHash: input.holdIpHash ?? null,
+      holdBuyerEmail: input.holdBuyerEmail ?? firstLineItem.attendeeEmail,
       chosenDay: lineItem.chosenDay,
       // An unflagged ticket keeps exactly today's keys: no registration key at all.
       ...(lineItem.registration
