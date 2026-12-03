@@ -16,6 +16,7 @@ import {
   VENDOR_REGISTRATION_CODE_DEFAULT_TTL_MS,
 } from '@/lib/vendor-registration-code';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { isRegistrationConsumed, REISSUE_REGISTERED_ERROR } from '@/lib/vendor-code-reissue';
 
 /**
  * POST /api/admin/vendors/applications/[id]/reissue-code -- mission
@@ -77,6 +78,11 @@ export async function POST(
       { error: 'Cannot reissue a code: this application is not approved.' },
       { status: 409 },
     );
+  }
+
+  // Round 2 BUG 6: a vendor who has already registered must not get a second code.
+  if (isRegistrationConsumed(data)) {
+    return NextResponse.json({ error: REISSUE_REGISTERED_ERROR }, { status: 409 });
   }
 
   // Same two redemption preconditions the approval route checks before it commits, applied here
