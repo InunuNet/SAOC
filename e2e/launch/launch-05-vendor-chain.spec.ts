@@ -3,7 +3,7 @@
 // stand-payment notify route -> status page. Needs the admin storage state (see the run guide).
 import { expect, test } from './fixtures';
 
-import { adminContext, apiCall, expectNoVendorFormErrors, fillVendorRegistration, nosOrigin, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail } from './helpers';
+import { adminContext, apiCall, expectNoVendorFormErrors, fillVendorRegistration, nosOrigin, payStandWhenHydrated, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail } from './helpers';
 import { captureOzowReturn, relayToLocalNotify, STAND_NOTIFY_PATH } from './ozow-relay';
 
 const VENDOR_CATEGORY = 'orchids';
@@ -87,7 +87,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   const payLink = PAYMENT_LINK.exec(payMail.text)?.[0];
   expect(payLink, 'payment link in email').toBeTruthy();
   await page.goto(requireLocalLink(decodeLink(payLink ?? '')), { waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: /pay|continue/i }).first().click();
+  await payStandWhenHydrated(page);
   await page.waitForURL(/ozow\.com/, { timeout: 60_000 });
   const fields = await captureOzowReturn(page, '/vendors/payment/status');
   const status = await relayToLocalNotify(request, nosOrigin(), STAND_NOTIFY_PATH, fields);

@@ -415,3 +415,35 @@ export async function expectNoVendorFormErrors(page: Page): Promise<void> {
     throw new Error(`Vendor form error summary: ${text}`, { cause: error });
   }
 }
+
+const STAND_PAY_BUTTON_NAME = 'Pay Now';
+const STAND_SIZE_LABEL = /^Single Booth/;
+const REACT_PROPS_PREFIX = '__reactProps';
+
+/**
+ * Picks the single-booth stand size and clicks "Pay Now" on the vendor stand-payment form, only
+ * once React has hydrated. The form has no method, and the button is not disabled before
+ * hydration, so an early click does a native GET that drops ?token= from the URL. A hydrated
+ * element carries a __reactProps key, which is the gate.
+ */
+export async function payStandWhenHydrated(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle');
+  const form = page.locator('main form');
+  const button = form.getByRole('button', { name: STAND_PAY_BUTTON_NAME, exact: true });
+  await expect(button).toBeEnabled();
+  await button.evaluate(
+    (element, prefix) =>
+      new Promise<void>((resolve) => {
+        const check = (): void => {
+          if (Object.keys(element).some((key) => key.startsWith(prefix))) resolve();
+          else setTimeout(check, 100);
+        };
+        check();
+      }),
+    REACT_PROPS_PREFIX,
+  );
+  const size = form.getByRole('radio', { name: STAND_SIZE_LABEL });
+  await size.check();
+  await expect(size).toBeChecked();
+  await button.click();
+}
