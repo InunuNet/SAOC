@@ -1,5 +1,6 @@
 import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 
+import { normalizeManualBookingRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
 import { decideTestTicketAdmission } from '@/lib/checkin-test-ticket-guard';
 import { decideDayAdmission, sastDay } from '@/lib/checkin-day-policy';
@@ -153,5 +154,5 @@ export async function checkInByBookingRef(
     contextError = error;
   }
   const db = getFirestore(initAdmin());
-  return db.runTransaction((transaction) => admit(transaction, bookingRef.trim(), now, context, contextError));
+  return db.runTransaction((transaction) => admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError));
 }
