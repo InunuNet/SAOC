@@ -6,6 +6,7 @@
 
 import { isValidPhone } from './phone.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import { withHttpsScheme } from './website-url.ts';
 
 export const SPONSOR_LEVELS = [
   { value: 'gold', label: 'Gold' },
@@ -128,8 +129,9 @@ function parsePhone(raw: unknown): Parsed<string | null> {
 function parseWebsite(raw: unknown): Parsed<string | null> {
   const text = optionalText(raw, WEBSITE_MAX_LENGTH);
   if (!text.ok || text.value === null) return text;
+  const value = withHttpsScheme(text.value);
   try {
-    return WEB_PROTOCOLS.has(new URL(text.value).protocol) ? text : { ok: false, error: FIELD_INVALID };
+    return WEB_PROTOCOLS.has(new URL(value).protocol) ? { ok: true, value } : { ok: false, error: FIELD_INVALID };
   } catch {
     return { ok: false, error: FIELD_INVALID };
   }
