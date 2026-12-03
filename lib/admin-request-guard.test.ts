@@ -67,13 +67,23 @@ test('production: a text/plain cross-site POST is refused', () => {
   });
 });
 
-test('production: without Sec-Fetch-Site the configured origins pass, others and none are refused', () => {
+test('production: without Sec-Fetch-Site the configured origins pass, other origins are refused', () => {
   withEnv(PROD, () => {
     assert.equal(isSameSiteAdminRequest(post({ origin: SAOC })), true);
     assert.equal(isSameSiteAdminRequest(post({ origin: NOS })), true);
     assert.equal(isSameSiteAdminRequest(post({ origin: 'null' })), false);
     assert.equal(isSameSiteAdminRequest(post({ origin: 'http://localhost:3002' })), false);
-    assert.equal(isSameSiteAdminRequest(post({})), false);
+    assert.equal(
+      isSameSiteAdminRequest(post({ 'content-type': 'text/plain', origin: 'https://evil.example' })),
+      false,
+    );
+  });
+});
+
+test('production: a request with neither Sec-Fetch-Site nor Origin is a non-browser client and passes the guard', () => {
+  withEnv(PROD, () => {
+    assert.equal(isSameSiteAdminRequest(post({})), true);
+    assert.equal(refuseCrossSiteAdminRequest(post({})), null);
   });
 });
 
@@ -158,11 +168,20 @@ test('session POST and DELETE: cross-site, same-site and text/plain are refused'
         { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' },
         { 'sec-fetch-site': 'same-site', origin: 'https://old.saoc.co.za' },
         { 'content-type': 'text/plain', 'sec-fetch-site': 'same-site' },
-        {},
+        { 'content-type': 'text/plain', origin: 'https://evil.example' },
+        { origin: 'null' },
       ];
       for (const headers of crossSiteHeaders) {
         assert.equal(refuseCrossSiteAdminRequest(session(headers, method))?.status, 403);
       }
+    }
+  });
+});
+
+test('session POST and DELETE: a header-less request passes the guard and meets the normal auth', () => {
+  withEnv(PROD, () => {
+    for (const method of ['POST', 'DELETE']) {
+      assert.equal(refuseCrossSiteAdminRequest(session({}, method)), null);
     }
   });
 });

@@ -7,8 +7,8 @@
 // request: the browser-set `Sec-Fetch-Site` must be `same-origin`, or, when the browser sends no
 // such header, the `Origin` must be one of the two configured site origins.
 //
-// Server-to-server callers (reconcile-orders, authenticated by a bearer secret) send neither
-// header and do not call this guard.
+// A request with neither header is a non-browser client and passes (see isSameSiteAdminRequest).
+// reconcile-orders (bearer secret) does not call this guard.
 
 import { NextResponse } from 'next/server';
 
@@ -58,7 +58,13 @@ export function isSameSiteAdminRequest(request: Request): boolean {
   if (fetchSite !== null) return fetchSite.trim().toLowerCase() === SAME_ORIGIN;
 
   const origin = request.headers.get('origin');
-  if (origin === null) return false;
+  // Neither header: a non-browser client. This guard defends against cross-site request forgery,
+  // which needs a browser, and every browser that can attach the admin cookie sends Origin on a
+  // cross-origin POST/PUT/PATCH/DELETE (and Sec-Fetch-Site on secure contexts). Such a request
+  // still needs a valid session cookie and passes the normal auth and role checks. Same rule as
+  // Go 1.25 net/http CrossOriginProtection and the OWASP Fetch Metadata fallback. `Origin: null`
+  // is a present, non-matching Origin and stays refused.
+  if (origin === null) return true;
   return isAllowedOrigin(origin.trim(), request);
 }
 

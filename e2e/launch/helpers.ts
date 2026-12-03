@@ -97,9 +97,7 @@ export async function apiCall(
 ): Promise<APIResponse> {
   const { hostname } = new URL(url);
   if (!isLocalHostname(hostname)) throw new Error(`${LOCAL_ONLY_MESSAGE} Refusing API call to "${hostname}".`);
-  // A browser always sends Origin on a POST; the admin cross-site guard refuses one without it.
-  const headers = method === 'POST' ? { origin: new URL(url).origin, ...options.headers } : options.headers;
-  return request.fetch(url, { ...options, headers, method, maxRedirects: 0 });
+  return request.fetch(url, { ...options, method, maxRedirects: 0 });
 }
 
 /**
