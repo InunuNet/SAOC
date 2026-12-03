@@ -7,7 +7,6 @@ import {
   markOrderAndPositionPaidByPaymentId,
   markOrderGatewayVerdictByPaymentId,
   markOrderPaymentPendingByPaymentId,
-  releaseCancelledOrderHoldByPaymentId,
 } from '@/lib/orders';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
 import { describeDuplicatePayment } from '@/lib/duplicate-payment';
@@ -306,25 +305,6 @@ export async function POST(
         reference,
         error: safeErrorType(error),
       });
-    }
-    // A verified Cancelled frees the seats at once (expiresAt = now); status stays 'reserved' so a
-    // later verified Complete still settles. Failure to release only means the seats free at the
-    // original TTL, so it never changes the response.
-    if (status === 'cancelled') {
-      try {
-        await releaseCancelledOrderHoldByPaymentId({
-          orderId: lookup.orderId,
-          m_payment_id: reference,
-          now: Timestamp.now(),
-          expectedGateway: paymentProvider.id,
-        });
-      } catch (error) {
-        console.error('[tickets/itn] Could not release the cancelled hold -- seats free at TTL', {
-          provider: paymentProvider.id,
-          reference,
-          error: safeErrorType(error),
-        });
-      }
     }
     console.error('[tickets/itn] Payment status is not paid -- leaving order reserved', {
       provider: paymentProvider.id,
