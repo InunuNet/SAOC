@@ -15,6 +15,7 @@
 
 import { isKnownCountry } from './countries.ts';
 import { isValidPhone } from './phone.ts';
+import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import {
@@ -808,7 +809,7 @@ function requireNonEmptyString(
   maxLength?: number,
 ): void {
   const value = record[field];
-  if (typeof value !== 'string' || value.length === 0) {
+  if (typeof value !== 'string' || value.trim().length === 0) {
     errors.push(`${field} is required and must be a non-empty string`);
     return;
   }
@@ -881,6 +882,10 @@ function validateOptionalPhone(
 function validateVendorCategory(value: unknown, errors: string[]): void {
   if (!Array.isArray(value) || value.length === 0) {
     errors.push('vendorCategory is required and must be a non-empty array');
+    return;
+  }
+  if (value.length > VENDOR_CATEGORIES.length || new Set(value).size !== value.length) {
+    errors.push(`vendorCategory contains invalid value(s): ${duplicateSummary(value)}`);
     return;
   }
   const invalid = value.filter((entry) => !VENDOR_CATEGORIES.includes(entry as VendorCategory));
@@ -974,7 +979,7 @@ function validateProductLiabilityInsuranceStatus(value: unknown, errors: string[
 }
 
 function validatePositiveInteger(value: unknown, field: string, errors: string[]): void {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
     errors.push(`${field} is required and must be a positive integer`);
   }
 }
@@ -983,7 +988,7 @@ function validateOptionalNonNegativeInteger(value: unknown, field: string, error
   if (value === undefined) {
     return;
   }
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     errors.push(`${field} must be a non-negative integer`);
   }
 }
