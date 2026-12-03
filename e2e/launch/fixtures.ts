@@ -5,9 +5,9 @@ import { expect, test as base } from '@playwright/test';
 import { installLocalOnlyGuard } from './helpers';
 
 export const test = base.extend({
-  context: async ({ context }, use) => {
+  context: async ({ context }, provide) => {
     await installLocalOnlyGuard(context);
-    await use(context);
+    await provide(context);
   },
 });
 
