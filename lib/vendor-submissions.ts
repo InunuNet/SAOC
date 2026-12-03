@@ -238,7 +238,10 @@ const MAX_EQUIPMENT_ENTRIES = 20; // engineering ceiling against a pathologicall
 // Caller-supplied subset of VendorSubmission — id/status/submittedAt are structurally
 // absent, not merely optional, so a caller cannot smuggle a self-approved status or a
 // backdated submittedAt through the type system (see A5/the golden README).
-export type VendorSubmissionDraft = Omit<VendorSubmission, 'id' | 'status' | 'submittedAt'>;
+export type VendorSubmissionDraft = Omit<
+  VendorSubmission,
+  'id' | 'status' | 'submittedAt' | 'applicationId'
+>;
 
 /**
  * Fail-fast validation of a raw, untyped payload (an HTTP request body arrives as
