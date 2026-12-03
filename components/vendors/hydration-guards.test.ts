@@ -4,7 +4,8 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createElement } from 'react';
+import { JSDOM } from 'jsdom';
+import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
@@ -96,4 +97,62 @@ test('code entry: verify success refreshes the route instead of reloading the do
   assert.doesNotMatch(source, /location\.reload\(/);
   assert.match(source, /router\.refresh\(\)/);
   assert.match(source, /useTransition\(/);
+});
+
+const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Event'] as const;
+
+test('code entry: refresh that leaves the form mounted shows the error, re-enables inputs and retries', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/' });
+  const domWindow = dom.window as unknown as Record<string, unknown>;
+  for (const key of DOM_GLOBALS) {
+    Object.defineProperty(globalThis, key, { value: domWindow[key], configurable: true, writable: true });
+  }
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true, writable: true });
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+
+  // react-dom/client must load after the DOM globals exist.
+  const { createRoot } = await import('react-dom/client');
+  const container = dom.window.document.getElementById('root');
+  assert.ok(container);
+  const root = createRoot(container);
+  const submit = () =>
+    act(async () => {
+      const form = container.querySelector('form');
+      assert.ok(form);
+      form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          AppRouterContext.Provider,
+          { value: stubRouter },
+          createElement(VendorRegistrationCodeEntryForm, { initialBusinessName: 'Acme', initialCodeId: '1234' }),
+        ),
+      );
+    });
+    const controls = () => Array.from(container.querySelectorAll('input, button'));
+    assert.ok(controls().every((el) => !(el as HTMLInputElement).disabled), 'enabled once hydrated');
+
+    await submit();
+    assert.equal(fetchCalls, 1);
+    assert.match(container.textContent ?? '', /Something went wrong\. Please try again\./);
+    assert.doesNotMatch(container.textContent ?? '', /Checking…/);
+    assert.ok(controls().every((el) => !(el as HTMLInputElement).disabled), 're-enabled for retry');
+
+    await submit();
+    assert.equal(fetchCalls, 2, 'retry submits again');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+    dom.window.close();
+    for (const key of DOM_GLOBALS) Reflect.deleteProperty(globalThis, key);
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  }
 });
