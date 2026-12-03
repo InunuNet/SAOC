@@ -9,6 +9,9 @@ import { apiCall, isLocalHostname, LOCAL_ONLY_MESSAGE } from './helpers';
 
 export const TICKET_NOTIFY_PATH = '/api/tickets/ozow-itn';
 export const STAND_NOTIFY_PATH = '/api/vendors/stand-payment/ozow-itn';
+// Where Ozow sends the browser back after a stand payment: VENDOR_STAND_RETURN_PATH in the app's
+// lib/vendor-stand-return.ts:9, used by buildVendorStandReturnUrl (same file, line 20).
+export const STAND_RETURN_PATH = '/vsp';
 const OZOW_FIELDS = [
   'SiteCode', 'TransactionId', 'TransactionReference', 'Amount', 'Status', 'Optional1',
   'Optional2', 'Optional3', 'Optional4', 'Optional5', 'CurrencyCode', 'IsTest', 'StatusMessage',

@@ -4,7 +4,7 @@
 import { expect, test } from './fixtures';
 
 import { adminContext, apiCall, expectNoVendorFormErrors, fillVendorRegistration, nosOrigin, payStandWhenHydrated, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail } from './helpers';
-import { captureOzowReturn, relayToLocalNotify, STAND_NOTIFY_PATH } from './ozow-relay';
+import { captureOzowReturn, relayToLocalNotify, STAND_NOTIFY_PATH, STAND_RETURN_PATH } from './ozow-relay';
 
 const VENDOR_CATEGORY = 'orchids';
 const REGISTER_LINK = /https?:\/\/[^\s"'<>]+\/vendors\/register[^\s"'<>]*/i;
@@ -89,7 +89,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   await page.goto(requireLocalLink(decodeLink(payLink ?? '')), { waitUntil: 'domcontentloaded' });
   await payStandWhenHydrated(page);
   await page.waitForURL(/ozow\.com/, { timeout: 60_000 });
-  const fields = await captureOzowReturn(page, '/vendors/payment/status');
+  const fields = await captureOzowReturn(page, STAND_RETURN_PATH);
   const status = await relayToLocalNotify(request, nosOrigin(), STAND_NOTIFY_PATH, fields);
   expect(status).toBeLessThan(300);
   await expect(page.getByText(/paid|confirmed/i).first()).toBeVisible({ timeout: 60_000 });
