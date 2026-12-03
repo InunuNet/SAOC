@@ -342,6 +342,11 @@ threw," both rendered as a success-shaped body. Fixed by `reconcile-response-acc
   (error type name only). A failed receipt is therefore visible as `receiptEmail.status ==
   'failed'`. An automatic retry was built and withdrawn before launch as too much concurrent
   state on the payment path.
+- **Receipt send cap.** The buyer receipt send is bounded by `RECEIPT_SEND_CAP_MS` (8 s,
+  `lib/tickets-notification.ts`). A send that outlives it counts as failed (`receiptEmail`
+  `lastErrorType: 'ReceiptSendTimeout'`), and the handler goes on to record it and send the admin
+  notice, which carries the marker. The send is not aborted or retried, so a late success may
+  still deliver; resending after a timeout can therefore email the buyer twice.
 - **Failed receipt signal and resend.** When the receipt send failed, the admin ticket-sale notice
   for that order carries the subject prefix `[Receipt NOT sent] ` (after any test-mode prefix) and
   one line near the top: "The buyer's confirmation email failed to send. Resend it with
