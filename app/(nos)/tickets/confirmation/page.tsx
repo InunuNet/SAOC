@@ -10,6 +10,7 @@ import { client } from '@/sanity/lib/client';
 import { ticketsPageQuery } from '@/sanity/queries';
 import { normalizeBookingRefParam } from '@/lib/booking-ref';
 import { getConfirmedOrderForDisplay as getConfirmedOrderUncached } from '@/lib/orders';
+import { isBookingNotFoundForStatus } from '@/lib/booking-not-found';
 import { getTicketStatus } from '@/lib/ticket-status';
 
 // F1 (confirmation-page-qr-and-download) — this page reads live Firestore via the Admin SDK
@@ -32,12 +33,12 @@ const BOOKING_NOT_FOUND_TITLE = 'Booking not found';
 const getConfirmedOrderForDisplay = cache(getConfirmedOrderUncached);
 const getCachedTicketStatus = cache(getTicketStatus);
 
-// Not found = no confirmed order AND (an empty ref, or no ticket status for the ref): the same
-// lookup /api/tickets/status uses. A failed lookup is not "not found"; the caller keeps the poller.
+// Not found = no confirmed order AND (an empty ref, no ticket status for the ref, or a paid ticket
+// that matches no order): the same lookup /api/tickets/status uses. A failed lookup is not "not found"; the caller keeps the poller.
 const isBookingNotFound = cache(async (bookingRef: string): Promise<boolean> => {
   if (bookingRef.length === 0) return true;
   try {
-    return (await getCachedTicketStatus(bookingRef)) === null;
+    return isBookingNotFoundForStatus(await getCachedTicketStatus(bookingRef));
   } catch (error) {
     console.error('[tickets/confirmation] Failed to look up ticket status:', error);
     return false;
