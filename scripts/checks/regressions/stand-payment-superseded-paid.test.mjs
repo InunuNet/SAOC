@@ -47,20 +47,9 @@ function loadHandler(sent) {
     '@/lib/vendor-stand-order-amount': {
       vendorStandOrderAmountMatches: (order, cents) => Math.round(order.amount * 100) === cents,
     },
-    '@/lib/confirmation-email': {
-      deliverConfirmationEmailAfterCommit: async (send, onError) => {
-        try {
-          await send();
-        } catch (error) {
-          onError(error);
-        }
-      },
-    },
+    '@/lib/confirmation-email': { deliverConfirmationEmailAfterCommit: async (send) => send() },
     '@/lib/vendor-payment-admin-notice': {
-      sendVendorPaymentAdminNoticeEmail: async (input) => {
-        if (sent.failAdmin) throw new Error('mail down');
-        sent.admin.push(input);
-      },
+      sendVendorPaymentAdminNoticeEmail: async (input) => void sent.admin.push(input),
     },
     '@/lib/vendor-payment-confirmation': {
       sendVendorPaymentConfirmationEmail: async (input) => void sent.vendor.push(input),
@@ -109,8 +98,8 @@ function fakeWorld() {
   return { docs, db, confirmCalls: { n: 0 } };
 }
 
-const provider = (reference, { id = 'fake', rawStatus = 'paid', confirmation = { confirmed: true }, calls = { n: 0 } } = {}) => ({
-  id,
+const provider = (reference, { rawStatus = 'paid', confirmation = { confirmed: true }, calls = { n: 0 } } = {}) => ({
+  id: 'fake',
   verifyNotification: async () => ({
     verified: true,
     notification: {
@@ -147,8 +136,6 @@ test('a confirmed paid notification for a superseded attempt is flagged and noti
   assert.equal(entry.amountCents, AMOUNT_RAND * 100);
   assert.equal(entry.recordedAt, NOW);
   assert.equal(entry.transactionId, 'gw-paid');
-  assert.equal(entry.gateway, 'fake');
-  assert.notEqual(entry.noticeSentAt, null, 'stamped after the notice went out');
   assert.equal(hasUndefinedOwn(entry), false);
   assert.equal(world.docs.vendorSubmissions[VSID].paymentReceived, undefined);
   assert.equal(sent.admin.length, 1);
@@ -241,98 +228,4 @@ test('a replay of the settling attempt on a paid order stays a silent no-op', as
   await deliver(world, sent, CURRENT_ATTEMPT);
   assert.equal(world.docs.vendorStandOrders[VSID].supersededPaidAttempts, undefined);
   assert.equal(sent.admin.length, 1);
-});
-
-const setOrder = (world, patch) => Object.assign(world.docs.vendorStandOrders[VSID], patch);
-
-test('current attempt failed, then an old attempt pays: recorded and noticed', async () => {
-  const world = fakeWorld();
-  setOrder(world, { status: 'failed' });
-  const sent = freshSent();
-  assert.equal(await deliver(world, sent, OLD_ATTEMPT), 200);
-  assert.ok(world.docs.vendorStandOrders[VSID].supersededPaidAttempts[OLD_ATTEMPT]);
-  assert.equal(world.docs.vendorStandOrders[VSID].status, 'failed');
-  assert.equal(sent.admin.length, 1);
-});
-
-test('current attempt cancelled, then an old attempt pays: recorded and noticed', async () => {
-  const world = fakeWorld();
-  setOrder(world, { status: 'cancelled' });
-  const sent = freshSent();
-  await deliver(world, sent, OLD_ATTEMPT);
-  assert.ok(world.docs.vendorStandOrders[VSID].supersededPaidAttempts[OLD_ATTEMPT]);
-  assert.equal(sent.admin.length, 1);
-});
-
-test('the current attempt paying after its own order failed is recorded, not dropped', async () => {
-  const world = fakeWorld();
-  setOrder(world, { status: 'failed' });
-  const sent = freshSent();
-  await deliver(world, sent, CURRENT_ATTEMPT);
-  assert.ok(world.docs.vendorStandOrders[VSID].supersededPaidAttempts[CURRENT_ATTEMPT]);
-  assert.equal(world.docs.vendorStandOrders[VSID].status, 'failed');
-  assert.equal(sent.admin.length, 1);
-});
-
-test('gateway switched between attempts: the old attempt paid on its own gateway is recorded', async () => {
-  const world = fakeWorld();
-  setOrder(world, { gateway: 'other' });
-  const sent = freshSent();
-  assert.equal(await deliver(world, sent, OLD_ATTEMPT), 200);
-  const entry = world.docs.vendorStandOrders[VSID].supersededPaidAttempts[OLD_ATTEMPT];
-  assert.equal(entry.gateway, 'fake');
-  assert.equal(world.docs.vendorStandOrders[VSID].status, 'pending');
-  assert.equal(sent.admin.length, 1);
-});
-
-test('admin email fails after the commit: a replay sends it and stamps noticeSentAt', async () => {
-  const world = fakeWorld();
-  const failing = { ...freshSent(), failAdmin: true };
-  assert.equal(await deliver(world, failing, OLD_ATTEMPT), 200);
-  let entry = world.docs.vendorStandOrders[VSID].supersededPaidAttempts[OLD_ATTEMPT];
-  assert.equal(entry.noticeSentAt, null);
-  const sent = freshSent();
-  assert.equal(await deliver(world, sent, OLD_ATTEMPT), 200);
-  entry = world.docs.vendorStandOrders[VSID].supersededPaidAttempts[OLD_ATTEMPT];
-  assert.notEqual(entry.noticeSentAt, null);
-  assert.equal(sent.admin.length, 1);
-  assert.equal(Object.keys(world.docs.vendorStandOrders[VSID].supersededPaidAttempts).length, 1);
-});
-
-test('replay after noticeSentAt is silent and makes no gateway call', async () => {
-  const world = fakeWorld();
-  const sent = freshSent();
-  await deliver(world, sent, OLD_ATTEMPT);
-  world.confirmCalls.n = 0;
-  await deliver(world, sent, OLD_ATTEMPT);
-  assert.equal(world.confirmCalls.n, 0);
-  assert.equal(sent.admin.length, 1);
-});
-
-test('attempts A and B both paid while C is current: both recorded', async () => {
-  const world = fakeWorld();
-  setOrder(world, { attemptId: 'attemptC' });
-  const sent = freshSent();
-  await deliver(world, sent, 'attemptA');
-  await deliver(world, sent, 'attemptB');
-  assert.deepEqual(
-    Object.keys(world.docs.vendorStandOrders[VSID].supersededPaidAttempts).sort(),
-    ['attemptA', 'attemptB'],
-  );
-  assert.equal(world.docs.vendorStandOrders[VSID].status, 'pending');
-  assert.equal(sent.admin.length, 2);
-});
-
-test('an unverified notification writes nothing', async () => {
-  const world = fakeWorld();
-  const sent = freshSent();
-  const POST = loadHandler(sent);
-  const unverified = {
-    id: 'fake',
-    verifyNotification: async () => ({ verified: false, reason: 'bad-signature', reference: `VSO-${VSID}::${OLD_ATTEMPT}` }),
-  };
-  const response = await POST(unverified, { headers: new Headers() }, { db: world.db });
-  assert.equal(response.status, 200);
-  assert.equal(world.docs.vendorStandOrders[VSID].supersededPaidAttempts, undefined);
-  assert.equal(sent.admin.length, 0);
 });

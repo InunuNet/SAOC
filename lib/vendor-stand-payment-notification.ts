@@ -103,17 +103,10 @@ interface SupersededPaidAttemptEntry {
   amountCents: number | null;
   recordedAt: unknown;
   transactionId: string | null;
-  gateway: string;
-  /** Null until the admin notice has been sent; a replay with null sends it again. */
-  noticeSentAt: unknown;
 }
-
-/** Key used in `supersededPaidAttempts` when a notification carries no attempt suffix. */
-const NO_ATTEMPT_KEY = 'no-attempt';
 
 /** Round2 BUG 2 -- the admin-notice fields for a flagged superseded paid attempt. */
 interface SupersededNotice {
-  attemptKey: string;
   businessName: string;
   contactPersonName: string;
   standOrderRef: string;
@@ -194,21 +187,16 @@ export async function POST(
   // the retries and nothing reconciles stand orders, so the order would stay pending for good.
   if (statusCheckFailed) return retryLater();
 
-  /** Round2 BUG 2 -- the final branch for a paid notification that is neither the current
-   *  attempt settling a pending order nor a replay of the attempt that settled it. Whatever the
-   *  order's status or gateway, a notification verified and gateway-confirmed as paid is recorded
-   *  in `supersededPaidAttempts[attemptKey]` and an admin is told. Nothing is settled. An entry
-   *  whose notice was already sent is a silent replay with no gateway call; an entry whose notice
-   *  is still unsent (the earlier email failed) gets the notice again. */
-  async function recordOtherPaidAttempt(
-    attemptKey: string,
-    existing: SupersededPaidAttemptEntry | undefined,
-  ): Promise<void> {
-    if (existing?.noticeSentAt) return;
+  /** Round2 BUG 2 -- a gateway-confirmed paid notification whose attempt is not the order's
+   *  current one (the order is pending on a newer attempt, or already settled by another). Confirms
+   *  with the gateway once (outside the transaction, as the paid path does), then adds ONE entry
+   *  for this attempt to `supersededPaidAttempts` and captures the admin notice. Nothing is
+   *  settled. A replay is caught by the caller's pre-read before any gateway call. */
+  async function flagSupersededPaidAttempt(attemptId: string): Promise<void> {
     const confirmation = await paymentProvider.confirmNotification(notification);
     statusCheckFailed = !confirmation.confirmed && confirmation.reason === 'request-failed';
     if (!confirmation.confirmed) {
-      console.error('[vendors/stand-payment] Other-attempt paid notification not confirmed -- ignoring', {
+      console.error('[vendors/stand-payment] Superseded paid notification not confirmed -- ignoring', {
         provider: paymentProvider.id,
         vendorSubmissionId,
         reason: confirmation.reason,
@@ -218,36 +206,38 @@ export async function POST(
     await db.runTransaction(async (transaction) => {
       supersededNotice = null;
       const orderDoc = await transaction.get(standOrderRef);
-      if (!orderDoc.exists) return;
       const order = orderDoc.data() as StandOrder | undefined;
-      const current = order?.supersededPaidAttempts?.[attemptKey];
-      if (current?.noticeSentAt) return;
+      if (
+        !orderDoc.exists ||
+        order?.gateway !== paymentProvider.id ||
+        (order?.status !== 'pending' && order?.status !== 'paid') ||
+        !order?.attemptId ||
+        order.attemptId === attemptId ||
+        order.supersededPaidAttempts?.[attemptId]
+      ) {
+        return;
+      }
       const submissionDoc = await transaction.get(submissionRef);
       const submission = submissionDoc.data() as
         | { businessName?: string; contactPersonName?: string }
         | undefined;
-      if (!current) {
-        const entry: SupersededPaidAttemptEntry = {
-          amountCents: notification.grossAmountCents ?? null,
-          recordedAt: Timestamp.now(),
-          transactionId: notification.gatewayPaymentId ?? null,
-          gateway: paymentProvider.id,
-          noticeSentAt: null,
-        };
-        transaction.update(standOrderRef, {
-          supersededPaidAttempts: { ...(order?.supersededPaidAttempts ?? {}), [attemptKey]: entry },
-        });
-      }
+      const entry: SupersededPaidAttemptEntry = {
+        amountCents: notification.grossAmountCents ?? null,
+        recordedAt: Timestamp.now(),
+        transactionId: notification.gatewayPaymentId ?? null,
+      };
+      transaction.update(standOrderRef, {
+        supersededPaidAttempts: { ...(order.supersededPaidAttempts ?? {}), [attemptId]: entry },
+      });
       if (submission?.businessName && submission.contactPersonName) {
         supersededNotice = {
-          attemptKey,
           businessName: submission.businessName,
           contactPersonName: submission.contactPersonName,
           standOrderRef: notification.reference,
         };
       } else {
         console.error(
-          '[vendors/stand-payment] Other-attempt paid notification recorded but submission is missing businessName/contactPersonName -- no admin notice sent',
+          '[vendors/stand-payment] Superseded paid attempt flagged but submission is missing businessName/contactPersonName -- no admin notice sent',
           { vendorSubmissionId },
         );
       }
@@ -283,26 +273,6 @@ export async function POST(
     }
     const preOrder = preReadSnapshot.data() as StandOrder | undefined;
 
-    // Round2 BUG 2 -- a paid notification is exactly one of three things, decided here and
-    // nowhere else: (i) the current attempt paying a pending order (falls through to the settle
-    // path below, unchanged), (ii) a replay of the attempt that already settled the order (silent
-    // no-op), or (iii) anything else, which is recorded and reported so the money cannot vanish,
-    // whatever the order's status and whatever gateway it now names.
-    if (status === 'paid') {
-      const paidAttemptId = parseAttemptIdFromStandOrderRef(notification.reference);
-      const sameGateway = preOrder?.gateway === paymentProvider.id;
-      const sameAttempt = (preOrder?.attemptId ?? null) === (paidAttemptId ?? null);
-      const isCurrentSettling =
-        sameGateway && preOrder?.status === 'pending' && (!preOrder?.attemptId || sameAttempt);
-      const isSettledReplay = sameGateway && preOrder?.status === 'paid' && sameAttempt;
-      if (!isCurrentSettling) {
-        if (isSettledReplay) return;
-        const attemptKey = paidAttemptId ?? NO_ATTEMPT_KEY;
-        await recordOtherPaidAttempt(attemptKey, preOrder?.supersededPaidAttempts?.[attemptKey]);
-        return;
-      }
-    }
-
     // Cross-gateway guard -- a payfast notification must never settle an order created under
     // Ozow, or vice versa. Same reasoning as lib/orders.ts's markOrderAndPositionPaidByPaymentId
     // expectedGateway check. Re-verified inside the transaction below.
@@ -313,6 +283,24 @@ export async function POST(
         storedGateway: preOrder?.gateway,
       });
       return;
+    }
+
+    // Round2 BUG 2 -- a paid notification for an attempt other than the order's current one is
+    // money that must reach an admin, whether the order is still pending on a newer attempt or was
+    // already settled by another. Checked before the settled-order no-op below. A replay already
+    // on record returns here without a gateway call. The order itself is never settled by this.
+    if (status === 'paid' && preOrder?.attemptId && (preOrder.status === 'pending' || preOrder.status === 'paid')) {
+      const supersededAttemptId = parseAttemptIdFromStandOrderRef(notification.reference);
+      if (supersededAttemptId && supersededAttemptId !== preOrder.attemptId) {
+        console.error(
+          '[vendors/stand-payment] Notification belongs to a superseded payment attempt -- ignoring',
+          { vendorSubmissionId },
+        );
+        if (!preOrder.supersededPaidAttempts?.[supersededAttemptId]) {
+          await flagSupersededPaidAttempt(supersededAttemptId);
+        }
+        return;
+      }
     }
 
     // Idempotency -- a duplicate/replayed notification for an already-settled order (paid, failed,
@@ -541,14 +529,13 @@ export async function POST(
     }
   }
 
-  // Round2 BUG 2 -- admin notice for a recorded other-attempt payment. Sent after the commit; only
-  // a send that succeeded stamps noticeSentAt, so a failed one is retried by the next replay.
+  // Round2 BUG 2 -- admin notice for a flagged superseded paid attempt: same sender as the paid
+  // path, fired once (the marker transaction only captures a notice the first time it writes).
   if (supersededNotice) {
     const notice: SupersededNotice = supersededNotice;
-    let noticeSent = false;
     await deliverConfirmationEmailAfterCommit(
-      async () => {
-        await withTimeout(
+      () =>
+        withTimeout(
           sendVendorPaymentAdminNoticeEmail({
             businessName: notice.businessName,
             contactPersonName: notice.contactPersonName,
@@ -556,9 +543,7 @@ export async function POST(
             reviewUrl: saocUrl('/admin/vendors'),
           }),
           EMAIL_SEND_TIMEOUT_MS,
-        );
-        noticeSent = true;
-      },
+        ),
       (error) => {
         console.error(
           '[vendors/stand-payment] Superseded payment admin notice email failed (non-fatal):',
@@ -566,20 +551,6 @@ export async function POST(
         );
       },
     );
-    if (noticeSent) {
-      await db.runTransaction(async (transaction) => {
-        const orderDoc = await transaction.get(standOrderRef);
-        const order = orderDoc.data() as StandOrder | undefined;
-        const entry = order?.supersededPaidAttempts?.[notice.attemptKey];
-        if (!orderDoc.exists || !entry) return;
-        transaction.update(standOrderRef, {
-          supersededPaidAttempts: {
-            ...order?.supersededPaidAttempts,
-            [notice.attemptKey]: { ...entry, noticeSentAt: Timestamp.now() },
-          },
-        });
-      });
-    }
   }
 
   // 5. G1 (vendor-flow-notifications) -- fired STRICTLY OUTSIDE the transaction above, once,
