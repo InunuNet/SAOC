@@ -205,7 +205,7 @@ export const ADMISSION_PRODUCTS: ProvisionalAdmissionProduct[] = [
     slug: 'vip',
     name: 'VIP Ticket',
     category: 'admission',
-    description: 'Reception access plus full-weekend admission to the National Orchid Show.',
+    description: 'Exclusive VIP session on Thursday, 23 September 2027.',
     price: 350,
     regularPrice: null,
     earlyBirdCutoff: null,
