@@ -14,6 +14,9 @@ import {
   type Page,
 } from '@playwright/test';
 
+import { decideRequest, isLocalHostname } from './network-policy';
+
+const ANY_URL = '**' + '/*';
 const execFileAsync = promisify(execFile);
 
 export const LOCAL_ONLY_MESSAGE =
@@ -27,9 +30,7 @@ const GWS_MAX_BUFFER = 20 * 1024 * 1024;
 export const OUT_ROOT = path.resolve(process.cwd(), '.tmp', 'sandbox', 'e2e-launch');
 export const ADMIN_STATE_FILE = path.join(OUT_ROOT, 'admin-state.json');
 
-export function isLocalHostname(hostname: string): boolean {
-  return hostname === 'localhost' || hostname.endsWith('.localhost');
-}
+export { isLocalHostname };
 
 export function saocOrigin(): string {
   return process.env.E2E_SAOC_ORIGIN ?? DEFAULT_SAOC_ORIGIN;
@@ -96,21 +97,17 @@ export async function apiCall(
   return request.fetch(url, { ...options, method, maxRedirects: 0 });
 }
 
-/** Ozow sandbox payment hosts (OZOW_PAY_URL and OZOW_TRANSACTION_STATUS_URL in lib/ozow.ts). */
-export const OZOW_ALLOWED_HOSTS: readonly string[] = ['pay.ozow.com', 'api.ozow.com'];
-const GUARDED_RESOURCE_TYPES: readonly string[] = ['document', 'fetch', 'xhr'];
-const ANY_URL = '**' + '/*';
-
 /**
- * Aborts any document or fetch/xhr request to a host that is not localhost or *.localhost,
- * except the explicit Ozow sandbox hosts. Installed on every context the suite uses.
+ * Fail-closed browser network guard (policy in network-policy.ts). context.route does not
+ * intercept APIRequestContext; those calls go through apiCall(). Every abort is logged so the
+ * first live run shows which host, if any, needs adding to the allowlist.
  */
 export async function installLocalOnlyGuard(context: BrowserContext): Promise<void> {
   await context.route(ANY_URL, async (route) => {
     const request = route.request();
-    if (!GUARDED_RESOURCE_TYPES.includes(request.resourceType())) return route.fallback();
-    const { hostname } = new URL(request.url());
-    if (isLocalHostname(hostname) || OZOW_ALLOWED_HOSTS.includes(hostname)) return route.fallback();
+    const verdict = decideRequest(request.url(), request.method(), request.resourceType());
+    if (verdict === 'allow') return route.fallback();
+    console.warn(`[e2e-guard] aborted ${request.method()} ${request.resourceType()} ${request.url()}`);
     return route.abort('blockedbyclient');
   });
 }

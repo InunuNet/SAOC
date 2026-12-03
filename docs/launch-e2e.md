@@ -28,6 +28,17 @@ starts no server: it uses the dev server already running on `:3002`.
 | `E2E_SPEAKERS_PARTNER_PASSWORD` | optional, enables the Speakers Partner purchase |
 | `E2E_DOOR_QR` | optional QR payload of a run ticket for the door-scan check |
 
+## Safety gates
+
+- `globalSetup` runs before every spec, including a single one: it requires both origins to be
+  local and probes `GET /api/dev/admin-notice-redirect` on both (active must be true), so a spec
+  run alone can never email a real admin. Start the dev server with `ADMIN_NOTICE_TEST_REDIRECT`
+  first. Preflight repeats the probe as a reported check.
+- Browser traffic is fail-closed (`e2e/launch/network-policy.ts`): local hosts, Ozow payment hosts
+  (any method), and read-only asset hosts (GET image/font/stylesheet) only. Every other request is
+  aborted and logged as `[e2e-guard] aborted ...`; add a host to the allowlist only after the first
+  run shows it is needed.
+
 ## Running (the lead, in order, one spec at a time)
 
 ```bash
