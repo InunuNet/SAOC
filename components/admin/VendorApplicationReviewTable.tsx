@@ -8,6 +8,7 @@ import type { VendorApplication, VendorApplicationStatus } from '@/types/index';
 import type { VendorApplicationReviewAction } from '@/lib/vendor-application-review';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
+import { isCodeLockInForce } from '@/lib/vendor-code-lock-display';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
@@ -374,7 +375,7 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
                     selected.status === 'approved' ? (
                       <span className="font-mono text-[13px] tracking-[0.08em]">
                         {selected.registrationCodeId ?? NOT_PROVIDED}
-                        {selected.registrationCodeLockedAt ? (
+                        {isCodeLockInForce(selected.registrationCodeLockedAt, new Date()) ? (
                           <span className="ml-2 inline-flex items-center rounded-full border border-primary-800 bg-bone px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary-800">
                             Locked
                           </span>
