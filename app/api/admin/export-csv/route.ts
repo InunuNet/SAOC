@@ -2,7 +2,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
-import { csvField } from '@/lib/csv-field';
+import { formatAdminDateTime } from '@/lib/admin-format';
+import { CSV_BYTE_ORDER_MARK, csvField } from '@/lib/csv-field';
 import { initAdmin } from '@/lib/firebase-admin';
 import { formatDietary } from '@/lib/registration';
 
@@ -29,7 +30,7 @@ export async function GET() {
   const rows = snapshot.docs.map((doc) => {
     const data = doc.data();
     const purchasedAt = data['purchasedAt']
-      ? new Date((data['purchasedAt'] as { toMillis(): number }).toMillis()).toISOString()
+      ? formatAdminDateTime(new Date((data['purchasedAt'] as { toMillis(): number }).toMillis()))
       : '';
 
     // Empty for a ticket with no registration; societies are joined.
@@ -59,11 +60,11 @@ export async function GET() {
     ].join(',');
   });
 
-  const csv = [CSV_HEADER, ...rows].join('\n');
+  const csv = CSV_BYTE_ORDER_MARK + [CSV_HEADER, ...rows].join('\n');
 
   return new Response(csv, {
     headers: {
-      'Content-Type': 'text/csv',
+      'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': 'attachment; filename="tickets.csv"',
       'Cache-Control': 'no-store',
     },

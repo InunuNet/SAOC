@@ -1,6 +1,7 @@
 import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import type { AdminAuthResult } from './admin-auth';
+import { CSV_BYTE_ORDER_MARK } from './csv-field';
 import {
   applySubscribe,
   buildSubscribersCsv,
@@ -420,7 +421,7 @@ export async function handleNewsletterExport(deps: ExportDeps): Promise<ExportRe
   const rows = (await deps.listSubscribers()).filter((row) => rowMatches(row, deps.list, 'subscribed'));
   return {
     status: HTTP_OK,
-    body: buildSubscribersCsv(rows, deps.origin),
+    body: CSV_BYTE_ORDER_MARK + buildSubscribersCsv(rows, deps.origin),
     headers: EXPORT_HEADERS,
   };
 }
