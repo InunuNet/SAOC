@@ -15,6 +15,7 @@ import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-no
 import type { VendorSubmissionStatus } from '@/types/index';
 import { nosUrl } from '@/lib/site-hosts';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
  * POST /api/admin/vendors/[id]/review -- admin-only status-transition action (mission
@@ -65,12 +66,9 @@ export async function POST(
 
   const { id } = await params;
 
-  let body: ReviewRequestBody;
-  try {
-    body = (await request.json()) as ReviewRequestBody;
-  } catch {
-    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
-  }
+  const parsedBody = await readAdminJsonObject(request);
+  if (!parsedBody.ok) return invalidAdminBodyResponse();
+  const body: ReviewRequestBody = parsedBody.body;
 
   if (typeof body.action !== 'string' || !VALID_ACTIONS.includes(body.action as VendorReviewAction)) {
     return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });

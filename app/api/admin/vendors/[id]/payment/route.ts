@@ -9,6 +9,7 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { decideVendorPaymentUpdate } from '@/lib/vendor-payment';
 import type { VendorSubmissionStatus } from '@/types/index';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
  * POST /api/admin/vendors/[id]/payment -- admin-only office-use payment/booth-allocation
@@ -45,7 +46,9 @@ export async function POST(
   }
 
   const { id } = await params;
-  const body = (await request.json()) as PaymentRequestBody;
+  const parsedBody = await readAdminJsonObject(request);
+  if (!parsedBody.ok) return invalidAdminBodyResponse();
+  const body: PaymentRequestBody = parsedBody.body;
 
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);

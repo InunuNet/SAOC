@@ -7,6 +7,7 @@ import { createOrderWithPosition } from '@/lib/orders';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
  * F8 (ticketing-foundation) — comp-ticket issuance endpoint (spec §4.5). Gated on
@@ -70,13 +71,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: status === 401 ? 'Unauthorized' : 'Forbidden' }, { status });
   }
 
-  let body: CompRequestBody;
-  try {
-    body = (await request.json()) as CompRequestBody;
-  } catch (error) {
-    console.error('[admin/tickets/comp] Failed to parse request body:', error);
-    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+  const parsedBody = await readAdminJsonObject(request);
+  if (!parsedBody.ok) {
+    console.error('[admin/tickets/comp] Failed to parse request body:', parsedBody.reason);
+    return invalidAdminBodyResponse();
   }
+  const body: CompRequestBody = parsedBody.body;
 
   if (!isValidCompBody(body)) {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
