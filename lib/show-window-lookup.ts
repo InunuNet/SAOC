@@ -64,20 +64,18 @@ export class ShowWindowCache {
     try {
       window = await this.source();
     } catch (error) {
-      console.error('[show-window-lookup] ShowWindowSource threw; treating as no active show', {
+      console.error('[show-window-lookup] ShowWindowSource threw; keeping the last good window', {
         operation: 'ShowWindowCache.ensureFresh',
         error,
       });
-      window = null;
-    }
-
-    // A failed or null read never replaces a good entry: keep the last good window and
-    // restart its TTL so the source is retried after one more interval.
-    if (window === null && this.entry?.window) {
-      this.entry = { window: this.entry.window, fetchedAt: now };
+      // A failed read is not an answer: never cache it. Keep the last good window and
+      // restart its TTL so the source is retried after one more interval. With no good
+      // entry nothing is cached, so the next call retries and read() stays null (closed).
+      if (this.entry?.window) this.entry = { window: this.entry.window, fetchedAt: now };
       return;
     }
 
+    // A null here is the source's answer ("no active show"), so it is cached as such.
     this.entry = { window, fetchedAt: now };
   }
 
@@ -136,8 +134,8 @@ interface ActiveShowWindowDoc extends ShowActivationFields {
  * The production `ShowWindowSource`. Queries every `show` document's `_id`/`active`/
  * `startDate`/`endDate`, resolves the active one via the EXISTING, already-proven
  * `resolveActiveShow()` (reused, not reimplemented), then `buildShowWindow()`s that
- * document's date fields. Never throws — any Sanity fetch error is caught, logged, and
- * treated as null. Deliberately takes no `showId` argument — see the golden README's "Why
+ * document's date fields. A Sanity fetch error is logged and rethrown (null means only "no
+ * active show"); `ShowWindowCache.ensureFresh` catches it. Deliberately takes no `showId` argument — see the golden README's "Why
  * `showId` is not a Sanity `_id`": there is exactly one active show at a time by
  * construction, and the Firestore `showId` scoping value has no Sanity-`_id` counterpart to
  * look up by.
@@ -158,7 +156,8 @@ export const fetchActiveShowWindow: ShowWindowSource = async () => {
       operation: 'fetchActiveShowWindow',
       error,
     });
-    return null;
+    // Rethrown so ShowWindowCache can tell a failed read from "no active show".
+    throw error;
   }
 };
 
