@@ -1,8 +1,17 @@
-import type { VendorRegisterFormState } from '@/lib/vendor-register-form-payload';
+import {
+  isElectricalEquipmentApplicable,
+  isGasEquipmentApplicable,
+  type VendorRegisterFormState,
+} from '@/lib/vendor-register-form-payload';
 import { isValidPhone } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
+
+function isPositiveWholeNumber(raw: string): boolean {
+  const value = raw.trim();
+  return STRICT_INTEGER_PATTERN.test(value) && Number(value) > 0;
+}
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
 
 /**
@@ -101,6 +110,33 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
 
   if (state.powerRequired === '') {
     errors.push('powerRequired is required and must be a boolean');
+  }
+
+  // round2 BUG 18 -- the three whole-number fields the payload builder would otherwise truncate
+  // with parseInt ("2.5" -> 2, "1e3" -> 1). Same strict pattern, same gates as the payload.
+  if (isElectricalEquipmentApplicable(state)) {
+    const outlets = state.electricalOutletsRequired.trim();
+    if (outlets !== '' && !STRICT_INTEGER_PATTERN.test(outlets)) {
+      errors.push('electricalOutletsRequired must be a non-negative integer');
+    }
+    for (const row of state.electricalEquipmentEntries) {
+      const touched = [row.equipment, row.quantity, row.wattage, row.runningTimePerDay].some(
+        (value) => value.trim() !== '',
+      );
+      if (touched && !isPositiveWholeNumber(row.quantity)) {
+        errors.push('quantity is required and must be a positive integer');
+      }
+    }
+  }
+  if (isGasEquipmentApplicable(state)) {
+    for (const row of state.gasEquipmentEntries) {
+      const touched = [row.equipmentType, row.gasType, row.cylinderSize, row.cylinderCount].some(
+        (value) => value.trim() !== '',
+      );
+      if (touched && !isPositiveWholeNumber(row.cylinderCount)) {
+        errors.push('cylinderCount is required and must be a positive integer');
+      }
+    }
   }
 
   if (state.termsAccepted !== true) {
