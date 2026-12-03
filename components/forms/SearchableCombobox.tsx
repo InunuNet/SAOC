@@ -184,6 +184,12 @@ export function SearchableCombobox({
         role="listbox"
         aria-label={label ?? ariaLabel}
         hidden={!open}
+        // A scrollable box with no focusable child is a Tab stop in Chrome; the list closes on
+        // blur, so focus would drop to the page body. Options are reached with the arrow keys.
+        tabIndex={-1}
+        // A press anywhere on the list (an option, its padding, its scrollbar) must not move
+        // focus off the input: that blur would close the list before the press registers.
+        onMouseDown={(e) => e.preventDefault()}
         className={listClass}
         // Inline so a page's prose rules (".doc-prose ul": bullets, indent, margins) cannot reach
         // the popup, whatever stylesheet layer they live in.
@@ -198,7 +204,6 @@ export function SearchableCombobox({
                 aria-selected={option === value}
                 style={OPTION_RESET_STYLE}
                 className={`${optionClass} ${index === activeIndex ? optionActiveClass : ''}`}
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => select(option)}
                 onMouseMove={() => setActiveIndex(index)}
               >
