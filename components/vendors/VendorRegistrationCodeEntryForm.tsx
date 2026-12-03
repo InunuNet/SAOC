@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import { CircleAlert } from 'lucide-react';
 
 import { Button } from '@/components/nos/Button';
@@ -15,9 +16,12 @@ import { useHydrated } from '@/lib/hooks/useHydrated';
  * contracts/golden/vendor-gated-registration-flow-m4/README.md's "Format" section.
  *
  * POSTs to /api/vendors/register/verify-code, which sets an HttpOnly session cookie on
- * success -- this component never sees or handles that artifact. On success it reloads the
- * page so the gated registration page's server component re-evaluates the cookie and renders
- * VendorRegisterForm; a submit alone is never itself the gate.
+ * success -- this component never sees or handles that artifact. On success it calls
+ * router.refresh() so the gated registration page's server component re-evaluates the cookie
+ * and swaps in VendorRegisterForm without a document reload (a reload would let hydration wipe
+ * anything typed into the new form); a submit alone is never itself the gate. If the refreshed
+ * render still shows this form (cookie dropped), the transition ends with this component still
+ * mounted and it falls back to the error state so the visitor can retry.
  */
 
 interface VendorRegistrationCodeEntryFormProps {
@@ -25,7 +29,7 @@ interface VendorRegistrationCodeEntryFormProps {
   initialCodeId?: string;
 }
 
-type Status = 'idle' | 'submitting' | 'error';
+type Status = 'idle' | 'submitting' | 'refreshing' | 'error';
 
 const GENERIC_ERROR_FALLBACK = 'Something went wrong. Please try again.';
 
@@ -34,14 +38,23 @@ export function VendorRegistrationCodeEntryForm({
   initialCodeId = '',
 }: VendorRegistrationCodeEntryFormProps) {
   const hydrated = useHydrated();
+  const router = useRouter();
+  const [isRefreshing, startRefresh] = useTransition();
   const [businessName, setBusinessName] = useState(initialBusinessName);
   const [codeId, setCodeId] = useState(initialCodeId);
   const [status, setStatus] = useState<Status>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Refresh in flight: still waiting on the server. Refresh ended with this form still mounted:
+  // the server render did not accept the session cookie, so fall back to the generic error and
+  // re-enable the inputs to retry.
+  const busy = status === 'submitting' || (status === 'refreshing' && isRefreshing);
+  const refreshFailed = status === 'refreshing' && !isRefreshing;
+  const errorText = refreshFailed ? GENERIC_ERROR_FALLBACK : errorMessage;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (status === 'submitting') return;
+    if (busy) return;
 
     setStatus('submitting');
     setErrorMessage(null);
@@ -55,10 +68,13 @@ export function VendorRegistrationCodeEntryForm({
       const body = (await res.json().catch(() => undefined)) as { ok?: boolean; error?: string } | undefined;
 
       if (res.ok && body?.ok) {
-        // The session cookie is already set by the response above -- reload so the server
+        // The session cookie is already set by the response above -- refresh so the server
         // component re-checks it and renders the full form. Never render the form from client
         // state alone; the server-side cookie check remains the only gate.
-        window.location.reload();
+        setStatus('refreshing');
+        startRefresh(() => {
+          router.refresh();
+        });
         return;
       }
 
@@ -70,7 +86,7 @@ export function VendorRegistrationCodeEntryForm({
     }
   }
 
-  const disabled = status === 'submitting';
+  const disabled = busy;
 
   return (
     <form method="post" onSubmit={handleSubmit} className="space-y-6" noValidate>
@@ -79,13 +95,13 @@ export function VendorRegistrationCodeEntryForm({
         the full registration form.
       </p>
 
-      {status === 'error' && errorMessage ? (
+      {(status === 'error' || refreshFailed) && errorText ? (
         <p
           role="alert"
           className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] p-4 font-sans text-[15px] font-medium text-[var(--status-error)]"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>{errorMessage}</span>
+          <span>{errorText}</span>
         </p>
       ) : null}
 
@@ -121,7 +137,7 @@ export function VendorRegistrationCodeEntryForm({
       </div>
 
       <Button type="submit" disabled={disabled || !hydrated}>
-        {status === 'submitting' ? 'Checking…' : 'Continue'}
+        {disabled ? 'Checking…' : 'Continue'}
       </Button>
     </form>
   );
