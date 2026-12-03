@@ -52,8 +52,13 @@ interface VendorStandPaymentPageProps {
   searchParams: Promise<{ token?: string | string[] }>;
 }
 
+/** Same sentence the initiate route (app/api/vendors/stand-payment/initiate/route.ts) answers with. */
+const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
+
 interface UsabilityResult {
   usable: boolean;
+  /** The token and submission are valid and the stand order is already paid. */
+  paid: boolean;
   businessName: string;
   /** F31 -- the gateway reported Pending for the current attempt; payment may still complete. */
   awaitingConfirmation: boolean;
@@ -65,7 +70,7 @@ export default async function VendorStandPaymentPage({
   const resolvedSearchParams = await searchParams;
   const token = typeof resolvedSearchParams.token === 'string' ? resolvedSearchParams.token : '';
 
-  const { usable, businessName, awaitingConfirmation } = await resolveUsability(token);
+  const { usable, paid, businessName, awaitingConfirmation } = await resolveUsability(token);
 
   return (
     <>
@@ -90,6 +95,8 @@ export default async function VendorStandPaymentPage({
           </div>
         ) : usable ? (
           <VendorStandPaymentForm token={token} businessName={businessName} />
+        ) : paid ? (
+          <p className="font-sans text-[15px] text-ink">{ALREADY_PAID_MESSAGE}</p>
         ) : (
           <p className="font-sans text-[15px] text-ink">
             This payment link is no longer valid. Please{' '}
@@ -109,11 +116,13 @@ export default async function VendorStandPaymentPage({
  * Returns `usable: false` on ANY failure mode (missing/malformed/expired token, submission not
  * found, not approved, or its stand order already 'paid') so the page always falls back to the
  * same generic message, never a distinguishing outcome -- same enumeration-blindness posture as
- * the register page's own gate check.
+ * the register page's own gate check. The one exception is `paid`: it is only reachable with a
+ * valid, unexpired token for an approved submission, i.e. the vendor's own link.
  */
 async function resolveUsability(token: string): Promise<UsabilityResult> {
   const fallback: UsabilityResult = {
     usable: false,
+    paid: false,
     businessName: '',
     awaitingConfirmation: false,
   };
@@ -145,10 +154,13 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     .doc(verification.vendorSubmissionId)
     .get();
   const standOrder = standOrderSnapshot.data();
-  if (standOrderSnapshot.exists && standOrder?.status === 'paid') return fallback;
+  if (standOrderSnapshot.exists && standOrder?.status === 'paid') {
+    return { ...fallback, paid: true };
+  }
 
   return {
     usable: true,
+    paid: false,
     businessName: (data?.businessName as string | undefined) ?? '',
     awaitingConfirmation:
       standOrder?.status === 'pending' && isPendingPaymentHoldActive(standOrder.gatewayPending),
