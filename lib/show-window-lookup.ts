@@ -73,6 +73,16 @@ export class ShowWindowCache {
       // A failed read is not an answer: never cache it. Keep the last good window and
       // restart its TTL so the source is retried after one more interval. With no good
       // entry nothing is cached, so the next call retries and read() stays null (closed).
+      //
+      // Accepted trade-offs (lead ruling 3 Dec 2026: specs/launch-round2-fixes/goldens/
+      // BUGS-TO-FIX.md, Batch F, T-BUG 5):
+      // 1. Capability checks use the non-throwing lookup and fail closed: on a cold cache with
+      //    a failed read, a show-scoped door-staff account gets 403 until a read succeeds.
+      //    Deliberate (permissions never fail open) and predates this change.
+      // 2. After one good read, a failed refresh keeps serving the last good window with no
+      //    maximum age, so the door stays open through a content-system outage. The window's
+      //    own start and end dates still bound admission.
+      // Open for the owner: the wording of that 403, and whether to cap stale age.
       if (this.entry?.window) this.entry = { window: this.entry.window, fetchedAt: now };
       return;
     }
