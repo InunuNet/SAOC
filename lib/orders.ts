@@ -664,6 +664,86 @@ export async function markOrderGatewayVerdictByPaymentId(
   return { recorded: true, orderId: input.orderId };
 }
 
+export interface ReleaseCancelledOrderHoldInput {
+  orderId: string;
+  m_payment_id: string;
+  now: Timestamp;
+  /** Same cross-gateway guard as MarkOrderAndPositionPaidInput.expectedGateway. */
+  expectedGateway: string;
+}
+
+export type ReleaseCancelledOrderHoldOutcome =
+  | { released: true; orderId: string }
+  | {
+      released: false;
+      reason: 'order-vanished' | 'order-payment-id-mismatch' | 'order-gateway-mismatch'
+        | 'order-not-reserved' | 'already-released';
+    };
+
+/**
+ * A hash-verified, amount-matched Cancelled report frees the seats at once: `expiresAt` on the
+ * order and EVERY position is set to `now`, so the lazy TTL release counts them as free (a buyer
+ * who cancels at the gateway and retries is no longer told "sold out" by their own hold). `status`
+ * stays 'reserved', so a later verified Complete still settles through
+ * markOrderAndPositionPaidByPaymentId exactly as before. Re-verifies identity, gateway and
+ * 'reserved' status inside one transaction. Idempotent: an expiry already at or before `now` is
+ * left untouched, and a replay writes nothing. Never lengthens an expiry.
+ */
+export async function releaseCancelledOrderHoldByPaymentId(
+  input: ReleaseCancelledOrderHoldInput,
+  deps: { db?: OrdersFirestoreRwLike } = {}
+): Promise<ReleaseCancelledOrderHoldOutcome> {
+  const db: OrdersFirestoreRwLike = deps.db ?? (getFirestore(initAdmin()) as unknown as OrdersFirestoreRwLike);
+  const orders = db.collection(ORDERS_COLLECTION);
+  const tickets = db.collection(TICKETS_COLLECTION);
+  const orderRef = orders.doc(input.orderId);
+  const positionSnapshot = await tickets.where('orderId', '==', orderRef.id).get();
+
+  return db.runTransaction(async (transaction): Promise<ReleaseCancelledOrderHoldOutcome> => {
+    const orderDoc = await transaction.get(orderRef);
+    if (!orderDoc.exists) {
+      return { released: false, reason: 'order-vanished' };
+    }
+    const order = orderDoc.data() as Partial<Order> | undefined;
+    if (order?.m_payment_id !== input.m_payment_id) {
+      return { released: false, reason: 'order-payment-id-mismatch' };
+    }
+    if (order?.gateway !== input.expectedGateway) {
+      return { released: false, reason: 'order-gateway-mismatch' };
+    }
+    if (order?.status !== 'reserved') {
+      return { released: false, reason: 'order-not-reserved' };
+    }
+
+    // Sequential reads on the same transaction, as in markOrderAndPositionPaidByPaymentId.
+    const positionRefs = positionSnapshot.docs.map((doc) => tickets.doc(doc.id));
+    const positionDocs: OrdersDocSnapshotLike[] = [];
+    for (const positionRef of positionRefs) {
+      positionDocs.push(await transaction.get(positionRef));
+    }
+
+    const nowMillis = input.now.toMillis();
+    const isFree = (current: unknown): boolean =>
+      typeof current === 'object' && current !== null &&
+      typeof (current as Timestamp).toMillis === 'function' &&
+      (current as Timestamp).toMillis() <= nowMillis;
+    const orderFree = isFree(order?.expiresAt);
+    const positionsToFree = positionRefs.filter(
+      (_ref, index) => positionDocs[index].exists && !isFree(positionDocs[index].data()?.expiresAt)
+    );
+    if (orderFree && positionsToFree.length === 0) {
+      return { released: false, reason: 'already-released' };
+    }
+    if (!orderFree) {
+      transaction.update(orderRef, { expiresAt: input.now });
+    }
+    positionsToFree.forEach((positionRef) => {
+      transaction.update(positionRef, { expiresAt: input.now });
+    });
+    return { released: true, orderId: orderRef.id };
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // F1 (confirmation-page-qr-and-download) — server-only read used by the confirmation page to
 // render a real, scannable QR and buyer details straight into HTML. Deliberately NOT exposed
