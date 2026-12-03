@@ -128,7 +128,8 @@ function parsePhone(raw: unknown): Parsed<string | null> {
 function parseWebsite(raw: unknown): Parsed<string | null> {
   const text = optionalText(raw, WEBSITE_MAX_LENGTH);
   if (!text.ok || text.value === null) return text;
-  const value = parseWebUrl(text.value);
+  // The untrimmed input: a format character at the edge must be refused, not trimmed away.
+  const value = parseWebUrl(typeof raw === 'string' ? raw : text.value);
   return value === null ? { ok: false, error: FIELD_INVALID } : { ok: true, value };
 }
 
