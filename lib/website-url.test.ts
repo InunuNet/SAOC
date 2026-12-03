@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { validateSponsorEnquiry } from './sponsor-enquiry.ts';
-import { buildVendorSubmission, type VendorSubmissionDraft } from './vendor-submissions.ts';
+import {
+  buildVendorSubmission,
+  validateVendorSubmissionInput,
+  type VendorSubmissionDraft,
+} from './vendor-submissions.ts';
 import { withHttpsScheme } from './website-url.ts';
 
 // round2 BUG 15: a website typed without "https://" was refused (sponsor) or silently dropped
@@ -54,4 +58,35 @@ test('vendor submission: javascript: websites are not given a scheme', () => {
   const draft = { website: 'javascript:alert(1)' } as unknown as VendorSubmissionDraft;
   const doc = buildVendorSubmission(draft, new Date('2026-12-03T10:00:00Z'));
   assert.equal(doc.website, 'javascript:alert(1)');
+});
+
+// QA round 1: the vendor path must refuse every non-http(s) website, like the sponsor path.
+
+const BAD_WEBSITES = [
+  'javascript:alert(1)',
+  'JAVASCRIPT:alert(1)',
+  ' javascript:alert(1)',
+  'data:text/html,x',
+  '//evil.example',
+  'ftp://x.example',
+];
+const GOOD_WEBSITES = ['www.shop.co.za', 'shop.co.za/path', 'http://shop.co.za', 'https://shop.co.za'];
+
+function vendorWebsiteErrors(website: string): string[] {
+  return validateVendorSubmissionInput({ website }).errors.filter((error) => error.startsWith('website'));
+}
+
+test('vendor submission: non-http(s) websites are refused with the website error', () => {
+  for (const bad of BAD_WEBSITES) {
+    assert.deepEqual(vendorWebsiteErrors(bad), ['website must be a valid web address'], bad);
+  }
+});
+
+test('vendor submission: scheme-less and http(s) websites pass the website check', () => {
+  for (const good of [...GOOD_WEBSITES, '']) assert.deepEqual(vendorWebsiteErrors(good), [], good);
+});
+
+test('sponsor enquiry: the same list is refused or accepted alike', () => {
+  for (const bad of BAD_WEBSITES) assert.equal(sponsorWebsite(bad).ok, false, bad);
+  for (const good of GOOD_WEBSITES) assert.equal(sponsorWebsite(good).ok, true, good);
 });
