@@ -9,3 +9,25 @@ const CONFIRMED_TICKET_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked
 export function isBookingNotFoundForStatus(status: string | null): boolean {
   return status === null || CONFIRMED_TICKET_STATUSES.has(status);
 }
+
+export type MissingOrderOutcome<Order> =
+  | { kind: 'order'; order: Order }
+  | { kind: 'not-found' }
+  | { kind: 'poll' };
+
+/**
+ * What to show when the (possibly cached) order lookup found nothing. A paid ticket seen after a
+ * null order read can be a settlement that committed in between, so the order is read once more
+ * through `readOrderFresh` (uncached) before the buyer is told the booking is not found.
+ */
+export async function resolveMissingOrder<Order>(
+  status: string | null,
+  readOrderFresh: () => Promise<Order | null>
+): Promise<MissingOrderOutcome<Order>> {
+  if (!isBookingNotFoundForStatus(status)) return { kind: 'poll' };
+  if (status !== null) {
+    const order = await readOrderFresh();
+    if (order) return { kind: 'order', order };
+  }
+  return { kind: 'not-found' };
+}

@@ -9,8 +9,11 @@ import { ConfirmedTicketList } from '@/components/tickets/ConfirmedTicketList';
 import { client } from '@/sanity/lib/client';
 import { ticketsPageQuery } from '@/sanity/queries';
 import { normalizeBookingRefParam } from '@/lib/booking-ref';
-import { getConfirmedOrderForDisplay as getConfirmedOrderUncached } from '@/lib/orders';
-import { isBookingNotFoundForStatus } from '@/lib/booking-not-found';
+import {
+  getConfirmedOrderForDisplay as getConfirmedOrderUncached,
+  type ConfirmedOrderDisplay,
+} from '@/lib/orders';
+import { resolveMissingOrder, type MissingOrderOutcome } from '@/lib/booking-not-found';
 import { getTicketStatus } from '@/lib/ticket-status';
 
 // F1 (confirmation-page-qr-and-download) — this page reads live Firestore via the Admin SDK
@@ -34,16 +37,21 @@ const getConfirmedOrderForDisplay = cache(getConfirmedOrderUncached);
 const getCachedTicketStatus = cache(getTicketStatus);
 
 // Not found = no confirmed order AND (an empty ref, no ticket status for the ref, or a paid ticket
-// that matches no order): the same lookup /api/tickets/status uses. A failed lookup is not "not found"; the caller keeps the poller.
-const isBookingNotFound = cache(async (bookingRef: string): Promise<boolean> => {
-  if (bookingRef.length === 0) return true;
-  try {
-    return isBookingNotFoundForStatus(await getCachedTicketStatus(bookingRef));
-  } catch (error) {
-    console.error('[tickets/confirmation] Failed to look up ticket status:', error);
-    return false;
+// that still matches no order on a fresh read): the same status lookup /api/tickets/status uses.
+// A failed lookup is not "not found"; the caller keeps the poller.
+const resolveMissing = cache(
+  async (bookingRef: string): Promise<MissingOrderOutcome<ConfirmedOrderDisplay>> => {
+    if (bookingRef.length === 0) return { kind: 'not-found' };
+    try {
+      return await resolveMissingOrder(await getCachedTicketStatus(bookingRef), () =>
+        getConfirmedOrderUncached(bookingRef)
+      );
+    } catch (error) {
+      console.error('[tickets/confirmation] Failed to look up ticket status:', error);
+      return { kind: 'poll' };
+    }
   }
-});
+);
 
 // Per-order payment-return page: never indexed, whichever arm resolves.
 const NOINDEX: Metadata = { robots: { index: false, follow: false } };
@@ -63,7 +71,7 @@ export async function generateMetadata({
     // The page surfaces the order lookup's error itself; the title keeps the site default.
     return { ...NOINDEX };
   }
-  return (await isBookingNotFound(bookingRef))
+  return (await resolveMissing(bookingRef)).kind === 'not-found'
     ? { title: BOOKING_NOT_FOUND_TITLE, ...NOINDEX }
     : { ...NOINDEX };
 }
@@ -100,11 +108,16 @@ export default async function TicketConfirmationPage({
   const { ref } = await searchParams;
   const bookingRef = normalizeBookingRefParam(ref);
 
-  const confirmedOrder =
+  let confirmedOrder =
     bookingRef.length > 0 ? await getConfirmedOrderForDisplay(bookingRef) : null;
 
   if (!confirmedOrder) {
-    if (await isBookingNotFound(bookingRef)) return <BookingNotFound />;
+    const missing = await resolveMissing(bookingRef);
+    if (missing.kind === 'order') confirmedOrder = missing.order;
+    else if (missing.kind === 'not-found') return <BookingNotFound />;
+  }
+
+  if (!confirmedOrder) {
     return (
       <>
         <NosHero route="/tickets/confirmation" title="Tickets" priority />
