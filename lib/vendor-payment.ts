@@ -116,8 +116,8 @@ export interface VendorPaymentUpdateInput {
 
 export interface VendorPaymentPatch {
   boothNumber: string | null;
-  paymentReceived: boolean;
-  /** Absent when a stored received payment is kept: the stored confirmer is left untouched. */
+  /** Absent when the request omitted it: payment and confirmer are then left as stored. */
+  paymentReceived?: boolean;
   paymentConfirmedBy?: string;
   paymentConfirmedAt?: Date;
 }
@@ -166,18 +166,17 @@ export function decideVendorPaymentUpdate(
     };
   }
 
-  // A request that omits paymentReceived while a payment is stored as received leaves the payment
-  // and its confirmer fields exactly as stored (a gateway settlement has none, and stays so).
-  // Only an explicit value is stamped with the caller and `now`.
-  if (input.paymentReceived === undefined && input.currentPaymentReceived === true) {
-    return { ok: true, patch: { boothNumber, paymentReceived: true } };
+  // A request that omits paymentReceived writes neither it nor the confirmer fields, whatever is
+  // stored (true, false or absent). Only an explicit value is stamped with the caller and `now`.
+  if (input.paymentReceived === undefined) {
+    return { ok: true, patch: { boothNumber } };
   }
 
   return {
     ok: true,
     patch: {
       boothNumber,
-      paymentReceived: input.paymentReceived ?? false,
+      paymentReceived: input.paymentReceived,
       paymentConfirmedBy: input.confirmedBy,
       paymentConfirmedAt: input.now,
     },

@@ -36,7 +36,6 @@ test('a booth-only update keeps a payment already recorded as received', () => {
     currentPaymentConfirmedAt: EARLIER,
   });
   assert.equal(result.ok, true);
-  assert.equal(result.patch.paymentReceived, true);
   // The patch is merged into the stored document, so leaving the keys out keeps them as stored.
   assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedBy'), false);
   assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedAt'), false);
@@ -44,7 +43,6 @@ test('a booth-only update keeps a payment already recorded as received', () => {
 
 test('a gateway-settled payment with no confirmer fields is not stamped with the admin', () => {
   const result = decide({ ...base, boothNumber: 'A12', currentPaymentReceived: true });
-  assert.equal(result.patch.paymentReceived, true);
   assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedBy'), false);
   assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedAt'), false);
 });
@@ -63,11 +61,25 @@ test('an explicit paymentReceived in the request still wins and is stamped by th
   assert.equal(result.patch.paymentConfirmedAt, NOW);
 });
 
-test('regression: with nothing stored, a booth-only update behaves as before', () => {
-  const result = decide({ ...base, boothNumber: 'A12' });
+test('a booth-only update writes only the booth number, whatever payment is stored', () => {
+  const stored = [
+    { currentPaymentReceived: true },
+    { currentPaymentReceived: false, currentPaymentConfirmedBy: 'adminA@example.com', currentPaymentConfirmedAt: EARLIER },
+    {},
+  ];
+  for (const state of stored) {
+    const result = decide({ ...base, boothNumber: 'A12', ...state });
+    assert.equal(result.ok, true);
+    assert.deepEqual(Object.keys(result.patch), ['boothNumber']);
+    assert.equal(result.patch.boothNumber, 'A12');
+  }
+});
+
+test('an explicit paymentReceived with nothing stored is stamped by the caller', () => {
+  const result = decide({ ...base, boothNumber: 'A12', paymentReceived: true });
   assert.deepEqual(
     { ...result.patch },
-    { boothNumber: 'A12', paymentReceived: false, paymentConfirmedBy: 'admin@example.com', paymentConfirmedAt: NOW },
+    { boothNumber: 'A12', paymentReceived: true, paymentConfirmedBy: 'admin@example.com', paymentConfirmedAt: NOW },
   );
 });
 
