@@ -14,6 +14,8 @@ import {
   type Page,
 } from '@playwright/test';
 
+import { BIO_MAX_CHARACTERS, BIO_MIN_WORDS } from '../../lib/vendor-bio';
+
 import { decideRequest, isLocalHostname } from './network-policy';
 
 const ANY_URL = '**' + '/*';
@@ -283,7 +285,6 @@ export async function fillVisibleFields(page: Page, email: string, label: string
 
 const VENDOR_PHONE_NATIONAL = '821234567';
 const VENDOR_EMERGENCY_PHONE_NATIONAL = '831234567';
-const VENDOR_BIO_WORD_COUNT = 160;
 const VENDOR_FORM_TIMEOUT_MS = 15_000;
 const VENDOR_SUBMIT_ERROR_TIMEOUT_MS = 10_000;
 
@@ -332,7 +333,9 @@ export async function fillVendorRegistration(page: Page, email: string, runTag: 
   await page.getByRole('checkbox', { name: /can be left in your booth overnight/ }).check();
   await page.getByRole('group', { name: /Waste generated/ }).getByRole('checkbox').first().check();
 
-  await page.getByLabel(/Short vendor bio/).fill(Array(VENDOR_BIO_WORD_COUNT).fill('orchid').join(' '));
+  const bio = Array(BIO_MIN_WORDS).fill('orchid').join(' ');
+  expect(bio.length, 'vendor bio within the character cap').toBeLessThanOrEqual(BIO_MAX_CHARACTERS);
+  await page.getByLabel(/Short vendor bio/).fill(bio);
   await page
     .getByRole('group', { name: 'Marketing permission' })
     .getByRole('radio')
