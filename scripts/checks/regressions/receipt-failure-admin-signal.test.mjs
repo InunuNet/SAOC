@@ -222,6 +222,21 @@ test('resend --apply on a paid order sends once with the handler arguments and r
   assert.equal(JSON.stringify(log.recorded), JSON.stringify([{ orderId: 'order-1', failed: false }]));
 });
 
+test('resend: an already-sent receipt is flagged in the dry run and refused without --force', async () => {
+  const dry = harness({ receiptStatus: 'sent' });
+  assert.equal(await resend.run(['--ref', 'REF1'], dry.deps), 0);
+  assert.ok(dry.log.lines.join('\n').includes('already sent; add --force to send again'));
+  assert.equal(dry.log.sent.length, 0);
+  const refused = harness({ receiptStatus: 'sent' });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], refused.deps), 4);
+  assert.equal(refused.log.sent.length + refused.log.recorded.length, 0);
+  const forced = harness({ receiptStatus: 'sent' });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply', '--force'], forced.deps), 0);
+  assert.equal(forced.log.sent.length, 1);
+  const failed = harness({ receiptStatus: 'failed' });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], failed.deps), 0);
+});
+
 test('resend --apply records a failed send and never prints the error message', async () => {
   const { log, deps } = harness({}, { sendFails: true });
   assert.equal(await resend.run(['--ref', 'REF1', '--apply'], deps), 1);

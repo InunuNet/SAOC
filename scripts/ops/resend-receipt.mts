@@ -12,7 +12,7 @@
  * sends through the same sendConfirmationEmail the payment handler uses (no new template), then
  * records the outcome with recordReceiptOutcome.
  *
- * Exit codes: 0 ok, 1 send failed, 2 usage / not found / wrong project, 3 order not paid.
+ * Exit codes: 0 ok, 1 send failed, 2 usage / not found / wrong project, 3 order not paid or not provably real, 4 already sent without --force.
  * Never prints an environment value, the full buyer address or the recovery token.
  */
 
@@ -30,6 +30,7 @@ const EXIT_OK = 0;
 const EXIT_SEND_FAILED = 1;
 const EXIT_USAGE = 2;
 const EXIT_NOT_PAID = 3;
+const EXIT_ALREADY_SENT = 4;
 
 export interface ResendPosition {
   bookingRef: string;
@@ -83,15 +84,15 @@ export function maskEmail(email: string): string {
   return `${email[0]}***${email.slice(at)}`;
 }
 
-function parseOptions(argv: string[]): { ref: string; apply: boolean } | null {
+function parseOptions(argv: string[]): { ref: string; apply: boolean; force: boolean } | null {
   try {
     const { values } = parseArgs({
       args: argv,
-      options: { ref: { type: 'string' }, apply: { type: 'boolean' } },
+      options: { ref: { type: 'string' }, apply: { type: 'boolean' }, force: { type: 'boolean' } },
       allowPositionals: false,
     });
     const ref = values.ref?.trim() ?? '';
-    return ref === '' ? null : { ref, apply: values.apply === true };
+    return ref === '' ? null : { ref, apply: values.apply === true, force: values.force === true };
   } catch {
     return null;
   }
@@ -100,7 +101,7 @@ function parseOptions(argv: string[]): { ref: string; apply: boolean } | null {
 export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   const options = parseOptions(argv);
   if (!options) {
-    deps.say('usage: resend-receipt.mts --ref <bookingRef> [--apply]');
+    deps.say('usage: resend-receipt.mts --ref <bookingRef> [--apply [--force]]');
     return EXIT_USAGE;
   }
   const order = await deps.loadOrder(options.ref);
@@ -113,9 +114,15 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   deps.say(`order status: ${order.status}`);
   deps.say(`receiptEmail status: ${order.receiptStatus ?? 'not recorded'}`);
   deps.say(`tickets: ${order.positions.length}`);
+  const alreadySent = order.receiptStatus === 'sent';
+  if (alreadySent) deps.say('already sent; add --force to send again');
   if (!options.apply) {
     deps.say('dry run: nothing sent. Re-run with --apply to resend.');
     return EXIT_OK;
+  }
+  if (alreadySent && !options.force) {
+    deps.say('refusing to send: the receipt is already recorded as sent (use --force to send again)');
+    return EXIT_ALREADY_SENT;
   }
   if (order.status !== PAID_STATUS) {
     deps.say(`refusing to send: order status is '${order.status}', not '${PAID_STATUS}'`);
