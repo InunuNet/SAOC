@@ -71,6 +71,13 @@ export class ShowWindowCache {
       window = null;
     }
 
+    // A failed or null read never replaces a good entry: keep the last good window and
+    // restart its TTL so the source is retried after one more interval.
+    if (window === null && this.entry?.window) {
+      this.entry = { window: this.entry.window, fetchedAt: now };
+      return;
+    }
+
     this.entry = { window, fetchedAt: now };
   }
 
