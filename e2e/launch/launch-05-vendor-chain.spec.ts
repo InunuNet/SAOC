@@ -3,7 +3,7 @@
 // stand-payment notify route -> status page. Needs the admin storage state (see the run guide).
 import { expect, test } from './fixtures';
 
-import { adminContext, apiCall, fillVisibleFields, nosOrigin, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail } from './helpers';
+import { adminContext, apiCall, expectNoVendorFormErrors, fillVendorRegistration, nosOrigin, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail } from './helpers';
 import { captureOzowReturn, relayToLocalNotify, STAND_NOTIFY_PATH } from './ozow-relay';
 
 const VENDOR_CATEGORY = 'orchids';
@@ -60,8 +60,9 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
     await codeEntry.fill(code);
     await page.getByRole('button', { name: /continue|verify|submit/i }).click();
   }
-  await fillVisibleFields(page, vendorEmail, 'Vendor Register');
+  await fillVendorRegistration(page, vendorEmail, 'Vendor Register');
   await page.getByRole('button', { name: /submit|register/i }).last().click();
+  await expectNoVendorFormErrors(page);
   await waitForMail(vendorEmail, /received your vendor registration/i);
 
   // 4. Admin finds the submission for this run and approves it.

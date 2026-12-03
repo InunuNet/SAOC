@@ -280,3 +280,75 @@ export async function fillVisibleFields(page: Page, email: string, label: string
     if ((await areas.nth(index).inputValue()) === '') await areas.nth(index).fill(text);
   }
 }
+
+const VENDOR_PHONE_NATIONAL = '821234567';
+const VENDOR_EMERGENCY_PHONE_NATIONAL = '831234567';
+const VENDOR_BIO_WORD_COUNT = 160;
+const VENDOR_FORM_TIMEOUT_MS = 15_000;
+const VENDOR_SUBMIT_ERROR_TIMEOUT_MS = 10_000;
+
+async function chooseRadio(page: Page, group: string | RegExp, option: string | RegExp): Promise<void> {
+  await page.getByRole('group', { name: group }).getByRole('radio', { name: option }).check();
+}
+
+/**
+ * Fills the full vendor registration form field by field, after the code step's Continue.
+ * Values satisfy lib/vendor-submissions.ts: phones are SA mobiles typed as the national number
+ * (the country picker already reads +27), the category is the first checkbox, every radio group
+ * is answered and the terms are accepted. The run tag is in the contact name for admin lookup.
+ */
+export async function fillVendorRegistration(page: Page, email: string, runTag: string): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Contact & business details' })).toBeVisible({
+    timeout: VENDOR_FORM_TIMEOUT_MS,
+  });
+  const business = page.getByLabel('Vendor / business name', { exact: true });
+  if ((await business.inputValue()) === '') await business.fill(tag(`${runTag} Vendor Co`));
+  await chooseRadio(page, 'Business entity type', 'Company');
+  await chooseRadio(page, 'VAT Vendor', 'No');
+  await page.getByLabel('Physical business address', { exact: true }).fill('1 Test Street, Stellenbosch, 7600');
+  await page.getByLabel('Postal address same as physical address').check();
+  await page.getByLabel('Contact person full name', { exact: true }).fill(tag(`${runTag} Contact`));
+  await page.getByLabel('Monitored email address', { exact: true }).fill(email);
+  await page.getByLabel('Cell phone contact number', { exact: true }).fill(VENDOR_PHONE_NATIONAL);
+  await page.getByLabel('Emergency contact full name', { exact: true }).fill(tag(`${runTag} Emergency`));
+  await page
+    .getByLabel('Emergency contact cell phone number', { exact: true })
+    .fill(VENDOR_EMERGENCY_PHONE_NATIONAL);
+
+  await page
+    .getByRole('group', { name: /Vendor category/ })
+    .getByRole('checkbox')
+    .first()
+    .check();
+  await page.getByLabel(/Brief description of products/).fill(tag(`${runTag} orchids and growing supplies`));
+  await chooseRadio(page, /CITES-listed/, 'No');
+
+  await page.getByRole('group', { name: 'Booth size required' }).getByRole('radio').first().check();
+  await chooseRadio(page, /Booth position/, 'No preference');
+  await chooseRadio(page, 'Adjacent booth requested?', 'No');
+  await chooseRadio(page, 'Power required?', 'No');
+  await chooseRadio(page, 'Water access required?', 'No');
+  await chooseRadio(page, /Wastewater/, 'No');
+  await page.getByRole('checkbox', { name: /can be left in your booth overnight/ }).check();
+  await page.getByRole('group', { name: /Waste generated/ }).getByRole('checkbox').first().check();
+
+  await page.getByLabel(/Short vendor bio/).fill(Array(VENDOR_BIO_WORD_COUNT).fill('orchid').join(' '));
+  await page
+    .getByRole('group', { name: 'Marketing permission' })
+    .getByRole('radio')
+    .first()
+    .check();
+  await page.getByRole('group', { name: /On-site payment methods/ }).getByRole('checkbox').first().check();
+
+  await page.getByRole('checkbox', { name: /I confirm I have read and agree to the Vendor Terms/ }).check();
+  await page.getByLabel('Full name (signature)', { exact: true }).fill(tag(`${runTag} Contact`));
+}
+
+/** Fails fast when the form's error summary shows after a submit click. */
+export async function expectNoVendorFormErrors(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle');
+  await expect(
+    page.getByRole('alert').filter({ hasText: /check the highlighted fields|is required/i }),
+    'vendor form error summary',
+  ).toBeHidden({ timeout: VENDOR_SUBMIT_ERROR_TIMEOUT_MS });
+}
