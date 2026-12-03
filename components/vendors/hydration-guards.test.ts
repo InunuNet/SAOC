@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 
 import { NewsletterSignup } from '../newsletter/NewsletterSignup';
 import { VendorRegistrationCodeEntryForm } from './VendorRegistrationCodeEntryForm';
@@ -10,6 +15,18 @@ import { VendorStandPaymentForm } from './VendorStandPaymentForm';
 
 // renderToStaticMarkup uses the server snapshot, i.e. exactly what the browser shows before
 // React hydrates.
+
+// next/navigation's useRouter throws outside an app router, so render under a stub one.
+const noop = () => {};
+const stubRouter = {
+  back: noop,
+  forward: noop,
+  refresh: noop,
+  push: noop,
+  replace: noop,
+  prefetch: noop,
+  bfcacheId: 'test',
+};
 
 function tagContaining(html: string, needle: string): string {
   const tags = html.match(/<(?:button|input|form)\b[^>]*>/g) ?? [];
@@ -66,8 +83,17 @@ test('newsletter: email, topics and submit are disabled and the form is aria-bus
 });
 
 test('code entry: business name, code and submit are disabled before hydration', () => {
-  const html = renderToStaticMarkup(createElement(VendorRegistrationCodeEntryForm, {}));
+  const html = renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: stubRouter }, createElement(VendorRegistrationCodeEntryForm, {})),
+  );
   assert.match(tagContaining(html, 'code-entry-business-name'), /\bdisabled=""/);
   assert.match(tagContaining(html, 'name="codeId"'), /\bdisabled=""/);
   assert.match(tagContaining(html, 'type="submit"'), /\bdisabled=""/);
+});
+
+test('code entry: verify success refreshes the route instead of reloading the document', () => {
+  const source = readFileSync(join(__dirname, 'VendorRegistrationCodeEntryForm.tsx'), 'utf8');
+  assert.doesNotMatch(source, /location\.reload\(/);
+  assert.match(source, /router\.refresh\(\)/);
+  assert.match(source, /useTransition\(/);
 });
