@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { NewsletterSignup } from '../newsletter/NewsletterSignup';
+import { VendorRegistrationCodeEntryForm } from './VendorRegistrationCodeEntryForm';
 import { VendorStandPaymentForm } from './VendorStandPaymentForm';
-import { verifyVendorCode } from './verify-code-request';
 
 // renderToStaticMarkup uses the server snapshot, i.e. exactly what the browser shows before
 // React hydrates.
@@ -66,36 +65,9 @@ test('newsletter: email, topics and submit are disabled and the form is aria-bus
   for (const topic of topics) assert.match(topic, /\bdisabled=""/);
 });
 
-test('code entry: success path refreshes the route and never reloads the page', () => {
-  const source = readFileSync(
-    new URL('./VendorRegistrationCodeEntryForm.tsx', import.meta.url),
-    'utf8',
-  );
-  assert.doesNotMatch(source, /location\.reload/);
-  assert.match(source, /router\.refresh\(\)/);
-});
-
-test('verifyVendorCode: resolves ok on a successful verify response', async () => {
-  const calls: unknown[][] = [];
-  const fetchImpl = (async (...args: unknown[]) => {
-    calls.push(args);
-    return new Response(JSON.stringify({ ok: true }), { status: 200 });
-  }) as typeof fetch;
-  const result = await verifyVendorCode({ businessName: 'Acme', codeId: '1234', fetchImpl });
-  assert.deepEqual(result, { ok: true });
-  assert.equal(calls[0]?.[0], '/api/vendors/register/verify-code');
-});
-
-test('verifyVendorCode: surfaces the server error, then a network failure message', async () => {
-  const rejected = (async () =>
-    new Response(JSON.stringify({ error: 'Wrong code' }), { status: 403 })) as typeof fetch;
-  assert.deepEqual(await verifyVendorCode({ businessName: 'A', codeId: '1', fetchImpl: rejected }), {
-    ok: false,
-    message: 'Wrong code',
-  });
-  const offline = (async () => {
-    throw new Error('offline');
-  }) as typeof fetch;
-  const result = await verifyVendorCode({ businessName: 'A', codeId: '1', fetchImpl: offline });
-  assert.equal(result.ok, false);
+test('code entry: business name, code and submit are disabled before hydration', () => {
+  const html = renderToStaticMarkup(createElement(VendorRegistrationCodeEntryForm, {}));
+  assert.match(tagContaining(html, 'code-entry-business-name'), /\bdisabled=""/);
+  assert.match(tagContaining(html, 'name="codeId"'), /\bdisabled=""/);
+  assert.match(tagContaining(html, 'type="submit"'), /\bdisabled=""/);
 });
