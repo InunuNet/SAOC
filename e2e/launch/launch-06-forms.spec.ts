@@ -44,14 +44,21 @@ for (const [site, origin] of [['saoc', saocOrigin()], ['nos', nosOrigin()]] as c
 test('newsletter subscribe then unsubscribe', async ({ page }) => {
   const email = plusAddress('saoc', 'form', 'newsletter');
   await page.goto(saocOrigin(), { waitUntil: 'domcontentloaded' });
+  await page.waitForLoadState('networkidle');
   const footer = page.locator('footer');
-  await footer.getByLabel(/email/i).first().fill(email);
+  const footerEmail = footer.getByLabel(/email/i).first();
+  await footerEmail.fill(email);
+  await expect(footerEmail).toHaveValue(email);
   const topics = footer.locator('input[type="checkbox"]');
   if ((await topics.count()) > 0) await topics.first().check();
   await footer.getByRole('button', { name: /subscribe|sign up|join/i }).first().click();
-  await expect(footer.getByText(/thank|subscribed|check/i).first()).toBeVisible();
+  await expect(footer.getByRole('status').filter({ hasText: /You.re subscribed/ })).toBeVisible();
   await page.goto(`${saocOrigin()}/unsubscribe`, { waitUntil: 'domcontentloaded' });
+  await page.waitForLoadState('networkidle');
   await page.locator('#unsubscribe-email').fill(email);
+  await expect(page.locator('#unsubscribe-email')).toHaveValue(email);
   await page.locator('main').getByRole('button', { name: /unsubscribe/i }).first().click();
-  await expect(page.getByRole('status')).toBeVisible();
+  await expect(
+    page.locator('main').getByRole('status').filter({ hasText: /has been removed/ }),
+  ).toBeVisible();
 });
