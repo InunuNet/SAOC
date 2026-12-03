@@ -117,8 +117,9 @@ export interface VendorPaymentUpdateInput {
 export interface VendorPaymentPatch {
   boothNumber: string | null;
   paymentReceived: boolean;
-  paymentConfirmedBy: string;
-  paymentConfirmedAt: Date;
+  /** Absent when a stored received payment is kept: the stored confirmer is left untouched. */
+  paymentConfirmedBy?: string;
+  paymentConfirmedAt?: Date;
 }
 
 export type VendorPaymentDecision =
@@ -165,24 +166,20 @@ export function decideVendorPaymentUpdate(
     };
   }
 
-  // A request that omits paymentReceived leaves the stored payment (and who/when confirmed it)
-  // as it is; only an explicit value is stamped with the caller and `now`.
-  const storedBy = input.currentPaymentConfirmedBy;
-  const storedAt = input.currentPaymentConfirmedAt;
-  const keepStored =
-    input.paymentReceived === undefined &&
-    input.currentPaymentReceived === true &&
-    typeof storedBy === 'string' &&
-    storedBy.length > 0 &&
-    storedAt instanceof Date;
+  // A request that omits paymentReceived while a payment is stored as received leaves the payment
+  // and its confirmer fields exactly as stored (a gateway settlement has none, and stays so).
+  // Only an explicit value is stamped with the caller and `now`.
+  if (input.paymentReceived === undefined && input.currentPaymentReceived === true) {
+    return { ok: true, patch: { boothNumber, paymentReceived: true } };
+  }
 
   return {
     ok: true,
     patch: {
       boothNumber,
-      paymentReceived: input.paymentReceived ?? input.currentPaymentReceived ?? false,
-      paymentConfirmedBy: keepStored ? storedBy : input.confirmedBy,
-      paymentConfirmedAt: keepStored ? storedAt : input.now,
+      paymentReceived: input.paymentReceived ?? false,
+      paymentConfirmedBy: input.confirmedBy,
+      paymentConfirmedAt: input.now,
     },
   };
 }

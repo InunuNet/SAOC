@@ -37,8 +37,16 @@ test('a booth-only update keeps a payment already recorded as received', () => {
   });
   assert.equal(result.ok, true);
   assert.equal(result.patch.paymentReceived, true);
-  assert.equal(result.patch.paymentConfirmedBy, 'ozow');
-  assert.equal(result.patch.paymentConfirmedAt, EARLIER);
+  // The patch is merged into the stored document, so leaving the keys out keeps them as stored.
+  assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedBy'), false);
+  assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedAt'), false);
+});
+
+test('a gateway-settled payment with no confirmer fields is not stamped with the admin', () => {
+  const result = decide({ ...base, boothNumber: 'A12', currentPaymentReceived: true });
+  assert.equal(result.patch.paymentReceived, true);
+  assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedBy'), false);
+  assert.equal(Object.hasOwn(result.patch, 'paymentConfirmedAt'), false);
 });
 
 test('an explicit paymentReceived in the request still wins and is stamped by the caller', () => {
