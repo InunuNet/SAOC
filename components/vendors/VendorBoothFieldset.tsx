@@ -91,7 +91,7 @@ export function VendorBoothFieldset({ state, onFieldChange, disabled }: VendorBo
         onChange={(v) => onFieldChange('otherVehicleDescription', v)}
         disabled={disabled}
         required={false}
-        maxLength={200}
+        maxLength={100}
       />
 
       <p className="font-sans text-[13px] leading-relaxed text-ink/70">

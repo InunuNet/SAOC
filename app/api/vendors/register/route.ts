@@ -8,6 +8,7 @@ import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
+import { withVendorApplicationId } from '@/lib/vendor-submission-application';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
 import {
@@ -174,7 +175,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     write: async (doc) => {
       const ref = await db
         .collection(VENDOR_SUBMISSIONS_COLLECTION)
-        .add({ ...doc, submittedAt: Timestamp.fromDate(doc.submittedAt) });
+        .add({
+          ...withVendorApplicationId(doc, verification.applicationId),
+          submittedAt: Timestamp.fromDate(doc.submittedAt),
+        });
       return { id: ref.id };
     },
     sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail(input),

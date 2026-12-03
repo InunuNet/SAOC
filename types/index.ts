@@ -832,6 +832,9 @@ export interface VendorSubmission {
   // structurally excluded from VendorSubmissionDraft, not merely optional.
   status: VendorSubmissionStatus;
   submittedAt: Date;
+  // round2 BUG 9 -- the vendorApplications id whose verified registration session wrote this
+  // submission. Absent on documents that predate it.
+  applicationId?: string;
 
   // F6 (vendor-registration) — review-workflow fields, additive-only. Set by
   // lib/vendor-review.ts's decideVendorStatusTransition() patch, applied via

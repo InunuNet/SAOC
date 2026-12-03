@@ -1,4 +1,5 @@
 import type { VendorGasEquipmentEntryFormRow } from '@/lib/vendor-register-form-payload';
+import { useVendorFieldError } from './VendorFieldErrorsContext';
 
 // M2 F14/F17 (vendor-gated-registration-flow) -- repeating-row editor for the "Equipment type /
 // Gas type / Cylinder size / Cylinder count" gas table. Rendered only when
@@ -20,10 +21,14 @@ const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
 const labelClass = 'block font-mono text-[10.5px] tracking-[0.12em] text-muted';
 const inputClass =
   'w-full rounded-sm border border-rule bg-ivory px-3 py-2 font-sans text-[14px] text-ink outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const buttonClass =
   'rounded-sm border border-rule bg-ivory px-3 py-1.5 font-sans text-[13px] font-medium text-ink transition-colors hover:bg-bone focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50';
 
 export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGasEquipmentTableProps) {
+  const error = useVendorFieldError('gasEquipmentEntries');
+  const errorId = 'vendor-register-gasEquipmentEntries-error';
+
   function updateRow(index: number, patch: Partial<VendorGasEquipmentEntryFormRow>) {
     onChange(value.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
@@ -33,7 +38,12 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
   }
 
   return (
-    <fieldset id="vendor-register-gasEquipmentEntries" className="space-y-3">
+    <fieldset
+      id="vendor-register-gasEquipmentEntries"
+      className="space-y-3"
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? errorId : undefined}
+    >
       <legend className={legendClass}>Gas equipment (equipment type / gas type / cylinder size / cylinder count)</legend>
       {value.map((row, index) => (
         <div key={index} className="grid grid-cols-1 gap-2 border border-rule-soft p-3 sm:grid-cols-4">
@@ -44,6 +54,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-equipmentType`}
               type="text"
+              aria-describedby={error ? errorId : undefined}
               value={row.equipmentType}
               onChange={(e) => updateRow(index, { equipmentType: e.target.value })}
               disabled={disabled}
@@ -58,6 +69,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-gasType`}
               type="text"
+              aria-describedby={error ? errorId : undefined}
               value={row.gasType}
               onChange={(e) => updateRow(index, { gasType: e.target.value })}
               disabled={disabled}
@@ -73,6 +85,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-cylinderSize`}
               type="text"
+              aria-describedby={error ? errorId : undefined}
               value={row.cylinderSize}
               onChange={(e) => updateRow(index, { cylinderSize: e.target.value })}
               disabled={disabled}
@@ -88,6 +101,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-cylinderCount`}
               type="number"
+              aria-describedby={error ? errorId : undefined}
               min={1}
               step={1}
               value={row.cylinderCount}
@@ -114,6 +128,11 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
       >
         Add gas equipment row
       </button>
+      {error ? (
+        <p id={errorId} className={errorClass}>
+          {error}
+        </p>
+      ) : null}
     </fieldset>
   );
 }

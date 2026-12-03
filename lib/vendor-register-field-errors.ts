@@ -1,0 +1,90 @@
+import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
+import { humaniseFieldError } from '@/lib/vendor-register-response';
+
+/**
+ * Where the registration form shows one reported error, most specific place first:
+ *   1. 'field'   -- the single field the key names (its own inline message);
+ *   2. 'cell'    -- a table cell, only when the key names the table AND the row. No message the
+ *                   client validator or the server produces carries a row index for a cell, so
+ *                   this level is never chosen today; a row is never guessed;
+ *   3. 'table'   -- the table the key's cell belongs to, as one message line under that table;
+ *   4. 'summary' -- the key names no place on the form: the error summary alone.
+ */
+export type VendorRegisterErrorTarget =
+  | { kind: 'field'; id: string }
+  | { kind: 'table'; id: string }
+  | { kind: 'summary' };
+
+/** Row-cell keys of each repeating-row table, as the validators name them (no row index). */
+const TABLE_CELL_KEYS: Readonly<Record<string, readonly string[]>> = {
+  electricalEquipmentEntries: ['equipment', 'quantity', 'wattage', 'runningTimePerDay'],
+  gasEquipmentEntries: ['equipmentType', 'gasType', 'cylinderSize', 'cylinderCount'],
+};
+
+const ROW_INDEX_SUFFIX = /\[\d+\]$/;
+
+// State keys the form holds but renders no control for (the server still length-checks the
+// deprecated vendorCategoryOther): an error on one has no field to mark.
+const UNRENDERED_STATE_KEYS: readonly string[] = ['vendorCategoryOther'];
+
+// Every other state key except the two table arrays is rendered as one control or group with id
+// "vendor-register-<key>".
+const FIELD_KEYS: ReadonlySet<string> = new Set(
+  Object.keys(INITIAL_STATE).filter(
+    (key) => !(key in TABLE_CELL_KEYS) && !UNRENDERED_STATE_KEYS.includes(key),
+  ),
+);
+
+/** The key a raw validator message starts with, minus any "[row]" suffix. */
+export function rawErrorKey(rawMessage: string): string {
+  return rawMessage.split(' ')[0].replace(ROW_INDEX_SUFFIX, '');
+}
+
+export function vendorRegisterErrorTarget(key: string): VendorRegisterErrorTarget {
+  if (FIELD_KEYS.has(key)) {
+    return { kind: 'field', id: key };
+  }
+  if (key in TABLE_CELL_KEYS) {
+    return { kind: 'table', id: key };
+  }
+  for (const [tableId, cellKeys] of Object.entries(TABLE_CELL_KEYS)) {
+    if (cellKeys.includes(key)) {
+      return { kind: 'table', id: tableId };
+    }
+  }
+  return { kind: 'summary' };
+}
+
+/**
+ * Splits raw validator messages into the sentence shown at each place on the form (keyed by
+ * field key or table id) and the raw messages that name no place. Each sentence is exactly what
+ * the error summary prints for that message (humaniseFieldError), so a field never disagrees
+ * with the summary. A field keeps its first message; a table line joins its distinct sentences.
+ */
+export function placeVendorRegisterErrors(rawErrors: readonly string[]): {
+  placed: Map<string, string>;
+  unplaced: string[];
+} {
+  const sentences = new Map<string, string[]>();
+  const unplaced: string[] = [];
+  for (const raw of rawErrors) {
+    const target = vendorRegisterErrorTarget(rawErrorKey(raw));
+    if (target.kind === 'summary') {
+      unplaced.push(raw);
+      continue;
+    }
+    const sentence = humaniseFieldError(raw);
+    const existing = sentences.get(target.id) ?? [];
+    if (target.kind === 'table') {
+      if (!existing.includes(sentence)) existing.push(sentence);
+    } else if (existing.length === 0) {
+      existing.push(sentence);
+    }
+    sentences.set(target.id, existing);
+  }
+  const placed = new Map<string, string>();
+  for (const [id, parts] of sentences) {
+    placed.set(id, parts.join(' '));
+  }
+  return { placed, unplaced };
+}

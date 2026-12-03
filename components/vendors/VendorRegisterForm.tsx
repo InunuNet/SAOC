@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import {
   buildVendorRegistrationPayload,
@@ -12,7 +12,9 @@ import {
   type VendorRegisterResponseDescription,
 } from '@/lib/vendor-register-response';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
+import { placeVendorRegisterErrors } from '@/lib/vendor-register-field-errors';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
+import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorContactFieldset } from './VendorContactFieldset';
 import { VendorCategoryFieldset } from './VendorCategoryFieldset';
 import { VendorBoothFieldset } from './VendorBoothFieldset';
@@ -34,6 +36,8 @@ type Status = 'idle' | 'submitting' | 'success' | 'error';
 // body field the browser controls.
 const subscribeNever = () => () => {};
 
+const NO_FIELD_ERRORS: ReadonlyMap<string, string> = new Map();
+
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 interface VendorRegisterFormProps {
@@ -53,6 +57,16 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
   // Submit stays disabled until React has attached the onSubmit handler, so a pre-hydration
   // submit can never fall through to a native form submission.
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+
+  // The marks on the fields are a pure function of the error list the summary shows: a field is
+  // marked if and only if the summary currently lists its error.
+  const fieldErrors = useMemo(
+    () =>
+      descriptor?.kind === 'validation-error'
+        ? placeVendorRegisterErrors(descriptor.fieldErrors).placed
+        : NO_FIELD_ERRORS,
+    [descriptor],
+  );
 
   // The form runs to 30+ fields -- long enough that a banner rendered above the fieldsets is
   // off-screen for anyone submitting from the bottom. Without this, a real validation error
@@ -126,14 +140,16 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
         </div>
       ) : null}
 
-      <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorBoothFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorPaymentFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorDeclarationFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+      <VendorFieldErrorsContext.Provider value={fieldErrors}>
+        <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorBoothFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorPaymentFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorDeclarationFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+      </VendorFieldErrorsContext.Provider>
 
       {/* Honeypot -- visually hidden, tab-unreachable, aria-hidden. Mirrors ContactForm.tsx. */}
       <div className="hidden" aria-hidden="true">
