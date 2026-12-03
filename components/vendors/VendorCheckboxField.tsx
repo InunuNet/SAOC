@@ -12,7 +12,7 @@ interface VendorCheckboxFieldProps {
 }
 
 const checkboxClass =
-  'size-6 rounded-sm border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+  'size-6 shrink-0 rounded-sm border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const labelClass = 'flex min-h-11 items-center gap-2.5 font-sans text-[15px] leading-relaxed text-ink';
 
