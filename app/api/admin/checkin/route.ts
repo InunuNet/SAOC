@@ -9,6 +9,10 @@ import {
   type CheckinAttemptOutcome,
 } from '@/lib/checkin-audit';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
+import { isTestBookingRef } from '@/lib/booking-ref-normalize';
+import { recordDoorTestAttempt } from '@/lib/checkin-testing/test-audit';
+import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
+import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
@@ -104,6 +108,13 @@ export async function POST(request: Request) {
   const body: { bookingRef?: unknown } = parsedBody.body;
   const bookingRef = typeof body.bookingRef === 'string' ? body.bookingRef.trim() : null;
 
+  // A TEST reference never reaches the real path: it is decided against doorTestTickets only and
+  // audited in doorTestAttempts only (offline-door-checkin T3). Any other value, including a
+  // malformed TEST-looking one, goes to the real path, which never reads the test collections.
+  if (bookingRef !== null && isTestBookingRef(bookingRef.toUpperCase())) {
+    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid);
+  }
+
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
     result = await checkInByBookingRef(body.bookingRef);
@@ -150,4 +161,46 @@ export async function POST(request: Request) {
     null
   );
   return NextResponse.json({ success: true, ticket: result.ticket, firstAdmission: result.firstAdmission });
+}
+
+async function handleTestScan(
+  request: Request,
+  bookingRef: string,
+  scannedByUid: string
+): Promise<NextResponse> {
+  const env = deployEnvForHeaders(request.headers);
+  const now = new Date();
+  try {
+    const result = await checkInTestTicket(bookingRef, env, now);
+    await recordDoorTestAttempt({
+      env,
+      bookingRef,
+      outcome: result.ok ? 'admit' : REFUSAL_CODE_TO_OUTCOME[result.code],
+      refusalReason: result.ok ? null : result.error,
+      scannedByUid,
+      now,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        { success: false, code: result.code, error: result.error },
+        { status: result.httpStatus }
+      );
+    }
+    return NextResponse.json({
+      success: true,
+      test: true,
+      ticket: result.ticket,
+      firstAdmission: result.firstAdmission,
+    });
+  } catch (error) {
+    console.error('[admin/checkin] Test check-in failed:', {
+      operation: 'door-test check-in',
+      env,
+      exceptionType: error instanceof Error ? error.name : typeof error,
+    });
+    return NextResponse.json(
+      { success: false, code: 'infra-error', error: 'Check-in failed. Please try again.' },
+      { status: 500 }
+    );
+  }
 }
