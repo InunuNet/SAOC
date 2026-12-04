@@ -8,6 +8,7 @@ import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
+import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
 import { nosOrigin } from '@/lib/site-hosts';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
@@ -56,10 +57,12 @@ export async function POST(
     );
   }
 
-  const hasAllProductPhotos = [data.productPhoto1Path, data.productPhoto2Path, data.productPhoto3Path].every(
-    (path) => typeof path === 'string' && path.length > 0,
-  );
-  if (hasAllProductPhotos) {
+  const uploadedProductPhotos = countProductPhotoPaths([
+    data.productPhoto1Path,
+    data.productPhoto2Path,
+    data.productPhoto3Path,
+  ]);
+  if (uploadedProductPhotos >= MAX_PRODUCT_PHOTO_COUNT) {
     return NextResponse.json(
       { error: 'Cannot generate a photo upload link: this submission already has all 3 product photos.' },
       { status: 409 },

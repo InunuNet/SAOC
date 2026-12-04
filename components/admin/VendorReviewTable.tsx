@@ -10,6 +10,7 @@ import { isVendorListingEligible } from '@/lib/vendor-listing';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
+import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
@@ -72,18 +73,11 @@ interface VendorReviewTableProps {
   standPaymentStatusById?: Record<string, VendorStandOrderStatus>;
 }
 
-// @qa finding, 2026-09-01 (M2 fix pass): the source doc requires exactly 3 product photos
-// (VendorRegisterSuccess.tsx's own success-page copy now says so), but nothing in the review
-// UI told the committee whether a submission's uploads were actually complete before they
-// approve it. Minimal surface: count how many of the 3 required product photo slots are
-// filled and flag anything short of 3 -- logo is optional per the source doc, so it is not
-// part of this count.
-const REQUIRED_PRODUCT_PHOTO_COUNT = 3;
-
+// Product photos are optional, like the logo (Brad, 4 Dec 2026): the committee sees how many of
+// the up-to-3 photos were uploaded, but a short count never blocks or flags a submission. The
+// logo is not part of this count.
 function countUploadedProductPhotos(row: VendorSubmission): number {
-  return [row.productPhoto1Path, row.productPhoto2Path, row.productPhoto3Path].filter(
-    (path): path is string => typeof path === 'string' && path.length > 0,
-  ).length;
+  return countProductPhotoPaths([row.productPhoto1Path, row.productPhoto2Path, row.productPhoto3Path]);
 }
 
 export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: VendorReviewTableProps) {
@@ -335,7 +329,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     const standPaymentStatus = standPaymentOf(row.id);
     const uploadedProductPhotoCount = countUploadedProductPhotos(row);
     const showPhotoLink =
-      uploadedProductPhotoCount < REQUIRED_PRODUCT_PHOTO_COUNT && row.status !== 'rejected';
+      uploadedProductPhotoCount < MAX_PRODUCT_PHOTO_COUNT && row.status !== 'rejected';
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
     const showPublishListing = isVendorListingEligible({
       status: row.status,
@@ -397,7 +391,6 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   function renderDetail(row: VendorSubmission): React.ReactNode {
     const payment = standPaymentOf(row.id);
     const photoCount = countUploadedProductPhotos(row);
-    const photosComplete = photoCount >= REQUIRED_PRODUCT_PHOTO_COUNT;
 
     return (
       <>
@@ -463,10 +456,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
               label: 'Product photos',
               value: (
                 <>
-                  {photoCount}/{REQUIRED_PRODUCT_PHOTO_COUNT} photos
-                  {!photosComplete && (
-                    <span className="mt-1 block text-[12px] text-muted">Incomplete — not yet all 3 required</span>
-                  )}
+                  {photoCount}/{MAX_PRODUCT_PHOTO_COUNT} photos
                 </>
               ),
             },

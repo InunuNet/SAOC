@@ -60,7 +60,7 @@ if (compRaw) {
   expect(/missingSlots\.map/.test(comp) && !/missingSlots\.filter/.test(comp), 'fields must be mapped from the SEEDED missingSlots (not filtered by live progress) so they stay mounted and keep their own Uploaded feedback.');
   expect(!/assetSlot="logo"|'logo'|"logo"/.test(comp), 'live component offers the 3 product photos only.');
   expect(!/businessName|contactEmail|contactPersonName|contactPhone/.test(comp), 'live component must not read or render vendor PII.');
-  expect(/All 3 required product photos have been uploaded\./.test(compRaw.replace(/\s+/g, ' ')), 'live component must show the existing completion sentence once complete.');
+  expect(/All 3 product photos have been uploaded\./.test(compRaw.replace(/\s+/g, ' ')), 'live component must show the existing completion sentence once complete.');
   expect(/(complete|allUploaded)\s*\?/.test(comp) || /(complete|allUploaded)\s*&&/.test(comp), 'completion sentence must be conditional on live progress.');
   expect(/\{\s*\w+\.uploadedCount\s*\}\s*of 3 product photos uploaded\./.test(compRaw.replace(/\s+/g, ' ')), 'the N of 3 line must render the LIVE progress.uploadedCount.');
   expect(!/fetch\(|firebase|\.collection\(/.test(comp), 'live component must not fetch or touch Firestore itself.');
@@ -88,7 +88,7 @@ if (routeRaw) {
   expect(/photoUrl/.test(route), 'route must return `photoUrl`.');
   expect(/VENDOR_STAND_PAYMENT_TOKEN_SECRET/.test(route), 'route must use VENDOR_STAND_PAYMENT_TOKEN_SECRET (no new secret).');
   expect(/'rejected'/.test(route), 'route must refuse rejected submissions.');
-  expect(/productPhoto1Path/.test(route) && /productPhoto3Path/.test(route), 'route must refuse when all 3 product photos are already present.');
+  expect(/productPhoto1Path/.test(route) && /productPhoto3Path/.test(route), 'route must refuse when all 3 product photos are already present (nothing left to upload).');
   expect(!/sendEmail|@\/lib\/email|sendVendor|deliverConfirmationEmailAfterCommit/.test(route), 'route returns the link to the admin and sends no email (decision: no new email template).');
   expect(!/\.(set|update|add|delete)\(/.test(route), 'route must not write to Firestore (no state is stored for the link).');
 }
@@ -102,11 +102,11 @@ if (tableRaw) {
   expect(/resend-photo-link/.test(table), 'VendorReviewTable must call /resend-photo-link.');
   expect(/VendorPhotoLinkControl/.test(table), 'VendorReviewTable must render VendorPhotoLinkControl.');
   // The admin redesign (commit 7877fffc) replaced the `!uploadsComplete` local with this inline
-  // condition; same rule: offered only while fewer than the required photos are uploaded, and
+  // condition; same rule: offered only while fewer than the maximum 3 photos are uploaded, and
   // never for a rejected submission.
   expect(
-    /showPhotoLink\s*=\s*uploadedProductPhotoCount\s*<\s*REQUIRED_PRODUCT_PHOTO_COUNT\s*&&\s*row\.status\s*!==\s*'rejected'/.test(table),
-    'the control must be offered only while photos are incomplete (uploaded count < REQUIRED_PRODUCT_PHOTO_COUNT) and the submission is not rejected.',
+    /showPhotoLink\s*=\s*uploadedProductPhotoCount\s*<\s*MAX_PRODUCT_PHOTO_COUNT\s*&&\s*row\.status\s*!==\s*'rejected'/.test(table),
+    'the control must be offered only while photos are incomplete (uploaded count < MAX_PRODUCT_PHOTO_COUNT) and the submission is not rejected.',
   );
   expect(/\{showPhotoLink\s*&&\s*\(\s*<VendorPhotoLinkControl/.test(table), 'VendorPhotoLinkControl must render only behind showPhotoLink.');
 }
