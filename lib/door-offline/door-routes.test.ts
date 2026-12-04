@@ -359,8 +359,8 @@ describe('F4 door list download (M1-M14)', () => {
       assert.match(entry['k'] as string, /^[0-9a-f]{64}$/);
     }
     assert.deepEqual(Object.keys(body).sort(), [
-      'cursor', 'daySelectionTypes', 'entries', 'excludedDaysByType', 'full', 'grantExpiresAt', 'iterations',
-      'liveMode', 'salt', 'schema', 'serverNow', 'showId', 'testing', 'uid', 'window',
+      'complete', 'cursor', 'daySelectionTypes', 'entries', 'excludedDaysByType', 'full', 'grantExpiresAt', 'iterations',
+      'liveMode', 'pending', 'salt', 'schema', 'serverNow', 'showId', 'testing', 'uid', 'window',
     ]);
   });
 
@@ -631,5 +631,95 @@ describe('F4 bounded derivation, key parameters, injected testing (M16-M18)', ()
     assert.deepEqual(seen, [FRI_10_SAST]);
     const off = await build({ ...base, testing: async () => null });
     assert.equal(off['testing'], null);
+  });
+});
+
+describe('F4 complete and pending (M19), expiry boundary (M13b)', () => {
+  const MAX = 200;
+  const keysOf = (body: Json): string[] => entriesOf(body).map((e) => e['k'] as string);
+
+  function seedFresh(fake: Fake, count: number, purchasedAt = '2027-01-01T00:00:00Z'): void {
+    for (let n = 1; n <= count; n += 1) fake.tickets.set(`c${n}`, ticket(n, { purchasedAt: ts(purchasedAt) }));
+  }
+
+  test('M19a: 201 unkeyed tickets: 200 entries, complete false, pending 1, cursor held; the second call completes it with no loss or duplicate', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seedFresh(fake, MAX + 1);
+    const first = await getManifest({ fake });
+    assert.equal(entriesOf(first.body).length, MAX);
+    assert.equal(first.body['complete'], false, 'a list that omits an eligible ticket must never claim to be complete');
+    assert.equal(first.body['pending'], 1);
+    const cursor = first.body['cursor'] as string;
+    assert.notEqual(cursor, FRI_10_SAST, 'cursor not advanced past the omitted ticket');
+    fake.clock.now += 1000;
+    const second = await getManifest({ fake }, `?since=${encodeURIComponent(cursor)}`);
+    assert.equal(second.body['complete'], true);
+    assert.equal(second.body['pending'], 0);
+    const salt = second.body['salt'] as string;
+    const keys = keysOf(second.body);
+    assert.equal(new Set(keys).size, MAX + 1, 'no duplicate');
+    assert.deepEqual([...keys].sort(), Array.from({ length: MAX + 1 }, (_, i) => oracleKey(ref(i + 1), salt, 10_000)).sort(), 'no ticket lost');
+    assert.equal(second.body['cursor'], new Date(fake.clock.now).toISOString());
+  });
+
+  test('M19b: exactly 200 unkeyed tickets is complete, pending 0, and the cursor advances', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seedFresh(fake, MAX);
+    const { body } = await getManifest({ fake });
+    assert.equal(entriesOf(body).length, MAX);
+    assert.equal(body['complete'], true);
+    assert.equal(body['pending'], 0);
+    assert.equal(body['cursor'], FRI_10_SAST);
+  });
+
+  test('M19c: a key with mismatched doorKeyParams counts toward the cap and toward pending', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const salt = (await getManifest({ fake })).body['salt'] as string;
+    const decoy = 'ab'.repeat(32);
+    for (let n = 1; n <= 150; n += 1) fake.tickets.set(`c${n}`, ticket(n, { purchasedAt: ts('2027-01-01T00:00:00Z') }));
+    for (let n = 151; n <= 201; n += 1) {
+      fake.tickets.set(`c${n}`, ticket(n, { purchasedAt: ts('2027-01-01T00:00:00Z'), doorKey: decoy, doorKeyParams: `10000:${'0'.repeat(32)}` }));
+    }
+    const first = await getManifest({ fake });
+    assert.ok(salt.length > 0);
+    assert.equal(entriesOf(first.body).length, MAX, 'stale-key tickets used derivations from the same cap');
+    assert.equal(first.body['complete'], false);
+    assert.equal(first.body['pending'], 1);
+    assert.ok(!keysOf(first.body).includes(decoy), 'a stale key is never sent');
+  });
+
+  test('M19d: a delta that omits nothing is complete true, pending 0; one that omits is complete false', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const base = (await getManifest({ fake })).body['cursor'] as string;
+    fake.clock.now += 60_000;
+    seedFresh(fake, 3, '2027-09-24T08:00:30Z');
+    const small = await getManifest({ fake }, `?since=${encodeURIComponent(base)}`);
+    assert.equal(small.body['full'], false);
+    assert.equal(entriesOf(small.body).length, 3);
+    assert.equal(small.body['complete'], true);
+    assert.equal(small.body['pending'], 0);
+    const big = newFake(FRI_10_SAST);
+    const base2 = (await getManifest({ fake: big })).body['cursor'] as string;
+    big.clock.now += 60_000;
+    seedFresh(big, MAX + 1, '2027-09-24T08:00:30Z');
+    const over = await getManifest({ fake: big }, `?since=${encodeURIComponent(base2)}`);
+    assert.equal(over.body['full'], false);
+    assert.equal(over.body['complete'], false);
+    assert.equal(over.body['pending'], 1);
+    assert.equal(over.body['cursor'], base2, 'the caller cursor is kept');
+  });
+
+  test('M13b: expiry boundary at 01:59, 02:00, 02:01 and 15:00 SAST', async () => {
+    const rows: [string, string, string][] = [
+      ['01:59 SAST', '2027-09-24T23:59:00.000Z', '2027-09-25T00:00:00.000Z'], // one minute to the cutoff
+      ['02:00 SAST', '2027-09-25T00:00:00.000Z', '2027-09-25T12:00:00.000Z'], // cutoff is strictly after: twelve hours
+      ['02:01 SAST', '2027-09-25T00:01:00.000Z', '2027-09-25T12:01:00.000Z'],
+      ['15:00 SAST', '2027-09-24T13:00:00.000Z', '2027-09-25T00:00:00.000Z'], // 02:00 SAST is 11 h away: it wins over 12 h
+    ];
+    for (const [label, now, expected] of rows) {
+      const { body } = await getManifest({ fake: newFake(now) });
+      assert.equal(body['serverNow'], now, label);
+      assert.equal(body['grantExpiresAt'], expected, label);
+    }
   });
 });
