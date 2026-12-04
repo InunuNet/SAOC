@@ -1128,3 +1128,34 @@ describe('F4 review round 3 (config fallbacks, limiter bookkeeping, stamp canoni
     assert.equal(verifyDoorListStamp(key, SHOW_ID, stamp.replace('v1.', 'v1.0001')), null, 'v1.0001<ms>.<mac>');
   });
 });
+
+describe('F4 entry order (RG)', () => {
+  const COUNT = 24;
+  const sorted = (keys: string[]): string[] => [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  /** Tickets are stored newest purchase first, so storage order equals reverse purchase order. */
+  function seedReversed(fake: Fake, firstPurchase: number): void {
+    for (let n = COUNT; n >= 1; n -= 1) {
+      fake.tickets.set(`r${n}`, ticket(n, { purchasedAt: new FakeTimestamp(firstPurchase + n * 1000) }));
+    }
+  }
+
+  test('RG1: a full list and a delta both list entries sorted by k, whatever order the tickets were bought or stored in', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const base = (await getManifest({ fake })).body['cursor'] as string;
+    fake.clock.now += 60_000;
+    seedReversed(fake, fake.clock.now - 30_000); // all bought after the cursor
+    for (const [label, query] of [['full', ''], ['delta', `?since=${encodeURIComponent(base)}`]] as const) {
+      const { body } = await getManifest({ fake }, query);
+      assert.equal(body['full'], label === 'full', label);
+      const keys = entriesOf(body).map((e) => e['k'] as string);
+      assert.equal(keys.length, COUNT, label);
+      assert.deepEqual(keys, sorted(keys), `${label}: entries sorted by k`);
+      const salt = body['salt'] as string;
+      // Control: the purchase order itself is not sorted, so the assertion above observes the sort.
+      const purchaseOrder = Array.from({ length: COUNT }, (_, i) => oracleKey(ref(i + 1), salt, 10_000));
+      assert.notDeepEqual(purchaseOrder, sorted(purchaseOrder), 'fixture is not accidentally sorted');
+      assert.deepEqual(keys, sorted(purchaseOrder), `${label}: exactly the expected keys`);
+    }
+  });
+});
