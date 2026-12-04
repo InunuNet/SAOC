@@ -14,7 +14,6 @@ import { NosSkipLink } from '@/components/nos-chrome/NosSkipLink';
 import { NosRouteScroll } from '@/components/nos/NosRouteScroll';
 import { RouteFocus } from '@/components/site-chrome/RouteFocus';
 import { getVisibleNav } from '@/lib/data/past-shows-public';
-import { withholdPlaceholderProse } from '@/lib/data/show-pages';
 import { NOS_CONTACT_PATH, nosPath } from '@/lib/nos-paths';
 import { saocUrl } from '@/lib/site-hosts';
 
@@ -30,7 +29,7 @@ export async function NosFrame({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <RouteFocus />
-      <NosFooter showPlaceholders={!withholdPlaceholderProse()} />
+      <NosFooter />
       <AdminPill />
     </>
   );

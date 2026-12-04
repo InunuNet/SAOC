@@ -40,6 +40,7 @@ const EXPECTED_CAPABILITIES = [
   'review-vendor-applications',
   'manage-payment-settings',
   'view-plant-entries',
+  'manage-checkin-testing',
 ];
 
 const fixedSet = new Set(CAPABILITIES);

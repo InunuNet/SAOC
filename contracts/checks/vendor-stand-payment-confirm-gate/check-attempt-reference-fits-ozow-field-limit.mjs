@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-payment-confirm-gate F7 -- another defect IN F3's OWN fix, found by the same
 // Codex GPT-5.5 pass. F3 widened the stand-order reference to
 // `VSO-{vendorSubmissionId}::{attemptId}` (lib/vendor-stand-orders.ts's
@@ -68,7 +69,7 @@ const {
 const INITIATE = '../../../app/api/vendors/stand-payment/initiate/route.ts';
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { mintVendorStandPaymentToken } = await import(TOKEN);
 
 const TEST_SECRET = 'test-stand-payment-secret-not-real';
