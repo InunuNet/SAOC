@@ -34,6 +34,12 @@ export default async function AdminShellLayout({ children }: { children: React.R
     'manage-payment-settings',
     { now, lookupShowWindow }
   );
+  const canViewPlantEntries = hasCapability(
+    session.decodedToken,
+    NATIONAL_SHOW_ID,
+    'view-plant-entries',
+    { now, lookupShowWindow }
+  );
   const pendingCount = canReviewVendors ? await fetchPendingApplicationCount() : null;
 
   return (
@@ -42,6 +48,7 @@ export default async function AdminShellLayout({ children }: { children: React.R
         email={session.decodedToken.email ?? ''}
         canReviewVendors={canReviewVendors}
         canManagePaymentSettings={canManagePaymentSettings}
+        canViewPlantEntries={canViewPlantEntries}
         pendingCount={pendingCount}
       >
         {children}

@@ -33,6 +33,19 @@ export const APPLICATION_COLUMNS: readonly ColumnDef[] = [
   { id: 'view', label: 'View', width: '10%', priority: 1, align: 'right' },
 ];
 
+// Plant entry register (spec F5). Labels are Lee-Ann's field labels; the email, cell number and
+// grower identifier are in the download only.
+export const PLANT_ENTRY_COLUMNS: readonly ColumnDef[] = [
+  { id: 'surname', label: 'Surname', width: '11%', priority: 1, align: 'left' },
+  { id: 'name', label: 'Name', width: '10%', priority: 1, align: 'left' },
+  { id: 'societyName', label: 'Society Name', width: '16%', priority: 3, align: 'left' },
+  { id: 'plantName', label: 'Plant Name', width: '18%', priority: 1, align: 'left' },
+  { id: 'classNumber', label: 'Class Number', width: '9%', priority: 2, align: 'left' },
+  { id: 'nationalShowJudging', label: 'National Show Judging', width: '12%', priority: 2, align: 'left' },
+  { id: 'saocJudging', label: 'SAOC Judging', width: '10%', priority: 2, align: 'left' },
+  { id: 'plantId', label: 'Plant Identifier number', width: '14%', priority: 1, align: 'left' },
+];
+
 export const VENDOR_COLUMNS: readonly ColumnDef[] = [
   { id: 'business', label: 'Business', width: '30%', priority: 1, align: 'left' },
   { id: 'category', label: 'Category', width: '18%', priority: 3, align: 'left' },
