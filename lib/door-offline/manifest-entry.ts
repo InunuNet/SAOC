@@ -60,12 +60,15 @@ function admittedDays(source: ManifestSourceTicket): string[] {
 export function toManifestEntry(
   source: ManifestSourceTicket,
   doorKey: string,
-  opts: { showId: string; liveMode: boolean }
+  opts: { showId: string; liveMode: boolean; keyed?: boolean }
 ): OfflineEntry | null {
   if (source.showId !== opts.showId) return null;
   if (typeof source.bookingRef !== 'string' || !REFERENCE_SHAPE.test(source.bookingRef)) return null;
   if (typeof source.ticketType !== 'string' || source.ticketType === '') return null;
-  const s = entryStatus(source);
+  // A ticket that already has a key may be on a phone as valid: when it stops being admittable
+  // (back to reserved, unknown status) it is sent as 'void' so the phone overwrites its entry
+  // instead of keeping the old one. Only a ticket that never had a key is left out.
+  const s = entryStatus(source) ?? (opts.keyed === true ? 'void' : null);
   if (s === null) return null;
   return {
     k: doorKey,
