@@ -199,7 +199,7 @@ export function validatePlantEntryInput(input: unknown): { valid: boolean; error
     society.trim().length > 0 &&
     !PLANT_ENTRY_SOCIETIES.some((entry) => entry.name === society)
   ) {
-    errors.push(`societyName is invalid: ${society}`);
+    errors.push('societyName is invalid');
   }
   if (typeof record.email === 'string' && record.email.length > 0 && !EMAIL_PATTERN.test(record.email)) {
     errors.push('email must be a valid email address');
@@ -233,7 +233,7 @@ function requireNonEmptyString(
 function requireInitialLetter(record: Record<string, unknown>, field: string, errors: string[]): void {
   const value = record[field];
   if (typeof value !== 'string' || value.trim().length === 0) return;
-  if (!/^[A-Z]$/.test(firstLetter(value))) errors.push(`${field} is invalid: ${value}`);
+  if (!/^[A-Z]$/.test(firstLetter(value))) errors.push(`${field} is invalid`);
 }
 
 function validatePlants(value: unknown, errors: string[]): void {
