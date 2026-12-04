@@ -9,11 +9,13 @@ import {
   markOrderAndPositionPaidByPaymentId,
   markOrderGatewayVerdictByPaymentId,
   markOrderPaymentPendingByPaymentId,
+  ORDERS_COLLECTION,
 } from '@/lib/orders';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
 import { describeDuplicatePayment } from '@/lib/duplicate-payment';
 import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
+import { recordPaymentModeMismatch } from '@/lib/payment-mode-mismatch';
 import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
 import { safeErrorType } from '@/lib/safe-log';
 import { loadChosenDays } from '@/lib/ticket-pdf-data';
@@ -206,6 +208,14 @@ export async function POST(
       reference,
       notificationMode: mode,
       orderId: lookup.orderId,
+    });
+    // Recorded for reconciliation: one capped, best-effort field on the order (never a status).
+    await recordPaymentModeMismatch({
+      collection: ORDERS_COLLECTION,
+      docId: lookup.orderId,
+      notificationMode: mode,
+      storedStamp: lookup.issuedInTestMode,
+      now: Timestamp.now(),
     });
     return acknowledge();
   }

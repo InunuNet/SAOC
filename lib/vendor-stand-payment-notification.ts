@@ -4,6 +4,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { initAdmin } from '@/lib/firebase-admin';
 import { readBodyTextWithinLimit } from '@/lib/request-guards';
 import { orderModeMatches, originsFor } from '@/lib/deploy-env';
+import { recordPaymentModeMismatch } from '@/lib/payment-mode-mismatch';
 import { verifyNotificationAnyMode } from '@/lib/payments';
 import type { ProviderFactoryDeps } from '@/lib/payments';
 import {
@@ -232,6 +233,14 @@ export async function POST(
         provider: paymentProvider.id,
         vendorSubmissionId,
         notificationMode: mode,
+      });
+      // Recorded for reconciliation: one capped, best-effort field on the stand order.
+      await recordPaymentModeMismatch({
+        collection: VENDOR_STAND_ORDERS_COLLECTION,
+        docId: standOrderRef.id,
+        notificationMode: mode,
+        storedStamp: preOrder?.issuedInTestMode,
+        now: Timestamp.now(),
       });
       return;
     }
