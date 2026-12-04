@@ -39,6 +39,8 @@ export interface UndoDeclineDeps {
   authorise: () => Promise<UndoDeclineAuthorisation>;
   db: UndoDeclineDb;
   applicationsCollection: string;
+  /** Whether the stored record is visible in the request's environment; a hidden one is not found. */
+  isVisible: (record: Record<string, unknown> | undefined) => boolean;
 }
 
 export async function undoVendorApplicationDecline(
@@ -53,7 +55,7 @@ export async function undoVendorApplicationDecline(
 
   return deps.db.runTransaction<UndoDeclineOutcome>(async (transaction) => {
     const snapshot = await transaction.get(ref);
-    if (!snapshot.exists) {
+    if (!snapshot.exists || !deps.isVisible(snapshot.data())) {
       return { status: 404, body: { error: 'Vendor application not found.' } };
     }
     const current = snapshot.data()?.status;

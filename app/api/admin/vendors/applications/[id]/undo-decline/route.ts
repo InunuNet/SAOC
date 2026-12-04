@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
@@ -53,6 +54,7 @@ export async function POST(
       // The Admin SDK Firestore satisfies the structural subset the helper needs.
       db: getFirestore(initAdmin()) as unknown as UndoDeclineDb,
       applicationsCollection: VENDOR_APPLICATIONS_COLLECTION,
+      isVisible: (record) => formRecordVisibleToRequest(request, record),
     });
     return NextResponse.json(outcome.body, { status: outcome.status });
   } catch (error) {

@@ -3,7 +3,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
-import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
+import { formEnvOfRequest, formWriteMayReplace, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { generateUnsubscribeToken } from '@/lib/newsletter';
 import {
@@ -42,8 +42,13 @@ export async function POST(request: NextRequest) {
     initAdmin();
     // The read-decide-write runs inside one transaction so two concurrent submits of the same
     // address cannot both create a document with a different unsubscribe token.
-    const result = await getFirestore().runTransaction((tx) =>
-      handleNewsletterSubscribe(
+    const result = await getFirestore().runTransaction((tx) => {
+      // Set when the address already belongs to a record this request may not touch (a live
+      // subscriber met from beta). The handler then answers as it does for a duplicate and the
+      // write below is skipped, so the live record keeps its stamp and its data. Reset per
+      // transaction attempt, since Firestore may retry the callback.
+      let foreignRecord = false;
+      return handleNewsletterSubscribe(
         { body, rateLimitKey },
         {
           now: new Date(),
@@ -51,18 +56,21 @@ export async function POST(request: NextRequest) {
           recordAttempt: requestAttempts.recordAttempt,
           getSubscriber: async (id) => {
             const snapshot = await tx.get(subscriberRef(id));
+            foreignRecord =
+              snapshot.exists && !formWriteMayReplace(formEnv.deployEnv, snapshot.data()?.deployEnv);
             return snapshot.exists ? toSubscriberDoc(snapshot.data() ?? {}) : null;
           },
           writeSubscriber: async (id, doc) => {
-            // The subscriber id is a hash of the email, so one address is one document: a repeat
-            // sign-up from the other environment overwrites the stamp (spec ambiguity, see F5 report).
+            // The subscriber id is a hash of the email, so one address is one document. A beta
+            // sign-up never changes a live record; a live sign-up may replace a beta one.
+            if (foreignRecord) return;
             tx.set(subscriberRef(id), { ...doc, deployEnv: formEnv.deployEnv });
           },
           generateToken: generateUnsubscribeToken,
           logError,
         },
-      ),
-    );
+      );
+    });
     if (result.status === HTTP_OK) await padToFloor(startedAt, NEWSLETTER_MIN_SUCCESS_RESPONSE_MS);
     return toNewsletterResponse(result);
   } catch (error) {

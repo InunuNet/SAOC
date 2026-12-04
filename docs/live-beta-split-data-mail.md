@@ -31,3 +31,38 @@ or not started (DR3).
 - Reconcile alerts follow each order's own environment; a malformed marker goes to beta.
 
 Test: `pnpm exec tsx --test lib/live-beta-split/data-mail-env.test.ts`.
+
+## By-id routes and input-derived ids
+
+Every admin route that reads or changes one record by id loads the record and classifies it with
+`formRecordVisibleToRequest` (`lib/admin-record-env.ts`), the same `formRecordVisibleIn` the list
+views use. A record the request's environment would not list answers the route's existing
+not-found response, before any write or mail.
+
+Guarded: `vendors/[id]/review`, `/payment`, `/resend-photo-link`, `/resend-payment-link`,
+`/publish-listing`; `vendors/applications/[id]/review`, `/reissue-code`, `/undo-decline` (inside
+the helper's transaction); `newsletter/unsubscribe` (`findSubscriberById` takes the environment).
+Public routes that take an id or code from the client are scoped the same way:
+`vendors/[id]/proof-of-payment`, `vendors/[id]/marketing-asset`, `vendors/stand-payment/initiate`,
+`vendors/register` (before the token is claimed) and `vendors/register/verify-code` (only this
+environment's applications are candidates, so no failed attempt is counted on the other's).
+
+Out of scope, with reason: the list, export and `whoami`/`session`/`settings` routes take no id;
+`tickets/comp` and `reconcile-orders` create or scan by their own rules (payment stamp, order
+stamp); `checkin` classifies by the ticket stamp (DR4); `tickets/checkout` replays by a random
+idempotency key bound to the original payload and is F4's payment path; the public newsletter
+token routes are looked up by a secret token mailed only from the environment that issued it.
+
+Rule for a document id derived from user input: a write from beta never changes or removes a
+live record's stamp or data. `formWriteMayReplace` (`lib/form-env.ts`) decides; a live write may
+replace a beta record (rehearsal data); an unknown stamp is left alone by both.
+
+| Collection | Id derived from | Handling |
+|------------|-----------------|----------|
+| `newsletterSubscribers` | hash of the email | beta write skipped over a live or unstamped record; answers as a duplicate does (200 success) |
+| `plantEntrySubmissions` | client submission token | a token issued by the other environment answers the route's content-mismatch failure; no code or plant id leaves, nothing is written |
+| `plantEntries` | grower number from one shared counter | not input: beta entries consume numbers from the shared counter, which keeps codes unique across environments |
+| `vendorStandOrders` | vendor submission id from a signed token | the submission must be visible in the request environment |
+| `vendorApplications` (claim) | application id from a signed session | refused unless visible, before the claim |
+
+Test: `pnpm exec tsx --test lib/live-beta-split/by-id-env.test.ts`.

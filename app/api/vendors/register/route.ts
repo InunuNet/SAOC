@@ -1,4 +1,5 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleIn } from '@/lib/deploy-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { cookies } from 'next/headers';
@@ -155,6 +156,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   initAdmin();
   const db = getFirestore();
   const applicationRef = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(verification.applicationId);
+
+  // The session names an application by id. One of the other environment is refused with the
+  // same generic response as a bad token, before anything is claimed or written.
+  const applicationSnapshot = await applicationRef.get();
+  if (!applicationSnapshot.exists || !formRecordVisibleIn(formEnv.env, applicationSnapshot.data()?.deployEnv)) {
+    return invalidTokenResponse();
+  }
 
   const claimed = await claimRegistrationToken(db, applicationRef, {
     consumedAt: Timestamp.fromDate(now),

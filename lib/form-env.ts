@@ -5,7 +5,7 @@
  */
 import { NextResponse } from 'next/server';
 
-import { formRecordStamp } from '@/lib/deploy-env';
+import { envOfFormRecord, formRecordStamp } from '@/lib/deploy-env';
 import type { DeployEnv, KnownEnv } from '@/lib/deploy-env';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 
@@ -26,6 +26,19 @@ export function knownFormEnv(env: DeployEnv): KnownFormEnv | null {
 /** Reads the environment from the request headers; null when it is unknown. */
 export function formEnvOfRequest(headers: { get(name: string): string | null }): KnownFormEnv | null {
   return knownFormEnv(hostContextOfHeaders(headers).env);
+}
+
+/**
+ * Whether a write stamped `stamp` may change or replace an EXISTING record whose own stamp is
+ * `existingDeployEnv`. Used wherever a document id is derived from user input (a newsletter
+ * address hash, a submission token): a beta write never changes or removes a live record, and
+ * a record with a stamp this build does not know is left alone by both. A live write may
+ * replace a beta record, which is rehearsal data. A record with no stamp is live.
+ */
+export function formWriteMayReplace(stamp: 'live' | 'beta', existingDeployEnv: unknown): boolean {
+  const existing = envOfFormRecord(existingDeployEnv);
+  if (existing === 'unknown') return false;
+  return stamp === 'live' || existing === 'beta';
 }
 
 /** The refusal for an unknown environment. Reuses the shipped generic 'Forbidden' body. */

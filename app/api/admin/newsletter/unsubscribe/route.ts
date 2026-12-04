@@ -8,6 +8,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import { handleAdminNewsletterUnsubscribe } from '@/lib/newsletter-handler';
 import { toNewsletterResponse } from '@/lib/newsletter-http';
 import { findSubscriberById, newsletterTx, removeSubscriberTopics } from '@/lib/newsletter-store';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
           now,
           getSession: getAdminSession,
           canManage: (decodedToken) => canManageNewsletter(decodedToken, now),
-          findById: (id) => findSubscriberById(id, ntx),
+          findById: (id) => findSubscriberById(id, ntx, hostContextOfHeaders(request.headers).env),
           removeTopics: (id, topics, at, adminEmail) =>
             removeSubscriberTopics(id, topics, { via: 'admin', by: adminEmail, now: at }, ntx),
           logError,

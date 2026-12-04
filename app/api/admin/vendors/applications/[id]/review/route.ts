@@ -1,4 +1,5 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 
@@ -106,7 +107,7 @@ export async function POST(
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(id);
   const snapshot = await ref.get();
-  if (!snapshot.exists) {
+  if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
     return NextResponse.json({ error: 'Vendor application not found.' }, { status: 404 });
   }
 

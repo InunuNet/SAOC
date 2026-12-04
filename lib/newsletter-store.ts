@@ -193,9 +193,11 @@ export async function findSubscriberByToken(token: string, ntx?: NewsletterTx): 
 export async function findSubscriberById(
   id: string,
   ntx: NewsletterTx,
+  env: DeployEnv,
 ): Promise<{ status: 'subscribed' | 'unsubscribed'; topics: NewsletterTopic[] } | null> {
   const data = await readDoc(ntx, id);
-  if (data === null) return null;
+  // A subscriber the admin list would not show in this environment is not found.
+  if (data === null || !formRecordVisibleIn(env, data.deployEnv)) return null;
   const subscriber = toSubscriber(id, data);
   return { status: subscriber.status, topics: subscriber.topics };
 }

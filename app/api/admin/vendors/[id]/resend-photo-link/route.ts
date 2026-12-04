@@ -1,4 +1,5 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -46,7 +47,7 @@ export async function POST(
 
   const db = getFirestore(initAdmin());
   const submissionSnapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id).get();
-  if (!submissionSnapshot.exists) {
+  if (!submissionSnapshot.exists || !formRecordVisibleToRequest(request, submissionSnapshot.data())) {
     return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
   }
 

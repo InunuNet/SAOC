@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 
@@ -124,7 +125,11 @@ export async function POST(
   const uploadable = async (submissionId: string): Promise<boolean> => {
     if (!isFirestoreAutoId(submissionId)) return false;
     const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
-    return snapshot.exists && !isUploadLockedStatus(snapshot.data()?.status);
+    return (
+      snapshot.exists &&
+      formRecordVisibleToRequest(request, snapshot.data()) &&
+      !isUploadLockedStatus(snapshot.data()?.status)
+    );
   };
   const result = await handleMarketingAssetUpload(
     {

@@ -1,5 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 
+import { envOfFormRecord } from './deploy-env.ts';
+
 import { plantEntryDigest } from './plant-entry-digest.ts';
 import {
   PLANT_ENTRIES_COLLECTION,
@@ -35,6 +37,8 @@ interface IssuedEntry {
   plantIds: string[];
   /** Digest of the content the token was first used with; undefined on a record without one. */
   digest: string | undefined;
+  /** The environment stamp the token record was written with; undefined on a legacy record. */
+  deployEnv: unknown;
 }
 
 function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry | undefined {
@@ -42,14 +46,14 @@ function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry
   const data = snapshot.data();
   // Narrowed to a non-null object by the typeof check; each field read below is type-checked.
   const record = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
-  const { growerCode, plantIds, digest } = record;
+  const { growerCode, plantIds, digest, deployEnv } = record;
   if (typeof growerCode !== 'string' || !Array.isArray(plantIds)) {
     throw new Error('plant entry submission record is malformed');
   }
   if (!plantIds.every((id): id is string => typeof id === 'string')) {
     throw new Error('plant entry submission record is malformed');
   }
-  return { growerCode, plantIds, digest: typeof digest === 'string' ? digest : undefined };
+  return { growerCode, plantIds, digest: typeof digest === 'string' ? digest : undefined, deployEnv };
 }
 
 /**
@@ -89,6 +93,12 @@ export async function commitPlantEntry(
     const earlier = issuedFrom(await tx.get(tokenRef));
     // A replay is answered whatever the time: the closing instant stops NEW entries only.
     if (earlier !== undefined) {
+      // The token is chosen by the client, so it can name a record the other environment
+      // issued. That is answered as a replay with different content (the route's generic
+      // failure): no code or plant id leaves the other environment, and nothing is written.
+      if (envOfFormRecord(earlier.deployEnv) !== deployEnv) {
+        return { closed: false, growerCode: '', plantIds: [], replayed: true, sameContent: false };
+      }
       const { growerCode, plantIds } = earlier;
       return { closed: false, growerCode, plantIds, replayed: true, sameContent: earlier.digest === digest };
     }
@@ -98,7 +108,7 @@ export async function commitPlantEntry(
     const plantIds = entry.plants.map((plant) => plant.plantId);
     tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(entry.growerCode), { ...entry, deployEnv });
     // The digest binds this token to this one content; the content itself is not stored here.
-    tx.create(tokenRef, { growerCode: entry.growerCode, plantIds, digest });
+    tx.create(tokenRef, { growerCode: entry.growerCode, plantIds, digest, deployEnv });
     tx.set(counterRef, { last: growerNumber });
     return { closed: false, growerCode: entry.growerCode, plantIds, replayed: false, sameContent: true };
   });

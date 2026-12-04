@@ -49,6 +49,8 @@ const ALLOWED = new Set([
   'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts',
   'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'app/api/admin/checkin/route.ts',
   'components/admin/DoorResultBanner.tsx', 'sanity/queries.ts',
+  // Split F5 (DR4): the door classifies a ticket by its environment stamp.
+  'lib/deploy-env.ts',
 ]);
 
 // Returns a module loader over the real repo source. Only ALLOWED files and the stubs below load.
@@ -58,6 +60,8 @@ function makeLoader({ db, audits = [], now, traits = [], traitsFail = false }: L
   const stubs: Record<string, unknown> = {
     'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => stamp(now), fromDate: (d: Date) => stamp(d.toISOString()) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // The fixture tickets are sandbox (test-mode) tickets, which belong to the beta door.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'beta' }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => true },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => true },
     '@/lib/admin-auth': { getAdminSession: async () => ({ ok: true, decodedToken: { uid: 'staff' } }), isAdminToken: () => true, hasCapability: () => true },

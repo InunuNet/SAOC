@@ -1,4 +1,5 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { randomBytes } from 'node:crypto';
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -146,7 +147,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const db = getFirestore(initAdmin());
   const submissionRef = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(vendorSubmissionId);
   const submissionSnapshot = await submissionRef.get();
-  if (!submissionSnapshot.exists) {
+  if (!submissionSnapshot.exists || !formRecordVisibleToRequest(request, submissionSnapshot.data())) {
     return genericTokenRefusal();
   }
   const submissionData = submissionSnapshot.data() ?? {};
