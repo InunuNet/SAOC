@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 
 import { BUTTON_PRIMARY, CARD_CLASS, FOCUS_RING } from '@/components/admin/tokens';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
+import { TICKET_COPY } from '@/lib/data/ticket-presentation';
 
 const ENDPOINT = '/api/admin/checkin-testing/tickets';
 // WORDING GAP (offline-door-checkin spec T4/W8): the issuing form has no approved wording yet.
@@ -16,6 +17,8 @@ const CONTROL_LABEL = 'Door scanner';
 const NAME_LABEL = 'Name';
 const EMAIL_LABEL = 'Email';
 const TYPE_LABEL = 'Ticket type';
+// The date field reuses the public checkout's shipped day label (designer F6).
+const DAY_LABEL = TICKET_COPY.chooseDay;
 const SUBMIT_LABEL = 'Send message';
 const SAVE_FAILED = 'Failed to save. Please try again.';
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Please try again later.';
@@ -76,6 +79,9 @@ export function DoorTestTicketsPanel({ ticketTypes }: DoorTestTicketsPanelProps)
       const answer: unknown = await res.json();
       if (!isIssuedAnswer(answer)) throw new Error('Unexpected response');
       setReferences(answer.tickets.map((ticket) => ticket.bookingRef));
+      // Designer F7: a second press must not issue a duplicate for the same recipient.
+      setName('');
+      setEmail('');
     } catch {
       setError(SAVE_FAILED);
     } finally {
@@ -103,7 +109,7 @@ export function DoorTestTicketsPanel({ ticketTypes }: DoorTestTicketsPanelProps)
         {selected?.requiresDaySelection ? (
           <input
             type="date"
-            aria-label={TYPE_LABEL}
+            aria-label={DAY_LABEL}
             required
             value={chosenDay}
             disabled={sending}
