@@ -3,9 +3,10 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
-import { formEnvOfRequest, formWriteMayReplace, unknownEnvironmentResponse } from '@/lib/form-env';
+import { envOfFormRecord, formRecordVisibleIn } from '@/lib/deploy-env';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
-import { generateUnsubscribeToken } from '@/lib/newsletter';
+import { generateUnsubscribeToken, legacyBetaSubscriberId } from '@/lib/newsletter';
 import {
   handleNewsletterSubscribe,
   NEWSLETTER_MIN_SUCCESS_RESPONSE_MS,
@@ -43,28 +44,39 @@ export async function POST(request: NextRequest) {
     // The read-decide-write runs inside one transaction so two concurrent submits of the same
     // address cannot both create a document with a different unsubscribe token.
     const result = await getFirestore().runTransaction((tx) => {
-      // Set when the address already belongs to a record this request may not touch (a live
-      // subscriber met from beta). The handler then answers as it does for a duplicate and the
-      // write below is skipped, so the live record keeps its stamp and its data. Reset per
-      // transaction attempt, since Firestore may retry the callback.
-      let foreignRecord = false;
+      // The id the write lands on. Live and beta keep separate records (beta ids are prefixed),
+      // so neither blocks the other. A beta address an older build stored at the bare hash is
+      // still beta's and is updated in place; a beta record at the live id is rehearsal data
+      // that a live sign-up replaces as if the address were new. Reset per transaction attempt,
+      // since Firestore may retry the callback.
+      let writeId: string | null = null;
+      // A record with a stamp this build does not know is left alone by both environments.
+      let unclassifiable = false;
       return handleNewsletterSubscribe(
-        { body, rateLimitKey },
+        { body, rateLimitKey, env: formEnv.deployEnv },
         {
           now: new Date(),
           getPriorAttempts: requestAttempts.getPriorAttempts,
           recordAttempt: requestAttempts.recordAttempt,
           getSubscriber: async (id) => {
-            const snapshot = await tx.get(subscriberRef(id));
-            foreignRecord =
-              snapshot.exists && !formWriteMayReplace(formEnv.deployEnv, snapshot.data()?.deployEnv);
-            return snapshot.exists ? toSubscriberDoc(snapshot.data() ?? {}) : null;
+            writeId = id;
+            unclassifiable = false;
+            const own = await tx.get(subscriberRef(id));
+            if (own.exists && formRecordVisibleIn(formEnv.env, own.data()?.deployEnv)) {
+              return toSubscriberDoc(own.data() ?? {});
+            }
+            unclassifiable = own.exists && envOfFormRecord(own.data()?.deployEnv) === 'unknown';
+            if (formEnv.deployEnv === 'live') return null;
+            const legacyId = legacyBetaSubscriberId(id);
+            if (legacyId === null) return null;
+            const legacy = await tx.get(subscriberRef(legacyId));
+            if (!legacy.exists || !formRecordVisibleIn(formEnv.env, legacy.data()?.deployEnv)) return null;
+            writeId = legacyId;
+            return toSubscriberDoc(legacy.data() ?? {});
           },
           writeSubscriber: async (id, doc) => {
-            // The subscriber id is a hash of the email, so one address is one document. A beta
-            // sign-up never changes a live record; a live sign-up may replace a beta one.
-            if (foreignRecord) return;
-            tx.set(subscriberRef(id), { ...doc, deployEnv: formEnv.deployEnv });
+            if (unclassifiable) return;
+            tx.set(subscriberRef(writeId ?? id), { ...doc, deployEnv: formEnv.deployEnv });
           },
           generateToken: generateUnsubscribeToken,
           logError,

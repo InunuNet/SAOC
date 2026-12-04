@@ -59,8 +59,8 @@ replace a beta record (rehearsal data); an unknown stamp is left alone by both.
 
 | Collection | Id derived from | Handling |
 |------------|-----------------|----------|
-| `newsletterSubscribers` | hash of the email | beta write skipped over a live or unstamped record; answers as a duplicate does (200 success) |
-| `plantEntrySubmissions` | client submission token | a token issued by the other environment answers the route's content-mismatch failure; no code or plant id leaves, nothing is written |
+| `newsletterSubscribers` | hash of the email; live id is the bare hash, beta id is `beta-{hash}` | a beta write never touches a live record, a live write is never blocked by a beta record: a live sign-up that finds a beta-stamped record at the live id replaces it with a live record (as a new sign-up); a beta record an older build left at the bare hash is still beta's and is updated in place; a record with an unknown stamp is left alone by both. Unsubscribe by email, link, preferences and the admin by-id route resolve only the request environment's record (the admin id shape accepts the `beta-` prefix) |
+| `plantEntrySubmissions` | client submission token (a UUID); live id is the token, beta id is `beta-{token}` | each environment sees only its own token records, so a token from the other environment is simply new; a live write replaces a beta record an older build left at the live id; a beta replay still finds a beta record at the bare token id; an unknown stamp at the live id answers the route's content-mismatch failure and writes nothing |
 | `plantEntries` | grower number from `plantEntryCounters/growerNumber` (live, id unchanged) or `plantEntryCounters/growerNumber-beta` | not input: beta numbers from its own counter and its entry doc id is `beta-{code}`, so beta never spends a live number and the two never collide; an unknown environment throws before any read |
 | `vendorStandOrders` | vendor submission id from a signed token | the submission must be visible in the request environment |
 | `vendorApplications` (claim) | application id from a signed session | refused unless visible, before the claim |

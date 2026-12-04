@@ -8,6 +8,8 @@ import {
   handleNewsletterUnsubscribeByEmail,
   NEWSLETTER_MIN_SUCCESS_RESPONSE_MS,
 } from '@/lib/newsletter-handler';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
+import { legacyBetaSubscriberId } from '@/lib/newsletter';
 import { padToFloor, toNewsletterResponse } from '@/lib/newsletter-http';
 import { scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { sharedNewsletterAttempts, sharedNewsletterRateLimitKey } from '@/lib/newsletter-rate-shared';
@@ -25,6 +27,9 @@ function logError(message: string, context: Record<string, string>): void {
 const MAX_BODY_BYTES = 4096;
 
 export async function POST(request: NextRequest) {
+  // The environment comes from the request host only; unknown changes nothing.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok && parsed.reason === 'too-large') {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
@@ -41,13 +46,18 @@ export async function POST(request: NextRequest) {
     const result = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
       return handleNewsletterUnsubscribeByEmail(
-        { body, site, rateLimitKey },
+        { body, site, rateLimitKey, env: formEnv.deployEnv },
         {
           now: new Date(),
           getPriorAttempts: requestAttempts.getPriorAttempts,
           recordAttempt: requestAttempts.recordAttempt,
-          removeTopicByEmailId: (id, topic, now) =>
-            removeSubscriberTopics(id, [topic], { via: 'self-service-form', by: null, now }, ntx),
+          removeTopicByEmailId: async (id, topic, now) => {
+            const audit = { via: 'self-service-form', by: null, now } as const;
+            await removeSubscriberTopics(id, [topic], audit, ntx, formEnv.env);
+            // A beta address an older build stored at the bare hash is still this environment's.
+            const legacyId = legacyBetaSubscriberId(id);
+            if (legacyId !== null) await removeSubscriberTopics(legacyId, [topic], audit, ntx, formEnv.env);
+          },
           logError,
         },
       );

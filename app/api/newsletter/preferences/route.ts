@@ -10,6 +10,7 @@ import {
   NEWSLETTER_RATE_LIMIT_WINDOW_MS,
 } from '@/lib/newsletter-handler';
 import { toNewsletterResponse } from '@/lib/newsletter-http';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import {
   createAttemptStore,
   scopeAttemptsToRequest,
@@ -49,6 +50,8 @@ export async function POST(request: NextRequest) {
     initAdmin();
     const requestAttempts = scopeAttemptsToRequest(attempts);
     const rateLimitKey = rateLimitKeyFor(request);
+    // A link resolves only a subscriber of the environment it was served on.
+    const { env } = hostContextOfHeaders(request.headers);
     // The lookup and every change to the address share one transaction: the bearer link is read
     // once and each patch is layered over that read (see NewsletterTx).
     const result = await getFirestore().runTransaction((tx) => {
@@ -59,11 +62,11 @@ export async function POST(request: NextRequest) {
           now: new Date(),
           getPriorAttempts: requestAttempts.getPriorAttempts,
           recordAttempt: requestAttempts.recordAttempt,
-          findByToken: (token) => findSubscriberByToken(token, ntx),
+          findByToken: (token) => findSubscriberByToken(token, ntx, env),
           removeTopics: (id, topics, now) =>
-            removeSubscriberTopics(id, topics, { via: 'link', by: null, now }, ntx),
-          addTopics: (id, topics) => addSubscriberTopics(id, topics, ntx),
-          restore: (id) => restoreSubscriber(id, ntx),
+            removeSubscriberTopics(id, topics, { via: 'link', by: null, now }, ntx, env),
+          addTopics: (id, topics) => addSubscriberTopics(id, topics, ntx, env),
+          restore: (id) => restoreSubscriber(id, ntx, env),
           logError,
         },
       );

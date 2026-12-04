@@ -1,4 +1,9 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type {
+  CollectionReference,
+  DocumentReference,
+  Firestore,
+  Transaction,
+} from 'firebase-admin/firestore';
 
 import { envOfFormRecord } from './deploy-env.ts';
 
@@ -76,6 +81,50 @@ function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry
 }
 
 /**
+ * The id of a submission-token record. Live keeps the token; beta is prefixed (a token is a UUID,
+ * so the two can never collide), which means a beta record can never block a live token.
+ */
+export function plantEntryTokenDocId(env: 'live' | 'beta', token: string): string {
+  if (env === 'live') return token;
+  if (env === 'beta') return `${BETA_ENTRY_ID_PREFIX}${token}`;
+  throw new Error('plant entry token: environment must be live or beta');
+}
+
+interface TokenRecordLookup {
+  earlier: ReturnType<typeof issuedFrom>;
+  /** A record at the token's id carries a stamp this build does not know. */
+  blockedByUnknownStamp: boolean;
+  /** The write replaces a beta record an older build left at the live id. */
+  replacesRecord: boolean;
+}
+
+/**
+ * Finds the record this environment issued for a token. Records of the other environment are
+ * invisible: a live write is never blocked by a beta record and the reverse. A beta record an
+ * older build left at the bare token id still answers beta replays.
+ */
+async function findTokenRecord(
+  tx: Transaction,
+  submissions: CollectionReference,
+  env: 'live' | 'beta',
+  token: string,
+  ownRef: DocumentReference,
+): Promise<TokenRecordLookup> {
+  const own = issuedFrom(await tx.get(ownRef));
+  if (own !== undefined && envOfFormRecord(own.deployEnv) === env) {
+    return { earlier: own, blockedByUnknownStamp: false, replacesRecord: false };
+  }
+  if (env === 'beta') {
+    const legacy = issuedFrom(await tx.get(submissions.doc(token)));
+    const legacyIsBeta = legacy !== undefined && envOfFormRecord(legacy.deployEnv) === 'beta';
+    return { earlier: legacyIsBeta ? legacy : undefined, blockedByUnknownStamp: false, replacesRecord: false };
+  }
+  if (own === undefined) return { earlier: undefined, blockedByUnknownStamp: false, replacesRecord: false };
+  const stamp = envOfFormRecord(own.deployEnv);
+  return { earlier: undefined, blockedByUnknownStamp: stamp === 'unknown', replacesRecord: stamp === 'beta' };
+}
+
+/**
  * What a call to commitPlantEntry decided. `closed`: the token is new and the closing instant has
  * passed, nothing was written. Otherwise an entry: `replayed` is true when the token already
  * issued it, and `sameContent` is false when a replay carries different content than the first
@@ -108,19 +157,20 @@ export async function commitPlantEntry(
   const counterPath = plantEntryCounterPath(deployEnv);
   const digest = plantEntryDigest(input);
   return db.runTransaction(async (tx): Promise<CommitOutcome> => {
-    const tokenRef = db.collection(PLANT_ENTRY_SUBMISSIONS_COLLECTION).doc(submissionToken);
+    const submissions = db.collection(PLANT_ENTRY_SUBMISSIONS_COLLECTION);
+    const tokenRef = submissions.doc(plantEntryTokenDocId(deployEnv, submissionToken));
     const counterRef = db.doc(counterPath);
-    const earlier = issuedFrom(await tx.get(tokenRef));
+    const found = await findTokenRecord(tx, submissions, deployEnv, submissionToken, tokenRef);
+    const earlier = found.earlier;
     // A replay is answered whatever the time: the closing instant stops NEW entries only.
     if (earlier !== undefined) {
-      // The token is chosen by the client, so it can name a record the other environment
-      // issued. That is answered as a replay with different content (the route's generic
-      // failure): no code or plant id leaves the other environment, and nothing is written.
-      if (envOfFormRecord(earlier.deployEnv) !== deployEnv) {
-        return { closed: false, growerCode: '', plantIds: [], replayed: true, sameContent: false };
-      }
       const { growerCode, plantIds } = earlier;
       return { closed: false, growerCode, plantIds, replayed: true, sameContent: earlier.digest === digest };
+    }
+    if (found.blockedByUnknownStamp) {
+      // The token names a record this build cannot classify: answered as a replay with different
+      // content (the route's generic failure), nothing is written and nothing leaves it.
+      return { closed: false, growerCode: '', plantIds: [], replayed: true, sameContent: false };
     }
     if (!isOpen(now)) return { closed: true };
     const growerNumber = nextGrowerNumber(await tx.get(counterRef));
@@ -131,7 +181,10 @@ export async function commitPlantEntry(
       deployEnv,
     });
     // The digest binds this token to this one content; the content itself is not stored here.
-    tx.create(tokenRef, { growerCode: entry.growerCode, plantIds, digest, deployEnv });
+    const tokenRecord = { growerCode: entry.growerCode, plantIds, digest, deployEnv };
+    // A live write may land on a beta record an older build left at the live id: replace it.
+    if (found.replacesRecord) tx.set(tokenRef, tokenRecord);
+    else tx.create(tokenRef, tokenRecord);
     tx.set(counterRef, { last: growerNumber });
     return { closed: false, growerCode: entry.growerCode, plantIds, replayed: false, sameContent: true };
   });

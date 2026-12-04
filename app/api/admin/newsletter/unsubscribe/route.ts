@@ -66,15 +66,16 @@ export async function POST(request: NextRequest) {
   try {
     const result = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
+      const { env } = hostContextOfHeaders(request.headers);
       return handleAdminNewsletterUnsubscribe(
         { body },
         {
           now,
           getSession: getAdminSession,
           canManage: (decodedToken) => canManageNewsletter(decodedToken, now),
-          findById: (id) => findSubscriberById(id, ntx, hostContextOfHeaders(request.headers).env),
+          findById: (id) => findSubscriberById(id, ntx, env),
           removeTopics: (id, topics, at, adminEmail) =>
-            removeSubscriberTopics(id, topics, { via: 'admin', by: adminEmail, now: at }, ntx),
+            removeSubscriberTopics(id, topics, { via: 'admin', by: adminEmail, now: at }, ntx, env),
           logError,
         },
       );

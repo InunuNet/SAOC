@@ -8,7 +8,7 @@ import {
   isNewsletterSource,
   isWellFormedUnsubscribeToken,
   maskEmail,
-  newsletterDocId,
+  newsletterDocIdFor,
   normaliseNewsletterEmail,
   parseNewsletterTopics,
   NEWSLETTER_TOPICS,
@@ -43,7 +43,8 @@ export const NEWSLETTER_UNSUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS = 10;
 export const NEWSLETTER_MIN_SUCCESS_RESPONSE_MS = 1000;
 
 const ONE_CLICK_FORM_BODY = 'List-Unsubscribe=One-Click';
-const NEWSLETTER_DOC_ID_SHAPE = /^[0-9a-f]{64}$/;
+// A live id is the bare hash; a beta id carries the environment as a prefix.
+const NEWSLETTER_DOC_ID_SHAPE = /^(beta-)?[0-9a-f]{64}$/;
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -133,7 +134,7 @@ function checkRateLimit(
 }
 
 export async function handleNewsletterSubscribe(
-  input: HandlerInput,
+  input: HandlerInput & { env?: 'live' | 'beta' },
   deps: SubscribeDeps,
 ): Promise<NewsletterHandlerResult> {
   const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_RATE_LIMIT_MAX_ATTEMPTS);
@@ -156,7 +157,7 @@ export async function handleNewsletterSubscribe(
     return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.topicRequired, field: 'topics' } };
   }
 
-  const id = newsletterDocId(email);
+  const id = newsletterDocIdFor(email, input.env ?? 'live');
   try {
     const existing = await deps.getSubscriber(id);
     const doc = applySubscribe(existing, {
@@ -307,7 +308,7 @@ export async function handleNewsletterOneClick(
 // The /unsubscribe page's POST. The topic comes from the request host (`site`), never the body,
 // and the answer is the same 200 whether or not the address was subscribed.
 export async function handleNewsletterUnsubscribeByEmail(
-  input: { body: unknown; site: 'saoc' | 'nos'; rateLimitKey: string },
+  input: { body: unknown; site: 'saoc' | 'nos'; rateLimitKey: string; env?: 'live' | 'beta' },
   deps: UnsubscribeByEmailDeps,
 ): Promise<NewsletterHandlerResult> {
   const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_RATE_LIMIT_MAX_ATTEMPTS);
@@ -322,7 +323,7 @@ export async function handleNewsletterUnsubscribeByEmail(
   if (email === null) return emailRefusal(body['email']);
   const topic:NewsletterTopic = input.site === 'nos' ? 'nos' : 'saoc';
   try {
-    await deps.removeTopicByEmailId(newsletterDocId(email), topic, deps.now);
+    await deps.removeTopicByEmailId(newsletterDocIdFor(email, input.env ?? 'live'), topic, deps.now);
   } catch (error) {
     deps.logError('newsletter unsubscribe by email failed', {
       operation: 'unsubscribe-email',

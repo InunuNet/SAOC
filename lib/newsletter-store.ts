@@ -132,12 +132,18 @@ export function newsletterTx(tx: Transaction): NewsletterTx {
   return { tx, docs: new Map() };
 }
 
-async function readDoc(ntx: NewsletterTx, id: string): Promise<DocumentData | null> {
+/**
+ * Reads a subscriber once per transaction. With `env`, a record the environment may not see (the
+ * other one's, or an unknown stamp) reads as absent, so no write ever lands on it.
+ */
+async function readDoc(ntx: NewsletterTx, id: string, env?: DeployEnv): Promise<DocumentData | null> {
   if (!ntx.docs.has(id)) {
     const snapshot = await ntx.tx.get(subscriberRef(id));
     ntx.docs.set(id, snapshot.exists ? (snapshot.data() ?? {}) : null);
   }
-  return ntx.docs.get(id) ?? null;
+  const data = ntx.docs.get(id) ?? null;
+  if (data === null || env === undefined) return data;
+  return formRecordVisibleIn(env, data['deployEnv']) ? data : null;
 }
 
 function stagePatch(ntx: NewsletterTx, id: string, current: DocumentData, patch: TopicPatch): void {
@@ -180,12 +186,18 @@ function toTokenLookup(id: string, data: DocumentData): TokenLookup {
 }
 
 /** Pass the surrounding transaction so the lookup and the later update are one atomic unit. */
-export async function findSubscriberByToken(token: string, ntx?: NewsletterTx): Promise<TokenLookup | null> {
+export async function findSubscriberByToken(
+  token: string,
+  ntx: NewsletterTx | undefined,
+  env: DeployEnv,
+): Promise<TokenLookup | null> {
   const query = collection().where('unsubscribeToken', '==', token).limit(1);
   const snapshot = ntx ? await ntx.tx.get(query) : await query.get();
   const doc = snapshot.docs[0];
   if (!doc) return null;
   const data = doc.data();
+  // A link from the other environment's mail finds nothing here.
+  if (!formRecordVisibleIn(env, data['deployEnv'])) return null;
   ntx?.docs.set(doc.id, data);
   return toTokenLookup(doc.id, data);
 }
@@ -195,9 +207,9 @@ export async function findSubscriberById(
   ntx: NewsletterTx,
   env: DeployEnv,
 ): Promise<{ status: 'subscribed' | 'unsubscribed'; topics: NewsletterTopic[] } | null> {
-  const data = await readDoc(ntx, id);
   // A subscriber the admin list would not show in this environment is not found.
-  if (data === null || !formRecordVisibleIn(env, data.deployEnv)) return null;
+  const data = await readDoc(ntx, id, env);
+  if (data === null) return null;
   const subscriber = toSubscriber(id, data);
   return { status: subscriber.status, topics: subscriber.topics };
 }
@@ -212,8 +224,9 @@ export async function removeSubscriberTopics(
   remove: readonly NewsletterTopic[] | 'all',
   audit: RemovalAudit,
   ntx: NewsletterTx,
+  env: DeployEnv,
 ): Promise<void> {
-  const data = await readDoc(ntx, id);
+  const data = await readDoc(ntx, id, env);
   if (data === null) return;
   const patch = applyTopicRemoval(toTopicDoc(data), remove, audit);
   if (patch) stagePatch(ntx, id, data, patch);
@@ -224,16 +237,17 @@ export async function addSubscriberTopics(
   id: string,
   add: readonly NewsletterTopic[],
   ntx: NewsletterTx,
+  env: DeployEnv,
 ): Promise<void> {
-  const data = await readDoc(ntx, id);
+  const data = await readDoc(ntx, id, env);
   if (data === null) return;
   const patch = applyTopicAdd(toTopicDoc(data), add);
   if (patch) stagePatch(ntx, id, data, patch);
 }
 
 /** "Subscribe again": the topics held just before the last one went. */
-export async function restoreSubscriber(id: string, ntx: NewsletterTx): Promise<void> {
-  const data = await readDoc(ntx, id);
+export async function restoreSubscriber(id: string, ntx: NewsletterTx, env: DeployEnv): Promise<void> {
+  const data = await readDoc(ntx, id, env);
   if (data === null) return;
   const patch = applyRestore(toTopicDoc(data));
   if (patch) stagePatch(ntx, id, data, patch);

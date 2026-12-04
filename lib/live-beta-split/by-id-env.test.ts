@@ -179,12 +179,7 @@ test('BI6 a live write may replace beta rehearsal data but not an unknown stamp'
   assert.equal(formWriteMayReplace('live', 'staging'), false);
 });
 
-test('BI6 the newsletter subscribe route skips the write for a record it may not replace', () => {
-  const source = read('app', 'api', 'newsletter', 'subscribe', 'route.ts');
-  assert.match(source, /formWriteMayReplace\(formEnv\.deployEnv, snapshot\.data\(\)\?\.deployEnv\)/);
-  assert.ok(source.indexOf('if (foreignRecord) return;') < source.indexOf('tx.set(subscriberRef(id)'));
-  assert.doesNotMatch(source, /overwrites the stamp/);
-});
+// The newsletter subscribe route's two-way rule is tested end to end in newsletter-env-ids.test.ts.
 
 // BI7: public routes that take an id or a code from the client and then read or write by it.
 test('BI7 public id and code lookups are scoped to the request environment', () => {
