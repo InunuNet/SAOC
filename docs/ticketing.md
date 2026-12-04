@@ -624,8 +624,26 @@ Example:
 ```
 
 The `"*"` scope grants a role **organisation-wide**, never subject to date limits.
-A show-specific scope (e.g. `"nationalShow"`) grants a role only to that show,
-honoured only while the show's start/end dates straddle the current moment.
+A show-specific scope (e.g. `"nationalShow"`) grants a role only to that show, and each role
+name has its own opening rule (admin-role-tiers F1, Brad's rulings of 4 Dec 2026; times are UTC
+instants, South Africa is a fixed UTC+2):
+
+| Role on a show scope | Honoured when |
+|---|---|
+| `manager` (and a show-scoped `owner`) | from the moment it is granted until `SHOW_ROLE_GRACE_MS` (7 x 24 hours, in `lib/admin-auth.ts`) after the show's end instant, inclusive. With the show ending 26 Sept 2027 23:59:59 SAST (21:59:59Z), access ends 3 Oct 2027 23:59:59 SAST |
+| `door-staff` | only inside the show window (start and end instants inclusive), or while the server-resolved `checkinTestingOn` input is the literal `true` |
+
+`checkinTestingOn` is an optional input to `hasCapability()` / `resolveRoleCapabilitiesForShow()`.
+Absent, `false` or any non-`true` value means off. It is never read from the token or the
+request. F1 only adds the input: nothing passes it yet (the check-in testing switch is F3), so
+until F3 door staff are open on show days only. Both rules fail closed when no active show is
+known (door staff with testing on are the one exception: they do not need a show window), when
+either show date is missing or unparseable, when the start is after the end, or when the grant
+names a different show id. Role bundles are unchanged. The new capability
+`manage-checkin-testing` (switch check-in testing) is held by `owner` only (derived), not by
+`manager` or `door-staff`. Door admission still refuses every ticket outside the show days
+(`lib/checkin-day-policy.ts`), so a scan on a non-show day answers "The show is not open today."
+for every role; F1 does not change that.
 
 An unrecognised role name anywhere in a claim contributes no capabilities (fail-closed).
 
@@ -635,7 +653,7 @@ A token grants a capability if, and only if, **all three** hold:
 
 1. `decoded.admin === true` (the existing admin custom claim from F3)
 2. `decoded.roles` (a RolesClaim) resolves to the requested capability for the `showId`
-3. If the grant is per-show-scoped, the current time falls within the show's window
+3. If the grant is per-show-scoped, the role's own opening rule holds (manager: no later than the show's end instant plus 7 days; door-staff: inside the show window or check-in testing on)
 
 Notably: a role alone (with `admin: false`) grants **nothing**. An `admin: true` claim
 with no `roles` claim grants **nothing**. Both must be present and the role must
@@ -644,7 +662,7 @@ for the implementation.
 
 ### Date-Window Lapse and Injection
 
-Per-show-scoped grants are honoured only within a show's date window. This is implemented
+Per-show-scoped grants are honoured per the role table above. This is implemented
 as a pure function with an **injected** show-window lookup (lines 142–177), not a live
 read from Sanity inside the decision function:
 
