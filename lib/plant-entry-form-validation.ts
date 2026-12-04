@@ -199,8 +199,20 @@ const PLANT_ROW_ERROR = /^plants\[(\d+)\]\.(\w+) /;
 const ACCEPTED_ERROR = /^accepted\.(\w+) /;
 const FIELD_ERROR = /^(\w+) /;
 
+const TRAILING_FULL_STOPS = /[.\s]+$/;
+
+/**
+ * The accepted-error sentence, built as the vendor form builds it (lib/vendor-register-response.ts
+ * line 194: `${label} must be accepted.`), except that a label that is a whole term sentence loses
+ * its own closing full stop first, so the error never reads "<term>. must be accepted.". The term
+ * text shown beside the box is untouched.
+ */
+export function acceptedErrorSentence(label: string): string {
+  return `${label.replace(TRAILING_FULL_STOPS, '')} must be accepted.`;
+}
+
 function sentence(label: string, raw: string): string {
-  if (raw.includes('must be true')) return `${label} must be accepted.`;
+  if (raw.includes('must be true')) return acceptedErrorSentence(label);
   if (raw.includes('is required') || raw.includes('must be a boolean')) return `${label} is required.`;
   return `${label} is invalid.`;
 }
