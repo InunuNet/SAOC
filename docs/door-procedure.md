@@ -79,6 +79,21 @@ phones; a false alarm only stops offline decisions until the next sync.
   id per scan and sends it online; if the answer is lost and the scan is then decided offline,
   the queued event reuses the same id, so the server treats it as the same admission.
 
+## Sync behaviour and failure handling
+
+- A request and the reading of its body share one deadline: a stalled body is the same as no
+  answer, and the sync lock is always released.
+- One scheduler, one pending timer. A failed pull waits 20 s once (with a list), then 120 s, doubling
+  up to 120 s with a list and 30 minutes without one (60 deltas and 6 full lists an hour). A 429
+  from the upload or the list always waits its `Retry-After`.
+- A batch the server rejects as a whole (400, 413) is halved until the bad event stands alone. The
+  good events are acknowledged and removed; the bad one stays on the phone, counts as unsent and
+  is not re-sent every round. Nothing leaves the queue without an acknowledgement.
+- A scan decided offline marks the entry as admitted inside one store transaction that re-reads
+  the current entry. A void a sync wrote in the meantime always wins.
+- Stored list records are validated on read; a record that fails is treated as no list (the phone
+  refuses to decide offline).
+
 ## Open gaps (no approved wording or visual, spec B9)
 
 Each is marked `G<n>` in the code. G1 and G2 and G3: `components/admin/DoorStatusStrip.tsx`.

@@ -5,7 +5,6 @@
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import { decideOffline, type OfflineDecision } from './decide';
 import { deriveDoorKeys, doorScanProof } from './door-key';
-import { withAdmission } from './entry-merge';
 import {
   StoreError,
   type DoorLocalStore,
@@ -87,7 +86,7 @@ export async function scanOffline(input: OfflineScanInput): Promise<OfflineScanR
       scanProof: await doorScanProof(scanKey, eventId, k),
     };
     if (decision.ok && entry !== null) {
-      await store.recordScan(scan, withAdmission(entry, decision.day));
+      await store.recordScan(scan, entry);
       return { kind: 'admitted', day: decision.day, ticketType: entry.t, firstAdmission: decision.firstAdmission };
     }
     if (decision.ok) return { kind: 'cannot-decide' };
