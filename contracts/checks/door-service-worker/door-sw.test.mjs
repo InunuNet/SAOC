@@ -618,9 +618,9 @@ class OrderStorage extends FakeCacheStorage {
   makeCache() {
     const cache = new FakeCache();
     const put = cache.put.bind(cache);
-    const owner = this;
+    const { order } = this;
     cache.put = async (key, response) => {
-      owner.order.push(cache);
+      order.push(cache);
       await new Promise((resolve) => setImmediate(resolve)); // yield inside every write
       return put(key, response);
     };
@@ -716,4 +716,29 @@ test('round 3: a build fetch that never answers is abandoned after the timeout a
     ran = true;
   });
   assert.equal(ran, true);
+});
+
+test('round 4: a navigation with any framework header is not a plain navigation and is not answered', () => {
+  for (const name of ['next-router-state-tree', 'next-router-prefetch', 'Next-Router-Segment-Prefetch', 'next-url', 'rsc']) {
+    const event = {
+      request: { url: `${ORIGIN}/admin/door`, method: 'GET', mode: 'navigate', headers: new Headers({ [name]: '1' }) },
+      respondWith: () => assert.fail(`answered a request carrying ${name}`),
+      waitUntil: () => {},
+    };
+    assert.equal(sw.handleFetchEvent(event, deps()), 'pass', name);
+  }
+  assert.equal(sw.hasFrameworkHeader(new Headers({ accept: 'text/html', cookie: 'a=b' })), false);
+});
+
+test('round 4: a purge written by another tab while the network stalls: the timer answers with an error', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage, now: () => 1000 }));
+  const stall = network({
+    '/admin/door': async () => {
+      await sw.purgeShell(cacheStorage, 2000); // the other tab signs out during the wait
+      return new Promise(() => {});
+    },
+  });
+  const response = await sw.respondToDocument(deps({ cacheStorage, net: stall }));
+  assert.equal(response.type, 'error');
 });

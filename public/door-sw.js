@@ -65,13 +65,23 @@ function decideFetch(req, origin) {
   return PASS;
 }
 
+// A plain browser navigation carries none of the framework's own request headers; any of them
+// (rsc, next-router-state-tree, next-router-prefetch, next-url, ...) makes it not one.
+function hasFrameworkHeader(headers) {
+  for (const name of headers.keys()) {
+    const lower = name.toLowerCase();
+    if (lower === 'rsc' || lower === 'next-url' || lower.startsWith('next-router-')) return true;
+  }
+  return false;
+}
+
 function describeRequest(request) {
   return {
     url: request.url,
     method: request.method,
     mode: request.mode,
     hasRange: request.headers.has('range'),
-    hasRsc: request.headers.has('rsc'),
+    hasRsc: hasFrameworkHeader(request.headers),
   };
 }
 
@@ -463,10 +473,10 @@ async function actOnOutcome(deps, outcome) {
 }
 
 async function respondToDocument(deps) {
-  const cached = await cachedDocument(deps.cacheStorage).catch(() => null);
-  // The epoch is read before the network answers, so a purge that lands while this page is in
-  // flight keeps the page from being stored afterwards.
+  // The epoch is read before the page is chosen and before the network answers: a purge that lands
+  // while this page is in flight keeps it from being stored, and from being served (below).
   const epoch = await readEpoch(deps.cacheStorage).catch(() => '');
+  const cached = await cachedDocument(deps.cacheStorage).catch(() => null);
   deps = { ...deps, epoch };
   const asking = askNetworkForDocument(deps);
   // The answer is acted on even when it arrives after the stored page was already served.
@@ -475,7 +485,12 @@ async function respondToDocument(deps) {
   if (outcome.kind === 'door' || outcome.kind === 'signed-out' || outcome.kind === 'other') {
     return outcome.response;
   }
-  if (cached !== null) return cached;
+  if (cached !== null) {
+    // Another tab may have signed out while the network stalled: check again at the moment of
+    // answering, and fail closed when the epoch cannot be read.
+    const now = await readEpoch(deps.cacheStorage).catch(() => null);
+    return now === epoch ? cached : Response.error();
+  }
   return outcome.response || Response.error();
 }
 
@@ -565,6 +580,7 @@ if (typeof module !== 'undefined' && module.exports) {
     extractAssetUrls,
     extractCssAssetUrls,
     handleFetchEvent,
+    hasFrameworkHeader,
     isDoorPageHtml,
     isStorableAsset,
     lockRunner,
