@@ -54,7 +54,7 @@ export function PaymentSettingsPanel({
       const res = await fetch(GATEWAY_ENDPOINT, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gateway: next, mode: 'sandbox' }),
+        body: JSON.stringify({ gateway: next }),
       });
       if (!res.ok) throw new Error('Request failed');
       router.refresh();

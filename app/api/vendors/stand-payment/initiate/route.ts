@@ -26,7 +26,7 @@ import { resolveProvider } from '@/lib/payments';
 import { PENDING_NOTICE_BODY, isPendingPaymentHoldActive } from '@/lib/payments/pending-hold';
 import { PAYFAST_FIELD_MAX_LENGTH, clampToMaxLength } from '@/lib/payments/gateway-field-limits';
 import { buildVendorStandReturnUrl } from '@/lib/vendor-stand-return';
-import { resolveActiveGateway } from '@/lib/payments/active-gateway';
+import { resolveGatewayForMode } from '@/lib/payments/active-gateway';
 import {
   isOzowSandboxTestModeEnabled,
   resolveExpectedGatewayAmount,
@@ -266,7 +266,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const activeGateway = await resolveActiveGateway();
+  const activeGateway = await resolveGatewayForMode(paymentMode);
   if (!activeGateway) {
     console.error('[vendors/stand-payment/initiate] No active payment gateway is configured.');
     return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });

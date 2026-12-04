@@ -35,7 +35,7 @@ import {
 import { ORDERS_COLLECTION } from '@/lib/orders';
 import { resolveProvider } from '@/lib/payments';
 import type { PaymentProvider, ProviderReadiness } from '@/lib/payments';
-import { resolveActiveGateway } from '@/lib/payments/active-gateway';
+import { resolveGatewayForMode } from '@/lib/payments/active-gateway';
 import {
   isOzowSandboxTestModeEnabled,
   resolveExpectedGatewayAmount,
@@ -645,7 +645,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // paymentMode 'off' returned above). 'local' is a sandbox environment and shares beta's origins.
   const orderOrigins = originsFor(paymentMode === 'live' ? 'live' : 'beta');
 
-  const activeGateway = await resolveActiveGateway();
+  const activeGateway = await resolveGatewayForMode(paymentMode);
   if (!activeGateway) {
     console.error('[tickets/checkout] No active payment gateway is configured.');
     return NextResponse.json(

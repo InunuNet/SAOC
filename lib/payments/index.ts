@@ -15,6 +15,7 @@
 import { createOzowProvider } from './ozow';
 import { createPayfastProvider } from './payfast';
 
+import { envOfPaymentRecord } from '@/lib/deploy-env';
 import type { GatewayMode } from '@/lib/deploy-env';
 import type {
   NotificationRequestLike,
@@ -46,56 +47,67 @@ export function resolveProvider(
   return providerFactories[id](mode, deps);
 }
 
-/** The modes a notification for this provider can have been signed under, in the order tried.
- *  PayFast is never live (CLAUDE.md), so its only candidate is the sandbox. */
-function notificationModesFor(id: string): readonly GatewayMode[] {
-  return id === 'payfast' ? ['sandbox'] : ['live', 'sandbox'];
+/** Form field that carries OUR reference in each gateway's notification body. */
+const REFERENCE_FIELD_BY_PROVIDER: Readonly<Record<string, string>> = {
+  payfast: 'm_payment_id',
+  ozow: 'TransactionReference',
+};
+
+/**
+ * The reference an UNAUTHENTICATED notification body claims, read only so the caller can find the
+ * order BEFORE any key is read. It is attacker-controlled and is used for nothing but a lookup;
+ * the signature check that follows decides whether the notice is believed.
+ */
+export function peekNotificationReference(id: string, rawBody: string): string | null {
+  if (!Object.prototype.hasOwnProperty.call(REFERENCE_FIELD_BY_PROVIDER, id)) return null;
+  const value = new URLSearchParams(rawBody).get(REFERENCE_FIELD_BY_PROVIDER[id]);
+  return value === null || value === '' ? null : value;
 }
 
-/** A signature that did not verify under one key may still verify under the other mode's key. */
-const TRY_NEXT_MODE_REASONS: ReadonlySet<VerifyFailureReason> = new Set([
-  'not-configured',
-  'missing-signature',
-  'signature-mismatch',
-]);
-
-export type AnyModeVerification =
+export type OrderVerification =
   | {
       readonly verified: true;
-      /** The mode whose private key verified the notification. Fixed here, never recomputed. */
+      /** The mode the ORDER was created in; the only key set that was read. */
       readonly mode: GatewayMode;
       readonly provider: PaymentProvider;
       readonly notification: ProviderNotification;
     }
   | {
       readonly verified: false;
-      readonly reason: VerifyFailureReason;
+      /** 'unknown-order-mode' = the order's stamp is malformed; no key name was read. */
+      readonly reason: VerifyFailureReason | 'unknown-order-mode';
       readonly reference: string | null;
+      /** The mode whose key was used; null when no key name was read. */
+      readonly mode: GatewayMode | null;
     };
 
 /**
- * Notification verification for a webhook. The notify host is irrelevant: the live private key is
- * tried first, then the sandbox key, and the result carries the mode of the key that verified.
- * A notice that verifies but whose IsTest does not equal that mode is refused by the adapter
- * ('mode-mismatch') and is NOT retried under the other key.
+ * Notification verification for a webhook, keyed by the ORDER (live-beta-split F4, amended
+ * 5 Dec). The caller has already read the order; its stored `issuedInTestMode` fixes the mode
+ * ('live' -> live, 'beta' -> sandbox). A malformed stamp is refused before any key name is read.
+ * The signature is then checked with that mode's key ONLY: there is no fallback to the other
+ * mode's key on any host. A valid signature whose IsTest disagrees is 'mode-mismatch'.
  */
-export async function verifyNotificationAnyMode(
+export async function verifyNotificationForOrder(
   id: string,
   request: NotificationRequestLike,
+  orderIssuedInTestMode: unknown,
   deps: ProviderFactoryDeps = {}
-): Promise<AnyModeVerification> {
-  let last: AnyModeVerification = { verified: false, reason: 'not-configured', reference: null };
-  for (const mode of notificationModesFor(id)) {
-    const provider = resolveProvider(id, mode, deps);
-    if (provider === null) return last;
-    const result = await provider.verifyNotification(request);
-    if (result.verified) {
-      return { verified: true, mode, provider, notification: result.notification };
-    }
-    last = { verified: false, reason: result.reason, reference: result.reference };
-    if (!TRY_NEXT_MODE_REASONS.has(result.reason)) return last;
+): Promise<OrderVerification> {
+  const orderEnv = envOfPaymentRecord(orderIssuedInTestMode);
+  if (orderEnv === 'unknown') {
+    return { verified: false, reason: 'unknown-order-mode', reference: null, mode: null };
   }
-  return last;
+  const mode: GatewayMode = orderEnv === 'live' ? 'live' : 'sandbox';
+  const provider = resolveProvider(id, mode, deps);
+  if (provider === null) {
+    return { verified: false, reason: 'not-configured', reference: null, mode: null };
+  }
+  const result = await provider.verifyNotification(request);
+  if (!result.verified) {
+    return { verified: false, reason: result.reason, reference: result.reference, mode };
+  }
+  return { verified: true, mode, provider, notification: result.notification };
 }
 
 export type {

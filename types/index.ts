@@ -265,12 +265,13 @@ export interface Order {
     lastAttemptAt: Timestamp;
     lastErrorType: string | null;
   };
-  /** Set when a verified payment notification arrived in the other mode (sandbox vs live) and
-   *  was refused; the order stays unsettled (lib/payment-mode-mismatch.ts). */
+  /** Set when a validly signed notification's IsTest disagreed with the order's mode and was
+   *  refused; the order stays unsettled (lib/payment-mode-mismatch.ts). */
   paymentModeMismatch?: {
-    notificationMode: 'sandbox' | 'live';
-    orderMode: 'sandbox' | 'live' | 'unstamped-or-malformed';
-    detectedAt: Timestamp;
+    at: Timestamp;
+    mode: 'sandbox' | 'live';
+    provider: string;
+    isTest: string;
   };
 }
 

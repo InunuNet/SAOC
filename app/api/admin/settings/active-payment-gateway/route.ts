@@ -3,12 +3,13 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability, type AdminAuthResult } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
-import { parsePaymentMode } from '@/lib/payment-mode';
 import { writeAuditedSettingChange } from '@/lib/payment-settings-audit';
 import { isValidGatewayId, resolveActiveGateway } from '@/lib/payments/active-gateway';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { paymentModeFor } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
 /**
  * GET/PUT /api/admin/settings/active-payment-gateway -- admin-only active-gateway setting
@@ -18,8 +19,12 @@ import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
  * contracts/golden/gateway-picker-admin-only-f1/README.md §6.
  *
  * Mission payment-gateway-settings M1: PUT is an audited write (setting + adminSettingsAudit entry
- * in one transaction) and accepts an optional `mode`, which parsePaymentMode accepts only as
- * sandbox. The page moved to /admin/payments; this URL did not.
+ * in one transaction). The page moved to /admin/payments; this URL did not.
+ *
+ * live-beta-split F4 (PR27): the mode is never written. GET returns the mode of the request's
+ * environment for display; PUT takes { gateway } only, refuses a body carrying `mode` (400, on
+ * every host) and, from a live or unknown host, refuses with the existing 'Forbidden' shape.
+ * The stored gateway is a sandbox setting: live mode always uses Ozow (resolveGatewayForMode).
  */
 
 type GateResult =
@@ -49,8 +54,10 @@ export async function GET(): Promise<NextResponse> {
   const gate = await checkGate();
   if (!gate.ok) return gate.response;
 
-  const gateway = await resolveActiveGateway();
-  return NextResponse.json({ gateway, mode: 'sandbox' });
+  const { env } = await requestHostContext();
+  const mode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
+  const gateway = mode === 'live' ? 'ozow' : await resolveActiveGateway();
+  return NextResponse.json({ gateway, mode });
 }
 
 export async function PUT(request: NextRequest): Promise<NextResponse> {
@@ -67,6 +74,20 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
   }
 
+  // The mode is not a setting: a body that names one is refused on every host.
+  if (typeof body === 'object' && body !== null && 'mode' in body) {
+    return NextResponse.json(
+      { error: "Request body must be { gateway: 'ozow' | 'payfast' }." },
+      { status: 400 },
+    );
+  }
+
+  // The stored gateway is a sandbox setting: only a beta or local host may change it.
+  const { env } = await requestHostContext();
+  if (paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED) !== 'sandbox') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
   const gateway =
     typeof body === 'object' && body !== null && 'gateway' in body
       ? (body as { gateway: unknown }).gateway
@@ -79,18 +100,6 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const parsedMode = parsePaymentMode(
-    typeof body === 'object' && body !== null && 'mode' in body
-      ? (body as { mode: unknown }).mode
-      : undefined,
-  );
-  if (!parsedMode.ok) {
-    return NextResponse.json(
-      { error: 'Only sandbox mode is available.', reason: parsedMode.reason },
-      { status: 400 },
-    );
-  }
-
   try {
     const { session } = gate;
     const db = getFirestore(initAdmin());
@@ -99,7 +108,7 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
       next: { gateway },
       actor: { uid: session.decodedToken.uid, email: session.decodedToken.email ?? null },
     });
-    return NextResponse.json({ gateway, mode: parsedMode.mode, changed: result.changed });
+    return NextResponse.json({ gateway, mode: 'sandbox', changed: result.changed });
   } catch (error) {
     console.error(
       '[admin/settings/active-payment-gateway] Failed to write setting:',

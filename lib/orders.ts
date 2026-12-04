@@ -248,6 +248,8 @@ export type FindReservedOrderResult =
       /** The gateway payment id stored when the order was settled, null when none was stored. */
       gatewayPaymentId: string | null;
       orderId: string;
+      /** The order's mode stamp exactly as stored: it picks which key verifies a replay. */
+      issuedInTestMode: unknown;
     }
   | {
       status: 'reserved';
@@ -302,6 +304,7 @@ export async function findReservedOrderByPaymentId(
       orderStatus: orderStatus as OrderStatus,
       gatewayPaymentId: order?.gatewayPaymentId ?? null,
       orderId: orderDoc.id,
+      issuedInTestMode: order?.issuedInTestMode,
     };
   }
 

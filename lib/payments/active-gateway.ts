@@ -25,6 +25,19 @@ export function isValidGatewayId(value: unknown): value is GatewayId {
  * checkout route treats `null` as "refuse the charge", never as "pick a default gateway". See
  * README §3.
  */
+/**
+ * live-beta-split F4 (PR28). The stored gateway is a SANDBOX setting: live mode always uses Ozow
+ * (PayFast has no live keys) and never reads the stored value, so a beta gateway change can
+ * never break live sales. Sandbox mode keeps the fail-closed stored read.
+ */
+export async function resolveGatewayForMode(
+  mode: 'live' | 'sandbox',
+  deps?: { db?: Pick<Firestore, 'collection'> }
+): Promise<GatewayId | null> {
+  if (mode === 'live') return 'ozow';
+  return resolveActiveGateway(deps);
+}
+
 export async function resolveActiveGateway(deps?: {
   db?: Pick<Firestore, 'collection'>;
 }): Promise<GatewayId | null> {
