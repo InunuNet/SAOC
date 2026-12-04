@@ -16,6 +16,7 @@ import {
   type NewsletterTopic,
   type UnsubscribeOrigin,
 } from './newsletter';
+import { newsletterEmailProblem } from './newsletter-email-check';
 import {
   applyTopicPreferences,
   rowMatches,
@@ -109,6 +110,14 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
+// A missing address and a malformed one get different sentences; nothing the visitor typed is echoed.
+function emailRefusal(raw: unknown): NewsletterHandlerResult {
+  const error = newsletterEmailProblem(raw) === 'required'
+    ? NEWSLETTER_COPY.emailRequired
+    : NEWSLETTER_COPY.invalidEmail;
+  return { status: HTTP_BAD_REQUEST, body: { error, field: 'email' } };
+}
+
 function checkRateLimit(
   deps: RateLimitDeps,
   key: string,
@@ -137,16 +146,14 @@ export async function handleNewsletterSubscribe(
   }
 
   const email = normaliseNewsletterEmail(body['email']);
-  if (email === null) {
-    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.invalidEmail, field: 'email' } };
-  }
+  if (email === null) return emailRefusal(body['email']);
   const source = body['source'];
   if (!isNewsletterSource(source)) {
     return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.genericError } };
   }
   const topics = parseNewsletterTopics(body['topics'], source);
   if (topics === null) {
-    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.genericError, field: 'topics' } };
+    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.topicRequired, field: 'topics' } };
   }
 
   const id = newsletterDocId(email);
@@ -312,10 +319,8 @@ export async function handleNewsletterUnsubscribeByEmail(
     return { status: HTTP_OK, body: { success: true } };
   }
   const email = normaliseNewsletterEmail(body['email']);
-  if (email === null) {
-    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.invalidEmail, field: 'email' } };
-  }
-  const topic: NewsletterTopic = input.site === 'nos' ? 'nos' : 'saoc';
+  if (email === null) return emailRefusal(body['email']);
+  const topic:NewsletterTopic = input.site === 'nos' ? 'nos' : 'saoc';
   try {
     await deps.removeTopicByEmailId(newsletterDocId(email), topic, deps.now);
   } catch (error) {

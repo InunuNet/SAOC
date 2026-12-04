@@ -31,7 +31,8 @@ base64url, 43 chars).
   the topics it already holds. A subscribe request without `topics` uses the source default; an
   explicit empty list or unknown topic is rejected.
 - **Nothing is ever hard-deleted** (POPIA record): no code path calls `delete` on this collection.
-- Both footers start with **no topic ticked**; ticking at least one is required to submit.
+- Each footer starts with its own site's topic ticked. The two boxes are plain independent
+  checkboxes (no auto-tick); ticking at least one is required to submit.
 
 All writes of `topicRemovals` and of `status: 'unsubscribed'` go through one function,
 `removeSubscriberTopics` in `lib/newsletter-store.ts`, which reads the document inside a Firestore
@@ -142,10 +143,11 @@ committee wording, marked `PENDING-COMMITTEE-COPY` in the source:
 
 ## Copy gaps
 
-The newsletter chooser's none-selected error has no approved copy. Its preview-only text is
-marked `COPY GAP — AI-generated placeholder` and is withheld by `withholdPlaceholderProse()` in
-public mode. The error still blocks submission, flags the checkbox group, and focuses its first
-checkbox. The chooser legend uses the existing `FOOTER_HEADINGS.touch` in visually hidden text.
+The validation messages are approved copy (Brad, 4 Dec 2026) and render the same on every
+deployment, for Subscribe and Unsubscribe: `emailRequired` "Please insert your email.",
+`invalidEmail` "Please insert a valid email address.", `topicRequired` "Please select at least one
+newsletter topic." The topic error blocks submission, flags the checkbox group, and focuses its
+first checkbox. The chooser legend uses the existing `FOOTER_HEADINGS.touch` in visually hidden text.
 
 These strings have no golden entry (functional form and admin chrome), so they were placed in
 `NEWSLETTER_COPY` as-is and need a decision: `honeypotLabel`, `adminHeading`, `adminDownloadCsv`,
