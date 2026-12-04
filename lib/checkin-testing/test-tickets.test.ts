@@ -228,3 +228,11 @@ test('a TEST reference is never a lookupable real reference', () => {
   assert.equal(isLookupableRef(ref.toLowerCase()), false);
   assert.equal(isLookupableRef('SAOC-2027-ABCDEFGHJKMN'), true);
 });
+
+test('the issue route refuses an unknown environment before reading ticket types', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync('app/api/admin/checkin-testing/tickets/route.ts', 'utf8');
+  const refuse = source.indexOf('isStoredEnv(env)');
+  const read = source.indexOf('await loadActiveTestTicketTypes()');
+  assert.ok(refuse > 0 && read > 0 && refuse < read);
+});

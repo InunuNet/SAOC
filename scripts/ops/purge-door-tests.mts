@@ -279,6 +279,9 @@ async function runApply(opts: Options): Promise<void> {
 
   fs.mkdirSync(outDir, { recursive: true });
   const deleter = opts.fixture ? fixtureDeleter(read.snapshot) : await liveDeleter();
+  // The full selection is printed BEFORE the first delete, so an interrupted run still shows what was targeted.
+  say(`APPLY selection (${source}, env ${opts.env}): ${fresh.delete.length} document(s) to delete`);
+  for (const ref of fresh.delete) say(`  delete ${ref.collection}/${ref.id}`);
   for (const batch of chunk(fresh.delete, BATCH_LIMIT)) await deleter(batch);
   fs.writeFileSync(
     path.join(outDir, `apply-result-${stamp(clockNow)}.json`),

@@ -21,15 +21,24 @@ switch (`docs/checkin-testing-switch.md`, #321).
 
 `POST /api/admin/checkin-testing/tickets`, owner only (`manage-checkin-testing`), same-site only.
 Up to 30 recipients per request and 60 tickets per environment per SAST day (refused with 429 and
-the shipped "Too many attempts. Please try again later."). Environment comes from the request host.
+the shipped "Too many attempts. Please try again later."). Environment comes from the request host;
+an unknown host is refused 403 before anything is read.
+
+The cap is a counter document per environment per SAST day in `doorTestIssueCounters`
+(id `<env>_<yyyy-mm-dd>`, fields env, day, count, updatedAt). The counter read, the cap check, the
+counter write and the ticket creates happen in one Firestore transaction, so concurrent requests
+cannot both pass and a request that would cross 60 issues nothing. A counter that is not a whole
+number fails closed. The email carries the QR image from `lib/qr.ts` and no PDF (spec T3,
+`offline-door-checkin/spec.md` lines 136-137). A sent mail is reported sent even if recording
+`emailSentAt` fails; it is never resent.
 The form is mounted in `/admin/settings` when the owner has the capability, testing is on and
 ticket types exist.
 
 ## Purge
 
 `pnpm exec tsx scripts/ops/purge-door-tests.mts --env beta` is a read-only dry run. It writes a
-manifest and confirm token under `.tmp/sandbox/door-purge/`. Applying needs `--apply --manifest`,
-`PURGE_CONFIRM=<token>`, a manifest under 60 minutes old, the same env, and an unchanged selection.
+manifest and confirm token under `.tmp/sandbox/door-purge/`. Applying needs an explicit `--env`, `--apply --manifest`,
+`PURGE_CONFIRM=<token>`, a manifest under 60 minutes old, the same env, and an unchanged selection. It prints every document id it will delete before the first delete.
 Only `doorTestTickets` and `doorTestAttempts` documents with a `TEST-` reference for that
 environment are deleted; `checkinTestingLog` is kept. `--env live --apply` is for Brad only.
 Exit codes: 0 ok, 2 usage, 3 gate failed.
