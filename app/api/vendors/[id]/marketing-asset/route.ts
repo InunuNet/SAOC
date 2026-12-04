@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
@@ -5,7 +7,9 @@ import { getStorage } from 'firebase-admin/storage';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { getStorageBucketName, initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
-import { acceptsMarketingUploads } from '@/lib/vendor-upload-lock';
+import { isUploadLockedStatus } from '@/lib/vendor-upload-lock';
+import { getSecret } from '@/lib/secrets';
+import { verifyVendorPhotoResumeToken } from '@/lib/vendor-photo-resume-token';
 import { base64BodyLimitBytes, isFirestoreAutoId, readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { MARKETING_ASSET_MAX_BYTES } from '@/lib/vendor-marketing-upload';
 import {
@@ -52,12 +56,21 @@ function toResponse(result: MarketingAssetHandlerResult): NextResponse {
   return response;
 }
 
+function holdsPhotoLink(token: unknown, submissionId: string, now: Date): boolean {
+  if (typeof token !== 'string' || token.length === 0) return false;
+  const secret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
+  if (!secret) return false;
+  const verification = verifyVendorPhotoResumeToken({ token, secret, now });
+  return verification.ok && verification.vendorSubmissionId === submissionId;
+}
+
 interface MarketingAssetRequestBody {
   assetSlot?: unknown;
   fileName?: unknown;
   mimeType?: unknown;
   sizeBytes?: unknown;
   fileBase64?: unknown;
+  resumeToken?: unknown;
 }
 
 export async function POST(
@@ -119,19 +132,27 @@ export async function POST(
   const db = getFirestore(initAdmin());
 
   // Submission ids are Firestore auto-ids: any other shape cannot exist, so skip the read
-  // (the handler's response is identical whether or not the submission exists). Existence and
-  // "still accepts uploads" are separate answers: a submission the committee has decided on
-  // exists but is refused for real (409), never answered as if the file had been stored.
-  const readStatus = async (
-    submissionId: string,
-  ): Promise<{ exists: boolean; accepts: boolean }> => {
-    if (!isFirestoreAutoId(submissionId)) return { exists: false, accepts: false };
+  // (the handler's response is identical whether or not the submission exists). One read per
+  // request answers both "exists" and "decided"; the status is cached for this request only.
+  let cachedStatus: unknown;
+  const submissionExists = async (submissionId: string): Promise<boolean> => {
+    if (!isFirestoreAutoId(submissionId)) return false;
     const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
-    return {
-      exists: snapshot.exists,
-      accepts: snapshot.exists && acceptsMarketingUploads(snapshot.data()?.status),
-    };
+    cachedStatus = snapshot.data()?.status;
+    return snapshot.exists;
   };
+
+  // Only a caller holding THIS submission's signed photo link is told the truth about a decided
+  // submission (409); everyone else gets the blind 202. The token is verified with the existing
+  // verifier (constant-time signature compare, expiry) and must be bound to the same id.
+  const holdsLink = holdsPhotoLink(body.resumeToken, id, now);
+
+  // The file is written to a staging object first and only moved over the real path once the
+  // submission is confirmed undecided inside the same transaction that writes its fields. A
+  // decision landing mid-upload therefore discards the staged file and never touches the file
+  // already stored at the real path.
+  let stagedPath: string | null = null;
+  let finalPath: string | null = null;
   const result = await handleMarketingAssetUpload(
     {
       submissionId: id,
@@ -140,21 +161,41 @@ export async function POST(
       mimeType: typeof body.mimeType === 'string' ? body.mimeType : '',
       sizeBytes: typeof body.sizeBytes === 'number' ? body.sizeBytes : -1,
       fileBase64: typeof body.fileBase64 === 'string' ? body.fileBase64 : '',
+      holdsLink,
     },
     {
       now,
       rateLimitKey,
       getPriorAttempts: () => [],
       recordAttempt: () => {},
-      submissionExists: async (submissionId) => (await readStatus(submissionId)).exists,
-      stillUploadable: async (submissionId) => (await readStatus(submissionId)).accepts,
+      submissionExists,
+      isDecided: async () => isUploadLockedStatus(cachedStatus),
       uploadFile: async (plan, fileBase64, mimeType) => {
+        finalPath = plan.storagePath;
+        stagedPath = `${plan.storagePath}.staging-${randomUUID()}`;
         const bucket = getStorage(initAdmin()).bucket();
-        const file = bucket.file(plan.storagePath);
-        await file.save(Buffer.from(fileBase64, 'base64'), { contentType: mimeType });
+        await bucket.file(stagedPath).save(Buffer.from(fileBase64, 'base64'), { contentType: mimeType });
       },
       updateSubmission: async (submissionId, patch) => {
-        await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).update(patch);
+        const staged = stagedPath;
+        const target = finalPath;
+        if (staged === null || target === null) {
+          throw new Error('marketing-asset: no staged file to commit');
+        }
+        const bucket = getStorage(initAdmin()).bucket();
+        const ref = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId);
+        const applied = await db.runTransaction(async (tx) => {
+          const current = await tx.get(ref);
+          if (!current.exists || isUploadLockedStatus(current.data()?.status)) return false;
+          tx.update(ref, patch);
+          return true;
+        });
+        if (!applied) {
+          await bucket.file(staged).delete({ ignoreNotFound: true });
+          return false;
+        }
+        await bucket.file(staged).move(bucket.file(target));
+        return true;
       },
     },
   );

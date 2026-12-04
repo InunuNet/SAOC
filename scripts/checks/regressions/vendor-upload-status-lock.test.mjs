@@ -1,8 +1,9 @@
 // Regression test (round2 BUG 11): the public vendor upload routes (marketing-asset and
 // proof-of-payment) must not replace a file once the submission is approved or rejected, and must
-// proof-of-payment answers exactly as before (same 202 body). marketing-asset refuses a decided
-// submission with a 409 so the vendor is never told a photo was saved when it was not; an
-// unknown id still gets the 202, so a made-up id reveals nothing.
+// proof-of-payment answer an anonymous caller with the same 202 body as before, whatever the
+// status, and store nothing for a decided submission. marketing-asset tells only a holder of the
+// submission's photo link the truth (409); that case lives in
+// contracts/checks/vendor-photos-optional. An unknown id gets the same 202.
 // Real route modules and handlers, loaded through a tiny TS loader; fake Firestore and Storage.
 //   node --test scripts/checks/regressions/vendor-upload-status-lock.test.mjs
 import assert from 'node:assert/strict';
@@ -73,8 +74,11 @@ function fakeWorld(status) {
   const state = {
     docs: { [SUBMISSION_ID]: { status: statuses[0] } },
     saved: [],
+    deleted: [],
+    moved: [],
     updates: [],
   };
+  const nextStatus = () => (statuses.length > 1 ? statuses.shift() : statuses[0]);
   const stubs = {
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     'firebase-admin/firestore': {
@@ -83,18 +87,33 @@ function fakeWorld(status) {
           doc: (id) => ({
             get: async () => {
               if (state.docs[id] !== undefined) {
-                state.docs[id] = { status: statuses.length > 1 ? statuses.shift() : statuses[0] };
+                state.docs[id] = { status: nextStatus() };
               }
               return { exists: state.docs[id] !== undefined, data: () => state.docs[id] };
             },
             update: async (patch) => void state.updates.push({ id, patch }),
           }),
         }),
+        runTransaction: async (fn) =>
+          fn({
+            get: async () => {
+              state.docs[SUBMISSION_ID] = { status: nextStatus() };
+              return { exists: true, data: () => state.docs[SUBMISSION_ID] };
+            },
+            update: (ref, patch) => void state.updates.push({ id: SUBMISSION_ID, patch }),
+          }),
       }),
     },
     'firebase-admin/storage': {
       getStorage: () => ({
-        bucket: () => ({ file: (p) => ({ save: async () => void state.saved.push(p) }) }),
+        bucket: () => ({
+          file: (p) => ({
+            save: async () => void state.saved.push(p),
+            delete: async () => void state.deleted.push(p),
+            move: async (dest) => void state.moved.push({ from: p, to: dest.path }),
+            path: p,
+          }),
+        }),
       }),
     },
     '@/lib/firebase-admin': { initAdmin: noop, getStorageBucketName: () => 'bucket' },
@@ -106,8 +125,10 @@ const ROUTES = {
   'marketing-asset': {
     file: 'app/api/vendors/[id]/marketing-asset/route.ts',
     body: { assetSlot: 'logo', fileName: 'logo.png', mimeType: 'image/png', sizeBytes: PNG_BYTES, fileBase64: PNG_BASE64 },
-    lockedStatus: 409,
-    lockedBody: { error: 'This submission is no longer accepting uploads.' },
+    // Anonymous callers (no link token) get the blind 202 for a decided submission; the
+    // token-holder 409 is covered in contracts/checks/vendor-photos-optional.
+    lockedStatus: 202,
+    lockedBody: { accepted: true },
   },
   'proof-of-payment': {
     file: 'app/api/vendors/[id]/proof-of-payment/route.ts',
@@ -136,7 +157,8 @@ for (const routeName of Object.keys(ROUTES)) {
       const result = await upload(routeName, status);
       assert.equal(result.status, ROUTES[routeName].lockedStatus, status);
       assert.deepEqual(result.body, ROUTES[routeName].lockedBody, status);
-      assert.equal(result.state.saved.length, 0, `${status}: nothing may be stored`);
+      assert.deepEqual(result.state.saved, result.state.deleted, `${status}: nothing may stay stored`);
+      assert.equal(result.state.moved.length, 0, `${status}: nothing promoted`);
       assert.equal(result.state.updates.length, 0, `${status}: nothing may be written`);
     }
   });
@@ -165,7 +187,8 @@ for (const routeName of Object.keys(ROUTES)) {
     const result = await upload(routeName, ['submitted', 'approved']);
     assert.equal(result.status, ROUTES[routeName].lockedStatus);
     assert.deepEqual(result.body, ROUTES[routeName].lockedBody);
-    assert.equal(result.state.saved.length, 0, 'nothing may be stored');
+    assert.deepEqual(result.state.saved, result.state.deleted, 'nothing may stay stored');
+    assert.equal(result.state.moved.length, 0, 'nothing promoted');
     assert.equal(result.state.updates.length, 0, 'nothing may be written');
   });
 }

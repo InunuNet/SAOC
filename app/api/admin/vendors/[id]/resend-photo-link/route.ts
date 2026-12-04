@@ -60,13 +60,13 @@ export async function POST(
     ]),
   });
   if (!decision.ok && decision.reason === 'locked') {
+    // No new prose: a rejected submission keeps its existing sentence; an approved one carries a
+    // machine-readable code only, so the admin table falls back to its existing generic failure
+    // line (only reachable from a table that was loaded before the decision).
     return NextResponse.json(
-      {
-        error:
-          data.status === 'rejected'
-            ? 'Cannot generate a photo upload link: this submission has been rejected.'
-            : 'Cannot generate a photo upload link: this submission has been decided and no longer accepts uploads.',
-      },
+      data.status === 'rejected'
+        ? { error: 'Cannot generate a photo upload link: this submission has been rejected.' }
+        : { code: 'submission-decided' },
       { status: 409 },
     );
   }

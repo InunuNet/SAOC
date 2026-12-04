@@ -30,6 +30,10 @@ export interface MarketingAssetHandlerInput {
   mimeType: string;
   sizeBytes: number;
   fileBase64: string;
+  /** True only when the caller proved it holds THIS submission's photo link (a valid resume token
+   *  bound to the same id). Everyone else is anonymous. Decided by the caller, never by the
+   *  request body's own claim. */
+  holdsLink?: boolean;
 }
 
 export interface MarketingAssetHandlerDeps {
@@ -38,12 +42,17 @@ export interface MarketingAssetHandlerDeps {
   getPriorAttempts(key: string): MarketingAssetAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
   submissionExists(id: string): Promise<boolean>;
-  /** Re-read for an existing submission, right before the Storage save: false when the committee
-   *  has decided (before or while the upload was in flight), which is answered with a 409.
-   *  Optional so existing callers keep working. */
-  stillUploadable?(id: string): Promise<boolean>;
+  /** For a submission that exists: has the committee decided (approved or rejected)? Optional so
+   *  existing callers keep working. Answered from the same read as submissionExists. */
+  isDecided?(id: string): Promise<boolean>;
   uploadFile(plan: MarketingAssetUploadPlan, fileBase64: string, mimeType: string): Promise<void>;
-  updateSubmission(id: string, patch: Record<string, string | Date>): Promise<void>;
+  /** Writes the slot's path fields. Returning false means the submission was decided while the
+   *  upload was in flight: the implementation has already discarded the uploaded file, and no
+   *  field was written. Any other return value means the fields were written. */
+  updateSubmission(
+    id: string,
+    patch: Record<string, string | Date>,
+  ): Promise<boolean | void>;
 }
 
 export interface MarketingAssetHandlerResult {
@@ -133,26 +142,30 @@ export async function handleMarketingAssetUpload(
 
   const fieldNames = SLOT_FIELD_NAMES[input.assetSlot];
 
-  // (c) Non-enumerable existence posture: an id that does not exist gets the same 202 as a
-  // stored upload (only the side effects differ). A submission that exists but no longer accepts
-  // uploads (decided by the committee, or decided while this upload was in flight) is refused
-  // for real: the response must never claim success for a file that was not stored. The id is
-  // the only credential here, so this tells a caller who already holds a valid id nothing new.
+  // (c) Non-enumerable existence posture. An anonymous caller gets the identical 202 whether the
+  // id is unknown, undecided (file stored) or decided (nothing stored): no status, body or header
+  // differs, and a decided submission costs the same single read as an unknown one. Only a caller
+  // that holds this submission's photo link (input.holdsLink, set from a verified token) is told
+  // the truth: 409 for a decided submission, so a vendor with a stale page sees the widget's
+  // failure state. The logo slot follows exactly the same rule as the product photo slots.
   const exists = await deps.submissionExists(input.submissionId);
+  let decided = exists && deps.isDecided ? await deps.isDecided(input.submissionId) : false;
 
-  if (exists) {
-    if (deps.stillUploadable && !(await deps.stillUploadable(input.submissionId))) {
-      return { status: 409, body: { error: MARKETING_ASSET_NOT_ACCEPTING_ERROR } };
-    }
+  if (exists && !decided) {
     // (d) Overwrite semantics: the deterministic path is always recomputed and re-saved --
     // never refused or versioned for a submission that already has an asset in that slot.
     await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType);
-    await deps.updateSubmission(input.submissionId, {
+    const applied = await deps.updateSubmission(input.submissionId, {
       [fieldNames.pathField]: plan.plan.storagePath,
       [fieldNames.uploadedAtField]: deps.now,
     });
+    // A decision that landed while the file was in flight: the implementation discarded it.
+    if (applied === false) decided = true;
   }
 
+  if (decided && input.holdsLink === true) {
+    return { status: 409, body: { error: MARKETING_ASSET_NOT_ACCEPTING_ERROR } };
+  }
   return { status: 202, body: { accepted: true } };
 }
 
