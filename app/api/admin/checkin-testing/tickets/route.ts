@@ -5,6 +5,7 @@ import { getAdminSession, type AdminAuthResult } from '@/lib/admin-auth';
 import { readAdminJsonObject, invalidAdminBodyResponse } from '@/lib/admin-json-body';
 import { strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { loadActiveTestTicketTypes } from '@/lib/checkin-testing/active-types';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import {
   issueDoorTestTickets,
@@ -12,8 +13,6 @@ import {
   type TestTicketTypeInfo,
 } from '@/lib/checkin-testing/test-tickets';
 import { initAdmin } from '@/lib/firebase-admin';
-import { client } from '@/sanity/lib/client';
-import { activeTicketTypesQuery } from '@/sanity/queries';
 
 /**
  * POST /api/admin/checkin-testing/tickets -- issue door-test tickets (offline-door-checkin spec
@@ -22,12 +21,6 @@ import { activeTicketTypesQuery } from '@/sanity/queries';
  * reference; nothing is written to `tickets`, `orders` or `checkinAttempts`. The daily cap
  * (60 per environment per SAST day) is enforced here, server-side.
  */
-
-interface ActiveTicketType {
-  name: string | null;
-  slug: string | null;
-  requiresDaySelection: boolean | null;
-}
 
 type GateResult =
   | { ok: true; session: Extract<AdminAuthResult, { ok: true }> }
@@ -48,21 +41,6 @@ async function checkGate(): Promise<GateResult> {
   return { ok: true, session };
 }
 
-async function loadActiveTypes(): Promise<Map<string, TestTicketTypeInfo>> {
-  if (!client) throw new Error('Sanity client unavailable');
-  const rows = await client.fetch<ActiveTicketType[]>(activeTicketTypesQuery);
-  const types = new Map<string, TestTicketTypeInfo>();
-  for (const row of rows) {
-    if (row.slug) {
-      types.set(row.slug, {
-        title: row.name ?? row.slug,
-        requiresDaySelection: row.requiresDaySelection === true,
-      });
-    }
-  }
-  return types;
-}
-
 export async function POST(request: Request): Promise<NextResponse> {
   const crossSite = refuseCrossSiteAdminRequest(request);
   if (crossSite) return crossSite;
@@ -75,7 +53,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   let types: Map<string, TestTicketTypeInfo>;
   try {
-    types = await loadActiveTypes();
+    types = await loadActiveTestTicketTypes();
   } catch (error) {
     console.error('[admin/checkin-testing/tickets] ticket types unavailable:', {
       operation: 'load active ticket types',
