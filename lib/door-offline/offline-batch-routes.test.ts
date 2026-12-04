@@ -363,6 +363,7 @@ const REAL = new Set([
   'lib/checkin-test-ticket-guard.ts', 'lib/checkin.ts',
   'lib/checkin-testing/env.ts', 'lib/checkin-testing/request.ts', 'lib/checkin-testing/switch.ts',
   'lib/checkin-testing/test-admission.ts', 'lib/checkin-testing/purge-select.ts',
+  'lib/checkin-testing/test-audit.ts', 'lib/checkin-testing/test-checkin.ts',
   'lib/door-offline/admit-write.ts', 'lib/door-offline/attempt-store.ts', 'lib/door-offline/batch-parse.ts',
   'lib/door-offline/batch-process.ts', 'lib/door-offline/offline-audit.ts', 'lib/door-offline/reconcile.ts',
   'lib/door-offline/reconcile-test.ts', 'lib/door-offline/decided-outcome.ts',
@@ -485,8 +486,6 @@ function makeWorld(options: WorldOptions = {}): World {
         return state.testing;
       },
     }),
-    'lib/checkin-testing/test-audit.ts': () => ({ recordDoorTestAttempt: async () => { throw new Error('door-test audit is outside this harness'); } }),
-    'lib/checkin-testing/test-checkin.ts': () => ({ checkInTestTicket: async () => { throw new Error('door-test path is outside this harness'); } }),
     'lib/ticketing-test-mode.ts': () => ({ isTicketingTestMode: () => state.ticketingTestMode }),
     'lib/show-window-lookup.ts': () => ({ resolveShowWindowLookupStrict: async () => () => WINDOW }),
     'sanity/lib/client.ts': () => ({
@@ -1334,6 +1333,56 @@ describe('F5 offline upload: reconciliation conflicts (B6, B7, B9, B8, B11)', ()
       assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
       assert.equal(world.db.commits.length, 1);
     });
+  });
+});
+
+describe('F5 review follow-ups (PR #326): spent event ids, door-test binding, no day re-derivation', () => {
+  const beta = { 'x-forwarded-host': 'beta.saoc.co.za' };
+
+  test('a spent eventId (already audited by a refusal) then a valid reference online: refused 400, no ticket write', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    const miss = await world.online({ bookingRef: 'SAOC-2027-ZZZZZZZZZZZZ', eventId: uuid(1), deviceId: 'phone-A' });
+    assert.notEqual(miss.status, 200);
+    assert.ok(world.db.ids('checkinAttempts').includes(uuid(1)), 'the refusal spent the id');
+    const commitsBefore = world.db.commits.length;
+    const { status } = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(status, 400);
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid', 'the ticket is not admitted');
+    assert.equal(world.db.get('tickets', 't1')?.['checkIns'], null);
+    assert.notEqual(world.db.get('checkinAttempts', uuid(1))?.['outcome'], 'admit', 'the first audit is not rewritten into an admit');
+    assert.equal(world.db.ids('doorEventBindings').length, 0, 'nothing was bound');
+    assert.equal(world.db.commits.slice(commitsBefore).some((commit) => commit.writes.some((w) => w.path === 'tickets/t1')), false, 'no ticket write');
+  });
+
+  test('two door-test tickets with one eventId, online: the second is refused and not admitted', async () => {
+    const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+    seedTestTicket(world);
+    world.db.seed('doorTestTickets', 'tt2', { ...(world.db.get('doorTestTickets', 'tt1') ?? {}), bookingRef: 'TEST-2027-BBBBBBBBBBBB', doorKey: 'e'.repeat(64) });
+    const first = await world.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, beta);
+    assert.equal(first.status, 200);
+    const second = await world.online({ bookingRef: 'TEST-2027-BBBBBBBBBBBB', eventId: uuid(1), deviceId: 'phone-A' }, beta);
+    assert.equal(second.status, 400);
+    assert.equal(world.db.get('doorTestTickets', 'tt2')?.['status'], 'paid', 'ticket B is unchanged');
+    assert.equal(world.db.get('doorTestTickets', 'tt1')?.['status'], 'checked-in');
+  });
+
+  test('stamp 21:50Z, scan 23:00Z on a multi-day ticket, then a day-3 admission: checkIns is exactly the stamp day and day 3; a genuine next-day offline admission is still accepted', async () => {
+    const world = makeWorld({ now: '2027-09-25T05:00:00.000Z' });
+    seedTicket(world);
+    seedTicket(world, 't2', { doorKey: KEY_B, bookingRef: 'SAOC-2027-BBBBBBBBBBBB' });
+    const stamp = '2027-09-24T21:50:00.000Z';
+    const first = await world.batch(batchOf([ev({ deviceScannedAt: '2027-09-24T23:00:00.000Z', stampAt: stamp })]));
+    assert.deepEqual(results(first.body), [[true, null]]);
+    assert.deepEqual(Object.keys(rec(world.db.get('tickets', 't1')?.['checkIns'])), [FRI], 'the stamp\'s day only');
+    world.setNow('2027-09-26T10:00:00.000Z');
+    const day3 = await world.online({ bookingRef: REF, eventId: uuid(2), deviceId: 'phone-A' });
+    assert.equal(day3.status, 200);
+    assert.deepEqual(Object.keys(rec(world.db.get('tickets', 't1')?.['checkIns'])).sort(), [FRI, SUN], 'no Saturday derived from the 01:00 SAST checkedInAt');
+    world.setNow('2027-09-25T12:00:00.000Z');
+    const nextDay = await world.batch(batchOf([ev({ eventId: uuid(3), k: KEY_B, day: SAT, deviceScannedAt: '2027-09-25T09:00:00.000Z', stampAt: '2027-09-25T08:00:00.000Z' })]));
+    assert.deepEqual(results(nextDay.body), [[true, null]]);
+    assert.deepEqual(Object.keys(rec(world.db.get('tickets', 't2')?.['checkIns'])), [SAT]);
   });
 });
 
