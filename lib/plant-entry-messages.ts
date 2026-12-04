@@ -14,6 +14,7 @@ export const PLANT_ENTRY_ERROR_NETWORK = 'Failed to reach the server. Please try
 // Machine code, not copy: the form words the closed state itself.
 export const PLANT_ENTRY_CLOSED_ERROR = 'plant-entry-closed';
 
+const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_TOO_MANY_REQUESTS = 429;
@@ -32,4 +33,17 @@ export function plantEntryRefusal(status: number, errorCode: string | undefined)
     return { kind: 'message', message: PLANT_ENTRY_ERROR_RATE_LIMITED };
   }
   return { kind: 'message', message: PLANT_ENTRY_ERROR_SUBMIT_FAILED };
+}
+
+/**
+ * True for the answers that PROVE nothing was stored for the submission token: 400 (validation or
+ * a malformed body), 413, 429 and the closed refusal (403 with the closed code). The form unlocks
+ * for editing on these and nothing else; any other answer, and any failure to get one, leaves the
+ * outcome unknown, so the form stays locked on the content it sent and retries with that content.
+ */
+export function isDefinitiveRefusal(status: number, errorCode: string | undefined): boolean {
+  if (status === HTTP_FORBIDDEN) return errorCode === PLANT_ENTRY_CLOSED_ERROR;
+  return (
+    status === HTTP_BAD_REQUEST || status === HTTP_PAYLOAD_TOO_LARGE || status === HTTP_TOO_MANY_REQUESTS
+  );
 }

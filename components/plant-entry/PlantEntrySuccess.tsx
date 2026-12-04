@@ -28,7 +28,7 @@ export function PlantEntrySuccess({ issued }: PlantEntrySuccessProps) {
           </dt>
           <dd data-grower-code="">{issued.growerCode}</dd>
         </div>
-        {issued.plants.map((plant) => (
+        {issued.plants.filter((plant) => plant.plantId !== '').map((plant) => (
           <div key={plant.plantId}>
             <dt className="font-mono text-[11px] tracking-[0.16em] text-muted">
               {PLANT_ENTRY_LABELS.plantId}
@@ -36,7 +36,7 @@ export function PlantEntrySuccess({ issued }: PlantEntrySuccessProps) {
             <dd data-plant-id="">
               {plant.plantId}
               <span className="sr-only">, </span>
-              <span className="text-ink/80"> {plant.plantName}</span>
+              {plant.plantName === '' ? null : <span className="text-ink/80"> {plant.plantName}</span>}
             </dd>
           </div>
         ))}

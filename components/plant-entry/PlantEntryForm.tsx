@@ -20,6 +20,7 @@ import { PLANT_ENTRY_LABELS, PLANT_ENTRY_SOCIETY_NAMES } from '@/lib/plant-entry
 import {
   PLANT_ENTRY_ERROR_FIELDS,
   PLANT_ENTRY_ERROR_NETWORK,
+  isDefinitiveRefusal,
   plantEntryRefusal,
 } from '@/lib/plant-entry-messages';
 import { useHydrated } from '@/lib/hooks/useHydrated';
@@ -56,6 +57,16 @@ const summaryFocusClass =
 const errorBoxClass = 'space-y-2 rounded-sm border-2 border-[var(--status-error)] p-4';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error' | 'closed';
+
+/**
+ * The one request an unanswered attempt sent: its exact body and the plant names in it. A token is
+ * bound to this content until a definitive answer arrives, so the form is locked on it meanwhile
+ * and a retry re-sends this very string.
+ */
+interface SentAttempt {
+  body: string;
+  plantNames: string[];
+}
 
 interface SubmitBody {
   success?: boolean;
@@ -101,6 +112,10 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
   // One token per mounted form, made on first use: one form session is at most one entry, so a
   // retry after a lost response is the same entry on the server. Never shown or logged.
   const submissionToken = useRef<string | null>(null);
+  // The attempt with no definitive answer yet. The ref is read by the handler, the state drives
+  // the lock (fields and row controls disabled, as while submitting).
+  const sentRef = useRef<SentAttempt | null>(null);
+  const [sent, setSent] = useState<SentAttempt | null>(null);
 
   // Once a submit has been attempted the errors are exactly the check of the values now on screen,
   // recomputed on every render: no stored keys, so adding or removing a row can never leave a
@@ -119,34 +134,49 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
     requestAnimationFrame(() => summaryRef.current?.focus());
   }
 
+  function unlock() {
+    sentRef.current = null;
+    setSent(null);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting.current || status === 'submitting' || status === 'closed') return;
 
-    if (hp.trim() !== '') {
-      setStatus('error');
-      setErrorMessage(BOT_ERROR);
-      return;
-    }
-    if (validatePlantEntryFormClientSide(values).length > 0) {
-      showErrors();
-      return;
+    let attempt = sentRef.current;
+    if (attempt === null) {
+      if (hp.trim() !== '') {
+        setStatus('error');
+        setErrorMessage(BOT_ERROR);
+        return;
+      }
+      if (validatePlantEntryFormClientSide(values).length > 0) {
+        showErrors();
+        return;
+      }
+      submissionToken.current ??= newSubmissionToken();
+      attempt = {
+        body: JSON.stringify(buildPlantEntryRequestBody(values, hp, submissionToken.current)),
+        plantNames: values.plants.map((plant) => plant.plantName.trim()),
+      };
     }
 
     submitting.current = true;
+    sentRef.current = attempt;
+    setSent(attempt);
     setStatus('submitting');
     setErrorMessage(null);
     try {
-      submissionToken.current ??= newSubmissionToken();
       const res = await fetch('/api/plant-entries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPlantEntryRequestBody(values, hp, submissionToken.current)),
+        body: attempt.body,
       });
       // The shape is the submit route's own response; every read below is checked.
       const body = (await res.json().catch(() => undefined)) as SubmitBody | undefined;
-      handleResponse(res.ok, res.status, body);
+      handleResponse(attempt, res.ok, res.status, body);
     } catch {
+      // No answer: the outcome is unknown, so the form stays locked on what was sent.
       setStatus('error');
       setErrorMessage(PLANT_ENTRY_ERROR_NETWORK);
     } finally {
@@ -154,19 +184,36 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
     }
   }
 
-  function handleResponse(ok: boolean, httpStatus: number, body: SubmitBody | undefined) {
+  function handleResponse(
+    attempt: SentAttempt,
+    ok: boolean,
+    httpStatus: number,
+    body: SubmitBody | undefined,
+  ) {
     const ids = body?.plantIds;
     if (ok && body?.success && typeof body.growerCode === 'string' && Array.isArray(ids)) {
+      // Only what this 201 proves: its code and ids, paired with the rows of the request it
+      // answers. If the counts differ, the ids are shown alone, never a row without an id.
+      const paired = ids.length === attempt.plantNames.length;
       setIssued({
         growerCode: body.growerCode,
-        plants: values.plants.map((plant, index) => ({
-          plantName: plant.plantName.trim(),
-          plantId: ids[index] ?? '',
+        plants: ids.map((plantId, index) => ({
+          plantName: paired ? attempt.plantNames[index] : '',
+          plantId,
         })),
       });
+      unlock();
       setStatus('success');
       return;
     }
+    const refusal = plantEntryRefusal(httpStatus, body?.error);
+    if (!isDefinitiveRefusal(httpStatus, body?.error)) {
+      // Unknown outcome (a 5xx, an unexpected answer): stay locked, retry sends the same content.
+      setStatus('error');
+      setErrorMessage(refusal.kind === 'message' ? refusal.message : PLANT_ENTRY_ERROR_NETWORK);
+      return;
+    }
+    unlock();
     if (body?.fieldErrors && body.fieldErrors.length > 0) {
       // The server found what the form's own check did not: show its line, not an empty list.
       if (validatePlantEntryFormClientSide(values).length > 0) showErrors();
@@ -176,7 +223,6 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
       }
       return;
     }
-    const refusal = plantEntryRefusal(httpStatus, body?.error);
     if (refusal.kind === 'closed') {
       setStatus('closed');
       return;
@@ -185,7 +231,8 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
     setErrorMessage(refusal.message);
   }
 
-  const disabled = status === 'submitting';
+  // Locked while an attempt is unanswered (see SentAttempt) as well as while it is in flight.
+  const disabled = status === 'submitting' || sent !== null;
   const errorFor = (key: string) => errors.find((entry) => entry.key === key)?.message;
   const societyError = errorFor('societyName');
 
@@ -355,7 +402,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
             </label>
           </div>
 
-          <Button type="submit" disabled={disabled || !hydrated}>
+          <Button type="submit" disabled={status === 'submitting' || !hydrated}>
             {status === 'submitting' ? SUBMITTING_LABEL : SUBMIT_LABEL}
           </Button>
         </form>

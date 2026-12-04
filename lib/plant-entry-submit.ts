@@ -16,6 +16,7 @@ import {
 } from './request-guards.ts';
 import { VENDOR_APPLY_MAX_ATTEMPTS, VENDOR_APPLY_WINDOW_MS } from './vendor-lockout-limits.ts';
 import type { PlantEntryConfirmationInput } from './plant-entry-confirmation.ts';
+import type { CommitOutcome } from './plant-entry-store.ts';
 import {
   PLANT_ENTRY_CLOSED_ERROR,
   PLANT_ENTRY_ERROR_FIELDS,
@@ -101,12 +102,17 @@ export interface PlantEntrySubmitDeps {
     windowMs: number,
   ): { allowed: true } | { allowed: false; retryAfterSeconds: number };
   isPlantEntryOpen(now: Date): boolean;
-  /** `replayed` is true when this submission token already issued an entry: nothing was written. */
+  /**
+   * One transaction. A token that already issued an entry replays it (`replayed`, nothing written;
+   * `sameContent` false when the content differs). Only a NEW token meets `isOpen`: past the
+   * closing instant it comes back `closed`.
+   */
   commitPlantEntry(
     input: PlantEntryDraft,
     now: Date,
     submissionToken: string,
-  ): Promise<{ growerCode: string; plantIds: string[]; replayed: boolean }>;
+    isOpen: (now: Date) => boolean,
+  ): Promise<CommitOutcome>;
   deliverConfirmationEmailAfterCommit(
     send: () => Promise<void>,
     onError: (error: unknown) => void,
@@ -203,20 +209,30 @@ export async function handlePlantEntrySubmit(
     return json({ error: ERROR_FIELDS, fieldErrors: errors }, HTTP_BAD_REQUEST);
   }
 
-  // One reading of the clock decides both the closing check and the stored submission time.
+  // One reading of the clock decides both the closing check and the stored submission time. The
+  // closing instant is applied inside commitPlantEntry and only to a token with no record, so a
+  // retry of an entry committed before the close still gets its code. There is deliberately no
+  // pre-check here: it could not tell a replay from a new entry without reading the record.
   const now = deps.now();
-  if (!deps.isPlantEntryOpen(now)) return json({ error: PLANT_ENTRY_CLOSED_ERROR }, HTTP_FORBIDDEN);
 
   // validatePlantEntryInput accepted this exact value, so it has the PlantEntryDraft shape.
   const draft = rawInput as PlantEntryDraft;
-  let committed: { growerCode: string; plantIds: string[]; replayed: boolean };
+  let committed: CommitOutcome;
   try {
-    // One token, one entry. A repeat of a token that already issued an entry (a retry after a lost
-    // response, or a double submit) gets that entry's code and ids back, whatever else the repeat
-    // carries: the first write wins. The token is used for nothing else and never logged.
-    committed = await deps.commitPlantEntry(draft, now, token);
+    // One token, one entry, one content. A repeat of a token that already issued an entry (a retry
+    // after a lost response, or a double submit) gets that entry's code and ids back only when it
+    // carries the same content. The token is used for nothing else and never logged.
+    committed = await deps.commitPlantEntry(draft, now, token, deps.isPlantEntryOpen);
   } catch (error) {
     deps.logFailure('[plant-entries] failed to save plant entry', error);
+    return json({ error: ERROR_WRITE_FAILED }, HTTP_SERVER_ERROR);
+  }
+  if (committed.closed) return json({ error: PLANT_ENTRY_CLOSED_ERROR }, HTTP_FORBIDDEN);
+  // T2: a token is bound to one content. The form locks its fields while an attempt is unanswered
+  // (T1), so an honest client can never reach this branch; a crafted one gets the generic failure
+  // with no code or id, and nothing is written or sent.
+  if (!committed.sameContent) {
+    deps.logFailure('[plant-entries] submission token reused with different content', new Error('token content mismatch'));
     return json({ error: ERROR_WRITE_FAILED }, HTTP_SERVER_ERROR);
   }
 
