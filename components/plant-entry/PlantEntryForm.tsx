@@ -20,8 +20,8 @@ import { PLANT_ENTRY_LABELS, PLANT_ENTRY_SOCIETY_NAMES } from '@/lib/plant-entry
 import {
   PLANT_ENTRY_ERROR_FIELDS,
   PLANT_ENTRY_ERROR_NETWORK,
-  isDefinitiveAnswer,
-  plantEntryRefusal,
+  classifyAnswer,
+  type PlantEntryAnswer,
 } from '@/lib/plant-entry-messages';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
@@ -68,14 +68,6 @@ interface SentAttempt {
   plantNames: string[];
 }
 
-interface SubmitBody {
-  success?: boolean;
-  growerCode?: string;
-  plantIds?: string[];
-  error?: string;
-  fieldErrors?: string[];
-}
-
 
 function filterSocieties(query: string): string[] {
   const needle = normaliseCountrySearch(query);
@@ -119,7 +111,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
   const [sent, setSent] = useState<SentAttempt | null>(null);
   // Set when any attempt with this token ended without a definitive answer, so it may have been
   // stored. Never cleared for this token: from then on only a 201 or the closed refusal (both
-  // read after the server looked the token up) end the lock. See isDefinitiveAnswer.
+  // read after the server looked the token up) end the lock. See classifyAnswer.
   // Known limitation, not fixed: a page reload makes a new token, so a grower who reloads after a
   // lost response and submits again can create a second entry; the manager's register shows both.
   const indeterminateSeen = useRef(false);
@@ -179,9 +171,8 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
         headers: { 'Content-Type': 'application/json' },
         body: attempt.body,
       });
-      // The shape is the submit route's own response; every read below is checked.
-      const body = (await res.json().catch(() => undefined)) as SubmitBody | undefined;
-      handleResponse(attempt, res.ok, res.status, body);
+      const body: unknown = await res.json().catch(() => undefined);
+      handleResponse(attempt, classifyAnswer(res.status, body, indeterminateSeen.current));
     } catch {
       // No answer: the outcome is unknown, so the form stays locked on what was sent.
       indeterminateSeen.current = true;
@@ -192,20 +183,14 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
     }
   }
 
-  function handleResponse(
-    attempt: SentAttempt,
-    ok: boolean,
-    httpStatus: number,
-    body: SubmitBody | undefined,
-  ) {
-    const ids = body?.plantIds;
-    if (ok && body?.success && typeof body.growerCode === 'string' && Array.isArray(ids)) {
+  function handleResponse(attempt: SentAttempt, answer: PlantEntryAnswer) {
+    if (answer.kind === 'success') {
       // Only what this 201 proves: its code and ids, paired with the rows of the request it
       // answers. If the counts differ, the ids are shown alone, never a row without an id.
-      const paired = ids.length === attempt.plantNames.length;
+      const paired = answer.plantIds.length === attempt.plantNames.length;
       setIssued({
-        growerCode: body.growerCode,
-        plants: ids.map((plantId, index) => ({
+        growerCode: answer.growerCode,
+        plants: answer.plantIds.map((plantId, index) => ({
           plantName: paired ? attempt.plantNames[index] : '',
           plantId,
         })),
@@ -214,19 +199,20 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
       setStatus('success');
       return;
     }
-    const refusal = plantEntryRefusal(httpStatus, body?.error);
-    // A 2xx whose body cannot be read proves nothing either.
-    const readable = !ok || (body?.success === true && typeof body.growerCode === 'string');
-    if (!readable || !isDefinitiveAnswer(httpStatus, body?.error, indeterminateSeen.current)) {
+    if (answer.kind === 'indeterminate') {
       // Unknown outcome (5xx, unexpected or unreadable answer, or a refusal that could have come
       // before the token lookup): stay locked, retry sends the same content, same token.
       indeterminateSeen.current = true;
       setStatus('error');
-      setErrorMessage(refusal.kind === 'message' ? refusal.message : PLANT_ENTRY_ERROR_NETWORK);
+      setErrorMessage(answer.message);
       return;
     }
     unlock();
-    if (body?.fieldErrors && body.fieldErrors.length > 0) {
+    if (answer.kind === 'closed') {
+      setStatus('closed');
+      return;
+    }
+    if (answer.fieldErrors.length > 0) {
       // The server found what the form's own check did not: show its line, not an empty list.
       if (validatePlantEntryFormClientSide(values).length > 0) showErrors();
       else {
@@ -235,12 +221,8 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
       }
       return;
     }
-    if (refusal.kind === 'closed') {
-      setStatus('closed');
-      return;
-    }
     setStatus('error');
-    setErrorMessage(refusal.message);
+    setErrorMessage(answer.message);
   }
 
   // Locked while an attempt is unanswered (see SentAttempt) as well as while it is in flight.

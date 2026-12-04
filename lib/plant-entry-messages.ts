@@ -36,35 +36,72 @@ export function plantEntryRefusal(status: number, errorCode: string | undefined)
   return { kind: 'message', message: PLANT_ENTRY_ERROR_SUBMIT_FAILED };
 }
 
+export interface PlantEntryIssuedAnswer {
+  growerCode: string;
+  plantIds: string[];
+}
+
+/** The one result of reading an answer; the form only switches on `kind`. */
+export type PlantEntryAnswer =
+  | ({ kind: 'success' } & PlantEntryIssuedAnswer)
+  | { kind: 'closed' }
+  | { kind: 'refused-unlock'; message: string; fieldErrors: string[] }
+  | { kind: 'indeterminate'; message: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.every((item) => typeof item === 'string') ? (value as string[]) : null; // checked by every()
+}
+
+function issuedFrom(body: unknown): PlantEntryIssuedAnswer | null {
+  if (!isRecord(body) || body.success !== true) return null;
+  const { growerCode } = body;
+  const plantIds = stringList(body.plantIds);
+  if (typeof growerCode !== 'string' || growerCode === '') return null;
+  if (plantIds === null || plantIds.length === 0) return null;
+  return { growerCode, plantIds };
+}
+
 /**
- * The ONE table for whether an answer ends the form's lock. Used by the lock and by the message.
+ * The ONE function that reads an answer: whether it ends the form's lock and what is shown.
  *
- * A refusal proves "nothing was stored for this token" only if nothing earlier could have stored
- * it. `indeterminateSeen` is the form's per-token flag: some earlier attempt with this token
- * ended without a definitive answer (network failure, 5xx, unreadable or unexpected response), so
- * that attempt may have committed.
+ * `indeterminateSeen` is the form's per-token flag: some earlier attempt with this token ended
+ * without a definitive answer (network failure, 5xx, unreadable or unexpected response), so that
+ * attempt may have committed. A refusal proves "nothing was stored for this token" only if nothing
+ * earlier could have stored it.
  *
- *   status / code                       flag unset   flag set
- *   201                                 definitive   definitive (the stored code, read in the transaction)
- *   403 + plant-entry-closed            definitive   definitive (new token only; see below)
- *   400, 413, 429                       definitive   NOT definitive: the rate limit and body checks
- *                                                    run before the token record is read
- *   anything else (other 403, 5xx ...)  not           not
+ *   status / body                        flag unset        flag set
+ *   201 + issued code and ids            success           success (the stored code)
+ *   403 + plant-entry-closed             closed            closed (new token only; see below)
+ *   400, 413, 429                        refused-unlock    indeterminate (rate limit and body
+ *                                                          checks run before the token is read)
+ *   anything else, including a 201 with  indeterminate     indeterminate
+ *   a bad body, any other 2xx, other 403
  *
- * Server side of the claim: `plant-entry-closed` is returned in exactly one place,
- * lib/plant-entry-submit.ts, from a `closed` outcome of commitPlantEntry. The store returns it
- * only inside the transaction, after reading the token record, and only for a token with no record.
- * No route pre-check remains, so a closed answer proves this token stored nothing.
+ * Server side of the closed claim: `plant-entry-closed` is returned in exactly one place,
+ * lib/plant-entry-submit.ts, from a `closed` outcome of commitPlantEntry, inside the transaction,
+ * after reading the token record, and only for a token with no record.
  */
-export function isDefinitiveAnswer(
+export function classifyAnswer(
   status: number,
-  errorCode: string | undefined,
+  body: unknown,
   indeterminateSeen: boolean,
-): boolean {
-  if (status === HTTP_CREATED) return true;
-  if (status === HTTP_FORBIDDEN) return errorCode === PLANT_ENTRY_CLOSED_ERROR;
-  if (indeterminateSeen) return false;
-  return (
-    status === HTTP_BAD_REQUEST || status === HTTP_PAYLOAD_TOO_LARGE || status === HTTP_TOO_MANY_REQUESTS
-  );
+): PlantEntryAnswer {
+  const errorCode = isRecord(body) && typeof body.error === 'string' ? body.error : undefined;
+  const refusal = plantEntryRefusal(status, errorCode);
+  if (status === HTTP_CREATED) {
+    const issued = issuedFrom(body);
+    if (issued !== null) return { kind: 'success', ...issued };
+  }
+  if (refusal.kind === 'closed') return { kind: 'closed' };
+  const message = refusal.kind === 'message' ? refusal.message : PLANT_ENTRY_ERROR_NETWORK;
+  const refused =
+    status === HTTP_BAD_REQUEST || status === HTTP_PAYLOAD_TOO_LARGE || status === HTTP_TOO_MANY_REQUESTS;
+  if (!refused || indeterminateSeen) return { kind: 'indeterminate', message };
+  const fieldErrors = isRecord(body) ? (stringList(body.fieldErrors) ?? []) : [];
+  return { kind: 'refused-unlock', message, fieldErrors };
 }
