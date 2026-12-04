@@ -3,6 +3,8 @@
 // first (a repeat upload of a decided event writes nothing; an undecided record does not count), then the ticket by its door key, then the pure reconcile
 // decides, then the ticket update and the audit create commit together. A concurrent online admit
 // between read and write makes Firestore retry the body against committed state. Server only.
+import { timingSafeEqual } from 'node:crypto';
+
 import {
   FieldValue,
   getFirestore,
@@ -15,10 +17,13 @@ import { CHECKIN_ATTEMPTS_COLLECTION } from '../checkin-audit';
 import type { CheckinContext } from '../checkin-context';
 import type { DeployEnv } from '../checkin-testing/env';
 import { DOOR_TEST_ATTEMPTS_COLLECTION, DOOR_TEST_TICKETS_COLLECTION } from '../checkin-testing/purge-select';
+import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import { initAdmin } from '../firebase-admin';
 
 import { auditSpendsEventId } from './decided-outcome';
 import { buildAdmitFields, readEventIds, storedInstant } from './admit-write';
+import { deriveDoorKeys, doorScanProof } from './door-key';
+import { verifyDoorListStamp } from './list-stamp';
 import { buildOfflineAttemptRecord, type AuditTicketFacts } from './offline-audit';
 import {
   reconcileQueuedEvent,
@@ -30,6 +35,20 @@ import {
 import { reconcileTestEvent, type ServerTestTicketState } from './reconcile-test';
 
 const TICKETS_COLLECTION = 'tickets';
+const DOOR_CONFIG_COLLECTION = 'doorConfig';
+const DOOR_STAMP_KEYS_COLLECTION = 'doorStampKeys';
+const DEFAULT_KEY_ITERATIONS = 10000;
+
+/**
+ * What the route needs to check an upload against: the key that signs list stamps and the salt and
+ * iterations the door keys were derived with. Either may be missing before the first manifest call;
+ * every event is then unverified, never trusted. None of it is ever written to an audit record.
+ */
+export interface DoorVerifiers {
+  stampKey: string | null;
+  salt: string | null;
+  iterations: number;
+}
 
 export interface BatchContext {
   context: CheckinContext;
@@ -40,6 +59,7 @@ export interface BatchContext {
   testing: unknown;
   uploadServerNow: Date;
   uploaderUid: string;
+  verifiers: DoorVerifiers;
 }
 
 export interface EventResult {
@@ -97,6 +117,43 @@ function auditFacts(data: DocumentData | null): AuditTicketFacts | null {
   return { bookingRef: strOrNull(data['bookingRef']), showId: strOrNull(data['showId']), orderId: strOrNull(data['orderId']) };
 }
 
+/** Reads the verification inputs once per request. A failed read throws, so the phone retries. */
+export async function loadDoorVerifiers(showId: string, db: Firestore = getFirestore(initAdmin())): Promise<DoorVerifiers> {
+  const [config, stamp] = await Promise.all([
+    db.collection(DOOR_CONFIG_COLLECTION).doc(showId).get(),
+    db.collection(DOOR_STAMP_KEYS_COLLECTION).doc(showId).get(),
+  ]);
+  const configData = config.exists ? config.data() : undefined;
+  const stampData = stamp.exists ? stamp.data() : undefined;
+  const iterations = configData?.['iterations'];
+  return {
+    stampKey: strOrNull(stampData?.['key']),
+    salt: strOrNull(configData?.['salt']),
+    iterations: typeof iterations === 'number' && Number.isInteger(iterations) && iterations > 0 ? iterations : DEFAULT_KEY_ITERATIONS,
+  };
+}
+
+/** The event with the server time its list stamp vouches for; null when the stamp is not genuine. */
+function withVerifiedTime(event: QueuedEvent, ctx: BatchContext): QueuedEvent {
+  const { stampKey } = ctx.verifiers;
+  const manifestServerNow = stampKey === null ? null : verifyDoorListStamp(stampKey, ctx.showId, event.listStamp);
+  return { ...event, manifestServerNow };
+}
+
+/**
+ * True only when the phone's proof matches the one derived from the FOUND ticket's own booking
+ * reference, so a key alone (the list gives every phone every key) cannot admit anyone. The
+ * comparison is constant-time and neither the scan key nor the proof is ever logged or stored.
+ */
+async function scanProofMatches(event: QueuedEvent, ticketData: DocumentData, verifiers: DoorVerifiers): Promise<boolean> {
+  const reference = strOrNull(ticketData['bookingRef']);
+  if (event.scanProof === null || reference === null || verifiers.salt === null) return false;
+  const { scanKey } = await deriveDoorKeys(normalizeManualBookingRef(reference), verifiers.salt, verifiers.iterations);
+  const expected = Buffer.from(await doorScanProof(scanKey, event.eventId, event.k), 'hex');
+  const given = Buffer.from(event.scanProof, 'hex');
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
 async function findByDoorKey(
   db: Firestore,
   transaction: Transaction,
@@ -124,13 +181,14 @@ async function decide(
 ): Promise<Decided> {
   if (event.outcome !== 'admit' || alreadyRecorded) {
     // Refusals and repeats read no ticket: audit only (B8) or nothing at all (B4).
-    const result = reconcileQueuedEvent({ ...baseInput(event, ctx), ticket: null, alreadyRecorded });
+    const result = reconcileQueuedEvent({ ...baseInput(event, ctx), ticket: null, alreadyRecorded, scanProofValid: false });
     return { result, facts: null, ticketRef: null, ticketData: null, isTest: false };
   }
   const real = await findByDoorKey(db, transaction, TICKETS_COLLECTION, event.k);
   if (real) {
     const ticketData = real.data();
-    const result = reconcileQueuedEvent({ ...baseInput(event, ctx), ticket: toServerTicket(ticketData), alreadyRecorded });
+    const scanProofValid = await proofIfTimeVerified(event, ticketData, ctx);
+    const result = reconcileQueuedEvent({ ...baseInput(event, ctx), ticket: toServerTicket(ticketData), alreadyRecorded, scanProofValid });
     return { result, facts: auditFacts(ticketData), ticketRef: real.ref, ticketData, isTest: false };
   }
   const test = await findByDoorKey(db, transaction, DOOR_TEST_TICKETS_COLLECTION, event.k);
@@ -138,6 +196,7 @@ async function decide(
     const ticketData = test.data();
     const result = reconcileTestEvent({
       event,
+      scanProofValid: await proofIfTimeVerified(event, ticketData, ctx),
       ticket: toServerTestTicket(ticketData),
       alreadyRecorded,
       uploadServerNow: ctx.uploadServerNow,
@@ -148,8 +207,14 @@ async function decide(
     });
     return { result, facts: auditFacts(ticketData), ticketRef: test.ref, ticketData, isTest: true };
   }
-  const result = reconcileQueuedEvent({ ...baseInput(event, ctx), ticket: null, alreadyRecorded });
+  const result = reconcileQueuedEvent({ ...baseInput(event, ctx), ticket: null, alreadyRecorded, scanProofValid: false });
   return { result, facts: null, ticketRef: null, ticketData: null, isTest: false };
+}
+
+/** The proof costs one PBKDF2, so it is only derived once the time is verified (else it is moot). */
+async function proofIfTimeVerified(event: QueuedEvent, ticketData: DocumentData, ctx: BatchContext): Promise<boolean> {
+  if (event.manifestServerNow === null) return false;
+  return scanProofMatches(event, ticketData, ctx.verifiers);
 }
 
 function baseInput(event: QueuedEvent, ctx: BatchContext) {
@@ -195,7 +260,8 @@ function writeOutcome(
 }
 
 /** Reconciles one queued event in its own transaction. Never rejects an upload for a conflict. */
-export async function processQueuedEvent(event: QueuedEvent, ctx: BatchContext, db: Firestore = getFirestore(initAdmin())): Promise<EventResult> {
+export async function processQueuedEvent(rawEvent: QueuedEvent, ctx: BatchContext, db: Firestore = getFirestore(initAdmin())): Promise<EventResult> {
+  const event = withVerifiedTime(rawEvent, ctx);
   return db.runTransaction(async (transaction): Promise<EventResult> => {
     const realAudit = await transaction.get(db.collection(CHECKIN_ATTEMPTS_COLLECTION).doc(event.eventId));
     const testAudit = await transaction.get(db.collection(DOOR_TEST_ATTEMPTS_COLLECTION).doc(event.eventId));

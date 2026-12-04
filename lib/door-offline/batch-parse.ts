@@ -12,6 +12,10 @@ const MAX_UID_LENGTH = 128;
 
 const DOOR_KEY_PATTERN = /^[0-9a-f]{64}$/;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/** Hex HMAC-SHA256 from doorScanProof. */
+const SCAN_PROOF_PATTERN = /^[0-9a-f]{64}$/;
+/** A signed list stamp is `v1.<ms>.<64 hex>`; the route verifies it, this only bounds the size. */
+const MAX_LIST_STAMP_LENGTH = 128;
 const ISO_INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 const REFUSAL_OUTCOMES: readonly OfflineRefusalCode[] = [
@@ -49,12 +53,17 @@ function parseEvent(raw: unknown, deviceId: string): QueuedEvent | null {
   const eventId = parseEventId(raw['eventId']);
   const outcome = parseOutcome(raw['outcome']);
   const deviceScannedAt = parseInstant(raw['deviceScannedAt']);
-  const manifestServerNow = parseInstant(raw['manifestServerNow']);
+  const listStamp = raw['listStamp'];
+  const scanProof = raw['scanProof'];
   const offset = raw['clockOffsetMs'];
   const day = raw['day'];
   const key = raw['k'];
   const uid = raw['scannedByUid'];
-  if (eventId === null || outcome === null || deviceScannedAt === null || manifestServerNow === null) return null;
+  if (eventId === null || outcome === null || deviceScannedAt === null) return null;
+  // A missing or malformed stamp or proof is not a refusal of the batch: the event is recorded as
+  // unverified (stamp) or never applied (proof), so the phone's queue always drains.
+  const stamp = typeof listStamp === 'string' && listStamp.length <= MAX_LIST_STAMP_LENGTH ? listStamp : null;
+  const proof = typeof scanProof === 'string' && SCAN_PROOF_PATTERN.test(scanProof) ? scanProof : null;
   if (typeof offset !== 'number' || !Number.isFinite(offset) || Math.abs(offset) > MAX_CLOCK_OFFSET_MS) return null;
   if (day !== null && !(typeof day === 'string' && DAY_PATTERN.test(day))) return null;
   if (typeof key !== 'string' || !DOOR_KEY_PATTERN.test(key)) return null;
@@ -70,7 +79,10 @@ function parseEvent(raw: unknown, deviceId: string): QueuedEvent | null {
     deviceScannedAt,
     clockOffsetMs: offset,
     scannedByUid: uid,
-    manifestServerNow,
+    listStamp: stamp,
+    scanProof: proof,
+    // Set by the route from the verified stamp; the phone's own claim is never read.
+    manifestServerNow: null,
   };
 }
 

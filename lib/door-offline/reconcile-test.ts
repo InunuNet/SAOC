@@ -21,6 +21,8 @@ export interface ReconcileTestInput {
   event: QueuedEvent;
   ticket: ServerTestTicketState | null;
   alreadyRecorded: boolean;
+  /** The route's constant-time check of `event.scanProof` against the found ticket's reference. */
+  scanProofValid: boolean;
   uploadServerNow: Date;
   requestEnv: DeployEnv;
   /** The resolved check-in testing switch, as `getCheckinTestingState` returns it. */
@@ -31,7 +33,7 @@ export interface ReconcileTestInput {
 
 export function reconcileTestEvent(input: ReconcileTestInput): ReconcileResult {
   const { event, ticket } = input;
-  const { effectiveScannedAt, clockSuspect } = clampScanTime({
+  const { effectiveScannedAt, clockSuspect, timeVerified } = clampScanTime({
     deviceScannedAt: event.deviceScannedAt,
     clockOffsetMs: event.clockOffsetMs,
     manifestServerNow: event.manifestServerNow,
@@ -40,7 +42,9 @@ export function reconcileTestEvent(input: ReconcileTestInput): ReconcileResult {
   const base = { clockSuspect, effectiveScannedAt };
   if (input.alreadyRecorded) return { apply: null, conflict: 'duplicate-upload', ...base };
   if (event.outcome !== 'admit') return { apply: null, conflict: null, ...base };
+  if (!timeVerified) return { apply: null, conflict: 'unverified-time-at-sync', ...base };
   if (ticket === null) return { apply: null, conflict: 'unknown-at-sync', ...base };
+  if (!input.scanProofValid) return { apply: null, conflict: 'no-scan-proof-at-sync', ...base };
   if (Object.values(ticket.checkinEventIds).includes(event.eventId)) {
     return { apply: null, conflict: 'already-applied', ...base };
   }
