@@ -1,5 +1,5 @@
 /**
- * Writes `doorKey` on every ticket of the show that should be on a door phone and has none yet
+ * Writes `doorKey` on every ticket of the show that should be on a door phone and has none yet (or one made with an older salt or iteration count)
  * (door plan F4). The manifest route does the same lazily on its first call; run this once
  * before doors open so the first phone sync is not slow and the keys exist for the offline
  * upload (F5). Safe to run twice: a ticket that already holds a valid key is skipped.
@@ -10,7 +10,7 @@
  *
  * The dry run reads `tickets` for the show and `doorConfig/{showId}` and prints counts; it
  * derives no key. --apply creates `doorConfig/{showId}` when absent (random salt, 10,000
- * iterations) and writes only the `doorKey` field. Credentials come from .env.local through
+ * iterations) and writes only the `doorKey` and `doorKeyParams` fields. Credentials come from .env.local through
  * dotenv, as scripts/admin-revoke.ts does; nothing is printed except counts.
  *
  * Exit codes: 0 ok, 1 write failed, 2 usage or read failure.
@@ -52,15 +52,23 @@ async function main(): Promise<void> {
     fail(`reading tickets failed (${error instanceof Error ? error.name : 'unknown error'})`, EXIT_USAGE)
   );
 
+  const configDoc = await getFirestore(initAdmin()).collection('doorConfig').doc(showId).get();
+  const existing = configDoc.data();
+  const currentParams =
+    typeof existing?.['salt'] === 'string' && typeof existing?.['iterations'] === 'number'
+      ? `${existing['iterations']}:${existing['salt']}`
+      : null;
   const missing = read.tickets.filter(
     (ticket) =>
-      !(typeof ticket.data.doorKey === 'string' && HEX64.test(ticket.data.doorKey)) &&
-      toManifestEntry(ticket.data, PLACEHOLDER_KEY, { showId, liveMode }) !== null
+      !(
+        typeof ticket.data.doorKey === 'string' &&
+        HEX64.test(ticket.data.doorKey) &&
+        ticket.data.doorKeyParams === currentParams
+      ) && toManifestEntry(ticket.data, PLACEHOLDER_KEY, { showId, liveMode }) !== null
   );
-  const configExists = (await getFirestore(initAdmin()).collection('doorConfig').doc(showId).get()).exists;
   process.stdout.write(
     `show ${showId}: ${read.tickets.length} tickets read, ${missing.length} need a doorKey, ` +
-      `doorConfig ${configExists ? 'present' : 'absent (--apply creates it)'}\n`
+      `doorConfig ${configDoc.exists ? 'present' : 'absent (--apply creates it)'}\n`
   );
   if (!values.apply) {
     process.stdout.write('dry run: nothing written. Re-run with --apply to write.\n');

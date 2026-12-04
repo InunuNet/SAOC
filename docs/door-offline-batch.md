@@ -16,12 +16,16 @@ read before both pass. A failure is audited as `not-authorized`.
 ```json
 { "deviceId": "door-phone-1", "events": [ { "eventId": "<uuid>", "k": "<64 hex>",
   "outcome": "admit", "day": "2027-09-24", "deviceScannedAt": "<ISO Z>", "clockOffsetMs": 0,
-  "scannedByUid": "<uid>", "manifestServerNow": "<ISO Z>" } ] }
+  "scannedByUid": "<uid>", "listStamp": "v1.<ms>.<64 hex>", "scanProof": "<64 hex>" } ] }
 ```
 
 - At most 200 events and 256 KB, counted as the body streams in, so a chunked body is bounded as
   well as a declared one (`readJsonBodyWithinLimit`). Any malformed event refuses the whole batch with 400 and writes
   nothing. Unknown fields on an event are dropped.
+- `listStamp` is the signed stamp of the door list the phone decided against (`list-stamp.ts`); `scanProof`
+  is the phone's proof that it scanned the booking reference itself (`doorScanProof`). A missing or
+  malformed one does not refuse the batch: the event is recorded as `unverified-time-at-sync` or
+  `no-scan-proof-at-sync` and never applied, so the phone's queue always drains.
 - `outcome` is `admit` or a refusal code the phone decided (`offline-expired`, `not-on-device`,
   `void`, `test_ticket`, `not_show_day`, `wrong_day`, `already-checked-in`, `unpaid`).
 - Answer `200 {success, serverNow, results: [{eventId, recorded, conflict}]}` in request order. A
@@ -41,12 +45,14 @@ decides with the pure `reconcileQueuedEvent` or `reconcileTestEvent`, then write
 and the audit document together. A concurrent online admit between the read and the write makes
 Firestore retry the body, so the loser records `duplicate-admit`.
 
-Order of the decision: duplicate upload, refusal (audit only), unknown key, wrong show, event
-already applied, voided, test ticket in live mode, day rules, apply.
+Order of the decision: duplicate upload, refusal (audit only), unverified time, unknown key, wrong
+show, no scan proof, event already applied, voided, test ticket in live mode, day rules, apply.
 
 | Conflict | Meaning |
 |---|---|
 | `duplicate-upload` | a DECIDED outcome (an admit or a final refusal) was already recorded under this event id; nothing written |
+| `unverified-time-at-sync` | the list stamp is missing, forged, for another show, newer than the upload or more than 48 h older; never applied |
+| `no-scan-proof-at-sync` | the proof does not match the found ticket's own booking reference; never applied |
 | `unknown-at-sync` | no ticket has that key |
 | `wrong-show-at-sync` | the ticket belongs to another show |
 | `already-applied` | the ticket already carries this event id (an online admit committed) |
@@ -63,9 +69,14 @@ ticket is already admitted is answered by its own `checkinEventIds`, never by an
 
 ## Time
 
-The phone's scan time plus its measured server offset is clamped into
-`[manifestServerNow, uploadServerNow]`, where `manifestServerNow` is no earlier than 48 hours before
-the upload. A clamp that moves the time by more than 5 minutes sets `clockSuspect`. The audit keeps
+The phone's own time claim is never trusted. Each event carries the `listStamp` of the list it was
+decided against: `v1.<ms>.<HMAC-SHA256>` signed with the key in `doorStampKeys/{showId}`, which only
+the server holds. The route verifies it (constant time) and uses the stamp time as
+`manifestServerNow`; a stamp that fails, is newer than the upload or is older than the upload minus
+48 hours leaves the event `unverified-time-at-sync`, with the effective time set to the upload time
+and `clockSuspect` true. Otherwise the phone's scan time plus its measured server offset is clamped
+into `[stamp, min(uploadServerNow, stamp + 12 h)]` (a list's grant never outlives 12 hours). A clamp
+that moves the time by more than 5 minutes sets `clockSuspect`. The audit keeps
 the phone's claimed time (`deviceScannedAt`), the corrected time (`effectiveScannedAt`) and the
 server receive time (`syncedAt`).
 
@@ -81,26 +92,27 @@ uid. `refusalReason` holds a code, never prose. A phone `not-on-device` refusal 
 
 Two design points trust the phone. Both are deliberate; this is what each allows and what it leaves.
 
-- **An upload is bound to a ticket by its door key only.** The server does not check that the
-  account or device ever held that ticket in its list. An account that has any valid key (the key
-  of a ticket it scanned, or one it copied from a list) can upload an `admit` for it, and the
-  ticket is marked admitted if the day rules and the void, test and show checks pass. It cannot
-  admit a void, refunded, unpaid, other-show or wrong-day ticket, and cannot make up a key it does
-  not hold (a key is a one-way derivation of a booking reference). Record left: a
+- **An upload must prove the booking reference was scanned.** The list gives every phone every
+  key, so a key alone proves nothing. Each admit carries `scanProof`, an HMAC of the event id and key
+  under a `scanKey` that is the second half of the same PBKDF2 derivation as the key. The phone
+  computes it at scan time and never stores the reference or the `scanKey`; the `scanKey` is never in
+  a list, a response, a log or an audit record. The route derives the proof again from the found
+  ticket's own booking reference (one extra PBKDF2 per admit event, at most 200 per request) and
+  compares in constant time. A wrong or missing proof is recorded as `no-scan-proof-at-sync` and
+  nothing is admitted. An account therefore cannot admit a ticket it only holds a key for; it
+  would need the reference itself, which is what the online door needs too. It still cannot admit a
+  void, refunded, unpaid, other-show or wrong-day ticket. Record left: a
   `checkinAttempts/{eventId}` document with `source: offline-queued`, `uploadedByUid` (the session
   uid, set by the server), the claimed `scannedByUid` and `deviceId`, `deviceScannedAt`,
   `effectiveScannedAt`, `syncedAt`, and the ticket's booking reference and order id. The ticket
-  carries `checkinEventIds[day]` and `doorUpdatedAt`. Effect: a person who never entered can be
-  recorded as admitted, which only uses up that day for that ticket.
-- **`manifestServerNow` is a phone claim, floored at upload time minus 48 hours.** It sets the
-  lower bound of the scan-time clamp, so a dishonest account can back-date an admission by up to 48
-  hours (never into the future, never past the upload time) by claiming an old list. If the
-  claimed scan time also sits inside that window the clamp moves nothing, so `clockSuspect` stays
-  false. The admission day, and so
-  the day rules, follow the clamped time, so a back-dated upload can be admitted for yesterday's
-  show day. Record left: `deviceScannedAt`, the clamped `effectiveScannedAt`, the real `syncedAt`
-  and `uploadedByUid`, so back-dating shows as a gap between `effectiveScannedAt` and `syncedAt`
-  of up to 48 hours under one account. `scripts/ops/door-conflict-report.mts` lists these.
+  carries `checkinEventIds[day]` and `doorUpdatedAt`.
+- **Time comes from a server signature, not the phone.** An account cannot forge or alter a list
+  stamp. Residual, accepted: a tampered phone can replay an older genuine stamp (at most 48 hours
+  old). Its admissions are then placed no later than that list's stamp plus 12 hours, so a replayed
+  Saturday list can only record a Saturday admission, and the event is flagged `clockSuspect` when
+  the clamp moved it by more than 5 minutes. Record left: `deviceScannedAt`, the clamped
+  `effectiveScannedAt`, the real `syncedAt` and `uploadedByUid`.
+  `scripts/ops/door-conflict-report.mts` lists these.
 
 Neither lets an account change money, tickets sold, capacity, or any ticket's payment state.
 

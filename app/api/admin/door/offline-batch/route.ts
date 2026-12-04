@@ -10,7 +10,7 @@ import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { parseOfflineBatch } from '@/lib/door-offline/batch-parse';
-import { processQueuedEvent, type BatchContext, type EventResult } from '@/lib/door-offline/batch-process';
+import { loadDoorVerifiers, processQueuedEvent, type BatchContext, type DoorVerifiers, type EventResult } from '@/lib/door-offline/batch-process';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
@@ -27,8 +27,6 @@ import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 const NO_STORE_HEADERS = { 'Cache-Control': 'private, no-store' } as const;
 /** 200 events of about 400 bytes each; anything near this is not a door phone. */
 const MAX_BODY_BYTES = 256 * 1024;
-/** A list older than this cannot lower the clamp, so a phone cannot back-date an admission. */
-const MAX_QUEUE_AGE_MS = 48 * 60 * 60 * 1000;
 
 function json(body: unknown, status: number): NextResponse {
   return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
@@ -115,6 +113,17 @@ export async function POST(request: Request) {
     return json({ success: false, code: 'unavailable', error: 'Upload unavailable. Try again.' }, 503);
   }
 
+  let verifiers: DoorVerifiers;
+  try {
+    verifiers = await loadDoorVerifiers(NATIONAL_SHOW_ID);
+  } catch (error) {
+    console.error('[admin/door/offline-batch] Verification inputs unavailable:', {
+      operation: 'read door verification inputs',
+      exceptionType: error instanceof Error ? error.name : typeof error,
+    });
+    return json({ success: false, code: 'unavailable', error: 'Upload unavailable. Try again.' }, 503);
+  }
+
   const env = deployEnvForHeaders(request.headers);
   const ctx: BatchContext = {
     context,
@@ -124,17 +133,13 @@ export async function POST(request: Request) {
     testing: await getCheckinTestingState(env, uploadServerNow),
     uploadServerNow,
     uploaderUid: session.decodedToken.uid,
+    verifiers,
   };
-  const oldest = uploadServerNow.getTime() - MAX_QUEUE_AGE_MS;
 
   const results: EventResult[] = [];
   for (const event of batch.events) {
-    const bounded = {
-      ...event,
-      manifestServerNow: new Date(Math.max(event.manifestServerNow.getTime(), oldest)),
-    };
     try {
-      results.push(await processQueuedEvent(bounded, ctx));
+      results.push(await processQueuedEvent(event, ctx));
     } catch (error) {
       // Stop at the first fault: the phone keeps this event and every later one queued and retries.
       console.error('[admin/door/offline-batch] Event failed:', {

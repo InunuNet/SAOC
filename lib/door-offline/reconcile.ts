@@ -25,8 +25,15 @@ export interface QueuedEvent {
   deviceScannedAt: Date;
   clockOffsetMs: number;
   scannedByUid: string;
-  /** Server time of the list the phone decided against. */
-  manifestServerNow: Date;
+  /** The signed stamp of the list the phone decided against, exactly as the manifest gave it. */
+  listStamp: string | null;
+  /** Proof that the booking reference itself was scanned (door-key.ts doorScanProof). */
+  scanProof: string | null;
+  /**
+   * Server time the route verified from `listStamp`, or null when the stamp is missing, forged or
+   * for another show. Never the phone's own claim.
+   */
+  manifestServerNow: Date | null;
 }
 
 export interface ServerTicketState {
@@ -45,6 +52,8 @@ export interface ReconcileInput {
   event: QueuedEvent;
   ticket: ServerTicketState | null;
   alreadyRecorded: boolean;
+  /** The route's constant-time check of `event.scanProof` against the found ticket's reference. */
+  scanProofValid: boolean;
   uploadServerNow: Date;
   window: { startDate: Date; endDate: Date } | null;
   daySelectionTypes: string[];
@@ -55,7 +64,9 @@ export interface ReconcileInput {
 
 export type SyncConflict =
   | 'duplicate-upload'
+  | 'unverified-time-at-sync'
   | 'unknown-at-sync'
+  | 'no-scan-proof-at-sync'
   | 'wrong-show-at-sync'
   | 'already-applied'
   | 'void-at-sync'
@@ -74,27 +85,44 @@ export interface ReconcileResult {
 
 /** A clamp that moved the corrected scan time by more than this marks the event suspect. */
 export const CLOCK_SUSPECT_MS = 5 * 60 * 1000;
+/** A list stamp older than this, measured against the upload, is stale. */
+export const STAMP_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+/** A list's door grant never outlives this, so no scan can sit later than stamp plus this. */
+export const STAMP_GRANT_MS = 12 * 60 * 60 * 1000;
 
 export interface ScanTimeInput {
   deviceScannedAt: Date;
   clockOffsetMs: number;
-  manifestServerNow: Date;
+  manifestServerNow: Date | null;
   uploadServerNow: Date;
 }
 
+export interface ScanTime {
+  effectiveScannedAt: Date;
+  clockSuspect: boolean;
+  /** False when the list stamp cannot vouch for the time; the event is then never applied. */
+  timeVerified: boolean;
+}
+
 /**
- * Phone time plus the phone's measured server offset, clamped into [time of the list the phone
- * used, upload time]. Both bounds are server clocks, so a phone can never claim an earlier or a
- * later admission than the server could have seen.
+ * Phone time plus the phone's measured server offset, clamped into [verified list time,
+ * min(upload, list time + 12 h)]. Every bound is a server clock. A stamp that is missing, newer
+ * than the upload or older than 48 h before it vouches for nothing: effective time is then the
+ * upload time and the event is suspect.
  */
-export function clampScanTime(input: ScanTimeInput): { effectiveScannedAt: Date; clockSuspect: boolean } {
+export function clampScanTime(input: ScanTimeInput): ScanTime {
+  const upload = input.uploadServerNow.getTime();
+  const stamp = input.manifestServerNow === null ? null : input.manifestServerNow.getTime();
+  if (stamp === null || stamp > upload || stamp < upload - STAMP_MAX_AGE_MS) {
+    return { effectiveScannedAt: new Date(upload), clockSuspect: true, timeVerified: false };
+  }
   const corrected = input.deviceScannedAt.getTime() + input.clockOffsetMs;
-  const lower = input.manifestServerNow.getTime();
-  const upper = input.uploadServerNow.getTime();
-  const clamped = Math.min(Math.max(corrected, lower), upper);
+  const upper = Math.min(upload, stamp + STAMP_GRANT_MS);
+  const clamped = Math.min(Math.max(corrected, stamp), upper);
   return {
     effectiveScannedAt: new Date(clamped),
     clockSuspect: Math.abs(corrected - clamped) > CLOCK_SUSPECT_MS,
+    timeVerified: true,
   };
 }
 
@@ -109,6 +137,7 @@ function alreadyCarriesEvent(ticket: ServerTicketState, eventId: string): boolea
 function decideTicket(input: ReconcileInput, ticket: ServerTicketState, at: Date): Pick<ReconcileResult, 'apply' | 'conflict'> {
   const { event } = input;
   if (ticket.showId !== input.showId) return { apply: null, conflict: 'wrong-show-at-sync' };
+  if (!input.scanProofValid) return { apply: null, conflict: 'no-scan-proof-at-sync' };
   if (alreadyCarriesEvent(ticket, event.eventId)) return { apply: null, conflict: 'already-applied' };
   if (isVoided(ticket)) return { apply: null, conflict: 'void-at-sync' };
   if (decideTestTicketAdmission({ issuedInTestMode: ticket.issuedInTestMode, liveMode: input.liveMode }) === 'reject_test_ticket') {
@@ -136,7 +165,7 @@ function decideTicket(input: ReconcileInput, ticket: ServerTicketState, at: Date
 
 export function reconcileQueuedEvent(input: ReconcileInput): ReconcileResult {
   const { event } = input;
-  const { effectiveScannedAt, clockSuspect } = clampScanTime({
+  const { effectiveScannedAt, clockSuspect, timeVerified } = clampScanTime({
     deviceScannedAt: event.deviceScannedAt,
     clockOffsetMs: event.clockOffsetMs,
     manifestServerNow: event.manifestServerNow,
@@ -146,6 +175,7 @@ export function reconcileQueuedEvent(input: ReconcileInput): ReconcileResult {
   if (input.alreadyRecorded) return { apply: null, conflict: 'duplicate-upload', ...base };
   // A refusal made offline is audited only: nobody was admitted, so there is nothing to reconcile.
   if (event.outcome !== 'admit') return { apply: null, conflict: null, ...base };
+  if (!timeVerified) return { apply: null, conflict: 'unverified-time-at-sync', ...base };
   if (input.ticket === null) return { apply: null, conflict: 'unknown-at-sync', ...base };
   return { ...decideTicket(input, input.ticket, effectiveScannedAt), ...base };
 }
