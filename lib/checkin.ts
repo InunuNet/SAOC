@@ -7,6 +7,7 @@ import { decideDayAdmission } from '@/lib/checkin-day-policy';
 import {
   buildAdmitFields,
   EVENT_ID_CONFLICT,
+  readEventBinding,
   readEventStateForAdmission,
   writeEventBinding,
   type EventBinding,
@@ -111,7 +112,14 @@ async function admit(
   const snapshot = await transaction.get(
     db.collection(TICKETS_COLLECTION).where('bookingRef', '==', bookingRef).limit(1)
   );
-  if (snapshot.empty) return refuse('not-found');
+  if (snapshot.empty) {
+    // A binding means this event id already admitted a ticket: it may not now be audited as a
+    // not-found. No ticket path equals '', so any binding reads as a conflict (nothing claimed).
+    if (eventId !== null && (await readEventBinding(transaction, db, eventId, '')).kind !== 'free') {
+      return refuse(EVENT_ID_CONFLICT);
+    }
+    return refuse('not-found');
+  }
 
   const doc = snapshot.docs[0];
   const data = doc.data();

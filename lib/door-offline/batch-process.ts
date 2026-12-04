@@ -275,7 +275,14 @@ function writeOutcome(
  * holds is a replay. Reads only here: the binding itself is created in writeOutcome.
  */
 async function bindEvent(db: Firestore, transaction: Transaction, event: QueuedEvent, decided: Decided): Promise<Decided> {
-  if (!decided.ticketRef || decided.result.conflict === 'duplicate-upload') return decided;
+  if (decided.result.conflict === 'duplicate-upload') return decided;
+  if (!decided.ticketRef) {
+    // No ticket was resolved (a refusal, or a key nothing matches), so nothing here would be applied;
+    // but a binding means this id already admitted a ticket and is spent for every kind of event.
+    // No ticket path equals '', so any binding reads as a conflict. One extra read.
+    const bound = await readEventBinding(transaction, db, event.eventId, '');
+    return bound.kind === 'free' ? decided : { ...decided, result: { ...decided.result, apply: null, conflict: 'duplicate-upload' } };
+  }
   const state = await readEventBinding(transaction, db, event.eventId, decided.ticketRef.path);
   if (state.kind === 'free') return decided;
   const conflict = state.kind === 'conflict' ? 'duplicate-upload' : 'already-applied';

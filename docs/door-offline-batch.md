@@ -85,7 +85,13 @@ when no binding exists (`readEventStateForAdmission`). A spent id with no bindin
 is refused with nothing admitted (online 400, upload `duplicate-upload`). The sequence online
 `not-found` with the answer lost, then an offline decision with the same id, then upload still
 answers `duplicate-upload`. The door-test path binds and audits its event id exactly as the real
-path does (same collection and rules; test attempts under `doorTestAttempts/{eventId}`).
+path does (same collection and rules; test attempts under `doorTestAttempts/{eventId}`), and the admitted
+test ticket records the id under `checkinEventIds` like a real one.
+
+A binding makes the id spent for every kind of event: an uploaded refusal or unmatched event whose
+id has a binding (the admit's own audit write having failed) answers `duplicate-upload` and writes
+nothing (one extra read). The online path closes the mirror case the same way: a not-found under a
+bound id is refused as `event-id-conflict` and never audited under that id.
 
 ## Which day an admission counts for
 
