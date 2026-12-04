@@ -10,6 +10,7 @@ import { normaliseCountrySearch } from '@/lib/countries';
 import {
   INITIAL_PLANT_ENTRY_VALUES,
   buildPlantEntryRequestBody,
+  newSubmissionToken,
   plantEntryErrorsByField,
   plantEntryFieldId,
   validatePlantEntryFormClientSide,
@@ -133,11 +134,10 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
     }
 
     submitting.current = true;
-    setAttempted(false);
     setStatus('submitting');
     setErrorMessage(null);
     try {
-      submissionToken.current ??= crypto.randomUUID();
+      submissionToken.current ??= newSubmissionToken();
       const res = await fetch('/api/plant-entries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

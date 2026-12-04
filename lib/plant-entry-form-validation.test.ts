@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { PLANT_ENTRY_MAX_PLANTS, validatePlantEntryInput } from './plant-entry.ts';
+import { PLANT_ENTRY_MAX_PLANTS, isValidSubmissionToken, validatePlantEntryInput } from './plant-entry.ts';
 import { PLANT_ENTRY_DECLARATION, PLANT_ENTRY_LABELS, PLANT_ENTRY_TERMS } from './plant-entry-copy.ts';
 import {
   EMPTY_PLANT_ROW,
   INITIAL_PLANT_ENTRY_VALUES,
   addPlantRow,
   buildPlantEntryPayload,
+  buildPlantEntryRequestBody,
+  newSubmissionToken,
   plantEntryErrorsByField,
   plantEntryFieldId,
   removePlantRow,
@@ -40,23 +42,51 @@ test('a complete form has no client errors and the server accepts the same paylo
   assert.equal(validatePlantEntryInput(buildPlantEntryPayload(VALID)).valid, true);
 });
 
-test('the client check is the server rule on the same payload, for every kind of mistake', () => {
-  const broken: PlantEntryFormValues[] = [
-    INITIAL_PLANT_ENTRY_VALUES,
-    { ...VALID, societyName: 'Not A Society' },
-    { ...VALID, email: 'not-an-email' },
-    { ...VALID, contactCell: '12' },
-    { ...VALID, name: '123' },
-    { ...VALID, declaration: false },
-    withRows(PLANT_ENTRY_MAX_PLANTS + 1),
-    { ...VALID, plants: [{ ...VALID.plants[0], nationalShowJudging: '' }] },
+test('the client check gives fixed, known errors for each kind of mistake', () => {
+  const cases: Array<[PlantEntryFormValues, string[]]> = [
+    [{ ...VALID, societyName: 'Not A Society' }, ['societyName']],
+    [{ ...VALID, email: 'not-an-email' }, ['email']],
+    [{ ...VALID, contactCell: '12' }, ['contactCell']],
+    [{ ...VALID, name: '123' }, ['name']],
+    [{ ...VALID, declaration: false }, ['declaration']],
+    [withRows(PLANT_ENTRY_MAX_PLANTS + 1), ['plants']],
+    [{ ...VALID, plants: [{ ...VALID.plants[0], nationalShowJudging: '' }] }, ['plants.0.nationalShowJudging']],
   ];
-  for (const values of broken) {
-    assert.deepEqual(
-      validatePlantEntryFormClientSide(values),
-      validatePlantEntryInput(buildPlantEntryPayload(values)).errors,
-    );
-    assert.ok(validatePlantEntryFormClientSide(values).length > 0);
+  for (const [values, keys] of cases) {
+    const errors = plantEntryErrorsByField(validatePlantEntryFormClientSide(values));
+    assert.deepEqual(errors.map((e) => e.key), keys);
+  }
+  assert.equal(plantEntryErrorsByField(validatePlantEntryFormClientSide(INITIAL_PLANT_ENTRY_VALUES)).length, 13);
+});
+
+test("names with an apostrophe, hyphen, space and accent pass the client and the server", () => {
+  const values = { ...VALID, name: 'Élise', surname: "O'Brien-Smith van der Merwe" };
+  assert.deepEqual(validatePlantEntryFormClientSide(values), []);
+  assert.equal(validatePlantEntryInput(buildPlantEntryPayload(values)).valid, true);
+});
+
+test('the request body is the payload plus _hp and the token, and nothing else', () => {
+  const token = '123e4567-e89b-42d3-a456-426614174000';
+  const body = buildPlantEntryRequestBody(VALID, '', token);
+  assert.deepEqual(Object.keys(body).sort(), [
+    '_hp', 'accepted', 'contactCell', 'email', 'name', 'plants', 'societyName', 'submissionToken', 'surname',
+  ]);
+  assert.equal(body._hp, '');
+  assert.equal(body.submissionToken, token);
+  assert.equal(buildPlantEntryRequestBody(VALID, 'spam', token)._hp, 'spam');
+});
+
+test('newSubmissionToken is a valid v4 token with or without crypto.randomUUID', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
+  try {
+    assert.equal(isValidSubmissionToken(newSubmissionToken()), true);
+    Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined, configurable: true });
+    const first = newSubmissionToken();
+    assert.equal(isValidSubmissionToken(first), true);
+    assert.notEqual(first, newSubmissionToken());
+  } finally {
+    if (original) Object.defineProperty(globalThis.crypto, 'randomUUID', original);
+    else Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
   }
 });
 

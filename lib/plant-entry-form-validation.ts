@@ -15,6 +15,7 @@ import {
   PLANT_ENTRY_LABELS,
   PLANT_ENTRY_TERMS,
 } from './plant-entry-copy.ts';
+import { PLANT_ENTRY_ERROR_FIELDS } from './plant-entry-messages.ts';
 
 export type JudgingChoice = '' | 'true' | 'false';
 
@@ -127,6 +128,33 @@ export function buildPlantEntryRequestBody(
   return { ...buildPlantEntryPayload(values), _hp: honeypot, submissionToken };
 }
 
+const UUID_BYTES = 16;
+const UUID_VERSION_BYTE = 6;
+const UUID_VARIANT_BYTE = 8;
+const UUID_VERSION_MASK = 0x0f;
+const UUID_VERSION_4 = 0x40;
+const UUID_VARIANT_MASK = 0x3f;
+const UUID_VARIANT_RFC = 0x80;
+const UUID_DASH_AFTER = new Set([4, 6, 8, 10]);
+
+/**
+ * A fresh random version 4 UUID. crypto.randomUUID() exists only in secure contexts (https,
+ * localhost), so a page served over plain http, such as a LAN preview, falls back to
+ * crypto.getRandomValues, which every browser offers everywhere.
+ */
+export function newSubmissionToken(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(UUID_BYTES));
+  bytes[UUID_VERSION_BYTE] = (bytes[UUID_VERSION_BYTE] & UUID_VERSION_MASK) | UUID_VERSION_4;
+  bytes[UUID_VARIANT_BYTE] = (bytes[UUID_VARIANT_BYTE] & UUID_VARIANT_MASK) | UUID_VARIANT_RFC;
+  let token = '';
+  bytes.forEach((byte, index) => {
+    if (UUID_DASH_AFTER.has(index)) token += '-';
+    token += byte.toString(16).padStart(2, '0');
+  });
+  return token;
+}
+
 /** Raw validator messages for the payload the form would send; empty when it can be submitted. */
 export function validatePlantEntryFormClientSide(values: PlantEntryFormValues): string[] {
   return validatePlantEntryInput(buildPlantEntryPayload(values)).errors;
@@ -166,7 +194,7 @@ const PLANT_LABELS: Record<PlantRowField, string> = {
   saocJudging: PLANT_ENTRY_LABELS.saocJudging,
 };
 
-const GENERIC_ERROR = 'Please check the highlighted fields.';
+const GENERIC_ERROR = PLANT_ENTRY_ERROR_FIELDS;
 const PLANT_ROW_ERROR = /^plants\[(\d+)\]\.(\w+) /;
 const ACCEPTED_ERROR = /^accepted\.(\w+) /;
 const FIELD_ERROR = /^(\w+) /;
