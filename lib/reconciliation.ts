@@ -399,6 +399,9 @@ export async function sendReconciliationAlert(orders: StrandedOrder[]): Promise<
       buyerEmail: order.buyerEmail,
       amount: order.amount,
       m_payment_id: order.m_payment_id,
+      paymentModeMismatch: order.paymentModeMismatch
+        ? `${order.paymentModeMismatch.mode}/${order.paymentModeMismatch.provider}/${order.paymentModeMismatch.isTest}`
+        : null,
     })),
   });
   // ONE send to all recipients: a single accept/reject, so a partial failure cannot leave the
