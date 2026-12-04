@@ -1,0 +1,410 @@
+// Door service worker (offline door plan F8): the fetch decision for a table of requests, the
+// cache lifecycle (all or nothing, versioned, pruned, purged), and the rules for what is stored.
+// Pure: no server, no browser, no network. Run: node --test contracts/checks/door-service-worker/
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { test } from 'node:test';
+
+const require = createRequire(import.meta.url);
+const sw = require('../../../public/door-sw.js');
+
+const ORIGIN = 'https://saoc.example';
+const DOOR_HTML = `<html><script src="/_next/static/chunks/main-aaa.js"></script>
+<link rel="stylesheet" href="/_next/static/css/app-bbb.css">
+<script>self.__next_f.push([1,"1:I[1,[\\"static/chunks/lazy-ccc.js\\"],\\"default\\"]"])</script></html>`;
+const CSS = '@font-face{src:url(../media/font-ddd.woff2)}';
+const ASSETS = {
+  '/_next/static/chunks/main-aaa.js': ['text/javascript', 'console.log(1)'],
+  '/_next/static/css/app-bbb.css': ['text/css', CSS],
+  '/_next/static/chunks/lazy-ccc.js': ['text/javascript', 'console.log(2)'],
+  '/_next/static/media/font-ddd.woff2': ['font/woff2', 'font'],
+};
+
+function mk(body, { status = 200, type = 'basic', redirected = false, url = ORIGIN, headers = {} } = {}) {
+  const response = new Response(body, { status: status === 0 ? 200 : status, headers });
+  Object.defineProperty(response, 'type', { value: type });
+  Object.defineProperty(response, 'redirected', { value: redirected });
+  Object.defineProperty(response, 'url', { value: url });
+  if (status === 0) Object.defineProperty(response, 'status', { value: 0 });
+  // A real clone keeps type, url and redirected; a Node clone would drop the overrides.
+  const nativeClone = response.clone.bind(response);
+  Object.defineProperty(response, 'clone', {
+    value: () => {
+      const copy = nativeClone();
+      for (const [key, value] of Object.entries({ type, redirected, url })) {
+        Object.defineProperty(copy, key, { value });
+      }
+      if (status === 0) Object.defineProperty(copy, 'status', { value: 0 });
+      Object.defineProperty(copy, 'clone', { value: response.clone });
+      return copy;
+    },
+  });
+  return response;
+}
+
+const htmlDoc = (html = DOOR_HTML, extra = {}) =>
+  mk(html, { headers: { 'content-type': 'text/html; charset=utf-8' }, url: `${ORIGIN}/admin/door`, ...extra });
+const asset = ([type, body]) => mk(body, { headers: { 'content-type': type } });
+
+class FakeCache {
+  constructor() {
+    this.entries = new Map();
+    this.writes = [];
+  }
+  async put(key, response) {
+    const path = new URL(typeof key === 'string' ? key : key.url, ORIGIN).pathname;
+    this.writes.push(path);
+    this.entries.set(path, { body: await response.clone().text(), type: response.headers.get('content-type') });
+  }
+  async match(key, options = {}) {
+    const path = new URL(typeof key === 'string' ? key : key.url, ORIGIN).pathname;
+    const hit = this.entries.get(path);
+    if (!hit) return undefined;
+    void options; // ignoreSearch is honoured by comparing pathnames only
+    return mk(hit.body, { headers: { 'content-type': hit.type ?? 'text/plain' } });
+  }
+}
+
+class FakeCacheStorage {
+  constructor() {
+    this.caches = new Map();
+  }
+  async open(name) {
+    if (!this.caches.has(name)) this.caches.set(name, new FakeCache());
+    return this.caches.get(name);
+  }
+  async has(name) {
+    return this.caches.has(name);
+  }
+  async delete(name) {
+    return this.caches.delete(name);
+  }
+  async keys() {
+    return [...this.caches.keys()];
+  }
+}
+
+function network(overrides = {}) {
+  const log = [];
+  const fetchFn = async (input, init = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url, ORIGIN);
+    log.push({ path: url.pathname, method: init.method ?? input.method ?? 'GET' });
+    if (overrides[url.pathname]) return overrides[url.pathname](url, init);
+    if (url.pathname === '/admin/door') return htmlDoc();
+    if (ASSETS[url.pathname]) return asset(ASSETS[url.pathname]);
+    return mk('not found', { status: 404 });
+  };
+  return { fetchFn, log };
+}
+
+function deps(extra = {}) {
+  const cacheStorage = extra.cacheStorage ?? new FakeCacheStorage();
+  const net = extra.net ?? network();
+  const waits = [];
+  return {
+    cacheStorage,
+    fetchFn: net.fetchFn,
+    log: net.log,
+    waits,
+    waitUntil: (promise) => waits.push(promise),
+    now: extra.now ?? (() => Date.now()),
+    origin: ORIGIN,
+    request: { url: `${ORIGIN}/admin/door`, method: 'GET', mode: 'navigate', headers: new Headers() },
+    ...extra.override,
+  };
+}
+
+const req = (url, over = {}) => ({ url, method: 'GET', mode: 'cors', hasRange: false, hasRsc: false, ...over });
+
+test('fetch decision: only the door page and its static files are ever handled', () => {
+  const rows = [
+    [req(`${ORIGIN}/admin/door`, { mode: 'navigate' }), 'door-document'],
+    [req(`${ORIGIN}/admin/door/`, { mode: 'navigate' }), 'door-document'],
+    [req(`${ORIGIN}/_next/static/chunks/a.js`), 'static-asset'],
+    [req(`${ORIGIN}/_next/static/chunks/a.js?dpl=abc`), 'static-asset'],
+    [req(`${ORIGIN}/_next/static/media/f.woff2`), 'static-asset'],
+    // never the API, whatever the method
+    [req(`${ORIGIN}/api/admin/checkin`, { method: 'POST' }), 'pass'],
+    [req(`${ORIGIN}/api/admin/door/manifest`), 'pass'],
+    [req(`${ORIGIN}/api/admin/door/offline-batch`, { method: 'POST' }), 'pass'],
+    [req(`${ORIGIN}/api/admin/session`, { method: 'DELETE' }), 'pass'],
+    [req(`${ORIGIN}/api/tickets/checkout`, { method: 'POST' }), 'pass'],
+    [req(`${ORIGIN}/api/tickets/ozow-itn`, { method: 'POST' }), 'pass'],
+    [req(`${ORIGIN}/api/anything`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/_next/static/../api/x`), 'pass'],
+    // a POST or a range read of an otherwise handled URL
+    [req(`${ORIGIN}/admin/door`, { mode: 'navigate', method: 'POST' }), 'pass'],
+    [req(`${ORIGIN}/_next/static/chunks/a.js`, { method: 'POST' }), 'pass'],
+    [req(`${ORIGIN}/_next/static/chunks/a.js`, { hasRange: true }), 'pass'],
+    [req(`${ORIGIN}/admin/door`, { hasRsc: true }), 'pass'],
+    // other admin pages, the shop, checkout, payment returns, the public site
+    [req(`${ORIGIN}/admin`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/admin/login`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/admin/tickets`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/admin/door/other`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/admin/doors`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/admin/door?x=1`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/tickets/buy`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/tickets/recover?token=1`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/tickets/payment/return`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/national-show`, { mode: 'navigate' }), 'pass'],
+    [req(`${ORIGIN}/images/logo.png`), 'pass'],
+    [req(`${ORIGIN}/_next/image?url=x`), 'pass'],
+    [req(`${ORIGIN}/_next/data/b/x.json`), 'pass'],
+    [req(`${ORIGIN}/_next/static/`), 'pass'],
+    // another origin, a malformed URL
+    [req('https://evil.example/_next/static/chunks/a.js'), 'pass'],
+    [req('https://nos.saoc.example/admin/door', { mode: 'navigate' }), 'pass'],
+    [req('not a url'), 'pass'],
+  ];
+  for (const [request, expected] of rows) {
+    assert.equal(sw.decideFetch(request, ORIGIN), expected, `${request.method} ${request.url}`);
+  }
+});
+
+test('handler: a request the worker does not own never reaches respondWith, the network or the cache', async () => {
+  const d = deps();
+  const calls = { respond: 0 };
+  const passes = [
+    [`${ORIGIN}/api/admin/checkin`, 'POST', 'cors'],
+    [`${ORIGIN}/api/admin/door/manifest`, 'GET', 'cors'],
+    [`${ORIGIN}/tickets/buy`, 'GET', 'navigate'],
+    [`${ORIGIN}/admin/login`, 'GET', 'navigate'],
+  ];
+  for (const [url, method, mode] of passes) {
+    const event = {
+      request: { url, method, mode, headers: new Headers() },
+      respondWith: () => {
+        calls.respond += 1;
+      },
+      waitUntil: () => {},
+    };
+    assert.equal(sw.handleFetchEvent(event, d), 'pass');
+  }
+  assert.equal(calls.respond, 0);
+  assert.equal(d.log.length, 0);
+  assert.equal((await d.cacheStorage.keys()).length, 0);
+});
+
+test('page reading: absolute and flight-relative references, css fonts, no duplicates', () => {
+  assert.deepEqual(sw.extractAssetUrls(DOOR_HTML), [
+    '/_next/static/chunks/lazy-ccc.js',
+    '/_next/static/chunks/main-aaa.js',
+    '/_next/static/css/app-bbb.css',
+  ]);
+  assert.deepEqual(sw.extractAssetUrls('<p>nothing here</p>'), []);
+  assert.deepEqual(
+    sw.extractCssAssetUrls(`${CSS} a{background:url("https://x.example/a.png")}`, '/_next/static/css/app-bbb.css', ORIGIN),
+    ['/_next/static/media/font-ddd.woff2'],
+  );
+});
+
+test('cache name follows the file list, so a new deployment gets a new cache', () => {
+  const a = sw.cacheNameFor(['/_next/static/a.js']);
+  assert.match(a, /^door-shell-v1-[0-9a-f]{8}$/);
+  assert.equal(a, sw.cacheNameFor(['/_next/static/a.js']));
+  assert.notEqual(a, sw.cacheNameFor(['/_next/static/b.js']));
+});
+
+test('storing rules refuse a redirect, a non-page, a cookie and an error', () => {
+  assert.equal(sw.isStorableDocument(htmlDoc()), true);
+  assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { redirected: true })), false);
+  assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { status: 500 })), false);
+  assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { type: 'opaque' })), false);
+  assert.equal(
+    sw.isStorableDocument(mk('x', { headers: { 'content-type': 'text/html', 'set-cookie': 'a=b' } })),
+    false,
+  );
+  assert.equal(sw.isStorableDocument(mk('{}', { headers: { 'content-type': 'application/json' } })), false);
+  assert.equal(sw.isStorableAsset(asset(ASSETS['/_next/static/chunks/main-aaa.js'])), true);
+  assert.equal(sw.isStorableAsset(mk('<html>portal</html>', { headers: { 'content-type': 'text/html' } })), false);
+  assert.equal(sw.isStorableAsset(mk('{}', { headers: { 'content-type': 'application/json' } })), false);
+  assert.equal(sw.isStorableAsset(mk('x', { status: 404 })), false);
+  assert.equal(sw.isStorableAsset(mk('x', { headers: { 'set-cookie': 'a=b' } })), false);
+});
+
+test('install: stores the page, every file and last the manifest; nothing under /api/ is requested', async () => {
+  const d = deps();
+  const built = await sw.buildShell(d);
+  assert.equal(built.files, 4);
+  const cache = await d.cacheStorage.open(built.name);
+  assert.deepEqual(
+    [...cache.entries.keys()].sort(),
+    ['/_next/static/chunks/lazy-ccc.js', '/_next/static/chunks/main-aaa.js', '/_next/static/css/app-bbb.css',
+      '/_next/static/media/font-ddd.woff2', '/admin/door', '/door-shell-manifest'].sort(),
+  );
+  assert.equal(cache.writes.at(-1), '/door-shell-manifest');
+  assert.equal(d.log.some((entry) => entry.path.startsWith('/api/')), false);
+  assert.equal(d.log.every((entry) => entry.method === 'GET'), true);
+});
+
+test('install fails as a whole: one bad file leaves no cache and the previous one untouched', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  const first = await sw.buildShell(deps({ cacheStorage, now: () => 1000 }));
+  const broken = network({
+    '/_next/static/chunks/lazy-ccc.js': () => mk('boom', { status: 500 }),
+    '/admin/door': () => htmlDoc(DOOR_HTML.replace('main-aaa', 'main-new')),
+  });
+  await assert.rejects(sw.buildShell(deps({ cacheStorage, net: broken, now: () => 2000 })));
+  assert.deepEqual(await cacheStorage.keys(), [first.name]);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 1);
+});
+
+test('install refuses what is not the door page', async () => {
+  const portal = network({ '/admin/door': () => htmlDoc('<html>Wi-Fi login</html>') });
+  await assert.rejects(sw.buildShell(deps({ net: portal })));
+  const redirected = network({ '/admin/door': () => htmlDoc(DOOR_HTML, { redirected: true }) });
+  await assert.rejects(sw.buildShell(deps({ net: redirected })));
+  const opaque = network({ '/admin/door': () => mk('', { status: 0, type: 'opaqueredirect' }) });
+  await assert.rejects(sw.buildShell(deps({ net: opaque })));
+  const cookie = network({ '/_next/static/chunks/main-aaa.js': () => mk('x', { headers: { 'content-type': 'text/javascript', 'set-cookie': 'a=b' } }) });
+  await assert.rejects(sw.buildShell(deps({ net: cookie })));
+});
+
+test('activate: keeps the two newest complete caches, deletes older and half-built ones', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  const names = [];
+  for (let i = 1; i <= 3; i += 1) {
+    const html = DOOR_HTML.replace('main-aaa', `main-${i}`);
+    const net = network({
+      '/admin/door': () => htmlDoc(html),
+      [`/_next/static/chunks/main-${i}.js`]: () => asset(['text/javascript', 'x']),
+    });
+    names.push((await sw.buildShell(deps({ cacheStorage, net, now: () => i * 1000 }))).name);
+  }
+  await cacheStorage.open('door-shell-v1-deadbeef'); // a half-build: no manifest
+  await cacheStorage.open('some-other-cache');
+  await sw.pruneCaches(cacheStorage);
+  assert.deepEqual((await cacheStorage.keys()).sort(), [names[1], names[2], 'some-other-cache'].sort());
+});
+
+test('page: online serves the network page and refreshes the stored copy in the background', async () => {
+  const d = deps();
+  const response = await sw.respondToDocument(d);
+  assert.equal(response.status, 200);
+  assert.equal(d.waits.length, 1);
+  await Promise.all(d.waits);
+  assert.equal((await sw.completeShells(d.cacheStorage)).length, 1);
+});
+
+test('page: offline, timed out, a portal, or a gateway error serve the stored page', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  const cases = {
+    offline: network({ '/admin/door': () => Promise.reject(new TypeError('Failed to fetch')) }),
+    portal: network({ '/admin/door': () => htmlDoc('<html>Wi-Fi login</html>') }),
+    gateway: network({ '/admin/door': () => htmlDoc(DOOR_HTML, { status: 502 }) }),
+    foreign: network({ '/admin/door': () => htmlDoc(DOOR_HTML, { redirected: true, url: 'https://portal.example/login' }) }),
+  };
+  for (const [label, net] of Object.entries(cases)) {
+    const response = await sw.respondToDocument(deps({ cacheStorage, net }));
+    assert.equal(await response.text(), DOOR_HTML, label);
+  }
+  const hang = network({ '/admin/door': () => new Promise(() => {}) });
+  const started = Date.now();
+  const late = await sw.respondToDocument(deps({ cacheStorage, net: hang }));
+  assert.equal(await late.text(), DOOR_HTML);
+  assert.ok(Date.now() - started < 4500);
+});
+
+test('page: offline with nothing stored is an error, never an invented page', async () => {
+  const net = network({ '/admin/door': () => Promise.reject(new TypeError('Failed to fetch')) });
+  const response = await sw.respondToDocument(deps({ net }));
+  assert.equal(response.type, 'error');
+});
+
+test('sign-out: the server sending the phone to the login page purges the stored page', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  const login = () => htmlDoc('<html>login</html>', { redirected: true, url: `${ORIGIN}/admin/login` });
+  const d = deps({ cacheStorage, net: network({ '/admin/door': login }) });
+  const response = await sw.respondToDocument(d);
+  assert.equal(await response.text(), '<html>login</html>');
+  await Promise.all(d.waits);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+  const offline = network({ '/admin/door': () => Promise.reject(new TypeError('Failed to fetch')) });
+  assert.equal((await sw.respondToDocument(deps({ cacheStorage, net: offline }))).type, 'error');
+});
+
+test('sign-out: a manual-redirect answer is probed once and a login redirect purges', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  let calls = 0;
+  const net = network({
+    '/admin/door': () => {
+      calls += 1;
+      return calls === 1
+        ? mk('', { status: 0, type: 'opaqueredirect' })
+        : htmlDoc('<html>login</html>', { redirected: true, url: `${ORIGIN}/admin/login` });
+    },
+  });
+  const d = deps({ cacheStorage, net });
+  const response = await sw.respondToDocument(d);
+  assert.equal(response.type, 'opaqueredirect');
+  await Promise.all(d.waits);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+});
+
+test('sign-out: a 401 purges; a captive-portal redirect does not and the stored page serves', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  const portal = network({ '/admin/door': () => mk('', { status: 0, type: 'opaqueredirect' }) });
+  const probeRedirect = network({
+    '/admin/door': (_url, init) =>
+      init.redirect === 'manual'
+        ? mk('', { status: 0, type: 'opaqueredirect' })
+        : htmlDoc('portal', { redirected: true, url: 'https://portal.example/' }),
+  });
+  void portal;
+  const kept = await sw.respondToDocument(deps({ cacheStorage, net: probeRedirect }));
+  assert.equal(await kept.text(), DOOR_HTML);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 1);
+  const d = deps({ cacheStorage, net: network({ '/admin/door': () => mk('no', { status: 401 }) }) });
+  await sw.respondToDocument(d);
+  await Promise.all(d.waits);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+});
+
+test('sign-out during a build: the build throws itself away', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  let clock = 1000;
+  const slow = network({
+    '/_next/static/chunks/lazy-ccc.js': async () => {
+      clock = 2000;
+      await sw.purgeShell(cacheStorage, 1500);
+      return asset(ASSETS['/_next/static/chunks/lazy-ccc.js']);
+    },
+  });
+  await assert.rejects(sw.buildShell(deps({ cacheStorage, net: slow, now: () => clock })));
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+  assert.deepEqual((await cacheStorage.keys()).filter((name) => name.startsWith('door-shell-')), []);
+});
+
+test('files: stored copy answers a request with a deployment query; a miss goes to the network and is stored', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  const hit = deps({ cacheStorage, net: network(), override: { request: { url: `${ORIGIN}/_next/static/chunks/main-aaa.js?dpl=x`, method: 'GET', headers: new Headers() } } });
+  const served = await sw.respondToAsset(hit);
+  assert.equal(await served.text(), 'console.log(1)');
+  assert.equal(hit.log.length, 0);
+  const miss = deps({ cacheStorage, net: network({ '/_next/static/chunks/extra-eee.js': () => asset(['text/javascript', 'extra']) }), override: { request: { url: `${ORIGIN}/_next/static/chunks/extra-eee.js`, method: 'GET', headers: new Headers() } } });
+  await sw.respondToAsset(miss);
+  await Promise.all(miss.waits);
+  const [newest] = await sw.completeShells(cacheStorage);
+  assert.ok(newest.cache.entries.has('/_next/static/chunks/extra-eee.js'));
+  const html = deps({ cacheStorage, net: network({ '/_next/static/chunks/portal.js': () => mk('<html>x</html>', { headers: { 'content-type': 'text/html' } }) }), override: { request: { url: `${ORIGIN}/_next/static/chunks/portal.js`, method: 'GET', headers: new Headers() } } });
+  await sw.respondToAsset(html);
+  await Promise.all(html.waits);
+  assert.equal(newest.cache.entries.has('/_next/static/chunks/portal.js'), false);
+});
+
+test('the page side and the worker use the same cache names', () => {
+  const ts = readFileSync(new URL('../../../lib/door-offline/door-shell.ts', import.meta.url), 'utf8');
+  const read = (name) => new RegExp(`${name} = '([^']+)'`).exec(ts)?.[1];
+  assert.equal(read('SHELL_CACHE_PREFIX'), sw.CACHE_PREFIX);
+  assert.equal(read('PURGE_MARKER_CACHE'), sw.PURGE_MARKER_CACHE);
+  assert.equal(read('PURGE_MARKER_KEY'), sw.MARKER_KEY);
+  assert.equal(read('SHELL_MANIFEST_KEY'), sw.MANIFEST_KEY);
+});

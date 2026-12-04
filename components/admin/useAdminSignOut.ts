@@ -21,6 +21,19 @@ async function wipeDoorListBestEffort(): Promise<void> {
   }
 }
 
+/**
+ * F8: the stored copy of the door page goes with the list, so a signed-out phone that reloads
+ * offline finds no page to open. The queue lives in IndexedDB and is not touched here.
+ */
+async function purgeDoorShellBestEffort(): Promise<void> {
+  try {
+    const { purgeDoorShell } = await import('@/lib/door-offline/door-shell');
+    await purgeDoorShell(typeof caches === 'undefined' ? undefined : caches, Date.now());
+  } catch {
+    // The module did not load: the server-side redirect on the next online load purges instead.
+  }
+}
+
 export async function signOutAdmin(): Promise<void> {
   try {
     const [{ getAuth, signOut }, { getFirebaseApp }] = await Promise.all([
@@ -35,6 +48,7 @@ export async function signOutAdmin(): Promise<void> {
     });
   } finally {
     await wipeDoorListBestEffort();
+    await purgeDoorShellBestEffort();
     await fetch('/api/admin/session', { method: 'DELETE' }).catch(() => undefined);
   }
 }

@@ -7,6 +7,7 @@ import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorRes
 import { DoorStatusStrip } from '@/components/admin/DoorStatusStrip';
 import { bannerResultFor } from '@/components/admin/doorOfflineResult';
 import { useDoorOffline } from '@/components/admin/useDoorOffline';
+import { useDoorReadiness } from '@/components/admin/useDoorReadiness';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
 import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
@@ -61,6 +62,7 @@ interface DoorScannerClientProps {
 export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorScannerClientProps) {
   const hydrated = useHydrated();
   const offline = useDoorOffline(sessionUid ?? null);
+  const readiness = useDoorReadiness(sessionUid ?? null, offline.state);
   const offlineScanRef = useRef(offline.scan);
   useEffect(() => {
     offlineScanRef.current = offline.scan;
@@ -301,7 +303,9 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
           </button>
         )}
 
-        {sessionUid !== undefined && <DoorStatusStrip state={offline.state} />}
+        {sessionUid !== undefined && (
+          <DoorStatusStrip state={offline.state} readiness={readiness} />
+        )}
 
         <div className="mt-4 min-h-[72px]">{result && <DoorResultBanner result={result} />}</div>
 

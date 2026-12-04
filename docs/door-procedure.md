@@ -71,6 +71,43 @@ phone's time by more than five minutes the page stops deciding offline until the
 How `performance.now()` behaves across device sleep on iOS is still to be confirmed on real
 phones; a false alarm only stops offline decisions until the next sync.
 
+## The page survives a reload offline (F8)
+
+A hand-written service worker, `public/door-sw.js`, lets `/admin/door` reload, and survive a tab
+kill, with no network. No dependency, no env var, no header change.
+
+- **Scope.** Registered at `/admin/door` (no trailing slash: a slash scope would not cover the page
+  itself) from the script at the site root, in production builds only. It handles only requests
+  from the door page: the door page itself (exactly `/admin/door` or `/admin/door/`, no query) and
+  `GET /_next/static/*`. It never handles the public site, tickets, checkout, payment returns or
+  any other admin page.
+- **Never stored or replayed.** Anything under `/api/`, any non-GET, Range requests, RSC requests,
+  `/_next/image`, other origins, redirects, error pages, JSON, and anything that carries a cookie.
+  For these the worker does not answer at all; the browser makes the request as if no worker
+  existed. Proven by a table of requests in `contracts/checks/door-service-worker/`.
+- **Stored.** The door page HTML and the static files it names, in one cache named
+  `door-shell-v1-<hash of the file list>`, so every deployment gets its own name. The manifest is
+  written last; a cache without it is treated as half-built and never served. One failed file
+  fails the whole install and the previous worker keeps serving.
+- **Update rule.** A deployment never changes an open page: it keeps its build until reloaded.
+  Each online load of the door page serves the network page, then rebuilds the stored copy in the
+  background; the new cache is used only when complete, and the two newest complete caches are
+  kept (so a page still running the old build keeps its files). Offline, or when the network does
+  not answer within 3 s, the stored page is served. A changed worker script installs and takes
+  over request handling without reloading any page.
+- **Sign-out leaves nothing usable.** Sign-out wipes the ticket list and deletes every stored page
+  cache (the unsent queue is kept). A build in flight when sign-out happens discards itself. If a
+  phone was signed out elsewhere, the first online load that redirects to the login page (or
+  answers 401/403) purges the cache too. The stored page holds the staff uid and the checked-in
+  count, no guest names; another account on the same phone also finds the list refused (uid check).
+- **Readiness.** `data-door-ready` on the status strip is true only when the worker is active, the
+  page and every file it loaded are stored, the list is complete and belongs to this account, the
+  grant is current with a trusted clock, storage is persisted, and the queue is empty. The
+  `data-door-ready-*` attributes give each answer separately. G4 stays open: no sentence or mark.
+- **Limits.** Images and `/_next/image` are not stored, so images can be missing offline. An older
+  tab on a previous build asks the network for chunks it never loaded. One door URL per origin: iOS
+  Safari and a home-screen app have separate storage, so each must be opened online once.
+
 ## Dependencies on other branches
 
 - Needs the F4/F5 manifest and batch routes: `complete`, `pending`, `listStamp`, `paramsChangedAt`,
@@ -82,7 +119,7 @@ phones; a false alarm only stops offline decisions until the next sync.
 ## Open gaps (no approved wording or visual, spec B9)
 
 Each is marked `G<n>` in the code. G1 and G2 and G3: `components/admin/DoorStatusStrip.tsx`.
-G4, G5, G9 and the clock, storage and persistence warnings: exposed only as `data-door-*`
+G4 (readiness, F8: `components/admin/DoorStatusStrip.tsx`, `lib/door-offline/readiness.ts`), G5, G9 and the clock, storage and persistence warnings: exposed only as `data-door-*`
 attributes on the strip. G6: `components/admin/DoorResultBanner.tsx` and
 `components/admin/doorOfflineResult.ts`. G7, G12, G13: `components/admin/doorOfflineResult.ts`.
 G8: `components/admin/useAdminSignOut.ts`, not built. G10 (a "work offline" switch) and G11 (the
