@@ -13,6 +13,7 @@ import {
   isPendingPaymentHoldActive,
 } from '@/lib/payments/pending-hold';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import type { VendorStandBoothSizeValue } from '@/lib/vendor-stand-pricing';
 import { buildPageMetadata } from '@/lib/seo';
 import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
@@ -62,6 +63,20 @@ interface UsabilityResult {
   businessName: string;
   /** F31 -- the gateway reported Pending for the current attempt; payment may still complete. */
   awaitingConfirmation: boolean;
+  /** The stand size the vendor registered for, or null when it does not map onto 1, 2 or 3. */
+  registeredBoothSize: VendorStandBoothSizeValue | null;
+}
+
+/**
+ * Registration stores boothSize as 'single' | 'double' | 'triple'; this page's options are
+ * keyed 1 | 2 | 3. Anything else (missing on legacy records, unknown text, a number) is null,
+ * never guessed, so the form keeps its default of Single Booth.
+ */
+function registeredBoothSizeFromStored(stored: unknown): VendorStandBoothSizeValue | null {
+  if (stored === 'single') return 1;
+  if (stored === 'double') return 2;
+  if (stored === 'triple') return 3;
+  return null;
 }
 
 export default async function VendorStandPaymentPage({
@@ -70,7 +85,7 @@ export default async function VendorStandPaymentPage({
   const resolvedSearchParams = await searchParams;
   const token = typeof resolvedSearchParams.token === 'string' ? resolvedSearchParams.token : '';
 
-  const { usable, paid, businessName, awaitingConfirmation } = await resolveUsability(token);
+  const { usable, paid, businessName, awaitingConfirmation, registeredBoothSize } = await resolveUsability(token);
 
   return (
     <>
@@ -94,7 +109,10 @@ export default async function VendorStandPaymentPage({
             <p className="mt-2 font-sans text-[15px] text-ink">{PENDING_NOTICE_BODY}</p>
           </div>
         ) : usable ? (
-          <VendorStandPaymentForm token={token} businessName={businessName} />
+          <VendorStandPaymentForm
+            token={token}
+            businessName={businessName}
+            initialBoothSize={registeredBoothSize ?? undefined}          />
         ) : paid ? (
           <p className="font-sans text-[15px] text-ink">{ALREADY_PAID_MESSAGE}</p>
         ) : (
@@ -125,7 +143,7 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     paid: false,
     businessName: '',
     awaitingConfirmation: false,
-  };
+    registeredBoothSize: null,  };
   if (!token) return fallback;
 
   const secret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
@@ -162,7 +180,7 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     usable: true,
     paid: false,
     businessName: (data?.businessName as string | undefined) ?? '',
-    awaitingConfirmation:
+    registeredBoothSize: registeredBoothSizeFromStored(data?.boothSize),    awaitingConfirmation:
       standOrder?.status === 'pending' && isPendingPaymentHoldActive(standOrder.gatewayPending),
   };
 }

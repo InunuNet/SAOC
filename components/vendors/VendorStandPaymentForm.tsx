@@ -19,6 +19,8 @@ import { useHydrated } from '@/lib/hooks/useHydrated';
 interface VendorStandPaymentFormProps {
   token: string;
   businessName: string;
+  /** Stand size the vendor registered for, decided server-side; the vendor can still change it. */
+  initialBoothSize?: VendorStandBoothSizeValue;
 }
 
 interface InitiateResponse {
@@ -30,15 +32,19 @@ interface InitiateResponse {
 
 /**
  * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
- * control. This selection is INDEPENDENT of whatever VendorSubmission.boothSize may hold (F17
- * is unbuilt and this page does not read it) -- see the golden README "Relationship to
- * M2/F17". The displayed price is read directly from lib/vendor-stand-pricing.ts's pure
+ * control. The selection OPENS on the stand size the vendor registered for (passed in by the
+ * server page from the stored submission; Single Booth when it does not map), and the vendor
+ * can change it. The charge follows the submitted selection only. The displayed price is read directly from lib/vendor-stand-pricing.ts's pure
  * constant, the SAME source of truth POST /api/vendors/stand-payment/initiate re-derives from
  * server-side -- never trusted for the actual charge, purely a UX preview.
  */
-export function VendorStandPaymentForm({ token, businessName }: VendorStandPaymentFormProps) {
+export function VendorStandPaymentForm({
+  token,
+  businessName,
+  initialBoothSize = 1,
+}: VendorStandPaymentFormProps) {
   const hydrated = useHydrated();
-  const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(1);
+  const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(initialBoothSize);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [redirect, setRedirect] = useState<{ processUrl: string; fields: Record<string, string> } | null>(
