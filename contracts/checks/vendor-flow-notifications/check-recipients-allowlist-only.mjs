@@ -71,9 +71,16 @@ for (const rel of ADMIN_NOTICE_MODULES) {
   if (!importsResolver) {
     failures.push(`${rel}: does not import resolveAdminNoticeRecipients from @/lib/admin-recipients`);
   }
-  const callsResolver = /=\s*resolveAdminNoticeRecipients\s*\(\s*'nos'\s*\)/.test(source);
+  // The resolver takes the request's environment (split F5). The ONLY accepted call shape is the
+  // 'nos' site, an EMPTY extras list (no caller-supplied address), and an options object holding
+  // nothing but `env` (shorthand, or `env: <identifier path>`). Any other first argument, any
+  // extras and any other option key fail, as does a different function.
+  const callsResolver =
+    /=\s*resolveAdminNoticeRecipients\s*\(\s*'nos'\s*,\s*\[\s*\]\s*,\s*\{\s*env(?:\s*:\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)?\s*,?\s*\}\s*\)/.test(
+      source,
+    );
   if (!callsResolver) {
-    failures.push(`${rel}: never calls resolveAdminNoticeRecipients('nos') (vendor notices go to the NOS recipients)`);
+    failures.push(`${rel}: never calls resolveAdminNoticeRecipients('nos', [], { env }) (vendor notices go to the NOS recipients)`);
   }
   if (!/mailer\.send\s*\(/.test(source)) {
     failures.push(`${rel}: never calls mailer.send(...) at all`);

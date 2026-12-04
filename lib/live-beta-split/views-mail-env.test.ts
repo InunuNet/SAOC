@@ -548,8 +548,8 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
   });
 
   it('an unsubscribe link works on its own environment only, under the new ids', async () => {
-    const liveToken = generateUnsubscribeTokenForTest('L');
-    const betaToken = generateUnsubscribeTokenForTest('B');
+    const liveToken = generateUnsubscribeTokenForTest();
+    const betaToken = generateUnsubscribeTokenForTest();
     store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, deployEnv: 'live', unsubscribeToken: liveToken });
     store.seed(`newsletterSubscribers/${betaId}`, { ...SUBSCRIBER, email, deployEnv: 'beta', unsubscribeToken: betaToken });
     const route = load('app/api/newsletter/unsubscribe/route') as unknown as { POST(r: NextRequest): Promise<Response> };
@@ -576,7 +576,7 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
 });
 
 // A well-formed unsubscribe token (the route refuses malformed ones before any lookup).
-function generateUnsubscribeTokenForTest(_label: string): string {
+function generateUnsubscribeTokenForTest(): string {
   return lib<typeof import('../newsletter')>('newsletter').generateUnsubscribeToken();
 }
 
