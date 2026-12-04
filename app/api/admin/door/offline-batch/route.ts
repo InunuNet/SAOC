@@ -6,6 +6,7 @@ import { invalidAdminBodyResponse } from '@/lib/admin-json-body';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
+import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
@@ -125,6 +126,14 @@ export async function POST(request: Request) {
   }
 
   const env = deployEnvForHeaders(request.headers);
+  if (!isStoredEnv(env)) {
+    // An unknown environment decides, writes and purges nothing: the phone keeps its whole queue
+    // queued and retries (F3 review fix, carried here from the door-test branch).
+    console.error('[admin/door/offline-batch] Unknown deploy environment:', {
+      operation: 'resolve deploy environment',
+    });
+    return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
+  }
   const ctx: BatchContext = {
     context,
     showId: NATIONAL_SHOW_ID,

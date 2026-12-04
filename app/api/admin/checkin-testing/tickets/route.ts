@@ -6,6 +6,7 @@ import { readAdminJsonObject, invalidAdminBodyResponse } from '@/lib/admin-json-
 import { strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { loadActiveTestTicketTypes } from '@/lib/checkin-testing/active-types';
+import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import {
   issueDoorTestTickets,
@@ -51,6 +52,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   const parsedBody = await readAdminJsonObject(request);
   if (!parsedBody.ok) return invalidAdminBodyResponse();
 
+  // Resolve the environment and refuse an unknown one BEFORE any read (ticket types included).
+  const env = deployEnvForHeaders(request.headers);
+  if (!isStoredEnv(env)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
   let types: Map<string, TestTicketTypeInfo>;
   try {
     types = await loadActiveTestTicketTypes();
@@ -67,7 +72,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'Invalid request body.', code: parsed.error }, { status: 400 });
   }
 
-  const env = deployEnvForHeaders(request.headers);
   try {
     const result = await issueDoorTestTickets(
       parsed.request,

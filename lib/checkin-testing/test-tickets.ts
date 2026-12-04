@@ -180,18 +180,6 @@ export type IssueResult =
   | { status: 201; batchId: string; tickets: IssuedTicketOutcome[] }
   | { status: 429; issuedToday: number; cap: number };
 
-/** How many test tickets this environment has issued on the current SAST day. */
-export async function countIssuedToday(db: Firestore, env: DeployEnv, now: Date): Promise<number> {
-  const startOfDay = new Date(`${sastDay(now)}T00:00:00+02:00`);
-  const snapshot = await db
-    .collection(DOOR_TEST_TICKETS_COLLECTION)
-    .where('env', '==', env)
-    .where('issuedAt', '>=', Timestamp.fromDate(startOfDay))
-    .count()
-    .get();
-  return snapshot.data().count;
-}
-
 function defaultMailer(args: Parameters<TestTicketMailer>[0]): Promise<void> {
   return sendEmail(args);
 }
@@ -203,6 +191,9 @@ async function mailOne(
 ): Promise<void> {
   const contentId = `qr-${doc.bookingRef}`;
   const buffer = await deps.generateQrPngBuffer(doc.bookingRef);
+  // Carries a QR image, not a ticket PDF: spec T3 (offline-door-checkin/spec.md:136-137) says "One
+  // email per recipient through the existing Resend sender with the QR from `lib/qr.ts`. No order,
+  // no payment, no PDF."
   // W5 gap (spec T4): reuses the shipped confirmation email in its existing testing-notice form;
   // no door-test specific sentence is written here.
   const react = OrderConfirmation({
@@ -231,20 +222,43 @@ async function mailOne(
   });
 }
 
+/** One counter document per environment per SAST day; it is never read outside the issue transaction. */
+export const DOOR_TEST_COUNTERS_COLLECTION = 'doorTestIssueCounters';
+
+function counterId(env: DeployEnv, now: Date): string {
+  return `${env}_${sastDay(now)}`;
+}
+
+/** Never throws: a failed bookkeeping write is logged and must not stop the other recipients. */
+async function recordOnTicket(
+  ref: { update(fields: Record<string, unknown>): Promise<unknown> },
+  fields: Record<string, unknown>,
+  context: { env: DeployEnv; operation: string },
+): Promise<void> {
+  try {
+    await ref.update(fields);
+  } catch (error) {
+    console.error('[checkin-testing/tickets] bookkeeping write failed:', {
+      operation: context.operation,
+      env: context.env,
+      exceptionType: error instanceof Error ? error.name : typeof error,
+    });
+  }
+}
+
 /**
- * Enforces the daily cap, writes the test tickets, then mails each recipient once. A mailer
- * failure marks that document with `emailError` and does not stop the others.
+ * Enforces the daily cap and writes the test tickets in ONE transaction: the day's counter is
+ * read, a request that would take it past the cap issues nothing, and the tickets and the new
+ * count are written together, so concurrent requests cannot both pass. Then each recipient is
+ * mailed once. A mailer failure marks that document with `emailError` and does not stop the
+ * others; a mail that left is reported as sent even if recording `emailSentAt` then fails, and is
+ * never sent twice.
  */
 export async function issueDoorTestTickets(
   request: IssueRequest,
   context: { env: DeployEnv; issuedByUid: string; now: Date },
   deps: IssueDeps,
 ): Promise<IssueResult> {
-  const issuedToday = await countIssuedToday(deps.db, context.env, context.now);
-  if (issuedToday + request.recipients.length > DAILY_TEST_TICKET_CAP) {
-    return { status: 429, issuedToday, cap: DAILY_TEST_TICKET_CAP };
-  }
-
   const batchId = (deps.newBatchId ?? (() => deps.db.collection(DOOR_TEST_TICKETS_COLLECTION).doc().id))();
   const generateRef = deps.generateRef ?? generateTestBookingRef;
   const collection = deps.db.collection(DOOR_TEST_TICKETS_COLLECTION);
@@ -260,10 +274,25 @@ export async function issueDoorTestTickets(
       now: context.now,
     }),
   }));
+  const counterRef = deps.db.collection(DOOR_TEST_COUNTERS_COLLECTION).doc(counterId(context.env, context.now));
+  const wanted = request.recipients.length;
 
-  const batch = deps.db.batch();
-  for (const { ref, doc } of created) batch.create(ref, doc);
-  await batch.commit();
+  const refusedAt = await deps.db.runTransaction(async (tx): Promise<number | null> => {
+    const snapshot = await tx.get(counterRef);
+    const raw: unknown = snapshot.exists ? snapshot.data()?.['count'] : 0;
+    // A counter that is not a whole number fails closed: it reads as a day already at the cap.
+    const issued = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : DAILY_TEST_TICKET_CAP;
+    if (issued + wanted > DAILY_TEST_TICKET_CAP) return issued;
+    tx.set(counterRef, {
+      env: context.env,
+      day: sastDay(context.now),
+      count: issued + wanted,
+      updatedAt: Timestamp.fromDate(context.now),
+    });
+    for (const { ref, doc } of created) tx.create(ref, doc);
+    return null;
+  });
+  if (refusedAt !== null) return { status: 429, issuedToday: refusedAt, cap: DAILY_TEST_TICKET_CAP };
 
   const mailDeps = {
     mailer: deps.mailer ?? defaultMailer,
@@ -271,19 +300,28 @@ export async function issueDoorTestTickets(
   };
   const tickets: IssuedTicketOutcome[] = [];
   for (const { ref, doc } of created) {
+    const outcome = { bookingRef: doc.bookingRef, email: doc.attendeeEmail };
     try {
       await mailOne(doc, request.ticketTypeTitle, mailDeps);
-      await ref.update({ emailSentAt: Timestamp.fromDate(new Date()) });
-      tickets.push({ bookingRef: doc.bookingRef, email: doc.attendeeEmail, emailSent: true });
     } catch (error) {
       console.error('[checkin-testing/tickets] mail failed:', {
         operation: 'send door-test ticket email',
         env: context.env,
         exceptionType: error instanceof Error ? error.name : typeof error,
       });
-      await ref.update({ emailError: error instanceof Error ? error.name : 'unknown' });
-      tickets.push({ bookingRef: doc.bookingRef, email: doc.attendeeEmail, emailSent: false });
+      await recordOnTicket(ref, { emailError: error instanceof Error ? error.name : 'unknown' }, {
+        env: context.env,
+        operation: 'record door-test mail failure',
+      });
+      tickets.push({ ...outcome, emailSent: false });
+      continue;
     }
+    // The mail has left: whatever happens to the bookkeeping write, it is reported as sent.
+    await recordOnTicket(ref, { emailSentAt: Timestamp.fromDate(new Date()) }, {
+      env: context.env,
+      operation: 'record door-test mail sent',
+    });
+    tickets.push({ ...outcome, emailSent: true });
   }
   return { status: 201, batchId, tickets };
 }

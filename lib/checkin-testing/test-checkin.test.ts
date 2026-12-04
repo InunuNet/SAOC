@@ -1,3 +1,4 @@
+import { testScanReference } from '@/lib/booking-ref-normalize';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -118,4 +119,19 @@ test('the door-test audit goes to doorTestAttempts only, with env and no email',
   const db = new FakeFirestore();
   await recordDoorTestAttempt({ env: 'beta', bookingRef: REF, outcome: 'admit', refusalReason: null, scannedByUid: 'door1', now: REHEARSAL }, db.asFirestore());
   assert.deepEqual([...db.writtenCollections], ['doorTestAttempts']);
+});
+
+test('the scan router normalises before branching: look-alikes, case and padding reach the test path only', () => {
+  const canonical = 'TEST-2027-0AAAAAAAAAA1';
+  for (const typed of ['TEST-2027-OAAAAAAAAAAI', 'test-2027-oaaaaaaaaaai', '  TEST-2027-0AAAAAAAAAAL  ', canonical]) {
+    assert.equal(testScanReference(typed), canonical, typed);
+  }
+  // Spaces or dashes inside the segment are not rewritten by the real lookup either, so no test ref.
+  for (const typed of ['TEST-2027-0AAA AAAAAAA1', 'TEST-2027-0AAA-AAAAAAA1', 'TEST-2027-SHORT']) {
+    assert.equal(testScanReference(typed), null, typed);
+  }
+  // A real reference, bare or prefixed, never reaches the test path.
+  for (const typed of ['SAOC-2027-0AAAAAAAAAA1', '0aaaaaaaaaa1', 'oaaaaaaaaaai', '']) {
+    assert.equal(testScanReference(typed), null, typed);
+  }
 });
