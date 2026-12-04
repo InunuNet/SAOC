@@ -396,7 +396,7 @@ describe('durability', () => {
     });
 
     // interfaces.md:311 gives each result { eventId, recorded: boolean, conflict }. A bare id has no decision.
-    it('D8 (expected red): a bare { eventId } with no recorded flag is not a decision and keeps the event', { todo: 'dev acks bare ids' }, async () => {
+    it('D8: a bare { eventId } with no recorded flag is not a decision and keeps the event', async () => {
       const store = new MemoryDoorStore();
       await store.recordScan(queued(1), null);
       const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0001' }] }));
