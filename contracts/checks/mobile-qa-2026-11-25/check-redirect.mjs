@@ -12,7 +12,7 @@ if (missing.length > 0) {
   console.error(`FAIL: SHOW_PREFIXES lacks: ${missing.join(' | ')}`);
   process.exit(1);
 }
-const redirect = 'if (isUnderAny(pathname, SHOW_PREFIXES)) return redirectTo(nosUrl(`${pathname}${search}`));';
+const redirect = 'if (isUnderAny(pathname, SHOW_PREFIXES)) return redirectTo(`${origins.nos}${pathname}${search}`);';
 if (!proxy.includes(redirect)) {
   console.error('FAIL: routeSaocHost no longer redirects SHOW_PREFIXES with the query string');
   process.exit(1);

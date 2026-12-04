@@ -73,32 +73,12 @@ env:
   # missing value fails closed for everyone, which is exactly what happened before
   # this entry existed. Contract-check fixture addresses belong in .env.local only,
   # never here. See docs/admin-access.md.
-  # The checkout route (and every transactional email — vendor notifications, ticket
-  # confirmations) builds links on this at REQUEST time, falling back to https://saoc.co.za —
-  # which still resolves to the OLD Joomla site, so without this entry every deployed payment's
-  # ITN and every emailed link would go there and the ticket would sit permanently 'reserved'.
-  # A public origin, not a secret. RUNTIME only: a BUILD entry would bake the origin into the
-  # bundle and defeat the per-environment lookup.
-  #
-  # beta.saoc.co.za is the current live origin for this backend — verified 2026-09-02 by a
-  # BrowserAgent running the full vendor flow against https://beta.saoc.co.za on deployed
-  # revision saoc-prod-build-2026-09-02-001. It replaced the raw *.hosted.app origin because
-  # Firebase *.hosted.app / *.run.app URLs must never appear in anything user-facing (they
-  # leaked into vendor-application review-button links and ticket confirmation emails before
-  # this change). Do NOT set this to the bare saoc.co.za apex — the apex's nameservers are
-  # still on the old cPanel host and do not point at this app; cutting the apex over to this
-  # backend is a separate DNS migration (see project memory
-  # project_domain_migration_resend_sequencing). Once that migration lands, change this value
-  # to https://saoc.co.za and update this comment accordingly.
-  - variable: SITE_URL
-    value: "https://beta.saoc.co.za"
-    availability:
-      - RUNTIME
-  # nos-site-split F2: the two public site origins, read by lib/site-hosts.ts. NEXT_PUBLIC_* is
-  # inlined at build time, so BUILD is required alongside RUNTIME. SAOC equals SITE_URL above
-  # (kept for back-compat); NOS is the National Orchid Show host.
+  # The two LIVE site origins, read by lib/site-hosts.ts. NEXT_PUBLIC_* is inlined at build time,
+  # so BUILD is required alongside RUNTIME. Mail and redirect links are request-scoped through
+  # lib/deploy-env.ts originsFor(env), so a beta request links to beta; these two are the live
+  # origins and the fallback for jobs with no request. SITE_URL is gone: nothing reads it.
   - variable: NEXT_PUBLIC_SAOC_SITE_URL
-    value: "https://beta.saoc.co.za"
+    value: "https://saoc.co.za"
     availability:
       - BUILD
       - RUNTIME

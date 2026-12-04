@@ -15,7 +15,7 @@ import { NosRouteScroll } from '@/components/nos/NosRouteScroll';
 import { RouteFocus } from '@/components/site-chrome/RouteFocus';
 import { getVisibleNav } from '@/lib/data/past-shows-public';
 import { NOS_CONTACT_PATH, nosPath } from '@/lib/nos-paths';
-import { saocUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 
 export async function NosFrame({ children }: { children: React.ReactNode }) {
   const nav = await getVisibleNav();
@@ -24,7 +24,7 @@ export async function NosFrame({ children }: { children: React.ReactNode }) {
     <>
       <NosSkipLink />
       <NosRouteScroll />
-      <NosHeader nav={nav} saocHomeHref={saocUrl('/')} contactHref={nosPath(NOS_CONTACT_PATH)} />
+      <NosHeader nav={nav} saocHomeHref={crossSiteHref('saoc', '/')} contactHref={nosPath(NOS_CONTACT_PATH)} />
       <main id="main-content" tabIndex={-1}>
         {children}
       </main>

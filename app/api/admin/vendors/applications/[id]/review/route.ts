@@ -19,6 +19,7 @@ import {
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import type { VendorApplicationStatus } from '@/types/index';
+import { requestOrigins } from '@/lib/request-origins';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { commitReviewTransition } from '@/lib/admin-review-transaction';
@@ -245,7 +246,11 @@ export async function POST(
       // Captured into a const so the closure below keeps TypeScript's narrowing -- `minted`
       // itself is a `let`, which loses narrowing inside a nested function expression.
       const mintedCode = minted;
-      const registrationLink = buildVendorRegistrationLink(data.businessName, mintedCode.codeId);
+      const registrationLink = buildVendorRegistrationLink(
+        data.businessName,
+        mintedCode.codeId,
+        requestOrigins(request).nos,
+      );
 
       await deliverConfirmationEmailAfterCommit(
         async () => {

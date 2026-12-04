@@ -22,7 +22,7 @@ import {
 import { createInMemoryVendorRegistrationRateLimitStore } from '@/lib/vendor-registration-rate-limit';
 import { sendVendorRegistrationConfirmationEmail } from '@/lib/vendor-registration-confirmation';
 import { sendVendorSubmissionAdminNoticeEmail } from '@/lib/vendor-submission-admin-notice';
-import { saocUrl } from '@/lib/site-hosts';
+import { requestOrigins, requestSiteUrl } from '@/lib/request-origins';
 
 /**
  * POST /api/vendors/register -- gated, single-use vendor submission route (mission
@@ -181,11 +181,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         });
       return { id: ref.id };
     },
-    sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail(input),
+    sendConfirmationEmail: (input) =>
+      sendVendorRegistrationConfirmationEmail(input, { nosOrigin: requestOrigins(request).nos }),
     sendAdminNotice: (input) =>
       sendVendorSubmissionAdminNoticeEmail({
         ...input,
-        reviewUrl: saocUrl('/admin/vendors'),
+        reviewUrl: requestSiteUrl(request, 'nos', '/admin/vendors'),
       }),
     onEmailError: (error) => {
       console.error(

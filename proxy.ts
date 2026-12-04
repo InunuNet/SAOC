@@ -9,12 +9,12 @@
 // which is why this file exports a function named `proxy`, not `middleware`).
 // Runs on every path — no `config.matcher` export, Next's documented default
 // behaviour when one is absent is "every request" — covering "every page and
-// asset" per Brad's instruction, and HOST-AGNOSTIC: applies identically on
-// beta.saoc.co.za, any *.hosted.app preview origin, and the real saoc.co.za
-// apex alike. This is deliberate (team-lead override, 2026-10-06): the wall
-// stays up on every host until lib/beta-public-launch.ts's SITE_PUBLIC_LAUNCH
-// flag is explicitly set, never lifting itself as a side effect of a DNS
-// migration — see that file's header comment for the full rationale.
+// asset" per Brad's instruction. Live/beta split (docs/live-beta-split.md): the
+// request host picks the environment (lib/deploy-env.ts), and `wallPolicy` says
+// what each environment gets. Live stays walled until SITE_PUBLIC_LAUNCH is
+// explicitly 'true' (never lifting itself as a side effect of a DNS migration,
+// the 2026-10-06 override), beta is always walled and never indexed, and an
+// unknown host (a *.hosted.app name on its own, a spoofed or disagreeing host) is 401.
 //
 // Runs on the Edge runtime (Next's proxy/middleware has no `runtime: 'nodejs'`
 // escape hatch — see
@@ -26,7 +26,20 @@ import { getSecret } from '@/lib/secrets';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-import { isBetaWallConfigured, isPasswordWallOff, isPubliclyLaunched } from '@/lib/beta-public-launch';
+import { isBetaWallConfigured } from '@/lib/beta-public-launch';
+import {
+  canonicalRedirectOrigin,
+  classifyHostname,
+  hostContext,
+  isPlatformHostname,
+  normaliseHostname,
+  originsFor,
+  resolveCrossSiteHop,
+  wallPolicy,
+  type HostContext,
+  type KnownEnv,
+  type SiteId,
+} from '@/lib/deploy-env';
 import { NOS_INTERNAL_PREFIX, nosPath } from '@/lib/nos-paths';
 import {
   MOI_PATH,
@@ -37,7 +50,6 @@ import {
   isUnder,
   isUnderAny,
 } from '@/lib/site-routes';
-import { saocUrl, nosUrl, siteForHost, type Site } from '@/lib/site-hosts';
 
 // Exact-match only — never a prefix/startsWith check. A prefix match would also
 // exempt /api/tickets/itn-evil or (pre-URL-normalisation) a traversal attempt like
@@ -139,8 +151,10 @@ export type AuthDecisionInput = {
   expectedUser: string | undefined;
   expectedPassword: string | undefined;
   isProduction: boolean;
+  // True when the environment's wall policy has no prompt (live after launch, local).
   publiclyLaunched: boolean;
-  passwordWallOff?: boolean;
+  // False for an unknown host: no credential is ever accepted there. Defaults to true.
+  acceptCredentials?: boolean;
 };
 
 // Pure decision function — no NextRequest/NextResponse dependency, so it is
@@ -149,11 +163,10 @@ export type AuthDecisionInput = {
 //   1. The 6 exempt webhook paths always pass, in every environment, on every
 //      host, launched or not — they already verify their own signature/secret
 //      and cannot send a Basic Auth header at all.
-//   2. `publiclyLaunched` (lib/beta-public-launch.ts's SITE_PUBLIC_LAUNCH ===
-//      'true' exact match) always passes when true — this is the ONE explicit
-//      switch that lifts the wall; nothing else (host, environment) does.
-//      `passwordWallOff` (BETA_PASSWORD_WALL_OFF === 'true') also passes, but lifts ONLY the
-//      prompt: wallUp stays !publiclyLaunched, so noindex, no-store and the wall cookie remain.
+//   2. `acceptCredentials === false` (an unknown host) always denies: no credential is accepted.
+//      `publiclyLaunched` passes when true. The caller derives it from `wallPolicy(env,
+//      SITE_PUBLIC_LAUNCH)` (lib/deploy-env.ts): only the live environment after the exact
+//      SITE_PUBLIC_LAUNCH === 'true' flag (and local) has no prompt; beta never lifts.
 //   3. If no credentials are configured (BETA_BASIC_AUTH_USER/PASSWORD unset),
 //      FAIL CLOSED in production (no credential could ever be supplied that
 //      would satisfy an unconfigured secret, so every request is denied) and
@@ -164,8 +177,8 @@ export type AuthDecisionInput = {
 //      both must match.
 export async function decideBasicAuth(input: AuthDecisionInput): Promise<boolean> {
   if (isExemptPath(input.pathname)) return true;
+  if (input.acceptCredentials === false) return false;
   if (input.publiclyLaunched) return true;
-  if (input.passwordWallOff === true) return true;
 
   const credentialsConfigured = isBetaWallConfigured(input.expectedUser, input.expectedPassword);
   if (!credentialsConfigured) {
@@ -259,9 +272,7 @@ export function isHostNeutralPath(pathname: string): boolean {
   );
 }
 
-function siteOfRequest(request: NextRequest): Site {
-  return siteForHost(request.headers.get('x-forwarded-host') ?? request.headers.get('host'));
-}
+type Origins = { saoc: string; nos: string };
 
 function retiredEntryTarget(pathname: string): string | null {
   if (RETIRED_EXHIBITORS_ENTRY_PATHS.has(pathname)) return PLANT_ENTRY_PATH;
@@ -273,11 +284,12 @@ function redirectTo(location: string): Response {
   return new Response(null, { status: PERMANENT_REDIRECT, headers: { Location: location } });
 }
 
-// Same-host redirect on the NOS site. Location is built from the configured NOS origin, never from
-// the request's Host or X-Forwarded-Host (both client-controlled), so a spoofed host cannot steer it.
-// A proxy redirect must be absolute; Next may relativise it when it matches the request.
-function redirectWithinNos(request: NextRequest, pathname: string): Response {
-  return redirectTo(nosUrl(`${pathname}${request.nextUrl.search}`));
+// Same-host redirect on the NOS site. Location is built from the environment's fixed NOS origin
+// (`originsFor`), never from the request's Host or X-Forwarded-Host (both client-controlled), so a
+// spoofed host cannot steer it. A proxy redirect must be absolute; Next may relativise it when it
+// matches the request.
+function redirectWithinNos(request: NextRequest, origins: Origins, pathname: string): Response {
+  return redirectTo(`${origins.nos}${pathname}${request.nextUrl.search}`);
 }
 
 function rewriteTo(request: NextRequest, pathname: string): Response {
@@ -286,18 +298,18 @@ function rewriteTo(request: NextRequest, pathname: string): Response {
   return NextResponse.rewrite(target);
 }
 
-function routeNosHost(request: NextRequest): Response {
+function routeNosHost(request: NextRequest, origins: Origins): Response {
   const { pathname, search } = request.nextUrl;
 
-  if (RETIRED_SA_EXHIBITORS_PATHS.has(pathname)) return redirectTo(nosUrl(MERGED_VENDORS_PATH));
-  if (pathname === RETIRED_CONSTITUTION_PATH) return redirectTo(saocUrl(`${MOI_PATH}${search}`));
+  if (RETIRED_SA_EXHIBITORS_PATHS.has(pathname)) return redirectTo(`${origins.nos}${MERGED_VENDORS_PATH}`);
+  if (pathname === RETIRED_CONSTITUTION_PATH) return redirectTo(`${origins.saoc}${MOI_PATH}${search}`);
   const entryTarget = retiredEntryTarget(pathname);
-  if (entryTarget !== null) return redirectTo(nosUrl(`${entryTarget}${search}`));
+  if (entryTarget !== null) return redirectTo(`${origins.nos}${entryTarget}${search}`);
   if (SAOC_ONLY_EXACT.has(pathname) || isUnderAny(pathname, SAOC_ONLY_PREFIXES)) {
-    return redirectTo(saocUrl(`${pathname}${search}`));
+    return redirectTo(`${origins.saoc}${pathname}${search}`);
   }
   if (isUnder(pathname, NOS_INTERNAL_PREFIX) && pathname !== NOS_OG_PATH) {
-    return redirectWithinNos(request, nosPath(pathname));
+    return redirectWithinNos(request, origins, nosPath(pathname));
   }
   if (pathname === NOS_OG_PATH || SHARED_EXACT.has(pathname) || isUnderAny(pathname, SHARED_PREFIXES)) {
     return NextResponse.next();
@@ -309,51 +321,168 @@ function routeNosHost(request: NextRequest): Response {
   return rewriteTo(request, pathname === '/' ? NOS_INTERNAL_PREFIX : `${NOS_INTERNAL_PREFIX}${pathname}`);
 }
 
-function routeSaocHost(request: NextRequest): Response {
+function routeSaocHost(request: NextRequest, origins: Origins): Response {
   const { pathname, search } = request.nextUrl;
-  if (RETIRED_SA_EXHIBITORS_PATHS.has(pathname)) return redirectTo(nosUrl(MERGED_VENDORS_PATH));
-  if (pathname === RETIRED_CONSTITUTION_PATH) return redirectTo(saocUrl(`${MOI_PATH}${search}`));
+  if (RETIRED_SA_EXHIBITORS_PATHS.has(pathname)) return redirectTo(`${origins.nos}${MERGED_VENDORS_PATH}`);
+  if (pathname === RETIRED_CONSTITUTION_PATH) return redirectTo(`${origins.saoc}${MOI_PATH}${search}`);
   const entryTarget = retiredEntryTarget(pathname);
-  if (entryTarget !== null) return redirectTo(nosUrl(`${entryTarget}${search}`));
-  if (isUnderAny(pathname, SHOW_PREFIXES)) return redirectTo(nosUrl(`${pathname}${search}`));
+  if (entryTarget !== null) return redirectTo(`${origins.nos}${entryTarget}${search}`);
+  if (isUnderAny(pathname, SHOW_PREFIXES)) return redirectTo(`${origins.nos}${pathname}${search}`);
   return NextResponse.next();
 }
 
-function routeByHost(request: NextRequest, site: Site): Response {
+function routeByHost(request: NextRequest, site: SiteId, env: KnownEnv): Response {
   if (isHostNeutralPath(request.nextUrl.pathname)) return NextResponse.next();
-  return site === 'nos' ? routeNosHost(request) : routeSaocHost(request);
+  const origins = originsFor(env);
+  return site === 'nos' ? routeNosHost(request, origins) : routeSaocHost(request, origins);
 }
 
-export async function proxy(request: NextRequest): Promise<Response> {
-  const publiclyLaunched = isPubliclyLaunched(process.env.SITE_PUBLIC_LAUNCH);
-
-  const allowed = await decideBasicAuth({
-    pathname: request.nextUrl.pathname,
-    authorizationHeader: request.headers.get('authorization'),
-    expectedUser: getSecret('BETA_BASIC_AUTH_USER'),
-    expectedPassword: getSecret('BETA_BASIC_AUTH_PASSWORD'),
-    isProduction: process.env.NODE_ENV === 'production',
-    publiclyLaunched,
-    passwordWallOff: isPasswordWallOff(process.env.BETA_PASSWORD_WALL_OFF),
+// Host context of this request: the same agreement rule the Server Components use (Host plus every
+// X-Forwarded-Host entry). `K_SERVICE` marks the hosted runtime, where local names never classify.
+function hostContextOfRequest(request: NextRequest): HostContext {
+  return hostContext({
+    host: request.headers.get('host'),
+    forwardedHost: request.headers.get('x-forwarded-host'),
+    hostedRuntime: Boolean(process.env.K_SERVICE),
   });
+}
 
-  const wallUp = !publiclyLaunched;
+// The one public host a request names, normalised, or null when the names disagree or none is
+// public. A platform name (*.run.app, *.hosted.app) abstains, so a forwarded host is then the
+// public one; otherwise Host and every forwarded entry must be the SAME name. lib/deploy-env.ts
+// lets an apex and www mix agree (one environment and site); the proxy is stricter: that mix is
+// a disagreement, so the redirect target can never be the URL the request already named.
+function effectivePublicHost(request: NextRequest): string | null {
+  const raw: string[] = [];
+  const host = request.headers.get('host');
+  if (host !== null) raw.push(host);
+  const forwarded = request.headers.get('x-forwarded-host');
+  if (forwarded !== null) raw.push(...forwarded.split(','));
+  const names = new Set<string>();
+  for (const name of raw) {
+    const normalised = normaliseHostname(name);
+    if (normalised === null) return null;
+    if (isPlatformHostname(name)) continue;
+    names.add(normalised);
+  }
+  if (names.size !== 1) return null;
+  const [only] = names;
+  return only;
+}
 
-  if (!allowed) {
-    const response = new Response('Authentication required.', {
+// A known environment whose public names disagree (apex mixed with www) is unknown: 401.
+function strictHostContext(request: NextRequest): HostContext {
+  const context = hostContextOfRequest(request);
+  if (context.env !== 'unknown' && effectivePublicHost(request) === null) {
+    return { env: 'unknown', site: null };
+  }
+  return context;
+}
+
+// The apex origin when the single effective public host is www.saoc.co.za (a fixed value from
+// `canonicalRedirectOrigin`, never built from the request), else null.
+function wwwRedirectOrigin(request: NextRequest): string | null {
+  const host = effectivePublicHost(request);
+  return host === null ? null : canonicalRedirectOrigin(host);
+}
+
+function withEnvironmentHeaders(
+  response: Response,
+  context: HostContext,
+  noindex: boolean,
+  cacheControl: string,
+): Response {
+  if (context.site !== null) response.headers.set(SITE_HEADER, context.site);
+  return noindex ? applyWallHeaders(response, cacheControl) : response;
+}
+
+function unauthorised(): Response {
+  return applyWallHeaders(
+    new Response('Authentication required.', {
       status: 401,
       headers: {
         'WWW-Authenticate': 'Basic realm="SAOC Beta", charset="UTF-8"',
         'Content-Type': 'text/plain; charset=utf-8',
       },
-    });
-    return wallUp ? applyWallHeaders(response, WALL_CACHE_CONTROL) : response;
+    }),
+    WALL_CACHE_CONTROL,
+  );
+}
+
+// Which hosts a server-to-server caller may present on an exempt path. Spec F3 (route-behaviour
+// golden HR9): "signature-checked routes pass on every host, unchanged", i.e. host-independent
+// of the wall. Narrowed after review: the host names (Host plus every X-Forwarded-Host entry)
+// must each be well formed and either a table host (www counts) or a platform name (*.run.app,
+// *.hosted.app, which payment providers' proxies and Cloud Scheduler present). A malformed
+// name, or a well-formed name that is neither, is 401 even here; so is a request naming no host.
+function exemptHostAllowed(request: NextRequest): boolean {
+  const hostedRuntime = Boolean(process.env.K_SERVICE);
+  const names: string[] = [];
+  const host = request.headers.get('host');
+  if (host !== null) names.push(host);
+  const forwarded = request.headers.get('x-forwarded-host');
+  if (forwarded !== null) names.push(...forwarded.split(','));
+  if (names.length === 0) return false;
+  return names.every((name) => {
+    if (normaliseHostname(name) === null) return false;
+    if (isPlatformHostname(name)) return true;
+    return (
+      classifyHostname(name, { hostedRuntime }) !== null || canonicalRedirectOrigin(name) !== null
+    );
+  });
+}
+
+// Order (spec F3): exempt webhook paths pass on every host; www answers 308 to the apex; the
+// environment's wall policy decides the prompt, whether credentials count, and noindex/no-store;
+// then the /go cross-site hops; then host routing by site. Every redirect target comes from
+// `originsFor(env)` or `canonicalRedirectOrigin`, never from a request header or query value.
+// An unknown host (disagreeing, malformed, platform-name only, or not in the table) is 401 for
+// everything except the exempt paths: no page, no API, no redirect.
+export async function proxy(request: NextRequest): Promise<Response> {
+  const { pathname, search } = request.nextUrl;
+  const isProduction = process.env.NODE_ENV === 'production';
+  const context = strictHostContext(request);
+  const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);
+
+  if (isExemptPath(pathname) && exemptHostAllowed(request)) {
+    return withEnvironmentHeaders(
+      NextResponse.next(),
+      context,
+      policy.noindex,
+      wallCacheControlFor(pathname, true, isProduction),
+    );
   }
 
-  const site = siteOfRequest(request);
-  const response = routeByHost(request, site);
-  response.headers.set(SITE_HEADER, site);
-  return wallUp
-    ? applyWallHeaders(response, wallCacheControlFor(request.nextUrl.pathname, true, process.env.NODE_ENV === 'production'))
-    : response;
+  const apex = context.env === 'live' ? wwwRedirectOrigin(request) : null;
+  if (apex !== null) {
+    return withEnvironmentHeaders(
+      redirectTo(`${apex}${pathname}${search}`),
+      context,
+      policy.noindex,
+      WALL_CACHE_CONTROL,
+    );
+  }
+
+  const allowed = await decideBasicAuth({
+    pathname,
+    authorizationHeader: request.headers.get('authorization'),
+    expectedUser: getSecret('BETA_BASIC_AUTH_USER'),
+    expectedPassword: getSecret('BETA_BASIC_AUTH_PASSWORD'),
+    isProduction,
+    publiclyLaunched: !policy.prompt,
+    acceptCredentials: policy.acceptCredentials,
+  });
+  if (!allowed || context.env === 'unknown' || context.site === null) return unauthorised();
+
+  const cacheControl = wallCacheControlFor(pathname, true, isProduction);
+  const hop = resolveCrossSiteHop(pathname, search, context.env);
+  if (hop !== null) {
+    return withEnvironmentHeaders(redirectTo(hop), context, policy.noindex, WALL_CACHE_CONTROL);
+  }
+  return withEnvironmentHeaders(
+    routeByHost(request, context.site, context.env),
+    context,
+    policy.noindex,
+    cacheControl,
+  );
 }

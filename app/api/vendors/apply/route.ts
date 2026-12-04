@@ -19,7 +19,7 @@ import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApplicationConfirmationEmail } from '@/lib/vendor-application-confirmation';
 import { sendVendorApplicationAdminNoticeEmail } from '@/lib/vendor-application-admin-notice';
 import type { VendorApplicationDraft } from '@/types/index';
-import { saocUrl } from '@/lib/site-hosts';
+import { requestSiteUrl } from '@/lib/request-origins';
 
 /**
  * POST /api/vendors/apply -- public, unauthenticated vendor application route (mission
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           businessName: built.businessName,
           contactPersonName: built.contactPersonName,
           applicationId: ref.id,
-          reviewUrl: saocUrl('/admin/vendors/applications'),
+          reviewUrl: requestSiteUrl(request, 'nos', '/admin/vendors/applications'),
         }),
       (error) => {
         console.error(

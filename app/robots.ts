@@ -1,17 +1,13 @@
 import type { MetadataRoute } from 'next';
 
-import { isPubliclyLaunched } from '@/lib/beta-public-launch';
-import { requestSite } from '@/lib/request-site';
-import { nosUrl, saocUrl } from '@/lib/site-hosts';
+import { originsFor, wallPolicy } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
-// Mission beta-password-wall F1 — force-dynamic, never statically generated:
-// this must re-read SITE_PUBLIC_LAUNCH on every request, not bake in whatever
-// value was present at build time. HOST-AGNOSTIC (team-lead override,
-// 2026-10-06): disallow-all applies on every host — beta.saoc.co.za, any
-// *.hosted.app preview origin, and the real saoc.co.za apex alike — until
-// lib/beta-public-launch.ts's SITE_PUBLIC_LAUNCH flag is explicitly set to the
-// exact string 'true'. See that file's header comment for why this is no
-// longer keyed off the Host header.
+// Mission beta-password-wall F1 — force-dynamic, never statically generated: this must re-read
+// SITE_PUBLIC_LAUNCH on every request, not bake in whatever value was present at build time.
+// Per environment (live/beta split): `wallPolicy` decides. Beta, local and an unknown host are
+// disallow-all always; live is disallow-all until SITE_PUBLIC_LAUNCH is exactly 'true', then open
+// with its own sitemap (each site lists its own, nos-site-split F1).
 export const dynamic = 'force-dynamic';
 
 // AI / LLM crawlers explicitly welcomed to index SAOC content.
@@ -26,7 +22,9 @@ const AI_BOTS = [
 ] as const;
 
 export default async function robots(): Promise<MetadataRoute.Robots> {
-  if (!isPubliclyLaunched(process.env.SITE_PUBLIC_LAUNCH)) {
+  const context = await requestHostContext();
+  const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);
+  if (policy.noindex || context.env === 'unknown' || context.site === null) {
     return {
       rules: [
         {
@@ -54,6 +52,6 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       },
     ],
     // Each site lists its own sitemap (nos-site-split F1).
-    sitemap: (await requestSite()) === 'nos' ? nosUrl('/sitemap.xml') : saocUrl('/sitemap.xml'),
+    sitemap: `${originsFor(context.env)[context.site]}/sitemap.xml`,
   };
 }
