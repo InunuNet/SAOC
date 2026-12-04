@@ -121,6 +121,8 @@ async function scan({ ticket = {}, now = nowDefault, liveMode = false, auth = tr
   const events = [], audits = [], writes = [];
   const data = { bookingRef: 'ref', showId: 'national-show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', ticketType: 'vip', status: 'paid', amount: 100, purchasedAt: stamp, checkedInAt: null, orderId: 'order', issuedInTestMode: false, ...ticket };
   if (typeof data.checkedInAt === 'string') data.checkedInAt = timestamp(data.checkedInAt);
+  // Production stores Timestamps in the day map too, so the route's instant comparison sees real ones.
+  if (data.checkIns && typeof data.checkIns === 'object') data.checkIns = Object.fromEntries(Object.entries(data.checkIns).map(([day, value]) => [day, typeof value === 'string' ? timestamp(value) : value]));
   const query = { where: () => query, limit: () => query };
   const db = {
     collection: () => { assert.ok(auth, 'auth must precede ticket access'); return query; },
@@ -193,10 +195,12 @@ test('route: entire golden table through real POST and real service', async () =
       if (['weekend-pass', 'weekend-pass-early-bird'].includes(input.ticket.ticketType)) {
         if (first) {
           const firstDay = new Date(new Date(first).getTime() + 7200000).toISOString().slice(0, 10);
-          if (!Object.hasOwn(input.ticket.checkIns || {}, firstDay)) assert.equal(patch.checkIns[firstDay].seconds, timestamp(first).seconds);
+          const firstStored = Object.values(input.ticket.checkIns || {}).some((v) => new Date(v).getTime() === new Date(first).getTime());
+          if (!firstStored && !Object.hasOwn(input.ticket.checkIns || {}, firstDay)) assert.equal(patch.checkIns[firstDay].seconds, timestamp(first).seconds, row.id);
+          else if (!Object.hasOwn(input.ticket.checkIns || {}, firstDay) && firstDay !== row.expected.day) assert.ok(!Object.hasOwn(patch.checkIns, firstDay), `${row.id}: no phantom first-day backfill`);
         }
         assert.equal(patch.checkIns[row.expected.day].seconds, timestamp(row.input.now).seconds, row.id);
-        for (const [day, previous] of Object.entries(input.ticket.checkIns || {})) assert.deepEqual(patch.checkIns[day], previous, row.id);
+        for (const [day, previous] of Object.entries(input.ticket.checkIns || {})) assert.equal(patch.checkIns[day].seconds, timestamp(previous).seconds, row.id);
       }
     }
   }
