@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 
 import type { DecodedIdToken } from 'firebase-admin/auth';
 
@@ -135,15 +135,6 @@ test('door staff with no show window and testing off is closed, even on a show d
 test('door staff grant for another show id stays closed with testing on', () => {
   const other = token({ otherShow: ['door-staff'] });
   assert.equal(can(other, 'scan-checkin', INSTANTS['during the show']!, lookup, true), false);
-});
-
-test('a mixed [manager, door-staff] grant judges each role by its own rule', () => {
-  const both = token({ [SHOW_ID]: ['manager', 'door-staff'] });
-  const grace = INSTANTS['day 7 after the show ends']!;
-  assert.equal(can(both, 'view-admin-dashboard', grace, lookup, false), true);
-  assert.equal(can(both, 'scan-checkin', grace, lookup, false), true); // manager bundle has it
-  const doorOnlyCap = can(DOOR, 'lookup-booking-ref', grace, lookup, false);
-  assert.equal(doorOnlyCap, false);
 });
 
 test('no show configured: nobody in the show-scoped roles gets in, at any time (testing off)', () => {
@@ -343,4 +334,75 @@ test('manager with testing on gains nothing beyond its own rule or bundle', () =
   }
   assert.deepEqual(capsAt('manager', new Date('2027-10-04T10:00:00Z'), true), []);
   assert.deepEqual(capsAt('manager', INSTANTS['during the show']!, true), capsAt('manager', INSTANTS['during the show']!, false));
+});
+
+test('a mixed [manager, door-staff] grant judges each role by its own rule', () => {
+  const both = { [SHOW_ID]: ['manager', 'door-staff'] };
+  const caps = (now: Date, checkinTestingOn: boolean) =>
+    [...resolveRoleCapabilitiesForShow(both, SHOW_ID, {
+      now,
+      lookupShowWindow: lookup,
+      checkinTestingOn,
+    })].sort();
+  // After the grace period with testing on: door staff only, nothing from manager.
+  const afterGrace = new Date(END_PLUS_7D.getTime() + 1);
+  assert.deepEqual(caps(afterGrace, true), DOOR_CAPS);
+  assert.equal(can(token(both), 'view-admin-dashboard', afterGrace, lookup, true), false);
+  // Before the show with testing off: manager only (door staff is closed).
+  const before = INSTANTS['granted today, before the show']!;
+  assert.deepEqual(caps(before, false), MANAGER_CAPS);
+  // Door-only bundle is a strict subset, so the gap is visible on a manager-only capability.
+  assert.equal(can(token(both), 'view-admin-dashboard', before, lookup, false), true);
+});
+
+test('hasCapability with now omitted uses the current time (one place applies the default)', () => {
+  const asManager = (cap: Capability) =>
+    hasCapability(MANAGER, SHOW_ID, cap, { lookupShowWindow: lookup });
+  mock.timers.enable({ apis: ['Date'], now: INSTANTS['during the show']!.getTime() });
+  try {
+    assert.equal(asManager('view-admin-dashboard'), true);
+  } finally {
+    mock.timers.reset();
+  }
+  mock.timers.enable({ apis: ['Date'], now: new Date('2027-10-04T10:00:00Z').getTime() });
+  try {
+    assert.equal(asManager('view-admin-dashboard'), false);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('hasCapability with an invalid now (NaN date) is refused for manager, door staff, testing on', () => {
+  const bad = new Date(Number.NaN);
+  for (const tok of [MANAGER, DOOR]) {
+    for (const flag of [undefined, false, true]) {
+      assert.equal(
+        hasCapability(tok, SHOW_ID, 'scan-checkin', {
+          now: bad,
+          lookupShowWindow: lookup,
+          ...(flag === undefined ? {} : { checkinTestingOn: flag }),
+        }),
+        false,
+      );
+    }
+  }
+});
+
+test('resolveRoleCapabilitiesForShow with now undefined or null yields no show-scoped capability', () => {
+  for (const missing of [undefined, null]) {
+    const caps = resolveRoleCapabilitiesForShow({ [SHOW_ID]: ['manager', 'door-staff'] }, SHOW_ID, {
+      now: missing as unknown as Date, // test-only: deliberately missing clock
+      lookupShowWindow: lookup,
+      checkinTestingOn: true,
+    });
+    assert.deepEqual([...caps], []);
+  }
+});
+
+test('a show-scoped owner follows the manager window and keeps the owner bundle', () => {
+  const scoped = token({ [SHOW_ID]: ['owner'] });
+  assert.equal(can(scoped, 'manage-checkin-testing', INSTANTS['granted today, before the show']!), true);
+  assert.equal(can(scoped, 'manage-checkin-testing', END_PLUS_7D), true);
+  assert.equal(can(scoped, 'manage-checkin-testing', new Date(END_PLUS_7D.getTime() + 1)), false);
+  assert.equal(can(scoped, 'manage-checkin-testing', INSTANTS['during the show']!, noShow), false);
 });

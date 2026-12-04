@@ -645,7 +645,13 @@ names a different show id. Role bundles are unchanged. The new capability
 (`lib/checkin-day-policy.ts`), so a scan on a non-show day answers "The show is not open today."
 for every role; F1 does not change that.
 
-An invalid, non-`Date` or missing `now` yields no show-scoped capability for any role and any flag: the clock is checked once, before any per-role rule. Check-in testing waives only the door-staff show window, never the clock check, the granted show id, the role name or the `admin:true` gate.
+The clock has one default and one validity check:
+
+- `hasCapability()` applies the only default: an omitted (`undefined` or `null`) `now` means the current time (`new Date()`).
+- `resolveRoleCapabilitiesForShow()` applies the only validity check, once, before any per-role rule: a `now` that is not a valid `Date` instant (an invalid `Date` such as `new Date(NaN)`, a non-`Date`, `null` or `undefined`) yields no show-scoped capability for any role and any flag. Called directly with `now` undefined, it therefore grants nothing show-scoped; `'*'` grants are unaffected.
+- So `hasCapability(..., { now: new Date(NaN) })` is refused, while `hasCapability(...)` with `now` omitted is judged at the current time.
+
+Check-in testing waives only the door-staff show window, never the clock check, the granted show id, the role name or the `admin:true` gate.
 
 An unrecognised role name anywhere in a claim contributes no capabilities (fail-closed).
 
