@@ -18,7 +18,7 @@ const REHEARSAL = new Date('2027-06-10T10:00:00+02:00');
 const ON_FOR_REHEARSAL = { on: true, startedAt: new Date('2027-06-10T09:00:00+02:00'), endsAt: new Date('2027-06-11T09:00:00+02:00') };
 const ON_DURING_SHOW = { on: true, startedAt: new Date('2027-09-24T09:00:00+02:00'), endsAt: new Date('2027-09-25T09:00:00+02:00') };
 
-const context = async () => ({ window: { startDate: SHOW_START, endDate: SHOW_END }, daySelectionTypes: ['day-visitor'] });
+const context = async () => ({ window: { startDate: SHOW_START, endDate: SHOW_END }, daySelectionTypes: ['day-visitor'], excludedDaysByType: {} });
 
 function seedTicket(db: FakeFirestore, overrides: Record<string, unknown> = {}): void {
   db.seed('doorTestTickets', 'ticket1', {
