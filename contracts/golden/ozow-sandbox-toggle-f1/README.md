@@ -1,5 +1,9 @@
 # ozow-sandbox-toggle F1 — decision record
 
+> Note (2026-12-05, live-beta-split F2): the TEST MODE banner, its text constant and the public
+> status route described below were removed. The R0.01 amount override and the admin setting
+> remain. The banner sections are kept as history only.
+
 Mission: `.agent/memory/project/missions/2026-08-24-ozow-sandbox-toggle.md`, feature F1, tier
 apex. Replaces the manual-Sanity-price-edit workaround used during ozow-payment-provider F3/F4
 (Brad hand-editing live ticket prices to R0.01 before a council demo, then reverting) with a

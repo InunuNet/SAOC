@@ -3,7 +3,6 @@ import React from 'react';
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import TicketSaleAdminNotice from '@/emails/TicketSaleAdminNotice';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
  * Admin notice fired once when a ticket order settles as 'paid' (Brad via SAOC: "Admin emails
@@ -96,9 +95,7 @@ export async function sendTicketSaleAdminNotice(
     adminUrl: input.adminUrl,
     ...(input.receiptFailed === true ? { receiptFailed: true } : {}),
   });
-  const subject = withTestSubjectPrefix(
-    `${input.receiptFailed === true ? RECEIPT_NOT_CONFIRMED_SUBJECT_PREFIX : ''}Ticket payment received — SAOC`,
-  );
+  const subject = `${input.receiptFailed === true ? RECEIPT_NOT_CONFIRMED_SUBJECT_PREFIX : ''}Ticket payment received — SAOC`;
 
   await sendToAllRecipients(recipients, (to) =>
       mailer.send({

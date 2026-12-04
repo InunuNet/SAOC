@@ -2,7 +2,7 @@
 // Static wiring proofs for F5 (vendor stand payment honours the Ozow Sandbox Test Mode toggle):
 // the existing helpers are REUSED (no new mechanism), the flag is read once before the initiate
 // transaction, the stored expectation drives the amount sent, both settlement amount guards use the
-// shared helper, the banner is the existing component with the existing string, and nothing on the
+// shared helper, no banner renders on the form (removed by live-beta-split F2), and nothing on the
 // ticket or PayFast side moved. The behavioural proofs live in the other checks.
 //
 // Run as: node contracts/checks/vendor-stand-sandbox-amount/check-static-wiring.mjs
@@ -63,16 +63,15 @@ if (helperRaw) {
   expect(/\?\?/.test(helperRaw), 'helper must fall back with ?? exactly like the ticket path.');
 }
 
-// --- 4. Banner ---------------------------------------------------------------------------------
+// --- 4. No banner -------------------------------------------------------------------------------
+// The TEST MODE banner was removed on every host (live-beta-split F2). The form must not bring it back.
 const formRaw = read('components/vendors/VendorStandPaymentForm.tsx');
 if (formRaw) {
   const form = strip(formRaw);
-  expect(/import\s*\{\s*OzowSandboxTestModeBanner\s*\}\s*from\s*'@\/components\/tickets\/OzowSandboxTestModeBanner'/.test(form), 'form must import the EXISTING OzowSandboxTestModeBanner.');
-  expect(/<OzowSandboxTestModeBanner\s*\/>/.test(form), 'form must render <OzowSandboxTestModeBanner />.');
-  expect(!/TEST MODE/i.test(form), 'form must not hardcode a second copy of the banner text.');
+  expect(!/OzowSandboxTestModeBanner|TestingNotice|TicketingTestPayNotice/.test(form), 'form must not render a test-mode banner or notice.');
+  expect(!/TEST MODE/i.test(form), 'form must not carry test-mode wording.');
 }
 const shared = read('lib/ozow-sandbox-test-mode-shared.ts');
-if (shared) expect(shared.includes('TEST MODE — R0.01 is charged instead of the displayed price'), 'banner text constant must be the existing string.');
 
 // --- 5. Ticket / PayFast side stays out of this feature ----------------------------------------
 // REPAIRED 2026-11-22. This section used to demand that ten files be byte-identical to BASE. That
@@ -91,12 +90,11 @@ for (const f of MUST_NOT_CHANGE) {
 }
 
 // lib/ozow-sandbox-test-mode-shared.ts (the home of the R0.01 helpers) is re-pinned to the content
-// reviewed on 2026-11-30. Reviewed diff BASE..fb98cf1f: only the banner wording changed, to the
-// gateway-neutral "TEST MODE — R0.01 is charged instead of the displayed price"; the amount
-// helpers are untouched. Pinned by content hash (not a commit) so a squash merge cannot orphan it.
+// reviewed on 2026-12-05. Reviewed diff BASE..live-beta-split F2: only the banner text constant was
+// removed (the banner no longer exists); the amount helpers are untouched. Pinned by content hash (not a commit) so a squash merge cannot orphan it.
 // A later change fails here on purpose: re-read the diff for amount/sandbox logic, then advance
 // SHARED_HELPER_REVIEWED_SHA256.
-const SHARED_HELPER_REVIEWED_SHA256 = '52a87f8e2b1cbe5eace75abf41f3e54eb501cd5206363a3ed9dca6576593bf3f';
+const SHARED_HELPER_REVIEWED_SHA256 = '87e4a5d28bb666dfad8799c749235e047132c6d2dcf32271c211c05647cbc985';
 if (shared) {
   const actual = createHash('sha256').update(shared).digest('hex');
   expect(actual === SHARED_HELPER_REVIEWED_SHA256, `lib/ozow-sandbox-test-mode-shared.ts changed since it was reviewed (sha256 ${actual}); review the diff for amount/sandbox logic, then advance SHARED_HELPER_REVIEWED_SHA256.`);
@@ -120,14 +118,12 @@ for (const f of ['lib/payments/payfast.ts', 'lib/tickets-notification.ts', 'lib/
   expect(!/['"`]0\.01['"`]|\b0\.01\b/.test(stripped), `${f} must not contain a literal 0.01.`);
 }
 
-// The live flag reader and the banner keep their fail-closed contract.
+// The live flag reader keeps its fail-closed contract.
 const flagLib = read('lib/ozow-sandbox-test-mode.ts');
 if (flagLib) expect(/export async function isOzowSandboxTestModeEnabled/.test(flagLib) && /return snapshot\.data\(\)\?\.enabled === true;/.test(flagLib), 'the live flag reader must remain, returning true only for enabled === true.');
-const bannerRaw = read('components/tickets/OzowSandboxTestModeBanner.tsx');
-if (bannerRaw) expect(/OZOW_SANDBOX_TEST_MODE_BANNER_TEXT/.test(bannerRaw) && /enabled === true/.test(bannerRaw) && /if \(!enabled\) return null/.test(bannerRaw), 'the banner must keep its text constant and its fail-closed render.');
 
 if (failures.length > 0) {
   failures.forEach((f) => console.error(`FAIL: ${f}`));
   process.exit(1);
 }
-console.log('PASS: F5 reuses the existing toggle helpers and banner, reads the flag once, drives sent and accepted amounts from the stored expectation, and leaves ticket/PayFast code untouched.');
+console.log('PASS: F5 reuses the existing toggle helpers, renders no banner, reads the flag once, drives sent and accepted amounts from the stored expectation, and leaves ticket/PayFast code untouched.');

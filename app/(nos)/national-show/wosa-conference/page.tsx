@@ -14,7 +14,6 @@ import { loadShowFacts } from '@/lib/data/show-facts';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
 import { TICKET_PRODUCTS } from '@/lib/data/ticket-presentation';
 import { buildPageMetadata } from '@/lib/seo';
-import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
 import { loadPresenterViewModels } from '@/lib/view-models/load-presenters';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import type { ShowFaq } from '@/types';
@@ -60,14 +59,12 @@ const WOSA_FAQ_QUERY = defineQuery(`
   }
 `);
 
-export const metadata: Metadata = withTicketingTestTitle(
-  buildPageMetadata({
-    title: NOS_ROUTE_HEROES.wosaConference.title,
-    image: nosOgImage('WOSA Conference — National Orchid Show'),
-    description: 'The WOSA Conference, held alongside the National Orchid Show, and what it is for.',
-    path: '/national-show/wosa-conference',
-  })
-);
+export const metadata: Metadata = buildPageMetadata({
+  title: NOS_ROUTE_HEROES.wosaConference.title,
+  image: nosOgImage('WOSA Conference — National Orchid Show'),
+  description: 'The WOSA Conference, held alongside the National Orchid Show, and what it is for.',
+  path: '/national-show/wosa-conference',
+});
 
 function conferenceLede(): string | undefined {
   const [lede] = FAQ_SECTIONS.find((section) => section.id === 'wosa-conference')?.intro ?? [];

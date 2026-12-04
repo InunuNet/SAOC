@@ -2,7 +2,6 @@ import React from 'react';
 
 import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorStandPaymentReady from '@/emails/VendorStandPaymentReady';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
  * M3 (vendor-gated-registration-flow, F28) -- sender for the stand-payment-link email. Mints
@@ -40,7 +39,7 @@ export async function sendVendorStandPaymentNoticeEmail(
 
   await mailer.send({
     to: input.contactEmail,
-    subject: withTestSubjectPrefix('Pay for your National Orchid Show stand'),
+    subject: 'Pay for your National Orchid Show stand',
     react: React.createElement(VendorStandPaymentReady, {
       businessName: input.businessName,
       contactPersonName: input.contactPersonName,

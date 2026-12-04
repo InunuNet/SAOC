@@ -18,9 +18,7 @@ import { CheckoutTermsConsent, TERMS_CHECKBOX_ID } from '@/components/tickets/Ch
 import { CheckoutRedirectNotice } from '@/components/tickets/CheckoutRedirectNotice';
 import { RegistrationSection } from '@/components/tickets/RegistrationSection';
 import { summaryEntriesFor } from '@/components/tickets/registrationDraft';
-import { OzowSandboxTestModeBanner } from '@/components/tickets/OzowSandboxTestModeBanner';
 import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
-import { TicketingTestPayNotice } from '@/components/tickets/TicketingTestPayNotice';
 import type { TicketTypeCardData } from '@/components/tickets/TicketTypeCard';
 import { useRegistrationForms } from '@/components/tickets/useRegistrationForm';
 import { useTicketCart, type CartInit } from '@/components/tickets/useTicketCart';
@@ -59,9 +57,6 @@ interface TicketPurchaseFormProps {
   initialDay?: string | null;
   // A hub order opens with each line's quantity and day from the order link.
   initialLines?: Record<string, CartInit>;
-  // True only for a verified admin viewer (resolved server-side); the Ozow test-mode strip is
-  // never public.
-  showTestModeBanner?: boolean;
   // A day product's per-day counts by slug, read server-side from the hub's own loader (rLC, r45 P3).
   dayCountsBySlug?: Record<string, KeepsakeDay[]>;
   showProvisional?: boolean;
@@ -176,7 +171,6 @@ export function TicketPurchaseForm({
   initialQuantity,
   initialDay,
   initialLines,
-  showTestModeBanner = false,
   dayCountsBySlug = {},
   showProvisional = false,
   fixedQuantity = false,
@@ -348,8 +342,6 @@ export function TicketPurchaseForm({
       noValidate
       data-nos-ticket-form=""
     >
-      {showTestModeBanner ? <OzowSandboxTestModeBanner /> : null}
-
       {ticketTypes.map((ticketType) => {
         const slug = ticketType.slug;
         const quantity = cart.quantities[slug] ?? 0;
@@ -499,7 +491,6 @@ export function TicketPurchaseForm({
         );
       })}
 
-      <TicketingTestPayNotice />
       <CheckoutErrorSummary
         id={SUMMARY_ID}
         heading={SUMMARY_HEADING}

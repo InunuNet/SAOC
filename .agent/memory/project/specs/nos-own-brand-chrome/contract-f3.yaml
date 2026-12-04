@@ -81,12 +81,8 @@ assertions:
     description: '[F3-R29 contrast] programme (purple) and what-to-expect (pink) heroes: brightest composited pixel behind every text run keeps >=4.5:1 at 1280/1024/768/390/375 (the F2 A13 method restricted by NOS_ROUTE_FILTER)'
     command: NOS_ROUTE_FILTER='/(programme|what-to-expect)$' node --import tsx/esm contracts/checks/nos-own-brand-chrome/f2/check-f2-contrast.mjs
     timeout_seconds: 900
-  - id: A17
-    description: '[static F3-T] the Ozow TEST MODE banner is gated on payment mode only (status API enabled === true), never NODE_ENV or hostname (beta is a production NODE_ENV build and must show it for UAT)'
-    command: node contracts/checks/nos-own-brand-chrome/f3/check-f3-static.mjs ozow-banner
-    timeout_seconds: 60
   - id: A18
-    description: '[F3-T tickets] /conferences, /workshops, /tickets at 1280/390: TEST MODE banner absent when the mocked status API says enabled:false, and when enabled:true a thin in-flow full-width bar (Karla 700 12px uppercase, ink on gold-100, 1px --line rule); equal-weight Add to booking buttons; any hero fan visible at 390 with resolving #ticket-{id} anchors; Buy Ticket on the NOS button role and no off-palette violet rgb(126,63,151); no text under 12px; quantity steppers and inputs >=44x44; launch posture: with salesOpen=false no TEST MODE banner, form, quantity control or price renders on /tickets, /national-show/tickets, /conferences, /workshops even when the status API says enabled:true (NOS_SALES_CLOSED=1 makes a non-closed page fail)'
+    description: '[F3-T tickets] /conferences, /workshops, /tickets at 1280/390: no TEST MODE banner renders (removed on every host by live-beta-split F2); equal-weight Add to booking buttons; any hero fan visible at 390 with resolving #ticket-{id} anchors; Buy Ticket on the NOS button role and no off-palette violet rgb(126,63,151); no text under 12px; quantity steppers and inputs >=44x44; launch posture: with salesOpen=false no TEST MODE banner, form, quantity control or price renders on /tickets, /national-show/tickets, /conferences, /workshops (NOS_SALES_CLOSED=1 makes a non-closed page fail)'
     command: node --import tsx/esm contracts/checks/nos-own-brand-chrome/f3/check-f3-tickets.mjs
     timeout_seconds: 900
   - id: A19
