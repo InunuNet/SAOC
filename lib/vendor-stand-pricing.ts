@@ -43,6 +43,11 @@ function standardPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
   return VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS * boothSize; // exact, integer x integer
 }
 
+/** The regular (non-early-bird) price in rand, from the same standard-price derivation. */
+export function vendorStandRegularAmount(boothSize: VendorStandBoothSizeValue): number {
+  return standardPriceZarCents(boothSize) / 100;
+}
+
 function earlyBirdPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
   // Integer cents throughout: (cents * 80) / 100 is always exact for every boothSize in
   // {1,2,3} against this rate (145000*80/100 = 116000, etc.) -- Math.round is defensive, not

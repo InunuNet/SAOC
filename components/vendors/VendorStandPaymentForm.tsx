@@ -6,13 +6,14 @@ import { CircleAlert } from 'lucide-react';
 import { OzowSandboxTestModeBanner } from '@/components/tickets/OzowSandboxTestModeBanner';
 import { PayfastRedirectForm } from '@/components/tickets/PayfastRedirectForm';
 import { TicketingTestPayNotice } from '@/components/tickets/TicketingTestPayNotice';
+import { formatRand } from '@/components/nos/cheapest-admission';
+import { ArrowIcon } from '@/components/tickets/keepsake/parts';
 import {
   VENDOR_STAND_BOOTH_SIZES,
   VENDOR_STAND_BOOTH_SIZE_LABELS,
-  VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT,
-  VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS,
   type VendorStandBoothSizeValue,
 } from '@/lib/vendor-stand-pricing';
+import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VENDOR_STAND_FORFEITURE_NOTICE } from '@/lib/vendor-stand-forfeiture-notice';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
@@ -21,6 +22,8 @@ interface VendorStandPaymentFormProps {
   businessName: string;
   /** Stand size the vendor registered for, decided server-side; the vendor can still change it. */
   initialBoothSize?: VendorStandBoothSizeValue;
+  /** Per-size prices resolved on the server by the charge's own pricing function; null = none. */
+  prices?: VendorStandPriceQuote[] | null;
 }
 
 interface InitiateResponse {
@@ -34,14 +37,12 @@ interface InitiateResponse {
  * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
  * control. The selection OPENS on the stand size the vendor registered for (passed in by the
  * server page from the stored submission; Single Booth when it does not map), and the vendor
- * can change it. The charge follows the submitted selection only. The displayed price is read directly from lib/vendor-stand-pricing.ts's pure
- * constant, the SAME source of truth POST /api/vendors/stand-payment/initiate re-derives from
- * server-side -- never trusted for the actual charge, purely a UX preview.
- */
+ * can change it. The charge follows the submitted selection only. */
 export function VendorStandPaymentForm({
   token,
   businessName,
   initialBoothSize = 1,
+  prices = null,
 }: VendorStandPaymentFormProps) {
   const hydrated = useHydrated();
   const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(initialBoothSize);
@@ -51,16 +52,12 @@ export function VendorStandPaymentForm({
     null,
   );
 
-  // Both prices shown here, standard AND early-bird -- which one actually applies depends on
-  // the active show's real cutoff date, which this client component has no access to (it's
-  // resolved server-side from Sanity). This is purely a UX preview, computed from the two
-  // confirmed pure constants; never trusted for the actual charge -- POST
-  // /api/vendors/stand-payment/initiate re-derives amount + tier server-side independently,
-  // including the "no active show configured" refusal, surfaced via `error` on submit.
-  const standardCents = VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS * boothSize;
-  const earlyBirdCents = Math.round(
-    (standardCents * (100 - VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT)) / 100,
-  );
+  // Prices arrive already resolved on the server by the same function the charge uses; nothing
+  // is computed here. POST /api/vendors/stand-payment/initiate still re-derives the amount from
+  // the submitted size, including the "no active show configured" refusal shown via `error`.
+  const quoteFor = (size: VendorStandBoothSizeValue) =>
+    prices?.find((quote) => quote.size === size) ?? null;
+  const selectedQuote = quoteFor(boothSize);
 
   async function handlePay() {
     setSubmitting(true);
@@ -106,7 +103,9 @@ export function VendorStandPaymentForm({
         <legend className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
           Stand size
         </legend>
-        {VENDOR_STAND_BOOTH_SIZES.map((size) => (
+        {VENDOR_STAND_BOOTH_SIZES.map((size) => {
+          const quote = quoteFor(size);
+          return (
           <label
             key={size}
             className="flex items-center gap-3 border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink"
@@ -121,13 +120,22 @@ export function VendorStandPaymentForm({
               className="outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
             />
             <span>{VENDOR_STAND_BOOTH_SIZE_LABELS[size]}</span>
+            {quote ? (
+              <span className="ml-auto text-right">
+                <strong data-stand-price="" className="font-semibold tabular-nums">
+                  {formatRand(quote.amount)}
+                </strong>
+                {quote.regularAmount !== null ? (
+                  <span className="block font-sans text-[12px] text-muted">
+                    {`Early-bird ${formatRand(quote.amount)}, then ${formatRand(quote.regularAmount)}`}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
           </label>
-        ))}
+          );
+        })}
       </fieldset>
-
-      <p className="font-sans text-[14px] text-ink">
-        {`Price: R${(standardCents / 100).toFixed(2)} (R${(earlyBirdCents / 100).toFixed(2)} early-bird) — exact rate confirmed at payment.`}
-      </p>
 
       <div className="border border-rule bg-bone px-4 py-3 font-sans text-[13px] text-ink" role="note">
         {VENDOR_STAND_FORFEITURE_NOTICE}
@@ -145,13 +153,27 @@ export function VendorStandPaymentForm({
 
       <TicketingTestPayNotice />
 
-      <button
-        type="submit"
-        disabled={submitting || !hydrated}
-        className="rounded-sm border border-rule bg-ivory px-4 py-2 font-sans text-[14px] font-medium text-ink transition-colors hover:bg-parchment disabled:cursor-not-allowed disabled:opacity-50 outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
-      >
-        {submitting ? 'Starting payment…' : 'Pay Now'}
-      </button>
+      <div data-catalogue-total="" className="nk-checkout-total">
+        {selectedQuote ? (
+          <p aria-live="polite" aria-atomic="true">
+            Total <strong>{formatRand(selectedQuote.amount)}</strong>
+          </p>
+        ) : null}
+        <button
+          type="submit"
+          className="nk-btn nk-cta"
+          disabled={submitting || !hydrated}
+        >
+          {submitting ? (
+            'Starting payment…'
+          ) : (
+            <>
+              Pay Now
+              <ArrowIcon />
+            </>
+          )}
+        </button>
+      </div>
     </form>
   );
 }

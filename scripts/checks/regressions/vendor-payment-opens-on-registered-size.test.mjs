@@ -1,0 +1,370 @@
+// Regression test (round-2 UX review U19/U20/G23, Brad 4 Dec 2026). The vendor stand payment page:
+//  - opens its stand-size selection on the size stored on the vendor's submission
+//    (single/double/triple -> 1/2/3), decided on the server; a missing or unmapped stored size
+//    keeps the old default (no initial size passed, the form opens on Single Booth);
+//  - shows each size's price, from the SAME pricing function the charge uses, with the
+//    early-bird vs regular tier chosen by the server date rule;
+//  - shows a total for the selected size beside a Pay Now button that reuses the ticket
+//    checkout's markup/classes;
+//  - POSTs the size actually selected (the initiate route alone derives the charge from it).
+// Real page, form and pricing modules, stubbed data layer and React state; no network.
+//   node --test scripts/checks/regressions/vendor-payment-opens-on-registered-size.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const PAGE_FILE = 'app/(nos)/national-show/vendors/payment/page.tsx';
+const FORM_FILE = 'components/vendors/VendorStandPaymentForm.tsx';
+const ROUTE_FILE = 'app/api/vendors/stand-payment/initiate/route.ts';
+const noop = () => undefined;
+
+const element = (type, props) => ({ type, props });
+const jsxRuntime = { jsx: element, jsxs: element, Fragment: 'Fragment' };
+
+function transpile(file) {
+  return ts.transpileModule(readFileSync(path.join(ROOT, file), 'utf8'), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  }).outputText;
+}
+
+function runModule(file, stubs, extraGlobals = {}) {
+  const loaded = { exports: {} };
+  const resolve = (name) => {
+    assert.ok(Object.hasOwn(stubs, name), `Unapproved module: ${name}`);
+    return stubs[name];
+  };
+  vm.runInNewContext(
+    transpile(file),
+    {
+      module: loaded, exports: loaded.exports, require: resolve, Promise, Object, Date, JSON,
+      Math, Number, String, RegExp, console: { error: noop, log: noop, warn: noop },
+      ...extraGlobals,
+    },
+    { filename: file },
+  );
+  return loaded.exports;
+}
+
+// The real pricing modules (pure), with their unrelated imports stubbed out.
+function loadPricing(globals) {
+  const checkout = runModule(
+    'lib/checkout-reservation.ts',
+    { '@/lib/registration': {}, '@/lib/ticket-issuance-mode': {} },
+    globals,
+  );
+  const pricing = runModule(
+    'lib/vendor-stand-pricing.ts',
+    { './checkout-reservation': checkout },
+    globals,
+  );
+  const quote = runModule('lib/vendor-stand-price-quote.ts', { './vendor-stand-pricing': pricing }, globals);
+  const rand = runModule(
+    'components/nos/cheapest-admission.ts',
+    { '../../lib/checkout-reservation': checkout, '../../lib/demo-ticket-type': {} },
+    globals,
+  );
+  return { pricing, quote, formatRand: rand.formatRand };
+}
+
+// Values built inside the vm context have that realm's prototypes; deepEqual needs plain ones.
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+function findAll(node, predicate, found = []) {
+  if (!node || typeof node !== 'object') return found;
+  if (Array.isArray(node)) {
+    node.forEach((child) => findAll(child, predicate, found));
+    return found;
+  }
+  if (predicate(node)) found.push(node);
+  findAll(node.props?.children, predicate, found);
+  return found;
+}
+
+function text(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(text).join('');
+  return text(node.props?.children);
+}
+
+// ---- server page -------------------------------------------------------------------------
+
+// Show starts 23 Sept 2027 (SAST), so the early-bird cutoff is 25 June 2027 (90 days before),
+// valid through 23:59:59 SAST on that day.
+const SHOW_START = new Date('2027-09-23T08:00:00+02:00');
+const LAST_EARLY_BIRD_INSTANT = '2027-06-25T21:59:59Z';
+const FIRST_REGULAR_INSTANT = '2027-06-25T22:00:00Z';
+
+function fixedClock(iso) {
+  const fixed = new Date(iso).getTime();
+  return class FixedDate extends Date {
+    constructor(...args) {
+      if (args.length === 0) super(fixed);
+      else super(...args);
+    }
+    static now() {
+      return fixed;
+    }
+  };
+}
+
+async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z') {
+  const FormStub = () => undefined;
+  const FixedDate = fixedClock(nowIso);
+  const real = loadPricing({ Date: FixedDate });
+  const docs = { vendorSubmissions: submission, vendorStandOrders: undefined };
+  const exportsOf = runModule(
+    PAGE_FILE,
+    {
+      'react/jsx-runtime': jsxRuntime,
+      '@/lib/secrets': { getSecret: () => 'secret' },
+      'firebase-admin/firestore': {
+        getFirestore: () => ({
+          collection: (name) => ({
+            doc: () => ({
+              get: async () => ({ exists: docs[name] !== undefined, data: () => docs[name] }),
+            }),
+          }),
+        }),
+      },
+      '@/lib/firebase-admin': { initAdmin: noop },
+      '@/components/nos/NosHero': { NosHero: () => undefined },
+      '@/components/vendors/VendorStandPaymentForm': { VendorStandPaymentForm: FormStub },
+      '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
+      '@/lib/vendor-stand-orders': { VENDOR_STAND_ORDERS_COLLECTION: 'vendorStandOrders' },
+      '@/lib/vendor-stand-pricing': real.pricing,
+      '@/lib/vendor-stand-price-quote': real.quote,
+      '@/lib/show-window-lookup': {
+        resolveShowWindowLookup: async () => () => ({ startDate: SHOW_START, endDate: SHOW_START }),
+      },
+      '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
+      '@/lib/payments/pending-hold': {
+        PENDING_NOTICE_BODY: 'pending body',
+        PENDING_NOTICE_HEADING: 'pending heading',
+        isPendingPaymentHoldActive: () => false,
+      },
+      '@/lib/vendor-stand-payment-token': {
+        verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: 'sub-1' }),
+      },
+      '@/lib/seo': { buildPageMetadata: (m) => m },
+      '@/lib/ticketing-test-metadata': { withTicketingTestTitle: (m) => m },
+      '@/app/(nos)/national-show/og-image': { nosOgImage: () => 'og' },
+      '@/lib/site-hosts': { saocUrl: (p) => p },
+      '@/components/ui/SiteLink': { SiteLink: () => undefined },
+    },
+    { Date: FixedDate },
+  );
+  const tree = await exportsOf.default({ searchParams: Promise.resolve({ token: 'tok' }) });
+  const forms = findAll(tree, (node) => node.type === FormStub);
+  assert.equal(forms.length, 1, 'the payment form must render');
+  return { props: forms[0].props, real };
+}
+
+const approved = (boothSize) => ({ status: 'approved', businessName: 'Fynbos Pottery', boothSize });
+
+for (const [stored, expected] of [['single', 1], ['double', 2], ['triple', 3]]) {
+  test(`registered "${stored}" opens the payment form on ${expected}`, async () => {
+    const { props } = await renderPage(approved(stored));
+    assert.equal(props.initialBoothSize, expected);
+  });
+}
+
+test('unmapped stored sizes pass no initial size, so the form keeps Single Booth', async () => {
+  const unmapped = [undefined, null, '', 'quad', 'TRIPLE', 4, 0, 2, 3, '3', 'triple '];
+  for (const stored of unmapped) {
+    const { props } = await renderPage(approved(stored));
+    assert.equal(props.initialBoothSize, undefined, `stored ${JSON.stringify(stored)}`);
+  }
+});
+
+test('the initial size comes only from the stored submission size, not boothCount', async () => {
+  const { props } = await renderPage({ ...approved('double'), boothCount: 3 });
+  assert.equal(props.initialBoothSize, 2);
+});
+
+test('today (well before the cutoff) every size is priced at the early-bird amount', async () => {
+  const { props } = await renderPage(approved('single'));
+  assert.deepEqual(
+    plain(props.prices.map((q) => [q.size, q.amount, q.regularAmount])),
+    [[1, 1160, 1450], [2, 2320, 2900], [3, 3480, 4350]],
+  );
+});
+
+test('the early-bird rate holds through the end of the cutoff day (SAST) and not a second longer', async () => {
+  const lastDay = (await renderPage(approved('single'), LAST_EARLY_BIRD_INSTANT)).props.prices;
+  assert.deepEqual(plain(lastDay.map((q) => q.amount)), [1160, 2320, 3480]);
+  assert.ok(lastDay.every((q) => q.regularAmount !== null));
+  const after = (await renderPage(approved('single'), FIRST_REGULAR_INSTANT)).props.prices;
+  assert.deepEqual(plain(after.map((q) => q.amount)), [1450, 2900, 4350]);
+  assert.ok(after.every((q) => q.regularAmount === null));
+});
+
+test('displayed amount equals the charged amount for every size and both tiers', async () => {
+  for (const nowIso of ['2026-12-04T10:00:00Z', LAST_EARLY_BIRD_INSTANT, FIRST_REGULAR_INSTANT]) {
+    const { props, real } = await renderPage(approved('single'), nowIso);
+    const now = new Date(nowIso);
+    const cutoffIso = real.pricing.deriveVendorStandEarlyBirdCutoffIso(SHOW_START);
+    for (const quote of props.prices) {
+      const charged = real.pricing.resolveVendorStandPrice(quote.size, now, cutoffIso);
+      assert.equal(charged.ok, true);
+      assert.equal(quote.amount, charged.amount, `size ${quote.size} at ${nowIso}`);
+    }
+  }
+});
+
+test('the initiate route still charges resolveVendorStandPrice(submitted size) and nothing else', () => {
+  const source = readFileSync(path.join(ROOT, ROUTE_FILE), 'utf8');
+  assert.match(source, /resolveVendorStandPrice\(boothSize, now, cutoffIso\)/);
+  assert.match(source, /const amount = priceResolution\.amount;/);
+});
+
+// ---- client form -------------------------------------------------------------------------
+
+// Minimal stand-in for React state: re-renders the component after every setState.
+function mountForm(props) {
+  const posts = [];
+  const states = [];
+  let cursor = 0;
+  const react = {
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in states)) states[index] = initial;
+      return [
+        states[index],
+        (next) => {
+          states[index] = typeof next === 'function' ? next(states[index]) : next;
+        },
+      ];
+    },
+  };
+  const fetchStub = async (url, init) => {
+    posts.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, json: async () => ({ processUrl: 'https://gateway.invalid', fields: {} }) };
+  };
+  const real = loadPricing({});
+  const exportsOf = runModule(
+    FORM_FILE,
+    {
+      'react/jsx-runtime': jsxRuntime,
+      react,
+      'lucide-react': { CircleAlert: () => undefined },
+      '@/components/tickets/OzowSandboxTestModeBanner': { OzowSandboxTestModeBanner: () => undefined },
+      '@/components/tickets/PayfastRedirectForm': { PayfastRedirectForm: () => undefined },
+      '@/components/tickets/TicketingTestPayNotice': { TicketingTestPayNotice: () => undefined },
+      '@/components/nos/cheapest-admission': { formatRand: real.formatRand },
+      '@/components/tickets/keepsake/parts': { ArrowIcon: () => undefined },
+      '@/lib/vendor-stand-pricing': real.pricing,
+      '@/lib/vendor-stand-forfeiture-notice': { VENDOR_STAND_FORFEITURE_NOTICE: 'notice' },
+      '@/lib/hooks/useHydrated': { useHydrated: () => true },
+    },
+    { fetch: fetchStub },
+  );
+  const render = () => {
+    cursor = 0;
+    return exportsOf.VendorStandPaymentForm({ token: 'tok', businessName: 'Fynbos', ...props });
+  };
+  return { render, posts };
+}
+
+const EARLY_BIRD_QUOTES = [
+  { size: 1, amount: 1160, regularAmount: 1450 },
+  { size: 2, amount: 2320, regularAmount: 2900 },
+  { size: 3, amount: 3480, regularAmount: 4350 },
+];
+const REGULAR_QUOTES = EARLY_BIRD_QUOTES.map((q) => ({ ...q, amount: q.regularAmount, regularAmount: null }));
+
+const radios = (tree) => findAll(tree, (n) => n.type === 'input' && n.props?.type === 'radio');
+const checkedSizes = (tree) => radios(tree).filter((r) => r.props.checked).map((r) => r.props.value);
+const rowPrices = (tree) =>
+  findAll(tree, (n) => n.type === 'strong' && n.props?.['data-stand-price'] !== undefined).map(text);
+const totalOf = (tree) => {
+  const [block] = findAll(tree, (n) => n.props?.['data-catalogue-total'] !== undefined);
+  const [live] = findAll(block, (n) => n.type === 'p');
+  return live ? { text: text(live), live: live.props['aria-live'] } : null;
+};
+const submitOf = (tree) => findAll(tree, (n) => n.type === 'button' && n.props?.type === 'submit')[0];
+
+test('the form opens on the size it is given, and on 1 when given none', () => {
+  for (const [initialBoothSize, expected] of [[1, 1], [2, 2], [3, 3], [undefined, 1]]) {
+    const { render } = mountForm({ initialBoothSize });
+    assert.deepEqual(checkedSizes(render()), [expected]);
+  }
+});
+
+test('each size row shows the server-supplied amount, with the ticket early-bird line only while early-bird applies', () => {
+  const early = mountForm({ prices: EARLY_BIRD_QUOTES }).render();
+  assert.deepEqual(rowPrices(early), ['R1160', 'R2320', 'R3480']);
+  const labels = findAll(early, (n) => n.type === 'label').map(text);
+  assert.ok(labels[0].includes('Early-bird R1160, then R1450'), labels[0]);
+  assert.ok(labels[2].includes('Early-bird R3480, then R4350'), labels[2]);
+
+  const regular = mountForm({ prices: REGULAR_QUOTES }).render();
+  assert.deepEqual(rowPrices(regular), ['R1450', 'R2900', 'R4350']);
+  assert.ok(findAll(regular, (n) => n.type === 'label').every((l) => !text(l).includes('Early-bird')));
+});
+
+test('the old single price line is gone', () => {
+  const html = text(mountForm({ prices: EARLY_BIRD_QUOTES }).render());
+  assert.ok(!html.includes('exact rate confirmed at payment'));
+  assert.ok(!html.includes('Price: R'));
+});
+
+test('Pay Now uses the ticket checkout button and total markup, and the total is announced politely', () => {
+  const tree = mountForm({ prices: EARLY_BIRD_QUOTES, initialBoothSize: 3 }).render();
+  const submit = submitOf(tree);
+  assert.equal(submit.props.className, 'nk-btn nk-cta');
+  assert.ok(text(submit).includes('Pay Now'));
+  const [block] = findAll(tree, (n) => n.props?.['data-catalogue-total'] !== undefined);
+  assert.equal(block.props.className, 'nk-checkout-total');
+  assert.deepEqual(totalOf(tree), { text: 'Total R3480', live: 'polite' });
+});
+
+test('the total follows the selected size', () => {
+  const { render } = mountForm({ prices: EARLY_BIRD_QUOTES, initialBoothSize: 3 });
+  const first = render();
+  assert.equal(totalOf(first).text, 'Total R3480');
+  radios(first).find((r) => r.props.value === 2).props.onChange();
+  assert.equal(totalOf(render()).text, 'Total R2320');
+  radios(first).find((r) => r.props.value === 1).props.onChange();
+  assert.equal(totalOf(render()).text, 'Total R1160');
+});
+
+test('with no resolvable prices no amount is shown or guessed, and Pay Now remains', () => {
+  for (const prices of [null, undefined]) {
+    const tree = mountForm({ prices }).render();
+    assert.deepEqual(rowPrices(tree), []);
+    assert.equal(totalOf(tree), null);
+    assert.ok(text(submitOf(tree)).includes('Pay Now'));
+  }
+});
+
+test('a vendor who changes the size POSTs the size they picked, not the initial one', async () => {
+  const { render, posts } = mountForm({ initialBoothSize: 3, prices: EARLY_BIRD_QUOTES });
+  const first = render();
+  assert.deepEqual(checkedSizes(first), [3]);
+  radios(first).find((r) => r.props.value === 1).props.onChange();
+  const afterChange = render();
+  assert.deepEqual(checkedSizes(afterChange), [1]);
+  const [form] = findAll(afterChange, (node) => node.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 1 });
+});
+
+test('leaving the preselected size alone POSTs that size', async () => {
+  const { render, posts } = mountForm({ initialBoothSize: 3 });
+  const [form] = findAll(render(), (node) => node.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 3 });
+});
