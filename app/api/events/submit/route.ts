@@ -10,6 +10,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import {
   buildEventSlug,
   hostSocietyExists,
+  trimEventText,
   validateEventSubmission,
 } from '@/lib/event-submission-guard';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
@@ -103,7 +104,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
   const body = raw as SubmitBody; // validateEventSubmission() checked every field's type above
-  const { title, kind, date, endDate, venue, location, description, hostSocietyId } = body;
+  const { kind, date, endDate, location, hostSocietyId } = body;
+  const { title, venue, description } = trimEventText(body);
 
   // 4a. Rate limit per client IP: uids are free to mint, so the per-uid limit above does not
   // bound a caller who registers new accounts. Only a verified submitter with a valid body
