@@ -104,7 +104,10 @@ test('newsletter export: the route asks for export-buyer-data', async () => {
     },
     '@/lib/newsletter-preferences': { NEWSLETTER_LIST_FILTERS: ['all'] },
     '@/lib/newsletter-store': { listAllSubscribers: async () => [] },
-    '@/lib/site-hosts': { nosOrigin: () => 'https://nos.test', saocOrigin: () => 'https://saoc.test' },
+    // Reads request headers, so it is stubbed with the fixed origins of the environment under test.
+    '@/lib/request-origins': {
+      requestOrigins: () => ({ env: 'live', saoc: 'https://saoc.test', nos: 'https://nos.test' }),
+    },
   });
   const request = { nextUrl: { searchParams: new URLSearchParams() } };
 
