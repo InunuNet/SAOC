@@ -29,8 +29,9 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
   const stubs = {
     'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
-    '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
+    // REPAIRED (live-beta-split F4): the stamp/door mode is now the request environment, not an admin
+    // toggle. The door route reads it from requestHostContext(); lib/deploy-env.ts itself is REAL.
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: testMode ? 'beta' : 'live' }) },
     '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record) => { audits.push(record); if (auditFails) throw Error('audit unavailable'); return { id: 'audit' }; } }) },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
@@ -45,7 +46,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
   // lib/admin-capability-gate.ts: imported by the route since #227; its two collaborators are the
   // admin-auth stub above. lib/phone.ts and its two data tables: imported by lib/registration.ts since
   // #280; pure, no I/O. Neither can reach the door decision or any network, which is what this list guards.
-  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/deploy-env.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -66,7 +67,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     }
     if (relative === 'lib/checkin.ts') {
       const real = loadedModule.exports.checkInByBookingRef;
-      loadedModule.exports.checkInByBookingRef = (ref) => real(ref, { now: () => { events.push({ kind: 'clock' }); return new Date(now); }, getContext: async () => { events.push({ kind: 'context' }); if (contextValue instanceof Error) throw contextValue; return contextValue; } });
+      loadedModule.exports.checkInByBookingRef = (ref, env) => real(ref, env, { now: () => { events.push({ kind: 'clock' }); return new Date(now); }, getContext: async () => { events.push({ kind: 'context' }); if (contextValue instanceof Error) throw contextValue; return contextValue; } });
     }
     return loadedModule.exports;
   }
@@ -262,8 +263,11 @@ test('builders: both order and every ticket carry server-derived booleans', asyn
     const load = loader({ testMode, db });
     const builders = load('lib/checkout-reservation.ts');
     const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null };
-    // Omitted, undefined and forged caller markers must not control server provenance.
-    for (const extra of [{}, { issuedInTestMode: undefined }, { issuedInTestMode: !testMode }]) {
+    // The stamp is derived by the REAL deploy-env from the payment mode and handed to the builders,
+    // which require it (no default). Sandbox stamps true, live stamps false.
+    const issuedInTestMode = load('lib/deploy-env.ts').issuedInTestModeFor(testMode ? 'sandbox' : 'live');
+    assert.equal(issuedInTestMode, testMode);
+    for (const extra of [{ issuedInTestMode }]) {
       const single = builders.buildReservationDocs({ ...input, ...extra });
       hasMarker(single.order, testMode);
       hasMarker(single.position, testMode);
@@ -277,9 +281,9 @@ test('builders: both order and every ticket carry server-derived booleans', asyn
       created.forEach((doc) => hasMarker(doc, testMode));
       await load('lib/orders.ts').createOrderWithPosition({ ...input, ...extra }, { db });
     }
-    assert.equal(writes.length, 6);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 3);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 3);
+    assert.equal(writes.length, 2);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 1);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 1);
     writes.forEach(({ doc }) => hasMarker(doc, testMode));
   }
 });
