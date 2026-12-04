@@ -1,6 +1,6 @@
 import { getFirestore, Timestamp, type DocumentData, type Transaction } from 'firebase-admin/firestore';
 
-import { formRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
+import { envOfFormRecord, formRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   NEWSLETTER_REMOVAL_VIAS,
@@ -165,6 +165,8 @@ function toTopicDoc(data: DocumentData): TopicDocInput {
 
 export interface TokenLookup {
   id: string;
+  /** The environment of the record the token was issued for, whatever host the link is opened on. */
+  env: 'live' | 'beta';
   email: string;
   status: 'subscribed' | 'unsubscribed';
   topics: NewsletterTopic[];
@@ -176,6 +178,7 @@ function toTokenLookup(id: string, data: DocumentData): TokenLookup {
   const subscriber = toSubscriber(id, data);
   return {
     id,
+    env: envOfFormRecord(data['deployEnv']),
     email: subscriber.email,
     status: subscriber.status,
     topics: subscriber.topics,
@@ -185,19 +188,20 @@ function toTokenLookup(id: string, data: DocumentData): TokenLookup {
   };
 }
 
-/** Pass the surrounding transaction so the lookup and the later update are one atomic unit. */
+/**
+ * Pass the surrounding transaction so the lookup and the later update are one atomic unit. The
+ * lookup is environment-blind: a bearer link finds the record it was issued for on whichever
+ * host it is opened, and the caller acts on that record only, with the record's own `env`.
+ */
 export async function findSubscriberByToken(
   token: string,
   ntx: NewsletterTx | undefined,
-  env: DeployEnv,
 ): Promise<TokenLookup | null> {
   const query = collection().where('unsubscribeToken', '==', token).limit(1);
   const snapshot = ntx ? await ntx.tx.get(query) : await query.get();
   const doc = snapshot.docs[0];
   if (!doc) return null;
   const data = doc.data();
-  // A link from the other environment's mail finds nothing here.
-  if (!formRecordVisibleIn(env, data['deployEnv'])) return null;
   ntx?.docs.set(doc.id, data);
   return toTokenLookup(doc.id, data);
 }
@@ -232,6 +236,28 @@ export async function removeSubscriberTopics(
   if (patch) stagePatch(ntx, id, data, patch);
 }
 
+/**
+ * Removes topics from several records of one address (its own id and a legacy bare one). Every
+ * read happens first and every write after, as a Firestore transaction requires.
+ */
+export async function removeSubscriberTopicsAtIds(
+  ids: readonly string[],
+  remove: readonly NewsletterTopic[] | 'all',
+  audit: RemovalAudit,
+  ntx: NewsletterTx,
+  env: DeployEnv,
+): Promise<void> {
+  const found: Array<{ id: string; data: DocumentData }> = [];
+  for (const id of ids) {
+    const data = await readDoc(ntx, id, env);
+    if (data !== null) found.push({ id, data });
+  }
+  for (const { id, data } of found) {
+    const patch = applyTopicRemoval(toTopicDoc(data), remove, audit);
+    if (patch) stagePatch(ntx, id, data, patch);
+  }
+}
+
 /** Puts back topics the address held before; never creates a subscription out of nothing. */
 export async function addSubscriberTopics(
   id: string,
@@ -253,10 +279,15 @@ export async function restoreSubscriber(id: string, ntx: NewsletterTx, env: Depl
   if (patch) stagePatch(ntx, id, data, patch);
 }
 
-/** One environment's subscribers, never a mix (split F5). No `deployEnv` means live. */
+/**
+ * One environment's subscribers, never a mix (split F5). A legacy bare-id record that a prefixed
+ * beta record of the same address shadows is left out, so an address is listed once.
+ */
 export async function listAllSubscribers(env: DeployEnv): Promise<NewsletterSubscriber[]> {
   const snapshot = await collection().get();
-  return snapshot.docs
-    .filter((doc) => formRecordVisibleIn(env, doc.data()['deployEnv']))
+  const visible = snapshot.docs.filter((doc) => formRecordVisibleIn(env, doc.data()['deployEnv']));
+  const ids = new Set(visible.map((doc) => doc.id));
+  return visible
+    .filter((doc) => !ids.has(`beta-${doc.id}`))
     .map((doc) => toSubscriber(doc.id, doc.data()));
 }

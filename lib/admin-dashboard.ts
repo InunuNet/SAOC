@@ -36,30 +36,35 @@ const DEPLOY_ENV_FIELD = 'deployEnv';
 
 /**
  * Count of the payment records (tickets, orders) of ONE environment, never a mix (split F5).
- * Live is the records stamped `issuedInTestMode == false`. Beta is the rest of `base`: a record
- * with the stamp true or none. A malformed stamp (neither boolean nor missing) is not queryable
- * and so is counted with beta here; the lists never show such a record. Equality filters only:
- * no composite index.
+ * The one rule (lib/deploy-env.ts paymentRecordVisibleIn): live is exactly the records stamped
+ * `issuedInTestMode == false`; beta and local are the rest of `base` (true, missing or malformed),
+ * so beta is all minus live. Equality filters only: no composite index.
  */
 async function paymentCountOf(label: string, env: DeployEnv, base: Query): Promise<number | null> {
-  if (env === 'unknown') return 0;
-  const live = await countOf(`${label}-live`, base.where(ISSUED_IN_TEST_MODE_FIELD, '==', false));
-  if (env === 'live') return live;
-  const all = await countOf(label, base);
-  return live === null || all === null ? null : all - live;
+  return liveOrRestCountOf(label, env, base, ISSUED_IN_TEST_MODE_FIELD, false);
 }
 
 /**
- * Count of the form records (applications, subscribers) of ONE environment (split F5). Beta is
- * the records stamped `deployEnv == 'beta'`; live is the rest of `base` (stamped live or not
- * stamped at all, which predates the split and counts as live).
+ * Count of the form records (applications, subscribers) of ONE environment (split F5). The one
+ * rule (formRecordVisibleIn): live is exactly the records stamped `deployEnv == 'live'`; beta and
+ * local are the rest of `base` (no stamp, a beta stamp or a malformed stamp), all minus live.
  */
 async function formCountOf(label: string, env: DeployEnv, base: Query): Promise<number | null> {
+  return liveOrRestCountOf(label, env, base, DEPLOY_ENV_FIELD, 'live');
+}
+
+async function liveOrRestCountOf(
+  label: string,
+  env: DeployEnv,
+  base: Query,
+  field: string,
+  liveValue: boolean | string,
+): Promise<number | null> {
   if (env === 'unknown') return 0;
-  const beta = await countOf(`${label}-beta`, base.where(DEPLOY_ENV_FIELD, '==', 'beta'));
-  if (env !== 'live') return beta;
+  const live = await countOf(`${label}-live`, base.where(field, '==', liveValue));
+  if (env === 'live') return live;
   const all = await countOf(label, base);
-  return beta === null || all === null ? null : all - beta;
+  return live === null || all === null ? null : all - live;
 }
 
 async function countOf(label: string, query: Query): Promise<number | null> {

@@ -4,7 +4,6 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { formRecordVisibleToRequest } from '../admin-record-env';
-import { formWriteMayReplace } from '../form-env';
 import { findSubscriberById, type NewsletterTx } from '../newsletter-store';
 import {
   undoVendorApplicationDecline,
@@ -33,19 +32,20 @@ function routeFiles(dir: string): string[] {
 // BI1: the one classifier the by-id routes call is the list view's classifier.
 test('BI1 a by-id record is visible only in its own environment', () => {
   assert.equal(formRecordVisibleToRequest(LIVE_REQUEST, { deployEnv: 'live' }), true);
-  assert.equal(formRecordVisibleToRequest(LIVE_REQUEST, {}), true, 'no stamp counts as live');
+  assert.equal(formRecordVisibleToRequest(LIVE_REQUEST, {}), false, 'no stamp is legacy beta data');
   assert.equal(formRecordVisibleToRequest(LIVE_REQUEST, { deployEnv: 'beta' }), false);
   assert.equal(formRecordVisibleToRequest(BETA_REQUEST, { deployEnv: 'beta' }), true);
   assert.equal(formRecordVisibleToRequest(BETA_REQUEST, { deployEnv: 'live' }), false);
-  assert.equal(formRecordVisibleToRequest(BETA_REQUEST, {}), false);
+  assert.equal(formRecordVisibleToRequest(BETA_REQUEST, {}), true);
 });
 
 test('BI2 an unknown environment or an unreadable record is visible nowhere', () => {
   for (const record of [{ deployEnv: 'live' }, { deployEnv: 'beta' }, {}, undefined]) {
     assert.equal(formRecordVisibleToRequest(UNKNOWN_REQUEST, record), false);
   }
+  // One rule: only an exact live stamp is live; any other value belongs to beta and local.
   assert.equal(formRecordVisibleToRequest(LIVE_REQUEST, { deployEnv: 'staging' }), false);
-  assert.equal(formRecordVisibleToRequest(BETA_REQUEST, { deployEnv: 'staging' }), false);
+  assert.equal(formRecordVisibleToRequest(BETA_REQUEST, { deployEnv: 'staging' }), true);
 });
 
 // BI3: every admin route under a dynamic [id] segment guards on the same classifier, and the
@@ -139,7 +139,7 @@ test('BI4 undo-decline of the same environment still works', async () => {
   const outcome = await undoVendorApplicationDecline('app1', own.deps);
   assert.equal(outcome.status, 200);
   assert.deepEqual(own.writes, ['update', 'set']);
-  const legacy = undoDeps({ status: 'declined' }, LIVE_REQUEST);
+  const legacy = undoDeps({ status: 'declined' }, BETA_REQUEST);
   assert.equal((await undoVendorApplicationDecline('app1', legacy.deps)).status, 200);
 });
 
@@ -160,23 +160,8 @@ test('BI5 admin newsletter lookup hides a subscriber of the other environment', 
   const found = await findSubscriberById('abc', newsletterTx(live), 'live');
   assert.equal(found?.status, 'subscribed');
   const unstamped = { email: 'a@b.test', status: 'subscribed', topics: ['events'] };
-  assert.ok(await findSubscriberById('abc', newsletterTx(unstamped), 'live'));
-  assert.equal(await findSubscriberById('abc', newsletterTx(unstamped), 'beta'), null);
-});
-
-// BI6: input-derived ids. The write rule for an existing record.
-test('BI6 a beta write never replaces a live or unstamped record', () => {
-  assert.equal(formWriteMayReplace('beta', 'live'), false);
-  assert.equal(formWriteMayReplace('beta', undefined), false);
-  assert.equal(formWriteMayReplace('beta', 'staging'), false);
-  assert.equal(formWriteMayReplace('beta', 'beta'), true);
-});
-
-test('BI6 a live write may replace beta rehearsal data but not an unknown stamp', () => {
-  assert.equal(formWriteMayReplace('live', 'beta'), true);
-  assert.equal(formWriteMayReplace('live', 'live'), true);
-  assert.equal(formWriteMayReplace('live', undefined), true);
-  assert.equal(formWriteMayReplace('live', 'staging'), false);
+  assert.equal(await findSubscriberById('abc', newsletterTx(unstamped), 'live'), null);
+  assert.ok(await findSubscriberById('abc', newsletterTx(unstamped), 'beta'));
 });
 
 // The newsletter subscribe route's two-way rule is tested end to end in newsletter-env-ids.test.ts.

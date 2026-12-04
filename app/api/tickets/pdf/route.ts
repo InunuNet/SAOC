@@ -56,6 +56,11 @@ export async function GET(request: Request): Promise<NextResponse> {
     });
   }
 
+  // An unknown environment never reaches the loader (the origin helper throws on it): it gets the
+  // same not-found answer as a ticket that does not exist.
+  const { env } = hostContextOfHeaders(request.headers);
+  if (env === 'unknown') return notFound();
+
   const url = new URL(request.url);
   const ref = url.searchParams.get('ref');
   const position = url.searchParams.get('position');
@@ -68,7 +73,7 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   try {
     const [visit, traits] = await Promise.all([
-      loadTicketPdfVisit(hostContextOfHeaders(request.headers).env),
+      loadTicketPdfVisit(env),
       loadTicketTypeTraits(),
     ]);
     const bytes = await buildTicketPdf({

@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import type { DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   handleNewsletterOneClick,
@@ -13,7 +14,6 @@ import {
   type UnsubscribeDeps,
 } from '@/lib/newsletter-handler';
 import { toNewsletterResponse } from '@/lib/newsletter-http';
-import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import {
   createAttemptStore,
   scopeAttemptsToRequest,
@@ -74,20 +74,24 @@ export async function POST(request: NextRequest) {
     initAdmin();
     const requestAttempts = scopeAttemptsToRequest(attempts);
     const rateLimitKey = rateLimitKeyFor(request);
-    // A link resolves only a subscriber of the environment it was served on.
-    const { env } = hostContextOfHeaders(request.headers);
     // Lookup and update share one transaction, so a re-subscribe racing this request either
     // lands before the lookup (we unsubscribe it) or after the commit (it stays subscribed),
     // and the 200 always matches the stored state at that moment.
     const result: NewsletterHandlerResult = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
       const via = oneClick ? 'one-click' : 'link';
+      // A link acts on the record it was issued for, in that record's own environment.
+      let recordEnv: DeployEnv = 'unknown';
       const deps: UnsubscribeDeps = {
         now: new Date(),
         getPriorAttempts: requestAttempts.getPriorAttempts,
         recordAttempt: requestAttempts.recordAttempt,
-        findByToken: (token) => findSubscriberByToken(token, ntx, env),
-        markUnsubscribed: (id, now) => removeSubscriberTopics(id, 'all', { via, by: null, now }, ntx, env),
+        findByToken: async (token) => {
+          const found = await findSubscriberByToken(token, ntx);
+          if (found) recordEnv = found.env;
+          return found;
+        },
+        markUnsubscribed: (id, now) => removeSubscriberTopics(id, 'all', { via, by: null, now }, ntx, recordEnv),
         logError,
       };
       return oneClick

@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 import { CircleAlert } from 'lucide-react';
 import Link from 'next/link';
 
@@ -9,7 +8,6 @@ import { NosHero } from '@/components/nos/NosHero';
 import { isWellFormedUnsubscribeToken, NEWSLETTER_TOPICS } from '@/lib/newsletter';
 import { maskEmailForDisplay } from '@/lib/newsletter-preferences';
 import { findSubscriberByToken } from '@/lib/newsletter-store';
-import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { requestSite } from '@/lib/request-site';
 
 // The token is a bearer credential in the URL: keep the page out of search indexes and stop the
@@ -34,10 +32,8 @@ export default async function NewsletterPreferencesPage({
 }) {
   const { token } = await searchParams;
   // Malformed and unknown tokens take the same branch, so the page never says which addresses exist.
-  // The link finds only a subscriber of this host's environment.
-  const { env } = hostContextOfHeaders(await headers());
   const subscriber = isWellFormedUnsubscribeToken(token)
-    ? await findSubscriberByToken(token, undefined, env)
+    ? await findSubscriberByToken(token, undefined)
     : null;
   const site = await requestSite();
   const isNos = site === 'nos';

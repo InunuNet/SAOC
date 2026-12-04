@@ -43,8 +43,8 @@ export const NEWSLETTER_UNSUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS = 10;
 export const NEWSLETTER_MIN_SUCCESS_RESPONSE_MS = 1000;
 
 const ONE_CLICK_FORM_BODY = 'List-Unsubscribe=One-Click';
-// A live id is the bare hash; a beta id carries the environment as a prefix.
-const NEWSLETTER_DOC_ID_SHAPE = /^(beta-)?[0-9a-f]{64}$/;
+// Live and beta ids carry the environment as a prefix; the bare hash is a legacy beta record.
+const NEWSLETTER_DOC_ID_SHAPE = /^((beta|live)-)?[0-9a-f]{64}$/;
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;

@@ -125,14 +125,17 @@ test('notice IsTest and order stamp must match the verified mode', () => {
   assert.equal(orderModeMatches(undefined, 'sandbox'), true);
 });
 
-test('record views: unstamped payments are beta, unstamped forms are live', () => {
+test('record views: unstamped payments and forms are beta; only an exact live stamp is live', () => {
   assert.equal(paymentRecordVisibleIn('live', undefined), false);
   assert.equal(paymentRecordVisibleIn('local', true), true);
-  assert.equal(formRecordVisibleIn('live', undefined), true);
+  assert.equal(formRecordVisibleIn('live', undefined), false);
+  assert.equal(formRecordVisibleIn('beta', undefined), true);
   assert.equal(formRecordVisibleIn('live', 'BETA'), false);
+  assert.equal(formRecordVisibleIn('beta', 'LIVE'), true);
   assert.equal(formRecordVisibleIn('unknown', 'live'), false);
   assert.equal(envOfPaymentRecord('false'), 'unknown');
-  assert.equal(envOfFormRecord(null), 'unknown');
+  assert.equal(envOfFormRecord(null), 'beta');
+  assert.equal(envOfFormRecord('live'), 'live');
   assert.equal(orderModeMatches(null, 'sandbox'), false);
 });
 

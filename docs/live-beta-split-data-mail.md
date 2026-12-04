@@ -16,16 +16,19 @@ Risk: a very old real order that lacks `issuedInTestMode` shows only in beta.
 ## Views
 
 Tables, CSV exports, the dashboard counts, the pending badge and the door counter filter by the
-request environment. Counts use equality filters only (no new index): live is `== false` or
-`!= 'beta'` by subtraction, never a mix. A beta door treats a live ticket as not found (DR4,
-`lib/checkin.ts`). Vendor detail and stand order status of the other environment read as not found
+request environment. One rule: a form record is live only when `deployEnv === 'live'`, a payment
+record only when `issuedInTestMode === false`; anything else (missing, malformed) is beta and
+local. Counts use equality filters only (no new index): live by equality, beta as all minus live. The door checks the ticket's environment before the show: a beta
+ticket on the live door is refused as `test_ticket` (by design), a live ticket on the beta door is
+not found (DR4, `lib/checkin.ts`). Vendor detail and stand order status of the other environment read as not found
 or not started (DR3).
 
 ## Mail
 
 - `sendEmail` takes a required `env`; unknown never sends.
-- Live is uncapped. Beta and local are capped at 30 a UTC day, counted in
-  `mailBudget/{YYYY-MM-DD}` (fields `beta`, `local`). Fail closed: an unreadable counter refuses.
+- Live is uncapped. Beta and local share one cap of 30 a UTC day, counted in
+  `mailBudget/{YYYY-MM-DD}` (one `count` field).
+- Mail footers show the host of the mail's own SAOC origin. Fail closed: an unreadable counter refuses.
 - Cost: a beta send is one transaction (1 read, 1 write); a refused send is 1 read. No index.
 - Admin notices: live gets the full list, beta and local the owner only, unknown nobody.
 - Reconcile alerts follow each order's own environment; a malformed marker goes to beta.
@@ -54,13 +57,13 @@ idempotency key bound to the original payload and is F4's payment path; the publ
 token routes are looked up by a secret token mailed only from the environment that issued it.
 
 Rule for a document id derived from user input: a write from beta never changes or removes a
-live record's stamp or data. `formWriteMayReplace` (`lib/form-env.ts`) decides; a live write may
-replace a beta record (rehearsal data); an unknown stamp is left alone by both.
+live record's stamp or data. Ids carry the environment: `live-{x}` and `beta-{x}`. A bare id is a
+legacy record and belongs to beta only; no stamped-live record can exist at a bare id.
 
 | Collection | Id derived from | Handling |
 |------------|-----------------|----------|
-| `newsletterSubscribers` | hash of the email; live id is the bare hash, beta id is `beta-{hash}` | a beta write never touches a live record, a live write is never blocked by a beta record: a live sign-up that finds a beta-stamped record at the live id replaces it with a live record (as a new sign-up); a beta record an older build left at the bare hash is still beta's and is updated in place; a record with an unknown stamp is left alone by both. Unsubscribe by email, link, preferences and the admin by-id route resolve only the request environment's record (the admin id shape accepts the `beta-` prefix) |
-| `plantEntrySubmissions` | client submission token (a UUID); live id is the token, beta id is `beta-{token}` | each environment sees only its own token records, so a token from the other environment is simply new; a live write replaces a beta record an older build left at the live id; a beta replay still finds a beta record at the bare token id; an unknown stamp at the live id answers the route's content-mismatch failure and writes nothing |
+| `newsletterSubscribers` | hash of the email; ids are `live-{hash}` and `beta-{hash}` | each environment reads and writes only its own id. A bare-hash record is legacy and beta's: a beta sign-up that finds one updates it in place (no second record); live never reads the bare id. The admin list shows an address once. Unsubscribe-by-link and preferences look the token up in either environment and act with the record's own environment; unsubscribe by email reads both ids before any write |
+| `plantEntrySubmissions` | client submission token (a UUID); ids are `live-{token}` and `beta-{token}` | each environment sees only its own token records, so a token from the other environment is simply new; a bare token record is legacy beta only (a beta replay finds it, live never reads it) |
 | `plantEntries` | grower number from `plantEntryCounters/growerNumber` (live, id unchanged) or `plantEntryCounters/growerNumber-beta` | not input: beta numbers from its own counter and its entry doc id is `beta-{code}`, so beta never spends a live number and the two never collide; an unknown environment throws before any read |
 | `vendorStandOrders` | vendor submission id from a signed token | the submission must be visible in the request environment |
 | `vendorApplications` (claim) | application id from a signed session | refused unless visible, before the claim |

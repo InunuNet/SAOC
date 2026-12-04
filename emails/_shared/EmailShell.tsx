@@ -85,7 +85,13 @@ const FOOTER_MARK_GAP = 12;
 const NOS_LOGO_ALT = SHOW_TITLE_EXPANDED;
 // The two registration numbers come from FOOTER_REG; only the separator changes.
 const FOOTER_REG_LINE = FOOTER_REG.replace(/\s{2,}/, ' · ');
-const FOOTER_LINE = 'South African Orchid Council — saoc.co.za';
+const FOOTER_NAME = 'South African Orchid Council';
+
+// The displayed host is the SAOC origin of the environment that sends the mail (live shows
+// saoc.co.za, beta shows beta.saoc.co.za), never a literal.
+function footerLine(saocOrigin: string): string {
+  return `${FOOTER_NAME} — ${new URL(saocOrigin).host}`;
+}
 
 // Static assets are served on every host (proxy.ts passes file paths through); the SAOC origin of
 // the environment that sends the mail hosts them (split F5: never the build-time live origin).
@@ -196,7 +202,7 @@ function BrandedFooter({ theme: t }: { theme: ShellTheme }) {
                 />
               </td>
               <td valign="middle" style={{ padding: '16px 0 0' }}>
-                <p className="shell-ink" style={footerLineStyle(t)}>{FOOTER_LINE}</p>
+                <p className="shell-ink" style={footerLineStyle(t)}>{footerLine(saoc)}</p>
                 <p className="shell-ink" style={footerLineStyle(t)}>{FOOTER_REG_LINE}</p>
               </td>
             </tr>
@@ -208,6 +214,7 @@ function BrandedFooter({ theme: t }: { theme: ShellTheme }) {
 }
 
 function PlainFooter({ theme: t }: { theme: ShellTheme }) {
+  const { saoc } = useEmailOrigins();
   return (
     <tr>
       <td
@@ -225,7 +232,7 @@ function PlainFooter({ theme: t }: { theme: ShellTheme }) {
             color: t.ink,
           }}
         >
-          {FOOTER_LINE}
+          {footerLine(saoc)}
         </p>
       </td>
     </tr>

@@ -95,13 +95,14 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
   const doc = snapshot.docs[0];
   const data = doc.data();
 
-  if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
-
   // Split F5, DR4: a beta or unknown door never sees a live ticket (or an unclassifiable one):
-  // it reads as not found. The live door keeps its own test_ticket refusal below.
+  // it reads as not found, before any other reason. The live door keeps its own test_ticket
+  // refusal below for a beta ticket (the spec).
   if (env !== null && env !== 'live' && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
     return refuse('not-found');
   }
+
+  if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
 
   if (decideTestTicketAdmission({
     issuedInTestMode: data['issuedInTestMode'],
