@@ -3,8 +3,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { PaymentSettingsPanel } from '@/components/admin/PaymentSettingsPanel';
 import { initAdmin } from '@/lib/firebase-admin';
-import { paymentModeFor } from '@/lib/deploy-env';
-import { requestHostContext } from '@/lib/request-deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import { isOzowSandboxTestModeEnabled } from '@/lib/ozow-sandbox-test-mode';
 import {
   listRecentPaymentSettingsChanges,
@@ -24,9 +23,10 @@ export default async function AdminPaymentsPage() {
   await requireAdminPage('manage-payment-settings');
   const { env } = await requestHostContext();
   // live-beta-split F4: the R0.01 override exists on the sandbox only; live never reads it.
-  const hostMode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
+  const hostMode = currentPaymentMode(env);
+  // The stored gateway choice is read only in sandbox mode; a live or unknown host reports Ozow.
   const [gateway, testAmount] = await Promise.all([
-    resolveActiveGateway(),
+    hostMode === 'sandbox' ? resolveActiveGateway() : Promise.resolve('ozow' as const),
     hostMode === 'sandbox' ? isOzowSandboxTestModeEnabled() : Promise.resolve(false),
   ]);
 

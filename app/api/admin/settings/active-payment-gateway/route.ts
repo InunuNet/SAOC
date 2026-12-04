@@ -8,8 +8,7 @@ import { isValidGatewayId, resolveActiveGateway } from '@/lib/payments/active-ga
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
-import { paymentModeFor } from '@/lib/deploy-env';
-import { requestHostContext } from '@/lib/request-deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 
 /**
  * GET/PUT /api/admin/settings/active-payment-gateway -- admin-only active-gateway setting
@@ -55,8 +54,10 @@ export async function GET(): Promise<NextResponse> {
   if (!gate.ok) return gate.response;
 
   const { env } = await requestHostContext();
-  const mode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
-  const gateway = mode === 'live' ? 'ozow' : await resolveActiveGateway();
+  const mode = currentPaymentMode(env);
+  // The stored choice is a sandbox setting: it is read only in sandbox mode, never on a live,
+  // off or unknown host, which always reports Ozow.
+  const gateway = mode === 'sandbox' ? await resolveActiveGateway() : 'ozow';
   return NextResponse.json({ gateway, mode });
 }
 
@@ -74,8 +75,12 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
   }
 
-  // The mode is not a setting: a body that names one is refused on every host.
-  if (typeof body === 'object' && body !== null && 'mode' in body) {
+  // Exactly one own key, `gateway`: a body that names anything else (a mode, say) is refused
+  // on every host with nothing written.
+  const keys = typeof body === 'object' && body !== null && !Array.isArray(body)
+    ? Object.keys(body)
+    : [];
+  if (keys.length !== 1 || keys[0] !== 'gateway') {
     return NextResponse.json(
       { error: "Request body must be { gateway: 'ozow' | 'payfast' }." },
       { status: 400 },
@@ -84,7 +89,7 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
 
   // The stored gateway is a sandbox setting: only a beta or local host may change it.
   const { env } = await requestHostContext();
-  if (paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED) !== 'sandbox') {
+  if (currentPaymentMode(env) !== 'sandbox') {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
