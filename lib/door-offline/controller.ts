@@ -193,8 +193,11 @@ export class DoorController {
 
   /** The scan: the server first, then this phone when the server cannot be reached in time. */
   async scan(rawScan: string): Promise<ScanOutcome> {
+    // ONE event id per scan: the online request and, if its answer is lost, the queued offline
+    // event carry the same id, so the server recognises an admission it already applied.
+    const eventId = this.deps.newId();
     if (this.state.mode === 'online') {
-      const online = await this.scanOnline(rawScan);
+      const online = await this.scanOnline(rawScan, eventId);
       if (online !== null) return online;
       this.update({ mode: 'offline' });
     }
@@ -203,7 +206,7 @@ export class DoorController {
       : await scanOffline({
           store: this.deps.store,
           rawScan,
-          eventId: this.deps.newId(),
+          eventId,
           phoneNowMs: this.deps.now(),
           sessionUid: this.deps.sessionUid,
         });
@@ -214,14 +217,19 @@ export class DoorController {
   }
 
   /** The online answer, or null when the server did not give a usable one (go offline). */
-  private async scanOnline(rawScan: string): Promise<ScanOutcome | null> {
+  private async scanOnline(rawScan: string, eventId: string): Promise<ScanOutcome | null> {
     const controller = new AbortController();
     const timer = this.deps.setTimer(() => controller.abort(), ONLINE_SCAN_TIMEOUT_MS);
+    const deviceId = await this.ensureDeviceId();
     try {
       const response = await this.deps.fetchImpl(CHECKIN_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingRef: rawScan.trim() }),
+        body: JSON.stringify({
+          bookingRef: rawScan.trim(),
+          eventId,
+          ...(deviceId === null ? {} : { deviceId }),
+        }),
         signal: controller.signal,
         credentials: 'same-origin',
       });

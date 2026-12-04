@@ -283,3 +283,61 @@ test('a clock moved by hand stops offline decisions until the server answers aga
   assert.deepEqual(outcome, { via: 'offline', result: { kind: 'cannot-decide' } });
   assert.equal(await store.queueSize(), 0);
 });
+
+/** Runs `fn` when the signal aborts, or at once if it already has (the timer may fire first). */
+function onAbort(signal: AbortSignal | null | undefined, fn: () => void): void {
+  if (signal?.aborted) fn();
+  else signal?.addEventListener('abort', fn);
+}
+
+const SCAN_EVENT_ID = '55555555-5555-4555-8555-555555555555';
+
+/** A controller whose 5 s online timer fires at once, so an unanswered request times out. */
+function timeoutController(store: MemoryDoorStore, fetchImpl: typeof fetch): DoorController {
+  const deps: ControllerDeps = {
+    ...depsWith(store, fetchImpl),
+    sessionUid: UID,
+    newId: () => SCAN_EVENT_ID,
+    monotonic: () => 0,
+    setTimer: (fn, ms) => {
+      if (ms === 5_000) fn();
+      return 0;
+    },
+    clearTimer: () => undefined,
+    requestPersistence: async () => true,
+  };
+  return new DoorController(deps);
+}
+
+test('an unanswered online request and the offline admission carry the same event id', async () => {
+  const store = await loadedStore();
+  const sent: Array<Record<string, unknown>> = [];
+  const controller = timeoutController(store, (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>); // our own request body
+    return new Promise<Response>((_resolve, reject) => {
+      onAbort(init?.signal, () => reject(new DOMException('aborted', 'AbortError')));
+    });
+  });
+  const outcome = await controller.scan(BOOKING_REF);
+  assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+  assert.equal(sent[0]?.['eventId'], SCAN_EVENT_ID);
+  assert.equal(typeof sent[0]?.['deviceId'], 'string');
+  assert.deepEqual((await store.queuedScans(10)).map((s) => s.eventId), [SCAN_EVENT_ID]);
+});
+
+test('an online admission that arrives after the offline decision is ignored and queues nothing more', async () => {
+  const store = await loadedStore();
+  const late: { answer: (() => void) | null } = { answer: null };
+  const controller = timeoutController(store, (_url, init) =>
+    new Promise<Response>((resolve, reject) => {
+      onAbort(init?.signal, () => reject(new DOMException('aborted', 'AbortError')));
+      late.answer = () => resolve(jsonResponse({ success: true, firstAdmission: true, ticket: {} }));
+    })
+  );
+  const outcome = await controller.scan(BOOKING_REF);
+  assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+  late.answer?.(); // the server's answer comes after the phone already decided
+  assert.equal(await store.queueSize(), 1);
+  assert.deepEqual((await store.queuedScans(10)).map((s) => s.eventId), [SCAN_EVENT_ID]);
+  assert.deepEqual(await scan(store, EVENT_B), { kind: 'refused', code: 'already-checked-in' });
+});
