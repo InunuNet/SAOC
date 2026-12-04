@@ -51,7 +51,7 @@ async function initiate(): Promise<Response> {
   const { token } = tokenMod.mintVendorStandPaymentToken({ vendorSubmissionId: SUB, secret: SECRET, now: new Date() });
   ipCounter += 1;
   return route.POST(
-    new NextRequest('https://saoc.co.za/api/vendors/stand-payment/initiate', {
+    new NextRequest('http://localhost/api/vendors/stand-payment/initiate', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.9.${ipCounter >> 8}.${ipCounter & 255}` },
       body: JSON.stringify({ token, boothSize: 1, expectedAmountCents: amountCents() }),

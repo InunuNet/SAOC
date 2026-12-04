@@ -19,6 +19,19 @@ case "${1:-}" in
     grep -q '^  - variable: SITE_PUBLIC_LAUNCH' apphosting.yaml && { echo "SITE_PUBLIC_LAUNCH declared"; exit 1; }
     grep -q 'variable: NEXT_PUBLIC_NOS_SITE_URL' apphosting.yaml || { echo "NEXT_PUBLIC_NOS_SITE_URL missing in apphosting.yaml"; exit 1; }
     grep -q 'variable: NEXT_PUBLIC_SAOC_SITE_URL' apphosting.yaml || { echo "NEXT_PUBLIC_SAOC_SITE_URL missing in apphosting.yaml"; exit 1; } ;;
+  origin-from-env)
+    # live-beta-split F4 (replaces the old `grep nosUrl` pins). Property: the NOS links built on the
+    # payment and mail paths come from the environment origin helper (originsFor, from lib/deploy-env),
+    # never a literal origin, a build-time env fallback or a request header. Comment lines are ignored.
+    # Usage: nos-split-static.sh origin-from-env <file> <expected-token>...
+    f="${2:-}"; shift 2 || { echo "usage: origin-from-env <file> <token>..."; exit 2; }
+    [ -f "$f" ] || { echo "missing $f"; exit 1; }
+    code=$(grep -Ev '^[[:space:]]*(//|/?\*)' "$f")
+    for tok in "$@"; do
+      printf '%s\n' "$code" | grep -qF -- "$tok" || { echo "$f: expected '$tok' (origin must come from the environment helper)"; exit 1; }
+    done
+    bad=$(printf '%s\n' "$code" | grep -nE "https?://|NEXT_PUBLIC_(NOS|SAOC)_SITE_URL|DEFAULT_SITE_URL|nosUrl\(|x-forwarded-(host|proto)|headers\.get\(['\"](host|origin)" || true)
+    [ -z "$bad" ] || { echo "$f: literal origin, build-time fallback or request-header origin:"; echo "$bad"; exit 1; } ;;
   newsletter)
     grep -q "topics" lib/newsletter-store.ts && grep -q "topics" lib/newsletter-handler.ts && grep -q "topics" app/api/admin/newsletter/export-csv/route.ts || { echo "topics not wired"; exit 1; } ;;
   *) echo "unknown check"; exit 2 ;;
