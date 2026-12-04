@@ -1367,6 +1367,14 @@ describe('F5 review follow-ups (PR #326): spent event ids, door-test binding, no
     assert.equal(world.db.get('doorTestTickets', 'tt1')?.['status'], 'checked-in');
   });
 
+  test('legacy: checkedInAt set and no checkIns map: the next admission backfills the first day once', async () => {
+    const world = makeWorld({ now: '2027-09-25T10:00:00.000Z' });
+    seedTicket(world, 't1', { status: 'checked-in', checkedInAt: new FakeTs(new Date('2027-09-24T08:00:00.000Z')), checkIns: null });
+    const { status } = await world.online({ bookingRef: REF, eventId: uuid(5), deviceId: 'phone-A' });
+    assert.equal(status, 200);
+    assert.deepEqual(Object.keys(rec(world.db.get('tickets', 't1')?.['checkIns'])).sort(), [FRI, SAT], 'Friday backfilled once, Saturday added');
+  });
+
   test('stamp 21:50Z, scan 23:00Z on a multi-day ticket, then a day-3 admission: checkIns is exactly the stamp day and day 3; a genuine next-day offline admission is still accepted', async () => {
     const world = makeWorld({ now: '2027-09-25T05:00:00.000Z' });
     seedTicket(world);
