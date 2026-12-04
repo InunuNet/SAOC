@@ -36,6 +36,12 @@ export interface DoorConfig {
    * (a document older than the field), else null (unknown: always a full list).
    */
   paramsChangedAt?: Date | null;
+  /**
+   * When the config was read. The cursor handed to the phone is never later than this, so a
+   * salt change landing after the read has paramsChangedAt at or after the cursor and forces a
+   * full list on the next request. Absent from stores that cannot report it.
+   */
+  readTime?: Date;
 }
 
 export interface StoredTicket {
@@ -251,7 +257,9 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   const testing = input.testing ? await input.testing(serverNow) : null;
   // Tickets still waiting for a key must come back on the next call: hand out a cursor that
   // re-selects them (the caller's own cursor, or one that forces a full list).
-  const cursor = deferred === 0 ? read.readTime : (cursorIn ?? RESTART_CURSOR);
+  const earliestRead =
+    config.readTime !== undefined && config.readTime < read.readTime ? config.readTime : read.readTime;
+  const cursor = deferred === 0 ? earliestRead : (cursorIn ?? RESTART_CURSOR);
   return {
     schema: MANIFEST_SCHEMA,
     full: cursorIn === null,

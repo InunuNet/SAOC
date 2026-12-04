@@ -45,14 +45,18 @@ async function refuseNotAuthorized(request: Request, status: 401 | 403): Promise
 const FULL_HOURLY_MAX = 6;
 const FULL_DAILY_MAX = 12;
 const DELTA_HOURLY_MAX = 60;
+// Every list request of an account, whatever its kind, bounds the config reads a refusal costs.
+const ALL_HOURLY_MAX = 120;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FULL_HISTORY_PER_KEY = 20;
 const DELTA_HISTORY_PER_KEY = 100;
+const ALL_HISTORY_PER_KEY = 150;
 
 const fullHourly = createAttemptStore(HOUR_MS, undefined, FULL_HISTORY_PER_KEY);
 const fullDaily = createAttemptStore(DAY_MS, undefined, FULL_HISTORY_PER_KEY);
 const deltaHourly = createAttemptStore(HOUR_MS, undefined, DELTA_HISTORY_PER_KEY);
+const allHourly = createAttemptStore(HOUR_MS, undefined, ALL_HISTORY_PER_KEY);
 
 interface Bucket {
   store: AttemptStore;
@@ -124,9 +128,15 @@ export async function GET(request: Request) {
   const serverNow = new Date();
   const uid = session.decodedToken.uid;
   const since = new URL(request.url).searchParams.get('since');
-  // Guard for the config read only, independent of the requested kind: refuse before any
-  // Firestore access only when BOTH kinds are exhausted (so whatever the plan decides is refused
-  // anyway). Nothing is counted here; the real check follows the plan.
+  // Every request is counted against the all-requests bucket before any read, including ones
+  // the served-kind buckets refuse later; a request this bucket refuses is not counted again.
+  const allBuckets: Bucket[] = [
+    { store: allHourly, key: `door-all-h:${uid}`, max: ALL_HOURLY_MAX, windowMs: HOUR_MS },
+  ];
+  const overall = consumeAll(allBuckets, serverNow);
+  if (overall) return overall;
+  // Before any Firestore access, refuse when BOTH served kinds are exhausted (whatever the plan
+  // decides is refused anyway). Counts nothing; the served-kind check follows the plan.
   const deltaWait = waitSeconds(bucketsFor(uid, false), serverNow);
   const fullWait = waitSeconds(bucketsFor(uid, true), serverNow);
   if (deltaWait !== null && fullWait !== null) return refusalFor(Math.min(deltaWait, fullWait));
