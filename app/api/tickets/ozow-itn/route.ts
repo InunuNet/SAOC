@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { ozowProvider } from '@/lib/payments/ozow';
 import { readBodyTextWithinLimit } from '@/lib/request-guards';
 import { POST as handleNotification } from '@/lib/tickets-notification';
 
 /** A real Ozow notification is a ~20 field form (well under 2 KB); this leaves wide headroom. */
 const MAX_NOTIFICATION_BODY_BYTES = 16 * 1024;
+
+/** The provider this route names; the key mode is decided inside the handler (F4). */
+const NOTIFY_PROVIDER_ID = 'ozow';
 
 /**
  * Ozow's notification route (F2, ozow-payment-provider M2) — a NEW, dedicated route, never
@@ -26,5 +28,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     headers: request.headers,
     body: rawBody,
   });
-  return handleNotification(ozowProvider, bounded);
+  return handleNotification(NOTIFY_PROVIDER_ID, bounded);
 }

@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { getSoldCountsByTicketType, getSoldCountsByTicketTypeAndDay } from '@/lib/data/tickets';
+import { envOfPaymentRecord } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   hasDayCapPositions,
@@ -93,6 +94,8 @@ async function assessCapacity(
   const order = orderSnapshot.data();
   if (order?.['settlement']) return { kind: 'already-flagged' };
   const showId = order?.['showId'];
+  // live-beta-split F4: the order's own stamp decides whose seats it is measured against.
+  const orderEnv = envOfPaymentRecord(order?.['issuedInTestMode']);
   if (typeof showId !== 'string') return { kind: 'assessed', overCapacity: null };
 
   // A legacy undated day-shaped position of this very order cannot be placed on a day, so the
@@ -104,12 +107,17 @@ async function assessCapacity(
   // The order itself is already paid, so its positions are inside these live counts; they are
   // taken back out because the planner adds them as the requested quantity.
   const soldCounts = subtractCounts(
-    await getSoldCountsByTicketType(showId),
+    await getSoldCountsByTicketType(showId, undefined, orderEnv),
     input.positions.map((position) => position.ticketType)
   );
   const soldCountsByDay = hasDayCapPositions(capacity)
     ? subtractCounts(
-        await getSoldCountsByTicketTypeAndDay(showId, new Set(DAY_VISITOR_SHAPED_SLUGS)),
+        await getSoldCountsByTicketTypeAndDay(
+          showId,
+          new Set(DAY_VISITOR_SHAPED_SLUGS),
+          undefined,
+          orderEnv
+        ),
         input.positions.map(dayCountKey)
       )
     : null;

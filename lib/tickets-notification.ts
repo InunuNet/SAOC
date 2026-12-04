@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Timestamp } from 'firebase-admin/firestore';
 
-import type { PaymentProvider } from '@/lib/payments';
+import { orderModeMatches, originsFor } from '@/lib/deploy-env';
+import { verifyNotificationAnyMode } from '@/lib/payments';
+import type { ProviderFactoryDeps } from '@/lib/payments';
 import {
   findReservedOrderByPaymentId,
   markOrderAndPositionPaidByPaymentId,
@@ -14,7 +16,6 @@ import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
 import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
 import { safeErrorType } from '@/lib/safe-log';
-import { saocUrl } from '@/lib/site-hosts';
 import { loadChosenDays } from '@/lib/ticket-pdf-data';
 import { buildOrderEmailFields } from '@/lib/ticket-order-fields';
 import { sendTicketSaleAdminNotice } from '@/lib/ticket-sale-admin-notice';
@@ -109,8 +110,9 @@ async function withReceiptSendCap(send: () => Promise<void>): Promise<void> {
 }
 
 export async function POST(
-  paymentProvider: PaymentProvider,
-  request: NextRequest
+  providerId: string,
+  request: NextRequest,
+  deps: ProviderFactoryDeps = {}
 ): Promise<NextResponse> {
   const rawBody = await request.text();
 
@@ -120,24 +122,30 @@ export async function POST(
   // authenticates the body against the shared secret, and only then resolves the source IP. A
   // failed authentication must never trigger the source-IP resolution — see the provider adapter
   // and contracts/checks/payment-seam-f1/check-inbound-verify.mjs case 7.
-  const verification = await paymentProvider.verifyNotification({
-    rawBody,
-    headers: request.headers,
-  });
+  //
+  // live-beta-split F4 — the notify host is irrelevant: the live private key is tried first, then
+  // the sandbox key, and the verification carries the MODE of the key that verified. That mode is
+  // fixed here and never recomputed; the notice's own IsTest must equal it (checked by the
+  // adapter) and the order's stored stamp must equal it (orderModeMatches, step 5a below).
+  const verification = await verifyNotificationAnyMode(
+    providerId,
+    { rawBody, headers: request.headers },
+    deps
+  );
 
   if (!verification.verified) {
     // Every rejection stays individually diagnosable: the reason code distinguishes an
     // unconfigured gateway from a missing credential, a failed authentication and a missing
     // reference, and the reference (when we have one) is what an operator reconciles by.
     console.error('[tickets/itn] Notification rejected before any order was touched', {
-      provider: paymentProvider.id,
+      provider: providerId,
       reason: verification.reason,
       reference: verification.reference,
     });
     return acknowledge();
   }
 
-  const { notification } = verification;
+  const { notification, provider: paymentProvider, mode } = verification;
   const reference = notification.reference;
 
   // 4. Source IP — LOGGED, NOT ENFORCED (2026-08-18, carried forward unchanged). A real,
@@ -183,6 +191,21 @@ export async function POST(
     console.error('[tickets/itn] No order found for reference — rejecting notification', {
       provider: paymentProvider.id,
       reference,
+    });
+    return acknowledge();
+  }
+
+  // 5a. Mode match (live-beta-split F4). An order stamped for the other mode, or carrying a
+  // malformed stamp, is never settled, never held and never marked: money may have moved, so it
+  // stays loud, the order stays 'reserved', and the reconcile job surfaces it once it expires.
+  // Placed before every write below (pending hold, verdict, paid). Already-settled orders were
+  // handled above and write nothing, so they need no check.
+  if (lookup.status === 'reserved' && !orderModeMatches(lookup.issuedInTestMode, mode)) {
+    console.error('[tickets/itn] Notification mode does not match the order — order left untouched', {
+      provider: paymentProvider.id,
+      reference,
+      notificationMode: mode,
+      orderId: lookup.orderId,
     });
     return acknowledge();
   }
@@ -262,6 +285,7 @@ export async function POST(
       now: Timestamp.now(),
       orderId: lookup.orderId,
       expectedGateway: paymentProvider.id,
+      mode,
     });
     if (held.committed) {
       console.warn('[tickets/itn] Payment pending at the gateway -- seat held, not marked paid', {
@@ -357,6 +381,8 @@ export async function POST(
     // notification is only ever allowed to settle an order that was created under THIS SAME
     // provider; see MarkOrderAndPositionPaidInput.expectedGateway for the full rationale.
     expectedGateway: paymentProvider.id,
+    // live-beta-split F4 — re-checked inside the transaction against the order's stored stamp.
+    mode,
   });
 
   if (!outcome.committed) {
@@ -364,6 +390,11 @@ export async function POST(
       console.error(
         '[tickets/itn] Identity mismatch — the resolved order does not belong to this notification, order left untouched',
         { provider: paymentProvider.id, reference, reason: outcome.reason }
+      );
+    } else if (outcome.reason === 'order-mode-mismatch') {
+      console.error(
+        '[tickets/itn] Mode mismatch — order stamp differs from the notification key mode, order left untouched',
+        { provider: paymentProvider.id, reference, reason: outcome.reason, notificationMode: mode }
       );
     } else if (outcome.reason === 'order-gateway-mismatch') {
       console.error(
@@ -386,6 +417,8 @@ export async function POST(
     return acknowledge();
   }
 
+  const orderOrigins = originsFor(mode === 'live' ? 'live' : 'beta');
+
   // 11. Post-commit confirmation email hookup. deliverConfirmationEmailAfterCommit isolates any
   // failure from this response: the payment is already committed above and must never be rolled
   // back, retried, or hidden behind a 5xx because a delivery receipt failed to send.
@@ -397,15 +430,19 @@ export async function POST(
       // order price, and the buyer's chosen day read back from the paid order (never throws).
       const chosenDays = await loadChosenDays(reference);
       const firstChosenDay = chosenDays.get(outcome.positions[0]?.bookingRef) ?? null;
-      await sendConfirmationEmail({
-        orderId: outcome.orderId,
-        buyerEmail: outcome.buyerEmail,
-        buyerName: outcome.buyerName,
-        recoveryToken: outcome.recoveryToken,
-        orderReference: reference,
-        positions: outcome.positions,
-        ...buildOrderEmailFields(lookup.amount, firstChosenDay),
-      });
+      await sendConfirmationEmail(
+        {
+          orderId: outcome.orderId,
+          buyerEmail: outcome.buyerEmail,
+          buyerName: outcome.buyerName,
+          recoveryToken: outcome.recoveryToken,
+          orderReference: reference,
+          positions: outcome.positions,
+          ...buildOrderEmailFields(lookup.amount, firstChosenDay),
+        },
+        // The recovery link points at the environment the order belongs to (F4).
+        { siteUrl: orderOrigins.nos }
+      );
     }),
     (error) => {
       receiptFailed = true;
@@ -442,7 +479,8 @@ export async function POST(
         buyerEmail: outcome.buyerEmail,
         positions: outcome.positions,
         total: lookup.amount,
-        adminUrl: saocUrl('/admin/tickets'),
+        // The admin link points at the environment the order belongs to (F4).
+        adminUrl: `${orderOrigins.saoc}/admin/tickets`,
         receiptFailed,
       }),
     (error) => {

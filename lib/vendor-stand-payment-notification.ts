@@ -3,7 +3,9 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
 import { readBodyTextWithinLimit } from '@/lib/request-guards';
-import type { PaymentProvider } from '@/lib/payments';
+import { orderModeMatches, originsFor } from '@/lib/deploy-env';
+import { verifyNotificationAnyMode } from '@/lib/payments';
+import type { ProviderFactoryDeps } from '@/lib/payments';
 import {
   VENDOR_STAND_ORDERS_COLLECTION,
   parseVendorSubmissionIdFromStandOrderRef,
@@ -14,7 +16,6 @@ import { vendorStandOrderAmountMatches } from '@/lib/vendor-stand-order-amount';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorPaymentAdminNoticeEmail } from '@/lib/vendor-payment-admin-notice';
 import { sendVendorPaymentConfirmationEmail } from '@/lib/vendor-payment-confirmation';
-import { saocUrl } from '@/lib/site-hosts';
 
 /**
  * Vendor stand-payment notification handler -- SECURITY BOUNDARY, FAIL CLOSED (mission
@@ -99,10 +100,12 @@ interface PaidNotice {
 
 export interface VendorStandPaymentNotificationDeps {
   db?: ReturnType<typeof getFirestore>;
+  /** Injected by tests so no real key is read (live-beta-split F4). */
+  providerDeps?: ProviderFactoryDeps;
 }
 
 export async function POST(
-  paymentProvider: PaymentProvider,
+  providerId: string,
   request: NextRequest,
   deps: VendorStandPaymentNotificationDeps = {},
 ): Promise<NextResponse> {
@@ -114,7 +117,15 @@ export async function POST(
 
   // 1. Verification -- the provider parses the posted body, fails closed if its own
   // credentials are unset, and authenticates the body against the shared secret.
-  const verification = await paymentProvider.verifyNotification({ rawBody, headers: request.headers });
+  // live-beta-split F4 -- the notify host is irrelevant: the live private key is tried first,
+  // then the sandbox key, and the verification carries the mode of the key that verified. The
+  // notice's IsTest must equal that mode (checked by the adapter) and the stand order's stored
+  // stamp must equal it too (orderModeMatches, here and again inside every transaction).
+  const verification = await verifyNotificationAnyMode(
+    providerId,
+    { rawBody, headers: request.headers },
+    deps.providerDeps,
+  );
   if (!verification.verified) {
     // F8 (vendor-stand-payment-confirm-gate) -- `verification.reference` is read straight off
     // an unsigned/malformed notification's wire field, before any parsing or ownership check --
@@ -123,14 +134,15 @@ export async function POST(
     // best-effort log-hygiene shape, no second way of doing the same thing) -- see the golden
     // README's "F8" for why this is a different fix site from F5's caught-mailer-error redaction.
     console.error('[vendors/stand-payment] Notification rejected before any order was touched', {
-      provider: paymentProvider.id,
+      provider: providerId,
       reason: verification.reason,
       reference: verification.reference ? redactEmailAddresses(verification.reference) : verification.reference,
     });
     return acknowledge();
   }
 
-  const { notification } = verification;
+  const { notification, provider: paymentProvider, mode } = verification;
+  const orderOrigins = originsFor(mode === 'live' ? 'live' : 'beta');
 
   // 2. Parse vendorSubmissionId out of the reference by stripping the fixed 'VSO-' prefix.
   // Malformed/missing -> log, no-op. This is what tells us this notification belongs to a
@@ -158,7 +170,7 @@ export async function POST(
   // strictly AFTER that transaction resolves.
   let paidNotice: PaidNotice | null = null;
 
-  type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string };
+  type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string; issuedInTestMode?: unknown };
 
   // F6 -- everything below runs inside a nested, VOID-returning closure so every guard exit can
   // use a bare `return;` (mirroring the pre-F6 shape, where these same guards lived inside a
@@ -208,6 +220,18 @@ export async function POST(
         provider: paymentProvider.id,
         vendorSubmissionId,
         storedGateway: preOrder?.gateway,
+      });
+      return;
+    }
+
+    // Mode guard (live-beta-split F4) -- a notification verified under one mode never touches a
+    // stand order stamped for the other (or carrying a malformed stamp). Re-verified inside each
+    // transaction below. Loud, because money may have moved; the order stays pending.
+    if (!orderModeMatches(preOrder?.issuedInTestMode, mode)) {
+      console.error('[vendors/stand-payment] Notification mode does not match the stand order -- order left untouched', {
+        provider: paymentProvider.id,
+        vendorSubmissionId,
+        notificationMode: mode,
       });
       return;
     }
@@ -302,6 +326,7 @@ export async function POST(
         if (
           !orderDoc.exists ||
           order?.gateway !== paymentProvider.id ||
+          !orderModeMatches(order?.issuedInTestMode, mode) ||
           order?.status !== 'pending'
         ) {
           return;
@@ -385,6 +410,7 @@ export async function POST(
         if (
           !orderDoc.exists ||
           order?.gateway !== paymentProvider.id ||
+          !orderModeMatches(order?.issuedInTestMode, mode) ||
           order?.status !== 'pending'
         ) {
           return;
@@ -416,6 +442,7 @@ export async function POST(
         if (
           !orderDoc.exists ||
           order?.gateway !== paymentProvider.id ||
+          !orderModeMatches(order?.issuedInTestMode, mode) ||
           order?.status !== 'pending'
         ) {
           return;
@@ -458,7 +485,7 @@ export async function POST(
             businessName: notice.businessName,
             contactPersonName: notice.contactPersonName,
             standOrderRef: notice.standOrderRef,
-            reviewUrl: saocUrl('/admin/vendors'),
+            reviewUrl: `${orderOrigins.saoc}/admin/vendors`,
           }),
           EMAIL_SEND_TIMEOUT_MS,
         ),
@@ -483,13 +510,16 @@ export async function POST(
       ? deliverConfirmationEmailAfterCommit(
           () =>
             withTimeout(
-              sendVendorPaymentConfirmationEmail({
-                businessName: notice.businessName,
-                contactEmail: noticeContactEmail,
-                boothSize: notice.boothSize,
-                amount: notice.amount,
-                standOrderRef: notice.standOrderRef,
-              }),
+              sendVendorPaymentConfirmationEmail(
+                {
+                  businessName: notice.businessName,
+                  contactEmail: noticeContactEmail,
+                  boothSize: notice.boothSize,
+                  amount: notice.amount,
+                  standOrderRef: notice.standOrderRef,
+                },
+                { siteUrl: orderOrigins.nos },
+              ),
               EMAIL_SEND_TIMEOUT_MS,
             ),
           (error) => {

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { payfastProvider } from '@/lib/payments/payfast';
 import { POST as handleNotification } from '@/lib/vendor-stand-payment-notification';
+
+/** The provider this route names; the key mode is decided inside the handler (F4). */
+const NOTIFY_PROVIDER_ID = 'payfast';
 
 /**
  * PayFast's stand-payment notification route (mission vendor-gated-registration-flow, M3/F31)
@@ -10,5 +12,5 @@ import { POST as handleNotification } from '@/lib/vendor-stand-payment-notificat
  * contracts/golden/vendor-gated-registration-flow-m3/README.md "Settlement".
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  return handleNotification(payfastProvider, request);
+  return handleNotification(NOTIFY_PROVIDER_ID, request);
 }

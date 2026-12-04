@@ -18,6 +18,7 @@ import {
   resolveEffectivePrice,
 } from '../checkout-reservation.ts';
 import { getPoolRemaining as getPoolRemainingReal } from '../data/pool-remaining.ts';
+import type { DeployEnv } from '../deploy-env.ts';
 import {
   ADMISSION_EARLY_BIRD_POOL_KEY,
   DAY_VISITOR_DAY_CAP_POOL_KEY,
@@ -56,6 +57,8 @@ export interface LoadTicketCardViewModelDeps {
   >;
   getPoolRemaining?: typeof getPoolRemainingReal;
   computeEarlyBirdRemaining?: typeof computeEarlyBirdRemaining;
+  /** live-beta-split F4: whose seats the pool count covers. Omitted counts every record. */
+  env?: DeployEnv;
 }
 
 // Same `typeof-load-bearing-twice` validators as route.ts's own isUsableAmount/
@@ -280,6 +283,7 @@ async function buildTicketCardViewModel(slug: string, deps: LoadTicketCardViewMo
           requiresDaySelection: true,
           capacity: dayCapTotal,
           showId: NATIONAL_SHOW_ID,
+          env: deps.env,
         });
         const dayState = resolveTicketCardState({
           priceUsable: priceResolved,
@@ -319,6 +323,7 @@ async function buildTicketCardViewModel(slug: string, deps: LoadTicketCardViewMo
       requiresDaySelection: false,
       capacity: poolTotal,
       showId: NATIONAL_SHOW_ID,
+          env: deps.env,
     });
     // golden §2: this loader is also the ONE caller of F1's computeEarlyBirdRemaining for
     // the never-negative/null-passthrough arithmetic once getPoolRemaining() has supplied

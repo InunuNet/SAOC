@@ -29,6 +29,7 @@ import {
   getSoldCountsByTicketTypeAndDay as getSoldCountsByTicketTypeAndDayReal,
 } from './tickets.ts';
 import { resolveDayQualifiedPoolKey } from '../checkout-reservation.ts';
+import type { DeployEnv } from '../deploy-env.ts';
 import {
   ADMISSION_PRODUCTS,
   CONFERENCE_PRODUCTS,
@@ -59,6 +60,8 @@ export async function getPoolRemaining(
     requiresDaySelection: boolean;
     capacity: number;
     showId: string;
+    /** live-beta-split F4: the environment whose seats are counted. Omitted counts every record. */
+    env?: DeployEnv;
   },
   deps: {
     getSoldCountsByTicketTypeAndDay?: typeof getSoldCountsByTicketTypeAndDayReal;
@@ -87,9 +90,15 @@ export async function getPoolRemaining(
   const soldCountsByType = args.requiresDaySelection
     ? await (deps.getSoldCountsByTicketTypeAndDay ?? getSoldCountsByTicketTypeAndDayReal)(
         args.showId,
-        new Set(DAY_VISITOR_SHAPED_SLUGS)
+        new Set(DAY_VISITOR_SHAPED_SLUGS),
+        undefined,
+        args.env
       )
-    : await (deps.getSoldCountsByTicketType ?? getSoldCountsByTicketTypeReal)(args.showId);
+    : await (deps.getSoldCountsByTicketType ?? getSoldCountsByTicketTypeReal)(
+        args.showId,
+        undefined,
+        args.env
+      );
 
   // Same reason as the query fix above: `getSoldCountsByTicketTypeAndDay()` returns one
   // key PER REAL TICKETTYPE SLUG (e.g. `day-visitor::2027-09-24` and

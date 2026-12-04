@@ -6,7 +6,6 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
-import { isIssuanceTestMode } from '@/lib/ticket-issuance-mode';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
@@ -29,7 +28,14 @@ import {
   resolveOzowInitiateAmount,
 } from '@/lib/ozow-sandbox-test-mode';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
-import { nosOrigin, nosUrl } from '@/lib/site-hosts';
+import {
+  type GatewayMode,
+  issuedInTestModeFor,
+  originsFor,
+  paymentModeFor,
+  sandboxAmountOverrideAllowed,
+} from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 /**
@@ -57,6 +63,24 @@ const NOTIFY_PATH_BY_PROVIDER_ID: Readonly<Record<string, string>> = {
   payfast: '/api/vendors/stand-payment/payfast-itn',
   ozow: '/api/vendors/stand-payment/ozow-itn',
 };
+
+type StandOrderData = { status?: unknown; gatewayPending?: unknown; issuedInTestMode?: unknown };
+
+/**
+ * live-beta-split F4. What an existing stand order means to an initiate in `mode`:
+ * - 'absent'  -- live treats an order stamped anything but `false` as not there (a vendor who
+ *   paid in sandbox pays for real; the live .set() below then replaces it);
+ * - 'foreign' -- sandbox never overwrites or settles around a live order (stamp `false`);
+ * - 'own'     -- same environment: the paid and pending-hold guards apply as before.
+ */
+function standOrderStanding(
+  order: StandOrderData | undefined,
+  mode: GatewayMode,
+): 'none' | 'absent' | 'foreign' | 'own' {
+  if (!order) return 'none';
+  if (mode === 'live') return order.issuedInTestMode === false ? 'own' : 'absent';
+  return order.issuedInTestMode === false ? 'foreign' : 'own';
+}
 
 function genericTokenRefusal(): NextResponse {
   return NextResponse.json({ error: GENERIC_TOKEN_MESSAGE }, { status: 403 });
@@ -142,12 +166,31 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const standOrderRef = db.collection(VENDOR_STAND_ORDERS_COLLECTION).doc(vendorSubmissionId);
 
+  // live-beta-split F4: mode from the request environment and the launch flag. 'off' refuses
+  // before any stand-order read or write; live with the flag unset never falls back to sandbox.
+  const { env } = await requestHostContext();
+  const paymentMode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
+  if (paymentMode === 'off') {
+    console.error('[vendors/stand-payment/initiate] Payments are off for this environment.', { env });
+    return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });
+  }
+  const orderOrigins = originsFor(paymentMode === 'live' ? 'live' : 'beta');
+
   // Also refused with the SAME generic message the "not approved" case uses would blur two
   // distinct failure classes together -- A62 requires the "already paid" refusal to be
   // diagnosably distinct, so this check gets its own message below rather than folding into
   // genericTokenRefusal().
   const existingOrderSnapshot = await standOrderRef.get();
-  if (existingOrderSnapshot.exists && existingOrderSnapshot.data()?.status === 'paid') {
+  const existingStanding = standOrderStanding(
+    existingOrderSnapshot.exists ? existingOrderSnapshot.data() : undefined,
+    paymentMode,
+  );
+  // Wording gap (spec F4, "Stand orders"): no sentence exists for "this stand is being paid in
+  // the live environment"; the existing generic refusal is reused.
+  if (existingStanding === 'foreign' && existingOrderSnapshot.data()?.status !== 'paid') {
+    return genericTokenRefusal();
+  }
+  if (existingStanding !== 'absent' && existingOrderSnapshot.data()?.status === 'paid') {
     return NextResponse.json({ error: ALREADY_PAID_MESSAGE }, { status: 409 });
   }
   // F31 -- the gateway reported Pending / PendingInvestigation for the current attempt, so that
@@ -155,7 +198,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // attempt's late Complete would then be rejected as superseded (money moved, order never
   // settled). Refuse for the hold window; the notice reuses the existing poller wording.
   if (
-    existingOrderSnapshot.exists &&
+    existingStanding === 'own' &&
     existingOrderSnapshot.data()?.status === 'pending' &&
     isPendingPaymentHoldActive(existingOrderSnapshot.data()?.gatewayPending, now)
   ) {
@@ -197,7 +240,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     console.error('[vendors/stand-payment/initiate] No active payment gateway is configured.');
     return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });
   }
-  const paymentProvider = resolveProvider(activeGateway);
+  const paymentProvider = resolveProvider(activeGateway, paymentMode);
   if (!paymentProvider) {
     console.error('[vendors/stand-payment/initiate] Active gateway id does not resolve to a provider.');
     return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });
@@ -243,22 +286,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // F5 -- Ozow Sandbox Test Mode. The flag is read ONCE, here, before the transaction, so the
   // stored expectation and the amount sent to the gateway cannot disagree if the flag flips.
   // `null` (flag off, flag unreadable, or PayFast) leaves amount and guards unchanged.
-  const ozowSandboxTestModeEnabled = await isOzowSandboxTestModeEnabled();
+  // live-beta-split F4: the R0.01 override is sandbox-only; on live the stored flag is not read.
+  const ozowSandboxTestModeEnabled =
+    sandboxAmountOverrideAllowed(paymentMode) && (await isOzowSandboxTestModeEnabled());
   const expectedGatewayAmount = resolveExpectedGatewayAmount(
     activeGateway,
     ozowSandboxTestModeEnabled,
   );
-  // SEC-06 -- record-only stamp, derived exactly as tickets derive it (isIssuanceTestMode, from
-  // the SAME flag value read once above). It means "this order was created while ANY test
-  // condition was on", using the same deliberately conservative rule as tickets (see the header
-  // of lib/ticket-issuance-mode.ts). It does NOT mean this attempt was paid at the sandbox
-  // amount: it can be true while expectedGatewayAmount is null, for example PayFast active with
-  // the Ozow sandbox toggle on (the full price is sent). Written by the .set() below
-  // (create-or-overwrite), so a re-initiate re-derives it: the stamp always describes the CURRENT
-  // attempt (the one whose attemptId is live), the only attempt settlement accepts, even if the
-  // mode changed since an earlier one. Always a boolean, never undefined. Settlement only
-  // .update()s other fields, so it persists.
-  const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: ozowSandboxTestModeEnabled });
+  // live-beta-split F4 -- the stamp is the mode: false on live, true in sandbox, fixed here at
+  // creation and never recomputed. Written by the .set() below (create-or-overwrite), so a
+  // re-initiate re-derives it for the CURRENT attempt. Always a boolean, never undefined.
+  const issuedInTestMode = issuedInTestModeFor(paymentMode);
 
   // ONE Firestore transaction: re-read (a document that reached 'paid' between the earlier
   // read above and here must still be refused), then .set() -- create-or-overwrite -- never
@@ -266,11 +304,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // an already-'paid' order is refused and left completely unmodified.
   const transactionResult = await db.runTransaction(async (transaction) => {
     const orderSnapshot = await transaction.get(standOrderRef);
-    if (orderSnapshot.exists && orderSnapshot.data()?.status === 'paid') {
+    const standing = standOrderStanding(
+      orderSnapshot.exists ? orderSnapshot.data() : undefined,
+      paymentMode,
+    );
+    if (standing === 'foreign') {
+      return { ok: false as const, message: GENERIC_TOKEN_MESSAGE };
+    }
+    if (standing !== 'absent' && orderSnapshot.data()?.status === 'paid') {
       return { ok: false as const, message: ALREADY_PAID_MESSAGE };
     }
     if (
-      orderSnapshot.exists &&
+      standing === 'own' &&
       orderSnapshot.data()?.status === 'pending' &&
       isPendingPaymentHoldActive(orderSnapshot.data()?.gatewayPending, now)
     ) {
@@ -310,9 +355,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       `National Orchid Show — Vendor Stand (${submissionData.businessName ?? ''})`,
       PAYFAST_FIELD_MAX_LENGTH.item_name,
     ),
-    returnUrl: buildVendorStandReturnUrl(nosOrigin(), attemptId),
-    cancelUrl: buildVendorStandReturnUrl(nosOrigin(), attemptId),
-    notifyUrl: nosUrl(NOTIFY_PATH_BY_PROVIDER_ID[activeGateway]),
+    returnUrl: buildVendorStandReturnUrl(orderOrigins.nos, attemptId),
+    cancelUrl: buildVendorStandReturnUrl(orderOrigins.nos, attemptId),
+    notifyUrl: `${orderOrigins.nos}${NOTIFY_PATH_BY_PROVIDER_ID[activeGateway]}`,
   });
 
   if (!initiation.ok) {

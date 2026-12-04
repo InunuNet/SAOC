@@ -32,6 +32,9 @@ export interface BuildCompOrderInput {
   orderId?: string;
   /** Injected, never read from wall-clock time internally (A6). */
   now: Date;
+  /** live-beta-split F4: the environment stamp, true on a beta host and false on a live host,
+   *  decided by the caller from the request host (never read here). */
+  issuedInTestMode: boolean;
 }
 
 export type CompOrderPositionInput = CreateOrderPositionInput & { compedBy: string };
@@ -56,6 +59,7 @@ export function buildCompOrderInput(input: BuildCompOrderInput): CompOrderPositi
     orderStatus: 'paid',
     positionStatus: 'paid',
     idempotencyKey: `comp:${input.bookingRef}`,
+    issuedInTestMode: input.issuedInTestMode,
     expiresAt: null,
     purchasedAt: Timestamp.fromDate(input.now),
     gateway: COMP_GATEWAY,

@@ -4,6 +4,8 @@ import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { generateBookingRef } from '@/lib/booking-ref';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
 import { createOrderWithPosition } from '@/lib/orders';
+import { issuedInTestModeFor } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
@@ -102,7 +104,16 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'Unable to attribute this comp.' }, { status: 500 });
   }
 
+  // live-beta-split F4: a comp is stamped by the request environment. An unknown host issues
+  // nothing; wording gap (spec F4, comps): the existing failure sentence is reused.
+  const { env } = await requestHostContext();
+  if (env !== 'live' && env !== 'beta') {
+    console.error('[admin/tickets/comp] Unknown environment; refusing to issue a comp.');
+    return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
+  }
+
   const built = buildCompOrderInput({
+    issuedInTestMode: issuedInTestModeFor(env === 'live' ? 'live' : 'sandbox'),
     showId: body.showId,
     attendeeName: body.attendeeName,
     attendeeEmail: body.attendeeEmail,

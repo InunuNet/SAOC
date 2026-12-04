@@ -31,6 +31,8 @@ import { DAY_VISITOR_SELLABLE_DAYS, DAY_VISITOR_SHAPED_SLUGS } from '@/lib/provi
 import { resolveActiveShow } from '@/lib/show-resolution';
 import { ticketTypeMatchesActiveShow } from '@/lib/ticket-on-sale';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import type { DeployEnv } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
 export interface AdmissionAvailabilitySource {
   slug: string;
@@ -48,13 +50,14 @@ interface PoolSibling {
 export async function getAdmissionSoldOutBySlug(
   types: AdmissionAvailabilitySource[],
   activeShowId: string | null,
-  { live = false }: { live?: boolean } = {}
+  { live = false, env }: { live?: boolean; env?: DeployEnv } = {}
 ): Promise<Record<string, boolean>> {
   try {
+    const stockEnv = env ?? (await requestHostContext()).env;
     // `live` is the single-type buy screens: a direct Firestore count, never the display cache.
     const soldCounts = live
-      ? await getSoldCountsByTicketType(NATIONAL_SHOW_ID)
-      : (await getCachedStockReading()).sold;
+      ? await getSoldCountsByTicketType(NATIONAL_SHOW_ID, undefined, stockEnv)
+      : (await getCachedStockReading(stockEnv)).sold;
     const poolConfigByType: Record<string, CapacityPoolConfig> = {};
     const capacityByType: Record<string, number> = {};
     for (const t of types) {
@@ -161,23 +164,30 @@ export const TICKET_STOCK_CACHE_TAG = 'ticket-stock';
 export const TICKET_STOCK_REVALIDATE_SECONDS = 60;
 
 /** The live scan behind the cache. A failure throws, so unstable_cache never stores it. */
-async function scanStock(): Promise<StockReading> {
+async function scanStock(env: DeployEnv): Promise<StockReading> {
   const [sold, soldDayKeys] = await Promise.all([
-    getSoldCountsByTicketType(NATIONAL_SHOW_ID),
-    getSoldCountsByTicketTypeAndDay(NATIONAL_SHOW_ID, new Set(DAY_VISITOR_SHAPED_SLUGS)),
+    getSoldCountsByTicketType(NATIONAL_SHOW_ID, undefined, env),
+    getSoldCountsByTicketTypeAndDay(
+      NATIONAL_SHOW_ID,
+      new Set(DAY_VISITOR_SHAPED_SLUGS),
+      undefined,
+      env
+    ),
   ]);
   return { sold, byDay: splitSoldByDay(soldDayKeys) };
 }
 
+// The environment is an argument, so unstable_cache keys each environment's reading apart
+// (live-beta-split F4): a beta page can never be served live stock, nor the reverse.
 export const getCachedStockReading = unstable_cache(scanStock, [TICKET_STOCK_CACHE_TAG], {
   revalidate: TICKET_STOCK_REVALIDATE_SECONDS,
   tags: [TICKET_STOCK_CACHE_TAG],
 });
 
 /** `live` (the single-type buy screens) never touches the cache: it scans Firestore directly. */
-async function readStock(live: boolean): Promise<StockReading | null> {
+async function readStock(live: boolean, env: DeployEnv): Promise<StockReading | null> {
   try {
-    return live ? await scanStock() : await getCachedStockReading();
+    return live ? await scanStock(env) : await getCachedStockReading(env);
   } catch (error) {
     const name = error instanceof Error ? error.name : 'UnknownError';
     console.error(`[lib/data/admission-availability] stock read failed (${name})`);
@@ -193,9 +203,10 @@ async function readStock(live: boolean): Promise<StockReading | null> {
  * data cache; the single-type buy screen sets it, the hub pages keep the 60 s cache.
  */
 export async function loadTicketCardViewModels(
-  { live = false }: { live?: boolean } = {},
+  { live = false, env }: { live?: boolean; env?: DeployEnv } = {},
 ): Promise<TicketCardViewModelsResult> {
   try {
+    const stockEnv = env ?? (await requestHostContext()).env;
     const [byCategory, shows, salesState] = await Promise.all([
       Promise.all(
         TICKET_CATEGORIES.map((category) =>
@@ -216,7 +227,7 @@ export async function loadTicketCardViewModels(
     ]);
     const salesOpen = salesState?.salesOpen === true;
     const cmsTypes = filterPubliclyListableTicketTypes(byCategory.flatMap((rows) => rows ?? []));
-    const stock = await readStock(live);
+    const stock = await readStock(live, stockEnv);
     const activeShowId = resolveActiveShow(shows ?? []);
 
     const built = buildHubCards({
@@ -245,7 +256,7 @@ export async function loadTicketCardViewModels(
           headcountPerUnit: t.headcountPerUnit,
         });
       }
-      const verdict = await getAdmissionSoldOutBySlug(sources, activeShowId, { live });
+      const verdict = await getAdmissionSoldOutBySlug(sources, activeShowId, { live, env: stockEnv });
       for (const card of Object.values(built.cards)) {
         if (
           card &&

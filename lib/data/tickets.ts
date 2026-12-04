@@ -1,5 +1,7 @@
 import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 
+import { paymentRecordHoldsSeatIn, type DeployEnv } from '../deploy-env.ts';
+
 // F6 (conference-workshop-tickets, M4) — changed from the `@/lib/firebase-admin` alias to
 // a relative, explicit-`.ts`-extension specifier (zero behaviour change; Next.js resolves
 // both identically). lib/view-models/load-ticket-card.ts statically imports
@@ -44,6 +46,16 @@ function stillHoldsSeat(data: FirebaseFirestore.DocumentData): boolean {
 }
 
 /**
+ * live-beta-split F4 -- a seat counts only in the environment that issued it, decided in memory
+ * from the record's own `issuedInTestMode` stamp (no new index, no extra read). A malformed
+ * stamp, or an unknown request environment, holds its seat everywhere (paymentRecordHoldsSeatIn).
+ * `env` omitted means no environment filter (every record counts), the pre-split behaviour.
+ */
+function holdsSeatInEnv(data: FirebaseFirestore.DocumentData, env: DeployEnv | undefined): boolean {
+  return env === undefined || paymentRecordHoldsSeatIn(env, data['issuedInTestMode']);
+}
+
+/**
  * Count reserved + paid tickets for `showId`, grouped by ticket type slug. A ticket
  * counts toward capacity the moment it's reserved (not only once paid) — otherwise
  * two buyers mid-checkout for the last seat could both be shown an available type.
@@ -56,7 +68,8 @@ function stillHoldsSeat(data: FirebaseFirestore.DocumentData): boolean {
  */
 export async function getSoldCountsByTicketType(
   showId: string,
-  transaction?: Transaction
+  transaction?: Transaction,
+  env?: DeployEnv
 ): Promise<Record<string, number>> {
   const db = getFirestore(initAdmin());
   const counts: Record<string, number> = {};
@@ -74,7 +87,7 @@ export async function getSoldCountsByTicketType(
   for (const snapshot of snapshots) {
     for (const doc of snapshot.docs) {
       const data = doc.data();
-      if (!stillHoldsSeat(data)) continue;
+      if (!stillHoldsSeat(data) || !holdsSeatInEnv(data, env)) continue;
       const ticketType = data['ticketType'] as string;
       counts[ticketType] = (counts[ticketType] ?? 0) + 1;
     }
@@ -112,7 +125,8 @@ async function sequentialGet(
 export async function getSoldCountsByTicketTypeAndDay(
   showId: string,
   dayQualifiedTypes: Set<string>,
-  transaction?: Transaction
+  transaction?: Transaction,
+  env?: DeployEnv
 ): Promise<Record<string, number>> {
   const db = getFirestore(initAdmin());
   const counts: Record<string, number> = {};
@@ -128,7 +142,7 @@ export async function getSoldCountsByTicketTypeAndDay(
   for (const snapshot of snapshots) {
     for (const doc of snapshot.docs) {
       const data = doc.data();
-      if (!stillHoldsSeat(data)) continue;
+      if (!stillHoldsSeat(data) || !holdsSeatInEnv(data, env)) continue;
       const ticketType = data['ticketType'] as string;
       const chosenDay = data['chosenDay'] as string | null | undefined;
       const key =
