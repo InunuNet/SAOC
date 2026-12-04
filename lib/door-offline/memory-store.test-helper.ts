@@ -3,11 +3,13 @@
 // covered by the headless browser runs). `failWrites` makes every write reject like a full disk,
 // leaving the state untouched, which is what an aborted transaction does.
 import type { OfflineEntry } from './decide';
-import { entryAfterAdmission, mergeEntry, pendingAdmissionDays } from './entry-merge';
+import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './entry-merge';
 import {
   StoreError,
   type DoorLocalStore,
   type QueuedScan,
+  type RecordGuard,
+  type RecordOutcome,
   type StoredListMeta,
   type StoreFailureKind,
 } from './store';
@@ -18,6 +20,7 @@ export class MemoryDoorStore implements DoorLocalStore {
   queue = new Map<string, QueuedScan>();
   deviceId: string | null = null;
   failWrites: StoreFailureKind | null = null;
+  signedOut = false;
 
   private guardWrite(): void {
     if (this.failWrites !== null) throw new StoreError(this.failWrites);
@@ -34,7 +37,7 @@ export class MemoryDoorStore implements DoorLocalStore {
   }
 
   async readMeta(): Promise<StoredListMeta | null> {
-    return this.meta === null ? null : structuredClone(this.meta);
+    return this.meta === null || this.signedOut ? null : structuredClone(this.meta);
   }
 
   async writeMeta(meta: StoredListMeta): Promise<void> {
@@ -49,18 +52,37 @@ export class MemoryDoorStore implements DoorLocalStore {
 
   async applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean): Promise<void> {
     this.guardWrite();
+    if (this.signedOut) return;
     const pending = pendingAdmissionDays([...this.queue.values()]);
     if (full) this.entries.clear();
     for (const entry of entries) this.entries.set(entry.k, mergeEntry(structuredClone(entry), pending.get(entry.k)));
     this.meta = structuredClone(meta);
   }
 
-  async recordScan(scan: QueuedScan, decided: OfflineEntry | null): Promise<void> {
+  async recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome> {
     this.guardWrite();
+    const current = decided === null ? null : (this.entries.get(decided.k) ?? null);
+    const plan = planRecord({ scan, current, meta: this.meta, signedOut: this.signedOut, guard });
+    if (plan.outcome !== 'recorded') return plan.outcome;
     this.queue.set(scan.eventId, structuredClone(scan));
-    if (decided === null) return;
-    const next = entryAfterAdmission(this.entries.get(decided.k) ?? null, scan);
-    if (next !== null) this.entries.set(next.k, structuredClone(next));
+    if (plan.entry !== null) this.entries.set(plan.entry.k, structuredClone(plan.entry));
+    if (plan.meta !== null) this.meta = structuredClone(plan.meta);
+    return 'recorded';
+  }
+
+  async markAdmitted(k: string, day: string): Promise<void> {
+    this.guardWrite();
+    const next = markedEntry(this.entries.get(k) ?? null, day);
+    if (next !== null) this.entries.set(k, structuredClone(next));
+  }
+
+  async raiseHighWater(ms: number): Promise<void> {
+    this.guardWrite();
+    if (this.meta !== null) this.meta = { ...this.meta, highWaterMs: Math.max(this.meta.highWaterMs ?? 0, ms) };
+  }
+
+  async setSignedOut(signedOut: boolean): Promise<void> {
+    this.signedOut = signedOut;
   }
 
   async queuedScans(limit: number): Promise<QueuedScan[]> {

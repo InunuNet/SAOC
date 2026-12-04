@@ -2,7 +2,12 @@
 // the sync loop. Framework-free so it is tested with fakes; the React hook only forwards state.
 // The queue is never discarded here: it leaves the phone only by a server acknowledgement.
 import { clockJumped } from './clock';
-import { scanOffline, type OfflineScanResult } from './offline-scan';
+import {
+  clockBehindHighWater,
+  markOnlineAdmission,
+  scanOffline,
+  type OfflineScanResult,
+} from './offline-scan';
 import {
   ONLINE_DELTA_MS,
   OFFLINE_PROBE_MS,
@@ -35,7 +40,40 @@ export interface DoorState {
 
 export type ScanOutcome =
   | { via: 'online'; status: number; body: unknown }
-  | { via: 'offline'; result: OfflineScanResult };
+  | { via: 'offline'; result: OfflineScanResult }
+  // The scan was NOT decided and not queued: the door asks again (ruling b). `sign-in` = the
+  // session ended (401/403); `busy` = the server asked to slow down (429 or a bare 4xx).
+  | { via: 'none'; reason: 'sign-in' | 'busy' };
+
+/** What the server's answer means for the scan (ruling b), decided from status and body alone. */
+type OnlineAnswer =
+  | { kind: 'decided'; status: number; body: unknown }
+  | { kind: 'fallback' }
+  | { kind: 'none'; reason: 'sign-in' | 'busy' };
+
+const STATUS_SERVER_ERROR = 500;
+const STATUS_RATE_LIMITED = 429;
+const STATUS_UNAUTHORIZED = 401;
+const STATUS_FORBIDDEN = 403;
+const STATUS_CLIENT_ERROR = 400;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** The admitted day of an online 200 admission, or null for anything else. */
+function admittedDay(body: unknown): string | null {
+  if (!isRecord(body) || body['success'] !== true) return null;
+  const ticket = body['ticket'];
+  return isRecord(ticket) && typeof ticket['day'] === 'string' ? ticket['day'] : null;
+}
+
+const runningControllers = new Set<DoorController>();
+
+/** Sign-out: stops every controller of this page and aborts the requests it has in flight. */
+export function stopAllDoorControllers(): void {
+  for (const controller of [...runningControllers]) controller.stop();
+}
 
 export interface ControllerDeps extends SyncDeps {
   sessionUid: string;
@@ -75,8 +113,14 @@ export class DoorController {
   private probeSoon = false;
   /** Events the server rejected on their own: kept on the phone, not re-sent every round. */
   private readonly quarantine = new Set<string>();
+  private abort = new AbortController();
+  private readonly deps: ControllerDeps;
+  /** Offline decisions run one at a time: a second scan waits for the first one's write. */
+  private scanChain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly deps: ControllerDeps) {}
+  constructor(deps: ControllerDeps) {
+    this.deps = { ...deps }; // own copy: the sign-out signal is set on it at start
+  }
 
   getState(): DoorState {
     return this.state;
@@ -94,6 +138,13 @@ export class DoorController {
 
   async start(): Promise<void> {
     this.stopped = false;
+    this.abort = new AbortController();
+    this.deps.signal = this.abort.signal;
+    runningControllers.add(this);
+    // A new session on this phone: the sign-out marker of the previous one no longer applies.
+    await this.deps.store.setSignedOut(false).catch((error: unknown) => {
+      this.update({ storageFailure: failureOf(error) });
+    });
     this.lastWall = this.deps.now();
     this.lastMono = this.deps.monotonic();
     const persistent = await this.deps.requestPersistence().catch(() => false);
@@ -105,6 +156,8 @@ export class DoorController {
 
   stop(): void {
     this.stopped = true;
+    this.abort.abort();
+    runningControllers.delete(this);
     if (this.timer !== null) this.deps.clearTimer(this.timer);
     this.timer = null;
   }
@@ -154,6 +207,7 @@ export class DoorController {
     let delay = this.state.mode === 'online' ? ONLINE_DELTA_MS : OFFLINE_PROBE_MS;
     try {
       this.checkClockJump();
+      await this.raiseFloor(null);
       delay = await this.syncRound(delay);
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
@@ -170,6 +224,12 @@ export class DoorController {
     }
   }
 
+  /** Time only moves forward on this phone: every round records the latest time it saw (ruling d). */
+  private async raiseFloor(offsetMs: number | null): Promise<void> {
+    const offset = offsetMs ?? (await this.deps.store.readMeta())?.clockOffsetMs ?? null;
+    if (offset !== null) await this.deps.store.raiseHighWater(this.deps.now() + offset);
+  }
+
   private async syncRound(defaultDelay: number): Promise<number> {
     const deviceId = await this.ensureDeviceId();
     let uploadWaitMs = 0;
@@ -183,6 +243,7 @@ export class DoorController {
       case 'ok':
         this.failures = 0;
         this.update({ mode: 'online', clockWarning: false, storageFailure: null });
+        await this.raiseFloor(pull.meta.clockOffsetMs);
         return Math.max(ONLINE_DELTA_MS, uploadWaitMs);
       case 'rate-limited':
         return Math.max(defaultDelay, uploadWaitMs, pull.retryAfterMs);
@@ -190,7 +251,9 @@ export class DoorController {
         this.update({ signInNeeded: true, mode: 'offline' });
         return Math.max(OFFLINE_PROBE_MS, uploadWaitMs);
       case 'clock-unusable':
-        this.update({ clockWarning: true, mode: 'offline' });
+        // A bad clock reading is a warning, not a reason to stop scanning: scans still try the
+        // server first and decide from the stored high-water mark (ruling d).
+        this.update({ clockWarning: true });
         return Math.max(OFFLINE_PROBE_MS, uploadWaitMs);
       case 'offline':
         this.update({ mode: 'offline' });
@@ -205,27 +268,75 @@ export class DoorController {
     // event carry the same id, so the server recognises an admission it already applied.
     const eventId = this.deps.newId();
     if (this.state.mode === 'online') {
-      const online = await this.scanOnline(rawScan, eventId);
-      if (online !== null) return online;
+      const answer = await this.scanOnline(rawScan, eventId);
+      if (answer.kind === 'decided') {
+        await this.markOnline(rawScan, answer.body);
+        return { via: 'online', status: answer.status, body: answer.body };
+      }
+      if (answer.kind === 'none') return this.undecided(answer.reason);
       this.update({ mode: 'offline' });
     }
-    const result = this.state.clockWarning
-      ? ({ kind: 'cannot-decide' } as const)
-      : await scanOffline({
-          store: this.deps.store,
-          rawScan,
-          eventId,
-          phoneNowMs: this.deps.now(),
-          sessionUid: this.deps.sessionUid,
-        });
+    const result = await this.serialised(() => this.decideHere(rawScan, eventId));
     if (result.kind === 'storage-failed') this.update({ storageFailure: result.failure });
     await this.refreshFromStore();
     this.scheduleSoon();
     return { via: 'offline', result };
   }
 
-  /** The online answer, or null when the server did not give a usable one (go offline). */
-  private async scanOnline(rawScan: string, eventId: string): Promise<ScanOutcome | null> {
+  /** Runs `work` after every earlier offline decision finished (the per-phone scan lock). */
+  private serialised<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.scanChain.then(work, work);
+    this.scanChain = next.catch(() => undefined);
+    return next;
+  }
+
+  private async decideHere(rawScan: string, eventId: string): Promise<OfflineScanResult> {
+    const phoneNowMs = this.deps.now();
+    await this.warnIfClockBehind(phoneNowMs);
+    return scanOffline({
+      store: this.deps.store,
+      rawScan,
+      eventId,
+      phoneNowMs,
+      sessionUid: this.deps.sessionUid,
+    });
+  }
+
+  /** A phone clock set back behind what this phone already saw raises the warning (ruling d). */
+  private async warnIfClockBehind(phoneNowMs: number): Promise<void> {
+    try {
+      const meta = await this.deps.store.readMeta();
+      if (meta !== null && clockBehindHighWater(meta, phoneNowMs)) this.update({ clockWarning: true });
+    } catch (error) {
+      this.update({ storageFailure: failureOf(error) });
+    }
+  }
+
+  /** The server admitted: leave the same local mark an offline admission leaves (R7). */
+  private async markOnline(rawScan: string, body: unknown): Promise<void> {
+    const day = admittedDay(body);
+    if (day === null) return;
+    try {
+      await markOnlineAdmission(this.deps.store, rawScan, day, this.deps.sessionUid);
+    } catch (error) {
+      this.update({ storageFailure: failureOf(error) });
+    }
+  }
+
+  private async undecided(reason: 'sign-in' | 'busy'): Promise<ScanOutcome> {
+    if (reason === 'sign-in') {
+      // The session ended: the list of a signed-out account leaves the phone; the queue stays.
+      this.update({ signInNeeded: true });
+      await this.deps.store.wipeList().catch((error: unknown) => {
+        this.update({ storageFailure: failureOf(error) });
+      });
+      await this.refreshFromStore();
+    }
+    return { via: 'none', reason };
+  }
+
+  /** Ruling b: what each kind of answer means. Only an answer that DECIDED the scan is final. */
+  private async scanOnline(rawScan: string, eventId: string): Promise<OnlineAnswer> {
     const controller = new AbortController();
     const timer = this.deps.setTimer(() => controller.abort(), ONLINE_SCAN_TIMEOUT_MS);
     const deviceId = await this.ensureDeviceId();
@@ -241,11 +352,19 @@ export class DoorController {
         signal: controller.signal,
         credentials: 'same-origin',
       });
-      if (response.status >= 500) return null;
+      const { status } = response;
+      if (status === STATUS_UNAUTHORIZED || status === STATUS_FORBIDDEN) return { kind: 'none', reason: 'sign-in' };
+      if (status === STATUS_RATE_LIMITED) return { kind: 'none', reason: 'busy' };
+      if (status >= STATUS_SERVER_ERROR) return { kind: 'fallback' };
       const body: unknown = await response.json().catch(() => undefined);
-      return body === undefined ? null : { via: 'online', status: response.status, body };
+      if (body === undefined || (isRecord(body) && body['code'] === 'infra-error')) {
+        // 200 or 4xx without a readable answer: a 200 is a lost answer (go offline, same id);
+        // a bare 4xx is the server declining the request (ask again, never decide here).
+        return status >= STATUS_CLIENT_ERROR ? { kind: 'none', reason: 'busy' } : { kind: 'fallback' };
+      }
+      return { kind: 'decided', status, body };
     } catch {
-      return null;
+      return { kind: 'fallback' };
     } finally {
       this.deps.clearTimer(timer);
     }

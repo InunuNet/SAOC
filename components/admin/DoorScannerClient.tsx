@@ -10,6 +10,7 @@ import { useDoorOffline } from '@/components/admin/useDoorOffline';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
 import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
+import { scanDigest } from '@/lib/door-offline/scan-digest';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 type TorchFeature = ReturnType<CameraCapabilities['torchFeature']>;
@@ -175,12 +176,14 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
     if (scanningRef.current) return;
     const trimmed = bookingRef.trim();
     if (!trimmed) return;
-    if (fromCamera && isRepeatOfAdmitted(lastAdmittedRef.current, trimmed, Date.now())) return;
 
     scanningRef.current = true;
     try {
+      // Only a one-way digest of the code is kept for the repeat guard, never the reference.
+      const digest = await scanDigest(trimmed);
+      if (fromCamera && isRepeatOfAdmitted(lastAdmittedRef.current, digest, Date.now())) return;
       const data = await checkInOnce(trimmed);
-      if (data.success) lastAdmittedRef.current = { code: trimmed, at: Date.now() };
+      if (data.success) lastAdmittedRef.current = { code: digest, at: Date.now() };
       applyResult(data);
     } catch {
       applyResult({ success: false, error: 'Network error — try again' });

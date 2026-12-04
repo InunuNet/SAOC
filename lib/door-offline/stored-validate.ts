@@ -57,7 +57,8 @@ export function isStoredMeta(value: unknown): value is StoredListMeta {
     isFiniteNumber(value['pending']) &&
     typeof value['listDay'] === 'string' && DAY_PATTERN.test(value['listDay']) &&
     isInstant(value['lastSyncServerAt']) &&
-    isFiniteNumber(value['clockOffsetMs'])
+    isFiniteNumber(value['clockOffsetMs']) &&
+    (value['highWaterMs'] === undefined || isFiniteNumber(value['highWaterMs']))
   );
 }
 

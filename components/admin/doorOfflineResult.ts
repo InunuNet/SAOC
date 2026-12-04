@@ -55,6 +55,9 @@ function offlineBanner(result: OfflineScanResult): CheckInResult {
 /** What the existing banner shows for one scan, online or offline. */
 export function bannerResultFor(outcome: ScanOutcome): CheckInResult {
   if (outcome.via === 'offline') return offlineBanner(outcome.result);
+  // G14: no approved wording for "sign in again" or "server busy, scan again"; the scan was not
+  // decided, so it shows the shipped network text and nothing was admitted or queued.
+  if (outcome.via === 'none') return { success: false, error: SHIPPED.network };
   // The online answer is the check-in route's own JSON, shown exactly as before this feature.
   return outcome.body as CheckInResult; // route contract: { success, ... } (app/api/admin/checkin)
 }

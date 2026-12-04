@@ -41,6 +41,8 @@ export interface SyncDeps {
   fetchImpl: typeof fetch;
   /** Phone clock in ms. */
   now: () => number;
+  /** Aborts every request in flight (sign-out, page leaving). */
+  signal?: AbortSignal;
 }
 
 export type PullResult =
@@ -95,9 +97,13 @@ async function timedRequest(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-  readBody: (status: number) => boolean
+  readBody: (status: number) => boolean,
+  parent?: AbortSignal
 ): Promise<TimedAnswer | null> {
   const controller = new AbortController();
+  const abortWithParent = () => controller.abort();
+  if (parent?.aborted) controller.abort();
+  parent?.addEventListener('abort', abortWithParent);
   const expired = new Promise<never>((_resolve, reject) => {
     controller.signal.addEventListener('abort', () => reject(new Error('door sync timeout')));
   });
@@ -114,6 +120,7 @@ async function timedRequest(
     return null;
   } finally {
     clearTimeout(timer);
+    parent?.removeEventListener('abort', abortWithParent);
   }
 }
 
@@ -148,12 +155,18 @@ function buildMeta(
     listDay: manifest.full || prior === null ? sastDay(manifest.serverNowMs) : prior.listDay,
     lastSyncServerAt: new Date(manifest.serverNowMs).toISOString(),
     clockOffsetMs,
+    // A good answer resets the floor to the server's own time (it may move back, ruling d).
+    highWaterMs: manifest.serverNowMs,
   };
 }
 
 /** A delta only continues the list this phone holds; anything else needs a full download. */
 function deltaFits(manifest: ParsedManifest, prior: StoredListMeta | null): boolean {
   return prior !== null && manifest.showId === prior.showId && manifest.uid === prior.uid;
+}
+
+function paramsDiffer(manifest: ParsedManifest, prior: StoredListMeta): boolean {
+  return manifest.salt !== prior.salt || manifest.iterations !== prior.iterations;
 }
 
 /**
@@ -171,7 +184,8 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
     url,
     { method: 'GET', cache: 'no-store' },
     wantDelta ? DELTA_TIMEOUT_MS : FULL_TIMEOUT_MS,
-    (status) => status === 200
+    (status) => status === 200,
+    deps.signal
   );
   const endedAt = deps.now();
   if (answer === null) return { kind: 'offline' };
@@ -186,9 +200,16 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
   if (manifest === null) return { kind: 'offline' };
   const offset = measureClockOffsetMs(manifest.serverNowMs, startedAt, endedAt);
   if (!offsetIsUsable(offset)) return { kind: 'clock-unusable' };
+  if (deps.signal?.aborted) return { kind: 'offline' }; // signed out or leaving: write nothing
   if (!manifest.full && !deltaFits(manifest, prior)) {
     await deps.store.wipeList(); // a delta for another show or account cannot be merged
     return { kind: 'offline' };
+  }
+  if (!manifest.full && prior !== null && paramsDiffer(manifest, prior)) {
+    // The key derivation changed: old keys no longer match. Drop the list (never the queue) and
+    // ask for a full one at once; the full list carries every admission the server knows.
+    await deps.store.wipeList();
+    return pullList(deps, sessionUid);
   }
   const meta = buildMeta(manifest, prior, offset);
   await deps.store.applyList(meta, manifest.entries, manifest.full);
@@ -249,7 +270,8 @@ async function uploadChunk(
       body: JSON.stringify({ deviceId, events: chunk.map(wireEvent) }),
     },
     UPLOAD_TIMEOUT_MS,
-    (status) => status !== 429 && status !== 401 && status !== 403
+    (status) => status !== 429 && status !== 401 && status !== 403,
+    deps.signal
   );
   if (answer === null) return { kind: 'offline', sent: tally.sent };
   const { response, body } = answer;

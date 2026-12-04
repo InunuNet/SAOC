@@ -256,7 +256,7 @@ test('an online answer is shown as is and nothing is queued', async () => {
   assert.equal(await store.queueSize(), 0);
 });
 
-test('a clock moved by hand stops offline decisions until the server answers again', async () => {
+test('a clock moved by hand warns, and the scan still decides from the stored list (ruling d)', async () => {
   const store = await loadedStore();
   let mono = 0;
   let wall = NOW_MS;
@@ -280,8 +280,9 @@ test('a clock moved by hand stops offline decisions until the server answers aga
   await controller.tick();
   assert.equal(controller.getState().clockWarning, true);
   const outcome = await controller.scan(BOOKING_REF);
-  assert.deepEqual(outcome, { via: 'offline', result: { kind: 'cannot-decide' } });
-  assert.equal(await store.queueSize(), 0);
+  assert.equal(outcome.via, 'offline');
+  assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+  assert.equal(await store.queueSize(), 1);
 });
 
 /** Runs `fn` when the signal aborts, or at once if it already has (the timer may fire first). */
@@ -355,4 +356,113 @@ test('a list built on one day cannot admit the next day after midnight', async (
     store, rawScan: BOOKING_REF, eventId: EVENT_A, phoneNowMs: afterMidnight, sessionUid: UID,
   });
   assert.deepEqual(result, { kind: 'refused', code: 'wrong_day' });
+});
+
+// ---- review round 1 (R1 to R7, rulings b to d, delta params) ----
+
+test('R1: two concurrent scans of one ticket admit once and queue once', async () => {
+  const store = await loadedStore();
+  const [a, b] = await Promise.all([scan(store, EVENT_A), scan(store, EVENT_B)]);
+  const kinds = [a.kind, b.kind].sort();
+  assert.deepEqual(kinds, ['admitted', 'refused']);
+  assert.equal(await store.queueSize(), 1);
+});
+
+test('R2: a void that arrived after the decision is not overwritten by the admission', async () => {
+  const store = await loadedStore();
+  const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
+  const stale = await store.getEntry(k);
+  await store.applyList(
+    metaFor({ cursor: 'c2' }),
+    [{ k, t: 'day-visitor', s: 'void', d: null, c: [], x: false }],
+    false
+  );
+  const guard = { version: 'old', effectiveMs: NOW_MS };
+  const scanRow = {
+    eventId: EVENT_A, k, outcome: 'admit' as const, day: '2027-09-24', deviceScannedAt: new Date(NOW_MS).toISOString(),
+    clockOffsetMs: 0, scannedByUid: UID, listStamp: STAMP, scanProof: 'b'.repeat(64),
+  };
+  assert.equal(await store.recordScan(scanRow, stale, guard), 'stale');
+  assert.equal((await store.getEntry(k))?.s, 'void');
+  assert.equal(await store.queueSize(), 0);
+});
+
+test('R3: an unusable clock only warns; the scan still tries the server first', async () => {
+  const store = await loadedStore();
+  let asked = 0;
+  const controller = controllerFor(store, async () => {
+    asked += 1;
+    return jsonResponse({ success: false, error: 'Ticket not found' }, 404);
+  });
+  const outcome = await controller.scan(BOOKING_REF);
+  assert.equal(outcome.via, 'online');
+  assert.equal(asked, 1);
+});
+
+test('R6: a pull answered after sign-out writes nothing and the queue stays', async () => {
+  const store = await loadedStore();
+  await scan(store, EVENT_A);
+  await store.setSignedOut(true);
+  assert.equal(await store.readMeta(), null);
+  await store.applyList(metaFor({ cursor: 'late' }), [], true);
+  assert.equal(await store.readMeta(), null);
+  assert.equal(await store.queueSize(), 1);
+  await store.setSignedOut(false);
+  assert.equal((await store.readMeta())?.cursor, 'c1');
+});
+
+test('R7: an online admission leaves the local mark, so the same ticket is refused offline', async () => {
+  const store = await loadedStore();
+  let online = true;
+  const controller = controllerFor(store, async () => {
+    if (!online) throw new TypeError('down');
+    return jsonResponse({ success: true, firstAdmission: true, ticket: { day: '2027-09-24', ticketType: 'day-visitor' } });
+  });
+  assert.equal((await controller.scan(BOOKING_REF)).via, 'online');
+  online = false;
+  const again = await controller.scan(BOOKING_REF);
+  assert.deepEqual(again, { via: 'offline', result: { kind: 'refused', code: 'already-checked-in' } });
+});
+
+test('ruling b: 401 asks to sign in, wipes the list, keeps the queue and queues nothing', async () => {
+  const store = await loadedStore();
+  await scan(store, EVENT_A);
+  const controller = controllerFor(store, async () => jsonResponse({}, 401));
+  assert.deepEqual(await controller.scan(BOOKING_REF), { via: 'none', reason: 'sign-in' });
+  assert.equal(await store.readMeta(), null);
+  assert.equal(await store.queueSize(), 1);
+  assert.equal(controller.getState().signInNeeded, true);
+});
+
+test('ruling b: 429 stays online and decides nothing', async () => {
+  const store = await loadedStore();
+  const controller = controllerFor(store, async () => jsonResponse({}, 429));
+  assert.deepEqual(await controller.scan(BOOKING_REF), { via: 'none', reason: 'busy' });
+  assert.equal(controller.getState().mode, 'online');
+  assert.equal(await store.queueSize(), 0);
+});
+
+test('ruling d: a clock set back never reopens the day: effective time stays at the high-water mark', async () => {
+  const store = await loadedStore({ highWaterMs: NOW_MS + 3_600_000 });
+  const result = await scanOffline({
+    store, rawScan: BOOKING_REF, eventId: EVENT_A, phoneNowMs: NOW_MS - 3 * 3_600_000, sessionUid: UID,
+  });
+  assert.equal(result.kind, 'admitted');
+  assert.equal((await store.readMeta())?.highWaterMs, NOW_MS + 3_600_000);
+});
+
+test('delta with other salt or iterations wipes the list (not the queue) and asks for a full list at once', async () => {
+  const store = await loadedStore();
+  await scan(store, EVENT_A);
+  const urls: string[] = [];
+  const fetchImpl: typeof fetch = async (input) => {
+    urls.push(String(input));
+    const full = urls.length > 1;
+    return jsonResponse({ ...manifestBody(full), ...(full ? {} : { salt: 'ee'.repeat(16) }) });
+  };
+  const result = await pullList(depsWith(store, fetchImpl), UID);
+  assert.equal(result.kind, 'ok');
+  assert.equal(urls.length, 2);
+  assert.equal((await store.readMeta())?.salt, SALT);
+  assert.equal(await store.queueSize(), 1);
 });

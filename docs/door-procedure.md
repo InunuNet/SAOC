@@ -66,10 +66,33 @@ home-screen app on real phones.
 
 ## Clock
 
-The phone adds the distance to the server clock measured at each sync. If someone changes the
-phone's time by more than five minutes the page stops deciding offline until the next good sync.
-How `performance.now()` behaves across device sleep on iOS is still to be confirmed on real
-phones; a false alarm only stops offline decisions until the next sync.
+The phone adds the distance to the server clock measured at each sync, and never lets that time
+go below the latest time it has seen (the high-water mark, saved on the phone at every round and
+every scan). Setting the phone's clock back therefore cannot reopen a finished day or an expired
+grant. A clock more than five minutes behind the mark raises the clock warning, which does not
+stop scanning. A good sync sets the mark to the server's own time.
+
+## One scan, one decision
+
+Checking a ticket and writing the admission happen in one database transaction that re-reads the
+ticket and the list. Two scans of one ticket (two tabs, a double tap) admit once. A void or a
+new list that arrived between the check and the write wins: the scan is decided again, never
+written from the old read. Online admissions leave the same mark on the phone, so going offline
+straight after cannot admit the ticket a second time.
+
+## When the server answers
+
+A network error, timeout, any 5xx, an unreadable 200 or an `infra-error` answer is decided on
+the phone with the same event id. A 401 or 403 removes the list from the phone (the queue stays)
+and asks to sign in. A 429 or any other answer without a decision stays online and decides
+nothing (G14: it shows the shipped network text). A delta whose salt or iterations differ from the
+stored list discards the list (never the queue) and fetches a full list at once.
+
+## Signing out
+
+Signing out stops the sync, marks the phone signed out (so a pull in flight cannot refill the
+list), removes the list, retries once, and only then deletes the whole database, and only when
+the queue is empty. A failed wipe is logged without data (G14).
 
 ## Dependencies on other branches
 
