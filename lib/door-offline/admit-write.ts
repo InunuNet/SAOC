@@ -1,6 +1,6 @@
 // The one write shape of a door admission, shared by the online check-in, the offline upload and
 // the door-test path so they cannot drift (door plan F5). Server only (Firestore Timestamps).
-import { Timestamp, type DocumentData } from 'firebase-admin/firestore';
+import { Timestamp, type DocumentData, type Firestore, type Transaction } from 'firebase-admin/firestore';
 
 import { sastDay } from '../checkin-day-policy';
 
@@ -55,4 +55,62 @@ export function buildAdmitFields(data: DocumentData, day: string, at: Date, even
   const fields: AdmitFields = { status: 'checked-in', checkedInAt, checkIns };
   if (eventId !== null) fields.checkinEventIds = { ...readEventIds(data['checkinEventIds']), [day]: eventId };
   return fields;
+}
+
+// The event id is bound to the ONE ticket it admitted, inside the admission transaction. The online scan
+// and the offline upload both call readEventBinding/writeEventBinding, so an event id can never admit
+// two different tickets, whichever path sees it first and whether or not the audit write survived.
+export const EVENT_BINDINGS_COLLECTION = 'doorEventBindings';
+
+/**
+ * The code for "this event id already admitted a different ticket". A clearly named constant until
+ * the architect names the final outcome code.
+ */
+export const EVENT_ID_CONFLICT = 'event-id-conflict';
+
+export interface EventBinding {
+  /** Full Firestore path of the admitted ticket, so a real and a test ticket can never collide. */
+  ticketPath: string;
+  day: string;
+  firstAdmission: boolean;
+}
+
+export type EventBindingState =
+  | { kind: 'free' }
+  | { kind: 'replay'; binding: EventBinding }
+  | { kind: 'conflict' };
+
+function parseBinding(value: unknown): EventBinding | null {
+  if (value === null || typeof value !== 'object') return null;
+  const { ticketPath, day, firstAdmission } = value as Record<string, unknown>; // stored by writeEventBinding
+  if (typeof ticketPath !== 'string' || typeof day !== 'string' || typeof firstAdmission !== 'boolean') return null;
+  return { ticketPath, day, firstAdmission };
+}
+
+/**
+ * Reads the binding for `eventId` (one read inside the caller's transaction). The same ticket is an
+ * idempotent replay; any other ticket, or a stored record that cannot be read, is a conflict
+ * (fail closed).
+ */
+export async function readEventBinding(
+  transaction: Transaction,
+  db: Firestore,
+  eventId: string,
+  ticketPath: string
+): Promise<EventBindingState> {
+  const snapshot = await transaction.get(db.collection(EVENT_BINDINGS_COLLECTION).doc(eventId));
+  if (!snapshot.exists) return { kind: 'free' };
+  const binding = parseBinding(snapshot.data());
+  if (binding === null || binding.ticketPath !== ticketPath) return { kind: 'conflict' };
+  return { kind: 'replay', binding };
+}
+
+/** Creates the binding in the admitting transaction; a concurrent second create fails the commit. */
+export function writeEventBinding(
+  transaction: Transaction,
+  db: Firestore,
+  eventId: string,
+  binding: EventBinding
+): void {
+  transaction.create(db.collection(EVENT_BINDINGS_COLLECTION).doc(eventId), { ...binding });
 }

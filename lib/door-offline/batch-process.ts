@@ -21,7 +21,14 @@ import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import { initAdmin } from '../firebase-admin';
 
 import { auditSpendsEventId } from './decided-outcome';
-import { buildAdmitFields, readEventIds, storedInstant } from './admit-write';
+import {
+  buildAdmitFields,
+  EVENT_ID_CONFLICT,
+  readEventBinding,
+  readEventIds,
+  storedInstant,
+  writeEventBinding,
+} from './admit-write';
 import { deriveDoorKeys, doorScanProof } from './door-key';
 import { verifyDoorListStamp } from './list-stamp';
 import { buildOfflineAttemptRecord, type AuditTicketFacts } from './offline-audit';
@@ -241,6 +248,9 @@ function writeOutcome(
   if (result.apply && decided.ticketRef && decided.ticketData) {
     const fields = buildAdmitFields(decided.ticketData, result.apply.day, result.apply.at, event.eventId);
     transaction.update(decided.ticketRef, { ...fields, doorUpdatedAt: FieldValue.serverTimestamp() });
+    writeEventBinding(transaction, db, event.eventId, {
+      ticketPath: decided.ticketRef.path, day: result.apply.day, firstAdmission: result.apply.firstAdmission,
+    });
   }
   const record = buildOfflineAttemptRecord({
     event,
@@ -259,6 +269,19 @@ function writeOutcome(
   else transaction.create(target, document);
 }
 
+/**
+ * Binds the event id to the ticket it was decided against (event-binding.ts), the same record the
+ * online scan writes. An id that admitted another ticket applies nothing; an id this ticket already
+ * holds is a replay. Reads only here: the binding itself is created in writeOutcome.
+ */
+async function bindEvent(db: Firestore, transaction: Transaction, event: QueuedEvent, decided: Decided): Promise<Decided> {
+  if (!decided.ticketRef || decided.result.conflict === 'duplicate-upload') return decided;
+  const state = await readEventBinding(transaction, db, event.eventId, decided.ticketRef.path);
+  if (state.kind === 'free') return decided;
+  const conflict = state.kind === 'conflict' ? EVENT_ID_CONFLICT : 'already-applied';
+  return { ...decided, result: { ...decided.result, apply: null, conflict } };
+}
+
 /** Reconciles one queued event in its own transaction. Never rejects an upload for a conflict. */
 export async function processQueuedEvent(rawEvent: QueuedEvent, ctx: BatchContext, db: Firestore = getFirestore(initAdmin())): Promise<EventResult> {
   const event = withVerifiedTime(rawEvent, ctx);
@@ -266,7 +289,7 @@ export async function processQueuedEvent(rawEvent: QueuedEvent, ctx: BatchContex
     const realAudit = await transaction.get(db.collection(CHECKIN_ATTEMPTS_COLLECTION).doc(event.eventId));
     const testAudit = await transaction.get(db.collection(DOOR_TEST_ATTEMPTS_COLLECTION).doc(event.eventId));
     const spent = auditSpendsEventId(realAudit.exists, realAudit.data()) || auditSpendsEventId(testAudit.exists, testAudit.data());
-    const decided = await decide(db, transaction, event, ctx, spent);
+    const decided = await bindEvent(db, transaction, event, await decide(db, transaction, event, ctx, spent));
     if (decided.result.conflict === 'duplicate-upload') {
       return { eventId: event.eventId, recorded: false, conflict: 'duplicate-upload' };
     }

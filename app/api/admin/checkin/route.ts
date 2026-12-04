@@ -18,7 +18,8 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { readAdminJsonObject } from '@/lib/admin-json-body';
 import { createAttemptWithId } from '@/lib/door-offline/attempt-store';
-import { isDecidedOutcome, parseDeviceId, parseEventId } from '@/lib/door-offline/offline-audit';
+import { EVENT_ID_CONFLICT } from '@/lib/door-offline/admit-write';
+import { isDecidedOutcome,parseDeviceId, parseEventId } from '@/lib/door-offline/offline-audit';
 import type { AppendOnlyCheckinAttemptsStore } from '@/lib/checkin-audit';
 
 /**
@@ -46,6 +47,8 @@ const REFUSAL_CODE_TO_OUTCOME: Record<CheckinRefusalCode, CheckinAttemptOutcome>
   'already-checked-in': 'already-checked-in',
   not_show_day: 'not_show_day',
   wrong_day: 'wrong_day',
+  // Decided nothing: audited as malformed under a fresh id, so the event id stays bound to its ticket.
+  [EVENT_ID_CONFLICT]: 'malformed',
 };
 
 /** An append-only store that writes under the phone's event id; a repeat is a no-op, not an error. */

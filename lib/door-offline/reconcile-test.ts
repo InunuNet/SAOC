@@ -5,7 +5,7 @@
 import type { DeployEnv } from '../checkin-testing/env';
 import { decideTestTicketDoorAdmission } from '../checkin-testing/test-admission';
 
-import { clampScanTime, type QueuedEvent, type ReconcileResult } from './reconcile';
+import { clampScanTime, dayDecisionAt, type QueuedEvent, type ReconcileResult } from './reconcile';
 
 export interface ServerTestTicketState {
   env: unknown;
@@ -57,7 +57,7 @@ export function reconcileTestEvent(input: ReconcileTestInput): ReconcileResult {
       checkIns: ticket.checkIns,
       checkedInAt: ticket.checkedInAt,
     },
-    now: effectiveScannedAt,
+    now: dayDecisionAt(event.manifestServerNow, effectiveScannedAt),
     requestEnv: input.requestEnv,
     testing: input.testing,
     showWindow: input.window,

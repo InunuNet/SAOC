@@ -2,7 +2,7 @@
 // transaction that reads the ticket (offline-door-checkin spec B4). It never rejects an upload:
 // the person is already inside, so the answer is "apply" or "record this conflict". No Firestore,
 // no network and no clock reads; time is always passed in. It never mutates its input.
-import { decideDayAdmission } from '../checkin-day-policy';
+import { decideDayAdmission, sastDay } from '../checkin-day-policy';
 import { decideTestTicketAdmission } from '../checkin-test-ticket-guard';
 
 export type OfflineRefusalCode =
@@ -74,7 +74,9 @@ export type SyncConflict =
   | 'duplicate-admit'
   | 'not_show_day-at-sync'
   | 'wrong_day-at-sync'
-  | 'unpaid-at-sync';
+  | 'unpaid-at-sync'
+  /** Set by the batch transaction, not by this pure decision: the event id admitted another ticket. */
+  | 'event-id-conflict';
 
 export interface ReconcileResult {
   apply: { day: string; at: Date; firstAdmission: boolean } | null;
@@ -89,6 +91,27 @@ export const CLOCK_SUSPECT_MS = 5 * 60 * 1000;
 export const STAMP_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 /** A list's door grant never outlives this, so no scan can sit later than stamp plus this. */
 export const STAMP_GRANT_MS = 12 * 60 * 60 * 1000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Ruling C2 (a): the last ms a list's grant can cover, one ms before the first 02:00 SAST strictly
+ * after the stamp (02:00 SAST is 00:00 UTC, so the next UTC midnight after the stamp).
+ */
+function grantCutoffMs(stampMs: number): number {
+  return (Math.floor(stampMs / DAY_MS) + 1) * DAY_MS - 1;
+}
+
+/**
+ * Ruling C2 (b): the instant the day rule runs at, min(effective scan time, last ms of the SAST
+ * calendar day of the list stamp). Nothing a phone claims moves an admission off its list's day.
+ * Never changes the stored scan time or clockSuspect.
+ */
+export function dayDecisionAt(manifestServerNow: Date | null, effectiveScannedAt: Date): Date {
+  if (manifestServerNow === null) return effectiveScannedAt;
+  const lastMs = new Date(`${sastDay(manifestServerNow)}T21:59:59.999Z`);
+  return lastMs.getTime() < effectiveScannedAt.getTime() ? lastMs : effectiveScannedAt;
+}
 
 export interface ScanTimeInput {
   deviceScannedAt: Date;
@@ -117,7 +140,7 @@ export function clampScanTime(input: ScanTimeInput): ScanTime {
     return { effectiveScannedAt: new Date(upload), clockSuspect: true, timeVerified: false };
   }
   const corrected = input.deviceScannedAt.getTime() + input.clockOffsetMs;
-  const upper = Math.min(upload, stamp + STAMP_GRANT_MS);
+  const upper = Math.min(upload, stamp + STAMP_GRANT_MS, grantCutoffMs(stamp));
   const clamped = Math.min(Math.max(corrected, stamp), upper);
   return {
     effectiveScannedAt: new Date(clamped),
@@ -135,6 +158,7 @@ function alreadyCarriesEvent(ticket: ServerTicketState, eventId: string): boolea
 }
 
 function decideTicket(input: ReconcileInput, ticket: ServerTicketState, at: Date): Pick<ReconcileResult, 'apply' | 'conflict'> {
+  const decisionAt = dayDecisionAt(input.event.manifestServerNow, at);
   const { event } = input;
   if (ticket.showId !== input.showId) return { apply: null, conflict: 'wrong-show-at-sync' };
   if (!input.scanProofValid) return { apply: null, conflict: 'no-scan-proof-at-sync' };
@@ -151,7 +175,7 @@ function decideTicket(input: ReconcileInput, ticket: ServerTicketState, at: Date
       checkIns: ticket.checkIns,
       checkedInAt: ticket.checkedInAt,
     },
-    now: at,
+    now: decisionAt,
     window: input.window,
     requiresDaySelection: input.daySelectionTypes.includes(ticket.ticketType),
     excludedDays: Object.hasOwn(input.excludedDaysByType, ticket.ticketType)
