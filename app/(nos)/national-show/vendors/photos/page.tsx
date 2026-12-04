@@ -88,7 +88,6 @@ export default async function VendorPhotosPage({ searchParams }: VendorPhotosPag
               submissionId={state.vendorSubmissionId}
               missingSlots={state.missingSlots}
               serverUploadedCount={state.uploadedCount}
-              resumeToken={token}
             />
           )}
         </div>

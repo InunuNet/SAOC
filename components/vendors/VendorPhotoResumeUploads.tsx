@@ -14,7 +14,6 @@ interface VendorPhotoResumeUploadsProps {
   submissionId: string;
   missingSlots: ProductPhotoSlot[];
   serverUploadedCount: number;
-  resumeToken: string;
 }
 
 const SLOT_LABELS: Record<ProductPhotoSlot, string> = {
@@ -27,7 +26,6 @@ export function VendorPhotoResumeUploads({
   submissionId,
   missingSlots,
   serverUploadedCount,
-  resumeToken,
 }: VendorPhotoResumeUploadsProps) {
   const [uploadedNowSlots, setUploadedNowSlots] = useState<ReadonlySet<string>>(new Set());
   const progress = computeResumeProgress({ serverUploadedCount, missingSlots, uploadedNowSlots });
@@ -49,7 +47,6 @@ export function VendorPhotoResumeUploads({
           submissionId={submissionId}
           assetSlot={slot}
           label={SLOT_LABELS[slot]}
-          resumeToken={resumeToken}
           onUploaded={() => setUploadedNowSlots((prev) => addUploadedSlot(prev, slot))}
         />
       ))}

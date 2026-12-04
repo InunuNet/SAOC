@@ -14,9 +14,6 @@ interface VendorMarketingUploadFieldProps {
   assetSlot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3';
   label: string;
   onUploaded?: () => void;
-  /** The signed photo-page token, when the field is rendered on the token-gated photo page. It
-   *  lets the server answer a decided submission truthfully; absent, the server stays blind. */
-  resumeToken?: string;
 }
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -41,7 +38,6 @@ export function VendorMarketingUploadField({
   assetSlot,
   label,
   onUploaded,
-  resumeToken,
 }: VendorMarketingUploadFieldProps) {
   const [status, setStatus] = useState<UploadStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -71,7 +67,6 @@ export function VendorMarketingUploadField({
           mimeType: file.type,
           sizeBytes: file.size,
           fileBase64,
-          ...(resumeToken ? { resumeToken } : {}),
         }),
       });
       if (res.ok) {

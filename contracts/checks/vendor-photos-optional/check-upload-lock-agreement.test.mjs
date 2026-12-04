@@ -1,9 +1,10 @@
-// A vendor is only ever offered a photo upload where the upload endpoint will store the file, and
-// the endpoint never tells an anonymous caller anything about a submission. Real route modules,
+// A vendor is only ever offered a photo upload where the upload endpoint will store the file. The
+// endpoint itself is main's, untouched by this PR (asserted byte-identical below). Real route modules,
 // handlers and rules, loaded through a tiny TS loader; only the outermost stores (Firestore,
 // Storage) and the admin session are faked.
 //   node --test contracts/checks/vendor-photos-optional/check-upload-lock-agreement.test.mjs
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -13,11 +14,8 @@ import ts from 'typescript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const SUBMISSION_ID = 'aB3dEfGh1234567890ZZ';
-const OTHER_ID = 'zZ9876543210hGfEd3Ba';
-const MISSING_ID = 'qQ1111111111222222WW';
 const SECRET = 'test-secret-not-real';
 const NOW = new Date('2026-12-04T10:00:00Z');
-const DAY_MS = 24 * 60 * 60 * 1000;
 // 8 PNG magic bytes + 'fakebody' (16 bytes), the same fixture the contract checks use.
 const PNG_BASE64 = 'iVBORw0KGgpmYWtlYm9keQ==';
 const PNG_BYTES = 16;
@@ -25,7 +23,6 @@ const noop = () => undefined;
 const STATUSES = ['submitted', 'under-review', 'approved', 'rejected', 'paid', 'published', undefined];
 const COUNTS = [0, 1, 2, 3];
 const PATH_FIELDS = ['productPhoto1Path', 'productPhoto2Path', 'productPhoto3Path'];
-const SLOTS = ['logo', 'product-photo-1', 'product-photo-2', 'product-photo-3'];
 
 function transpile(file) {
   return ts.transpileModule(readFileSync(file, 'utf8'), {
@@ -80,9 +77,7 @@ function submissionDoc(status, count) {
   return doc;
 }
 
-// `hooks.afterStagedSave` runs right after a file is written to Storage: the race tests use it
-// to land the committee's decision while the upload is in flight.
-function fakeWorld(initialDoc, hooks = {}) {
+function fakeWorld(initialDoc) {
   const state = { doc: initialDoc, saved: [], moved: [], deleted: [], updates: [], reads: 0 };
   const stubs = {
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
@@ -110,7 +105,6 @@ function fakeWorld(initialDoc, hooks = {}) {
           file: (p) => ({
             save: async () => {
               state.saved.push(p);
-              hooks.afterStagedSave?.(state);
             },
             delete: async () => void state.deleted.push(p),
             move: async (dest) => void state.moved.push({ from: p, to: dest.path }),
@@ -158,14 +152,13 @@ async function pageState(world, doc) {
   return resolveVendorPhotoResumeState({ token, secret: SECRET, now: NOW, loadSubmission: async () => doc });
 }
 
-async function upload(world, { slot = 'product-photo-1', id = SUBMISSION_ID, token } = {}) {
+async function upload(world, { slot = 'product-photo-1', id = SUBMISSION_ID } = {}) {
   const { POST } = world.load(path.join(ROOT, 'app/api/vendors/[id]/marketing-asset/route.ts'));
   const request = new Request(`http://localhost/api/vendors/${id}/marketing-asset`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.7' },
     body: JSON.stringify({
       assetSlot: slot, fileName: 'photo.png', mimeType: 'image/png', sizeBytes: PNG_BYTES, fileBase64: PNG_BASE64,
-      ...(token ? { resumeToken: token } : {}),
     }),
   });
   const response = await POST(request, { params: Promise.resolve({ id }) });
@@ -177,8 +170,8 @@ async function upload(world, { slot = 'product-photo-1', id = SUBMISSION_ID, tok
     text,
     headers: JSON.stringify([...response.headers.entries()].sort()),
     claimsSuccess: response.ok && JSON.parse(text).accepted === true,
-    stored: state.moved.length === 1 && state.updates.length === 1,
-    wroteNothing: state.moved.length === 0 && state.updates.length === 0,
+    stored: state.saved.length === 1 && state.updates.length === 1,
+    wroteNothing: state.saved.length === 0 && state.updates.length === 0,
   };
 }
 
@@ -192,7 +185,7 @@ for (const status of STATUSES) {
     const page = await pageState(fakeWorld(doc), doc);
     const slot = page.kind === 'upload' ? page.missingSlots[0] : `product-photo-${Math.min(count + 1, 3)}`;
     const holderWorld = fakeWorld(doc);
-    const endpoint = await upload(holderWorld, { slot, token: mintToken(holderWorld) });
+    const endpoint = await upload(holderWorld, { slot });
     rows.push({ status: String(status), count, button, resend: resend.issued, page: page.kind, endpoint,
       fields: page.kind === 'upload' });
   }
@@ -201,7 +194,7 @@ for (const status of STATUSES) {
 test('status x count table (printed for the report)', () => {
   const lines = rows.map((r) =>
     `${r.status.padEnd(13)} ${r.count}  button=${String(r.button).padEnd(5)} resend=${String(r.resend).padEnd(5)}` +
-    ` page=${r.page.padEnd(8)} link-holder endpoint=${r.endpoint.status} stored=${r.endpoint.stored}`);
+    ` page=${r.page.padEnd(8)} endpoint=${r.endpoint.status} stored=${r.endpoint.stored}`);
   process.stdout.write(`${lines.join('\n')}\n`);
 });
 
@@ -217,104 +210,28 @@ test('where a link is offered the endpoint stores; where it is not, nothing offe
   }
 });
 
-test('a link holder is told the truth: 409 and nothing stored for a decided submission', () => {
-  for (const r of rows.filter((x) => x.status === 'approved' || x.status === 'rejected')) {
-    assert.equal(r.endpoint.status, 409, `${r.status}/${r.count}`);
-    assert.equal(r.endpoint.ok, false, `${r.status}/${r.count}: widget treats !res.ok as failure`);
-    assert.equal(r.endpoint.wroteNothing, true, `${r.status}/${r.count}: nothing stored or written`);
-  }
-  const widget = readFileSync(path.join(ROOT, 'components/vendors/VendorMarketingUploadField.tsx'), 'utf8');
-  assert.match(widget, /if \(res\.ok\) \{[\s\S]*?setStatus\('success'\)[\s\S]*?\} else \{\s*setStatus\('error'\)/);
-  assert.match(widget, /resumeToken/);
-});
-
-test('a link holder on an undecided submission stores and is told success', () => {
-  for (const r of rows.filter((x) => ['submitted', 'under-review', 'paid', 'published', 'undefined'].includes(x.status))) {
+test('the endpoint answers 202 for every status; it stores only for an undecided submission', () => {
+  for (const r of rows) {
     assert.equal(r.endpoint.status, 202, `${r.status}/${r.count}`);
-    assert.equal(r.endpoint.stored, true, `${r.status}/${r.count}: stored`);
+    assert.equal(r.endpoint.text, '{"accepted":true}', `${r.status}/${r.count}`);
+    assert.equal(
+      r.endpoint.stored,
+      r.status !== 'approved' && r.status !== 'rejected',
+      `${r.status}/${r.count}: stored only when undecided`,
+    );
   }
 });
 
-// ---- anonymous callers learn nothing ----
-test('anonymous: unknown, malformed, undecided, approved and rejected ids are indistinguishable', async () => {
-  const cases = [
-    { label: 'unknown id', id: MISSING_ID, doc: submissionDoc('submitted', 0) },
-    { label: 'malformed id', id: 'short', doc: submissionDoc('submitted', 0) },
-    { label: 'undecided', id: SUBMISSION_ID, doc: submissionDoc('submitted', 0) },
-    { label: 'approved', id: SUBMISSION_ID, doc: submissionDoc('approved', 0) },
-    { label: 'rejected', id: SUBMISSION_ID, doc: submissionDoc('rejected', 1) },
-  ];
-  for (const slot of SLOTS) {
-    const results = [];
-    for (const c of cases) results.push({ ...c, ...(await upload(fakeWorld(c.doc), { slot, id: c.id })) });
-    for (const r of results) {
-      assert.equal(r.status, 202, `${slot}/${r.label}`);
-      assert.equal(r.text, results[0].text, `${slot}/${r.label}: body`);
-      assert.equal(r.headers, results[0].headers, `${slot}/${r.label}: headers`);
-    }
-    for (const r of results.filter((x) => x.label === 'approved' || x.label === 'rejected')) {
-      assert.equal(r.wroteNothing, true, `${slot}/${r.label}: nothing stored`);
-    }
+test('the resume gate shows the existing invalid-link state for a decided submission', () => {
+  for (const r of rows.filter((x) => x.status === 'approved' || x.status === 'rejected')) {
+    assert.equal(r.page, 'invalid', `${r.status}/${r.count}`);
   }
 });
 
-test('anonymous: a decided submission costs the same single read as an unknown one', async () => {
-  const decided = fakeWorld(submissionDoc('approved', 0));
-  const unknown = fakeWorld(submissionDoc('approved', 0));
-  await upload(decided);
-  await upload(unknown, { id: MISSING_ID });
-  assert.equal(decided.state.reads, unknown.state.reads);
-});
-
-test('a wrong, expired or other-submission token is treated as anonymous', async () => {
-  const doc = submissionDoc('approved', 0);
-  const world = fakeWorld(doc);
-  const bad = {
-    'wrong secret': mintToken(world, { secret: 'another-secret-not-real' }),
-    expired: mintToken(world, { now: new Date(Date.now() - 10 * DAY_MS), ttlMs: DAY_MS }),
-    'other submission': mintToken(world, { id: OTHER_ID }),
-    garbage: 'not-a-token',
-  };
-  for (const [label, token] of Object.entries(bad)) {
-    const r = await upload(fakeWorld(doc), { token });
-    assert.equal(r.status, 202, label);
-    assert.equal(r.text, '{"accepted":true}', label);
-    assert.equal(r.wroteNothing, true, label);
-  }
-});
-
-test('logo and photo slots behave alike for anonymous callers and link holders', async () => {
-  for (const slot of SLOTS) {
-    const anon = await upload(fakeWorld(submissionDoc('approved', 0)), { slot });
-    assert.equal(anon.status, 202, `${slot} anonymous`);
-    assert.equal(anon.wroteNothing, true, `${slot} anonymous`);
-    const holder = fakeWorld(submissionDoc('approved', 0));
-    const held = await upload(holder, { slot, token: mintToken(holder) });
-    assert.equal(held.status, 409, `${slot} holder`);
-    assert.equal(held.wroteNothing, true, `${slot} holder`);
-  }
-});
-
-// ---- the race: a decision lands while the file is in flight ----
-test('race: decided mid-upload leaves no stored object and never touches the real path', async () => {
-  const decideNow = (state) => {
-    state.doc = { ...state.doc, status: 'approved' };
-  };
-  const anonWorld = fakeWorld(submissionDoc('submitted', 1), { afterStagedSave: decideNow });
-  const anon = await upload(anonWorld, { slot: 'product-photo-2' });
-  assert.equal(anon.status, 202);
-  assert.equal(anon.text, '{"accepted":true}');
-  const holderWorld = fakeWorld(submissionDoc('submitted', 1), { afterStagedSave: decideNow });
-  const held = await upload(holderWorld, { slot: 'product-photo-2', token: mintToken(holderWorld) });
-  assert.equal(held.status, 409);
-  assert.equal(held.claimsSuccess, false);
-  for (const { state } of [anonWorld, holderWorld]) {
-    assert.equal(state.saved.length, 1);
-    assert.match(state.saved[0], /\.staging-/, 'the file is only ever written to a staging object');
-    assert.deepEqual(state.deleted, state.saved, 'the staged object is discarded');
-    assert.equal(state.moved.length, 0, 'nothing is promoted to the real path');
-    assert.equal(state.updates.length, 0, 'no Firestore field is written');
-  }
+test('the two upload endpoint files are byte-identical to origin/main', () => {
+  const paths = ['app/api/vendors/[id]/marketing-asset/route.ts', 'lib/vendor-marketing-upload-handler.ts'];
+  const result = spawnSync('git', ['diff', '--quiet', 'origin/main', '--', ...paths], { cwd: ROOT });
+  assert.equal(result.status, 0, 'the endpoint files must not differ from origin/main');
 });
 
 test('the page and the button read the shared predicate, not their own copy', () => {
