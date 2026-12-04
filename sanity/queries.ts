@@ -624,6 +624,7 @@ export const ticketTypeScheduleTraitsQuery = defineQuery(`
   *[_type == "ticketType"]{
     name,
     "slug": slug.current,
-    requiresDaySelection
+    requiresDaySelection,
+    excludedDays
   }
 `);
