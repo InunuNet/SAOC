@@ -42,13 +42,13 @@ function offlineBanner(result: OfflineScanResult): CheckInResult {
         ticket: { attendeeName: '', ticketType: result.ticketType, bookingRef: '' },
       };
     case 'refused':
-      return { success: false, error: REFUSAL_TEXT[result.code] };
+      return { success: false, error: REFUSAL_TEXT[result.code], offline: true };
     case 'cannot-decide':
       // G7/G12: the phone cannot know, so it says what it said before offline mode existed.
-      return { success: false, error: SHIPPED.network };
+      return { success: false, error: SHIPPED.network, offline: true };
     case 'storage-failed':
       // Spec B10: a failed local write is never an admission; shown with the shipped failure text.
-      return { success: false, error: SHIPPED.failed };
+      return { success: false, error: SHIPPED.failed, offline: true };
   }
 }
 

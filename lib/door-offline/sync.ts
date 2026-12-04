@@ -23,6 +23,8 @@ export const OFFLINE_PROBE_MS = 20_000;
 export const ONLINE_DELTA_MS = 120_000;
 export const UPLOAD_BATCH_SIZE = 200;
 const MAX_UPLOAD_ROUNDS = 50;
+/** Requests one upload round may make, halving included; the rest waits for the next round. */
+export const MAX_UPLOAD_REQUESTS_PER_ROUND = 8;
 const DEFAULT_RETRY_AFTER_MS = 60_000;
 const MS_PER_SECOND = 1000;
 const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
@@ -78,6 +80,8 @@ export type PullResult =
 export type UploadResult =
   | { kind: 'done'; sent: number }
   | { kind: 'offline'; sent: number }
+  /** The per-round request cap was reached with events left; the next round carries on. */
+  | { kind: 'capped'; sent: number }
   | { kind: 'sign-in-needed'; sent: number }
   | { kind: 'forbidden'; sent: number }
   | { kind: 'rate-limited'; sent: number; retryAfterMs: number };
@@ -99,9 +103,17 @@ export function sastDay(ms: number): string {
   return new Date(ms + SAST_OFFSET_MS).toISOString().slice(0, ISO_DAY_LENGTH);
 }
 
-function retryAfterMs(response: Response): number {
-  const seconds = Number(response.headers.get('Retry-After'));
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * MS_PER_SECOND : DEFAULT_RETRY_AFTER_MS;
+const RETRY_AFTER_SECONDS = /^\d+$/;
+
+/** Retry-After as delay-seconds or an HTTP-date; anything unparseable (or past) gets the default. */
+function retryAfterMs(response: Response, nowMs: number): number {
+  const header = response.headers.get('Retry-After')?.trim() ?? '';
+  if (RETRY_AFTER_SECONDS.test(header)) {
+    const seconds = Number(header);
+    return seconds > 0 ? seconds * MS_PER_SECOND : DEFAULT_RETRY_AFTER_MS;
+  }
+  const date = Date.parse(header);
+  return Number.isFinite(date) && date > nowMs ? date - nowMs : DEFAULT_RETRY_AFTER_MS;
 }
 
 interface TimedAnswer {
@@ -218,7 +230,7 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
     await handleSignedOut(deps); // spec B8: the list goes, the queue stays
     return { kind: 'unauthorized', status: response.status };
   }
-  if (response.status === 429) return { kind: 'rate-limited', retryAfterMs: retryAfterMs(response) };
+  if (response.status === 429) return { kind: 'rate-limited', retryAfterMs: retryAfterMs(response, deps.now()) };
   if (response.status !== 200) return { kind: 'offline' };
   const manifest = parseManifest(answer.body);
   if (manifest === null) return { kind: 'offline' };
@@ -304,6 +316,23 @@ function acknowledgedIds(body: unknown, sent: Set<string>): string[] {
 
 interface UploadTally {
   sent: number;
+  requests: number;
+}
+
+/** Kept between rounds, per phone store, when the caller passes no plan of its own. */
+const PLANS = new WeakMap<object, UploadPlan>();
+
+function planFor(store: object): UploadPlan {
+  const known = PLANS.get(store);
+  if (known !== undefined) return known;
+  const fresh: UploadPlan = { batchSize: UPLOAD_BATCH_SIZE };
+  PLANS.set(store, fresh);
+  return fresh;
+}
+
+/** Kept by the caller between rounds: the batch size shrinks while the server rejects whole batches. */
+export interface UploadPlan {
+  batchSize: number;
 }
 
 type UploadStop = Exclude<UploadResult, { kind: 'done' }>;
@@ -319,8 +348,11 @@ async function uploadChunk(
   deviceId: string,
   chunk: QueuedScan[],
   quarantine: Set<string>,
-  tally: UploadTally
+  tally: UploadTally,
+  plan: UploadPlan
 ): Promise<UploadStop | null> {
+  if (tally.requests >= MAX_UPLOAD_REQUESTS_PER_ROUND) return { kind: 'capped', sent: tally.sent };
+  tally.requests += 1;
   const answer = await timedRequest(
     deps.fetchImpl,
     BATCH_PATH,
@@ -342,16 +374,18 @@ async function uploadChunk(
       : { kind: 'forbidden', sent: tally.sent };
   }
   if (response.status === 429) {
-    return { kind: 'rate-limited', sent: tally.sent, retryAfterMs: retryAfterMs(response) };
+    return { kind: 'rate-limited', sent: tally.sent, retryAfterMs: retryAfterMs(response, deps.now()) };
   }
   if (BATCH_REJECTED_STATUSES.includes(response.status)) {
     if (chunk.length === 1) {
       quarantine.add(chunk[0].eventId);
+      plan.batchSize = UPLOAD_BATCH_SIZE; // the poison event is isolated: the rest goes at full size
       return null;
     }
     const middle = Math.ceil(chunk.length / 2);
+    plan.batchSize = Math.min(plan.batchSize, middle);
     for (const half of [chunk.slice(0, middle), chunk.slice(middle)]) {
-      const stop = await uploadChunk(deps, deviceId, half, quarantine, tally);
+      const stop = await uploadChunk(deps, deviceId, half, quarantine, tally, plan);
       if (stop !== null) return stop;
     }
     return null;
@@ -375,14 +409,18 @@ async function uploadChunk(
 export async function uploadQueue(
   deps: SyncDeps,
   deviceId: string,
-  quarantine: Set<string> = new Set()
+  quarantine: Set<string> = new Set(),
+  plan: UploadPlan = planFor(deps.store)
 ): Promise<UploadResult> {
-  const tally: UploadTally = { sent: 0 };
+  const tally: UploadTally = { sent: 0, requests: 0 };
   for (let round = 0; round < MAX_UPLOAD_ROUNDS; round += 1) {
-    const waiting = await deps.store.queuedScans(UPLOAD_BATCH_SIZE + quarantine.size);
-    const batch = waiting.filter((scan) => !quarantine.has(scan.eventId)).slice(0, UPLOAD_BATCH_SIZE);
-    if (batch.length === 0) return { kind: 'done', sent: tally.sent };
-    const stop = await uploadChunk(deps, deviceId, batch, quarantine, tally);
+    const waiting = await deps.store.queuedScans(plan.batchSize + quarantine.size);
+    const batch = waiting.filter((scan) => !quarantine.has(scan.eventId)).slice(0, plan.batchSize);
+    if (batch.length === 0) {
+      plan.batchSize = UPLOAD_BATCH_SIZE;
+      return { kind: 'done', sent: tally.sent };
+    }
+    const stop = await uploadChunk(deps, deviceId, batch, quarantine, tally, plan);
     if (stop !== null) return stop;
   }
   return { kind: 'done', sent: tally.sent };

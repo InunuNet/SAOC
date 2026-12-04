@@ -7,6 +7,7 @@ import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './ent
 import { isEntry, isMark, isStoredMeta } from './stored-validate';
 import {
   markId,
+  nextRetired,
   StoreError,
   type ApplyListOptions,
   type DoorLocalStore,
@@ -14,6 +15,7 @@ import {
   type QueuedScan,
   type RecordGuard,
   type RecordOutcome,
+  type RetiredParams,
   type StoredListMeta,
   type StoreFailureKind,
 } from './store';
@@ -27,6 +29,7 @@ const MARK_STORE = 'marks';
 const LIST_META_KEY = 'list';
 const DEVICE_KEY = 'device';
 const SIGNED_OUT_KEY = 'signedOut';
+const RETIRED_KEY = 'retired';
 
 function failureKind(error: unknown): StoreFailureKind {
   const name = error instanceof DOMException || error instanceof Error ? error.name : '';
@@ -64,13 +67,25 @@ async function marksOf(tx: IDBTransaction, k: string): Promise<string[]> {
   return found.filter(isMark).map((mark) => mark.day).sort();
 }
 
-/** Marks of earlier days go; every mark goes when the list's keys changed (salt or iterations). */
+function isRetired(value: unknown): value is RetiredParams {
+  if (typeof value !== 'object' || value === null) return false;
+  const item = value as Record<string, unknown>; // untrusted stored bytes, each field checked here
+  return typeof item.salt === 'string' && typeof item.iterations === 'number' && typeof item.day === 'string';
+}
+
+async function readRetired(tx: IDBTransaction): Promise<RetiredParams[]> {
+  const found: unknown = await request(tx.objectStore(META_STORE).get(RETIRED_KEY));
+  return Array.isArray(found) ? found.filter(isRetired) : [];
+}
+
+/**
+ * Marks of earlier days go. A salt or iterations change does NOT drop marks: the old parameters are
+ * kept as retired until the end of that list's day, so the old keys still resolve (ruling 1).
+ */
 async function pruneMarks(tx: IDBTransaction, meta: StoredListMeta, prior: unknown): Promise<void> {
   const markStore = tx.objectStore(MARK_STORE);
-  if (isStoredMeta(prior) && (prior.salt !== meta.salt || prior.iterations !== meta.iterations)) {
-    markStore.clear();
-    return;
-  }
+  const retired = nextRetired(await readRetired(tx), isStoredMeta(prior) ? prior : null, meta);
+  tx.objectStore(META_STORE).put(retired, RETIRED_KEY);
   const all: unknown[] = await request(markStore.getAll());
   for (const mark of all) if (isMark(mark) && mark.day < meta.listDay) markStore.delete(mark.id);
 }
@@ -234,6 +249,10 @@ class IndexedDbDoorStore implements DoorLocalStore {
     });
   }
 
+  retiredParams(): Promise<RetiredParams[]> {
+    return this.run([META_STORE], 'readonly', (tx) => readRetired(tx));
+  }
+
   raiseHighWater(ms: number): Promise<void> {
     return this.run([META_STORE], 'readwrite', async (tx) => {
       const metaStore = tx.objectStore(META_STORE);
@@ -273,6 +292,7 @@ class IndexedDbDoorStore implements DoorLocalStore {
       tx.objectStore(ENTRY_STORE).clear();
       tx.objectStore(MARK_STORE).clear();
       tx.objectStore(META_STORE).delete(LIST_META_KEY);
+      tx.objectStore(META_STORE).delete(RETIRED_KEY);
     });
   }
 

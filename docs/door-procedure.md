@@ -75,7 +75,10 @@ The phone adds the distance to the server clock measured at each sync, and never
 go below the latest time it has seen (the high-water mark, saved on the phone at every round and
 every scan). Setting the phone's clock back therefore cannot reopen a finished day or an expired
 grant. A clock more than five minutes behind the mark raises the clock warning, which does not
-stop scanning. A good sync sets the mark to the server's own time.
+stop scanning. A good sync sets the mark to the server's own time. While the page is open the time
+also never falls below the saved mark plus the time elapsed on the phone's monotonic timer, so a
+clock moved back during the shift cannot reopen an expired grant. A clock more than 24 hours off
+the server is treated as a failed sync and waits the normal backoff.
 
 ## One scan, one decision
 
@@ -85,9 +88,11 @@ new list that arrived between the check and the write wins: the scan is decided 
 written from the old read. Every admission (offline or online) also writes a durable mark: the
 lookup key and the day, in its own store, in the same transaction. A new list, a delta or an
 upload acknowledgement never removes a mark. Marks of earlier days are removed when a newer list
-arrives, and all marks go when the list's keys change. Every offline decision reads the marks, and
+arrives. A salt or iterations change keeps the marks: the previous parameters are kept with them
+until the end of that list's day, so the old keys still refuse a second admission. Every offline decision reads the marks, and
 an online scan of a marked ticket is answered "already checked in" on the phone without asking
-the server.
+the server. If an online admission cannot write its mark (full storage), the mark is held in
+memory and retried each round, and the storage failure shows meanwhile.
 
 ## When the server answers
 
@@ -96,7 +101,9 @@ the phone with the same event id (an `infra-error` answer at any status counts).
 a scan, an upload or a list pull alike, runs one sign-out path: requests in flight are aborted, the
 phone is marked signed out, and the list is removed (the queue stays). While the mark is set no
 offline decision is made and no list is written; only a successful signed-in list pull lifts it,
-never a page load. The phone then asks to sign in. A 429 or any other answer without a decision stays online and decides
+never a page load or an upload. The phone then asks to sign in. If the page start finds a list left
+by a failed sign-out wipe it removes it again and shows the storage failure. With the store
+unusable the phone scans online only. A 429 or any other answer without a decision stays online and decides
 nothing (G14: it shows the shipped network text). A delta whose salt or iterations differ from the
 stored list discards the list (never the queue) and fetches a full list at once.
 
@@ -120,10 +127,11 @@ the queue was read and is empty. If the queue cannot be read the database and th
   answer, and the sync lock is always released.
 - One scheduler, one pending timer. A failed pull waits 20 s once (with a list), then 120 s, doubling
   up to 120 s with a list and 30 minutes without one (60 deltas and 6 full lists an hour). A 429
-  from the upload or the list always waits its `Retry-After`.
+  from the upload or the list always waits its `Retry-After`, given as seconds or as an HTTP date.
 - A batch the server rejects as a whole (400, 413) is halved until the bad event stands alone. The
   good events are acknowledged and removed; the bad one stays on the phone, counts as unsent and
-  is not re-sent every round. Nothing leaves the queue without an acknowledgement.
+  is not re-sent every round. One upload round makes at most 8 requests; the halved batch size is
+  kept for the next round. Nothing leaves the queue without an acknowledgement.
 - A scan decided offline marks the entry as admitted inside one store transaction that re-reads
   the current entry. A void a sync wrote in the meantime always wins.
 - Stored list records are validated on read; a record that fails is treated as no list (the phone

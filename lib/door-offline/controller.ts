@@ -8,15 +8,18 @@ import {
   markOnlineAdmission,
   scanOffline,
   type OfflineScanResult,
+  type PendingMark,
 } from './offline-scan';
 import {
   ONLINE_DELTA_MS,
   OFFLINE_PROBE_MS,
+  UPLOAD_BATCH_SIZE,
   backoffDelayMs,
   handleSignedOut,
   pullList,
   uploadQueue,
   type SyncDeps,
+  type UploadPlan,
 } from './sync';
 import { StoreError, type StoreFailureKind } from './store';
 
@@ -112,6 +115,13 @@ export class DoorController {
   private lastWall = 0;
   private lastMono = 0;
   private busy = false;
+  /** This page's floor for effective time: the stored high-water mark advanced by monotonic time. */
+  private floorMs = 0;
+  private floorMono = 0;
+  /** Online admissions whose local mark could not be written yet (key and day only), retried per tick. */
+  private readonly memoryMarks = new Map<string, PendingMark>();
+  private markFailure: StoreFailureKind = 'failed';
+  private readonly uploadPlan: UploadPlan = { batchSize: UPLOAD_BATCH_SIZE };
   private probeSoon = false;
   /** Monotonic time before which no request may be made (Retry-After, backoff): never shortened. */
   private holdUntilMs = 0;
@@ -157,7 +167,32 @@ export class DoorController {
     this.update({ notPersistent: !persistent });
     await this.ensureDeviceId();
     await this.refreshFromStore();
+    await this.wipeUnusableList();
     await this.tick();
+  }
+
+  /**
+   * A list that reads as absent (signed out, or a sign-out wipe that failed) is removed again here;
+   * a failure shows in the storage-failure state. Until a successful authenticated pull the
+   * stored-meta read gives null, so the leftover list is never used to decide (idb-store readMeta).
+   */
+  private async wipeUnusableList(): Promise<void> {
+    try {
+      if ((await this.deps.store.readMeta()) === null) await this.deps.store.wipeList();
+    } catch (error) {
+      this.update({ storageFailure: failureOf(error) });
+    }
+  }
+
+  private floorNowMs(): number {
+    return this.floorMs === 0 ? 0 : this.floorMs + (this.deps.monotonic() - this.floorMono);
+  }
+
+  /** The floor only moves up: effective time keeps advancing with the monotonic clock (ruling 2). */
+  private setFloor(ms: number): void {
+    if (ms <= this.floorNowMs()) return;
+    this.floorMs = ms;
+    this.floorMono = this.deps.monotonic();
   }
 
   stop(): void {
@@ -185,6 +220,7 @@ export class DoorController {
     try {
       const [meta, queued] = await Promise.all([this.deps.store.readMeta(), this.deps.store.queueSize()]);
       const mine = meta !== null && meta.uid === this.deps.sessionUid;
+      if (meta !== null && typeof meta.highWaterMs === 'number') this.setFloor(meta.highWaterMs);
       this.update({
         queued,
         listReady: mine,
@@ -214,7 +250,7 @@ export class DoorController {
     let delay = this.state.mode === 'online' ? ONLINE_DELTA_MS : OFFLINE_PROBE_MS;
     try {
       this.checkClockJump();
-      await this.raiseFloor(null);
+      await this.keepTimeAndMarks();
       delay = await this.syncRound(delay);
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
@@ -231,26 +267,62 @@ export class DoorController {
     }
   }
 
+  /**
+   * Storage trouble here never stops the round: the pull and the upload still run, and an online
+   * scan never depends on the store (ruling 8). The failure shows in the state.
+   */
+  private async keepTimeAndMarks(): Promise<void> {
+    try {
+      await this.raiseFloor(null);
+      await this.retryMemoryMarks();
+    } catch (error) {
+      this.update({ storageFailure: failureOf(error) });
+    }
+  }
+
   /** Time only moves forward on this phone: every round records the latest time it saw (ruling d). */
   private async raiseFloor(offsetMs: number | null): Promise<void> {
     const offset = offsetMs ?? (await this.deps.store.readMeta())?.clockOffsetMs ?? null;
-    if (offset !== null) await this.deps.store.raiseHighWater(this.deps.now() + offset);
+    if (offset === null) return;
+    const effective = Math.max(this.deps.now() + offset, this.floorNowMs());
+    this.setFloor(effective);
+    await this.deps.store.raiseHighWater(effective);
+  }
+
+  private async retryMemoryMarks(): Promise<void> {
+    for (const [id, held] of [...this.memoryMarks]) {
+      await this.deps.store.markAdmitted(held.k, held.day);
+      this.memoryMarks.delete(id);
+    }
   }
 
   private async syncRound(defaultDelay: number): Promise<number> {
     const deviceId = await this.ensureDeviceId();
     let uploadWaitMs = 0;
     if (deviceId !== null) {
-      const upload = await uploadQueue(this.deps, deviceId, this.quarantine);
-      this.update({ signInNeeded: upload.kind === 'sign-in-needed' || upload.kind === 'forbidden' });
+      const upload = await uploadQueue(this.deps, deviceId, this.quarantine, this.uploadPlan);
+      // Only a successful authenticated list pull clears signInNeeded (below), nothing earlier.
+      if (upload.kind === 'sign-in-needed' || upload.kind === 'forbidden') this.update({ signInNeeded: true });
       if (upload.kind === 'rate-limited') uploadWaitMs = this.hold(upload.retryAfterMs);
+      if (upload.kind === 'capped') {
+        // The halving of a rejected batch goes on next round, on the normal schedule and backoff.
+        this.failures += 1;
+        uploadWaitMs = this.hold(backoffDelayMs(this.failures, this.state.listReady));
+      }
     }
     const pull = await pullList(this.deps, this.deps.sessionUid);
     switch (pull.kind) {
       case 'ok':
         this.failures = 0;
-        this.update({ mode: 'online', clockWarning: false, storageFailure: null });
-        await this.raiseFloor(pull.meta.clockOffsetMs);
+        this.update({
+          mode: 'online',
+          clockWarning: false,
+          signInNeeded: false,
+          storageFailure: this.memoryMarks.size > 0 ? this.markFailure : null,
+        });
+        await this.raiseFloor(pull.meta.clockOffsetMs).catch((error: unknown) => {
+          this.update({ storageFailure: failureOf(error) });
+        });
         return Math.max(ONLINE_DELTA_MS, uploadWaitMs);
       case 'rate-limited':
         return this.hold(Math.max(defaultDelay, uploadWaitMs, pull.retryAfterMs));
@@ -261,7 +333,8 @@ export class DoorController {
         // A bad clock reading is a warning, not a reason to stop scanning: scans still try the
         // server first and decide from the stored high-water mark (ruling d).
         this.update({ clockWarning: true });
-        return Math.max(OFFLINE_PROBE_MS, uploadWaitMs);
+        this.failures += 1;
+        return this.hold(Math.max(backoffDelayMs(this.failures, this.state.listReady), uploadWaitMs));
       case 'offline':
         this.update({ mode: 'offline' });
         this.failures += 1;
@@ -280,7 +353,10 @@ export class DoorController {
     // ONE event id per scan: the online request and, if its answer is lost, the queued offline
     // event carry the same id, so the server recognises an admission it already applied.
     const eventId = this.deps.newId();
-    if (this.state.mode === 'online') {
+    // Online scanning never depends on the store: with no usable list or a failing store the
+    // server is asked every time, however the offline mode was entered (ruling 8).
+    const askServer = this.state.mode === 'online' || !this.state.listReady || this.state.storageFailure !== null;
+    if (askServer) {
       const local = await this.markedHere(rawScan);
       if (local !== null) return { via: 'offline', result: local };
       const answer = await this.scanOnline(rawScan, eventId);
@@ -301,7 +377,10 @@ export class DoorController {
   /** A ticket this phone already admitted for the day is answered here, never asked of the server. */
   private async markedHere(rawScan: string): Promise<OfflineScanResult | null> {
     try {
-      return await localAlreadyCheckedIn(this.deps.store, rawScan, this.deps.now(), this.deps.sessionUid);
+      return await localAlreadyCheckedIn(this.deps.store, rawScan, this.deps.now(), this.deps.sessionUid, {
+        floorMs: this.floorNowMs(),
+        memoryMarks: [...this.memoryMarks.values()],
+      });
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
       return null; // storage trouble never blocks an online scan: the server decides
@@ -324,6 +403,8 @@ export class DoorController {
       eventId,
       phoneNowMs,
       sessionUid: this.deps.sessionUid,
+      floorMs: this.floorNowMs(),
+      memoryMarks: [...this.memoryMarks.values()],
     });
   }
 
@@ -331,7 +412,7 @@ export class DoorController {
   private async warnIfClockBehind(phoneNowMs: number): Promise<void> {
     try {
       const meta = await this.deps.store.readMeta();
-      if (meta !== null && clockBehindHighWater(meta, phoneNowMs)) this.update({ clockWarning: true });
+      if (meta !== null && clockBehindHighWater(meta, phoneNowMs, this.floorNowMs())) this.update({ clockWarning: true });
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
     }
@@ -342,7 +423,13 @@ export class DoorController {
     const day = admittedDay(body);
     if (day === null) return;
     try {
-      await markOnlineAdmission(this.deps.store, rawScan, day, this.deps.sessionUid);
+      const { failed, failure } = await markOnlineAdmission(this.deps.store, rawScan, day, this.deps.sessionUid);
+      // The server's admission stands; the mark is kept in memory (key and day) and retried each tick.
+      for (const held of failed) this.memoryMarks.set(`${held.k}|${held.day}`, held);
+      if (failure !== null) {
+        this.markFailure = failure;
+        this.update({ storageFailure: failure });
+      }
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
     }

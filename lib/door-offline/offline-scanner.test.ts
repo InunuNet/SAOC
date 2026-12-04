@@ -5,7 +5,7 @@ import { DoorController, type ControllerDeps } from '@/lib/door-offline/controll
 import { deriveDoorKeys } from '@/lib/door-offline/door-key';
 import { MemoryDoorStore } from '@/lib/door-offline/memory-store.test-helper';
 import { scanOffline } from '@/lib/door-offline/offline-scan';
-import type { StoredListMeta } from '@/lib/door-offline/store';
+import { StoreError, type StoredListMeta } from '@/lib/door-offline/store';
 import { MANIFEST_PATH, pullList, uploadQueue } from '@/lib/door-offline/sync';
 
 const BOOKING_REF = 'SAOC-2027-ABCDEFGHJKMN';
@@ -481,15 +481,27 @@ test('A: a mark survives a delta that lacks the admission and the upload acknowl
   assert.deepEqual(await scan(store, EVENT_B), { kind: 'refused', code: 'already-checked-in' });
 });
 
-test('A: marks of earlier days are pruned and a salt change clears them', async () => {
+test('A: marks of earlier days are pruned by day rollover', async () => {
   const store = await loadedStore();
   const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
   await store.markAdmitted(k, '2027-09-23');
   await store.markAdmitted(k, '2027-09-24');
   await store.applyList(metaFor({ listDay: '2027-09-24', cursor: 'c2' }), [], false);
   assert.deepEqual(await store.markedDays(k), ['2027-09-24']);
-  await store.applyList(metaFor({ salt: 'dd'.repeat(16), cursor: 'c3' }), [], true);
+  await store.applyList(metaFor({ listDay: '2027-09-25', cursor: 'c3' }), [], false);
   assert.deepEqual(await store.markedDays(k), []);
+});
+
+test('item 1: a salt change keeps the marks; the old key still refuses until the day ends', async () => {
+  const store = await loadedStore();
+  assert.equal((await scan(store, EVENT_A)).kind, 'admitted');
+  const fresh = await deriveDoorKeys(BOOKING_REF, 'ee'.repeat(16), ITERATIONS);
+  const entry = { k: fresh.k, t: 'day-visitor', s: 'paid' as const, d: null, c: [], x: false };
+  await store.applyList(metaFor({ salt: 'ee'.repeat(16), cursor: 'c2' }), [entry], true);
+  assert.deepEqual(await scan(store, EVENT_B), { kind: 'refused', code: 'already-checked-in' });
+  assert.equal((await store.retiredParams()).length, 1);
+  await store.applyList(metaFor({ salt: 'ee'.repeat(16), listDay: '2027-09-25', cursor: 'c3' }), [entry], true);
+  assert.deepEqual(await store.retiredParams(), []);
 });
 
 test('A: an online scan of a marked ticket is answered here without asking the server', async () => {
@@ -552,4 +564,103 @@ test('E: a JSON infra-error falls back offline at a 4xx status too', async () =>
   const controller = controllerFor(store, async () => jsonResponse({ code: 'infra-error' }, 424));
   const outcome = await controller.scan(BOOKING_REF);
   assert.equal(outcome.via, 'offline');
+});
+
+test('item 2: the page floor advances with the monotonic clock, so a clock set back cannot reopen a grant', async () => {
+  const store = await loadedStore({ highWaterMs: new Date('2027-09-24T14:00:00Z').getTime() });
+  const result = await scanOffline({
+    store,
+    rawScan: BOOKING_REF,
+    eventId: EVENT_A,
+    phoneNowMs: new Date('2027-09-24T01:00:00Z').getTime(),
+    sessionUid: UID,
+    floorMs: new Date('2027-09-25T01:00:00Z').getTime(),
+  });
+  assert.deepEqual(result, { kind: 'refused', code: 'offline-expired' });
+});
+
+test('item 3: a failed mark write keeps the server admission, holds the mark in memory and retries it', async () => {
+  const store = await loadedStore();
+  let online = true;
+  const controller = controllerFor(store, async (input) => {
+    if (!online) throw new TypeError('down');
+    if (String(input) === MANIFEST_PATH) throw new TypeError('down');
+    return jsonResponse({ success: true, firstAdmission: true, ticket: { day: '2027-09-24', ticketType: 'day-visitor' } });
+  });
+  store.failWrites = 'quota';
+  assert.equal((await controller.scan(BOOKING_REF)).via, 'online');
+  assert.equal(controller.getState().storageFailure, 'quota');
+  assert.equal(store.marks.size, 0);
+  online = false;
+  assert.deepEqual((await controller.scan(BOOKING_REF)).via === 'offline', true);
+  assert.equal(store.queue.size, 0);
+  store.failWrites = null;
+  await controller.start();
+  controller.stop();
+  assert.equal(store.marks.size, 1);
+});
+
+test('item 5: one upload round makes at most 8 requests and the halving carries on next round', async () => {
+  const store = new MemoryDoorStore();
+  for (let i = 1; i <= 200; i += 1) {
+    const id = `q-${String(i).padStart(4, '0')}`;
+    await store.recordScan(
+      { eventId: id, k: 'f'.repeat(64), outcome: 'unknown', day: null, deviceScannedAt: new Date(NOW_MS + i).toISOString(), clockOffsetMs: 0, scannedByUid: UID, listStamp: STAMP, scanProof: 'b'.repeat(64) },
+      null
+    );
+  }
+  let requests = 0;
+  const fetchImpl: typeof fetch = async () => {
+    requests += 1;
+    return jsonResponse({ error: 'invalid' }, 400);
+  };
+  const result = await uploadQueue(depsWith(store, fetchImpl), 'door-1');
+  assert.equal(result.kind, 'capped');
+  assert.equal(requests, 8);
+  assert.equal(await store.queueSize(), 200);
+});
+
+test('item 6: Retry-After as an HTTP-date is honoured', async () => {
+  const store = await loadedStore();
+  const date = new Date(NOW_MS + 300_000).toUTCString();
+  const fetchImpl: typeof fetch = async () => jsonResponse({}, 429, { 'Retry-After': date });
+  const result = await pullList(depsWith(store, fetchImpl), UID);
+  assert.deepEqual(result, { kind: 'rate-limited', retryAfterMs: 300_000 });
+  const junk: typeof fetch = async () => jsonResponse({}, 429, { 'Retry-After': 'soon' });
+  assert.deepEqual(await pullList(depsWith(store, junk), UID), { kind: 'rate-limited', retryAfterMs: 60_000 });
+});
+
+class UnreadableStore extends MemoryDoorStore {
+  async readMeta(): Promise<never> {
+    throw new StoreError('unavailable');
+  }
+}
+
+test('item 8: with the store unusable, every scan still asks the server', async () => {
+  const store = new UnreadableStore();
+  let asked = 0;
+  const controller = controllerFor(store, async () => {
+    asked += 1;
+    if (asked === 1) throw new TypeError('down');
+    return jsonResponse({ success: true });
+  });
+  assert.equal((await controller.scan(BOOKING_REF)).via, 'offline');
+  assert.equal((await controller.scan(BOOKING_REF)).via, 'online');
+  assert.equal(asked, 2);
+});
+
+test('item 10: sign-in-needed is lifted only by a successful list pull', async () => {
+  const store = await loadedStore();
+  const controller = controllerFor(store, async () => jsonResponse({}, 401));
+  await controller.scan(BOOKING_REF);
+  assert.equal(controller.getState().signInNeeded, true);
+  const offline = controllerFor(store, async () => {
+    throw new TypeError('down');
+  });
+  await offline.start();
+  offline.stop();
+  assert.equal(offline.getState().signInNeeded, false); // a new page state: nothing known yet
+  await controller.start();
+  controller.stop();
+  assert.equal(controller.getState().signInNeeded, true);
 });

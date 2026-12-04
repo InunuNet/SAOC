@@ -14,7 +14,7 @@ export type CheckInResult =
         bookingRef: string;
       };
     }
-  | { success: false; error: string };
+  | { success: false; error: string; offline?: true };
 
 // lib/checkin.ts's refusal copy for a repeat scan (server-only module, so mirrored here).
 // A second scan of a used ticket is "already used", not "invalid": the door staff reads them
@@ -59,7 +59,7 @@ export function DoorResultBanner({ result }: DoorResultBannerProps) {
       role={kind === 'valid' ? 'status' : 'alert'}
       // W6 gap (spec T4): the test mark is wordless, a dashed border; the TEST- reference below
       // is the existing text. A designer check decides whether this stays.
-      className={`${BANNER_BASE} ${BANNER_STYLES[kind]}${result.success && (result.test || result.offline) ? ' border-dashed' : ''}`}
+      className={`${BANNER_BASE} ${BANNER_STYLES[kind]}${(result.success ? Boolean(result.test || result.offline) : result.offline === true) ? ' border-dashed' : ''}`}
     >
       <span className="text-[32px] leading-none" aria-hidden="true">
         {BANNER_ICONS[kind]}

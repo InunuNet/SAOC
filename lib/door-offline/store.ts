@@ -67,6 +67,33 @@ export interface DoorMark {
   day: string;
 }
 
+/**
+ * The key parameters of a list that was replaced by one with a different salt or iterations. Its
+ * marks stay readable under those parameters until the end of `day` (that list's SAST day), so a
+ * ticket admitted under the old keys is still refused under the new ones. Parameters only, no data.
+ */
+export interface RetiredParams {
+  salt: string;
+  iterations: number;
+  day: string;
+}
+
+/** Keeps the parameters that are still within their day, adds `prior`'s when they changed. */
+export function nextRetired(
+  retired: RetiredParams[],
+  prior: Pick<StoredListMeta, 'salt' | 'iterations' | 'listDay'> | null,
+  next: Pick<StoredListMeta, 'salt' | 'iterations' | 'listDay'>
+): RetiredParams[] {
+  const kept = retired.filter(
+    (item) => item.day >= next.listDay && !(item.salt === next.salt && item.iterations === next.iterations)
+  );
+  if (prior === null || (prior.salt === next.salt && prior.iterations === next.iterations)) return kept;
+  const known = kept.some((item) => item.salt === prior.salt && item.iterations === prior.iterations);
+  return known || prior.listDay < next.listDay
+    ? kept
+    : [...kept, { salt: prior.salt, iterations: prior.iterations, day: prior.listDay }];
+}
+
 /** The mark's primary key: the lookup key, a separator that cannot occur in it, and the day. */
 export function markId(k: string, day: string): string {
   return `${k}|${day}`;
@@ -130,6 +157,8 @@ export interface DoorLocalStore {
   markAdmitted(k: string, day: string): Promise<void>;
   /** Days this phone holds an admission mark for `k` (sorted); independent of the list entries. */
   markedDays(k: string): Promise<string[]>;
+  /** Parameters of replaced lists whose marks still count today (see RetiredParams). */
+  retiredParams(): Promise<RetiredParams[]>;
   /** Raises the stored high-water mark to `ms` (never lowers it). */
   raiseHighWater(ms: number): Promise<void>;
   /**

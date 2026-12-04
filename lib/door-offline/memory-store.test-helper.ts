@@ -7,12 +7,14 @@ import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './ent
 import {
   StoreError,
   markId,
+  nextRetired,
   type ApplyListOptions,
   type DoorLocalStore,
   type DoorMark,
   type QueuedScan,
   type RecordGuard,
   type RecordOutcome,
+  type RetiredParams,
   type StoredListMeta,
   type StoreFailureKind,
 } from './store';
@@ -22,6 +24,7 @@ export class MemoryDoorStore implements DoorLocalStore {
   entries = new Map<string, OfflineEntry>();
   queue = new Map<string, QueuedScan>();
   marks = new Map<string, DoorMark>();
+  retired: RetiredParams[] = [];
   deviceId: string | null = null;
   failWrites: StoreFailureKind | null = null;
   signedOut = false;
@@ -69,7 +72,7 @@ export class MemoryDoorStore implements DoorLocalStore {
     this.signedOut = false;
     const pending = pendingAdmissionDays([...this.queue.values()]);
     if (full) this.entries.clear();
-    if (this.meta !== null && (this.meta.salt !== meta.salt || this.meta.iterations !== meta.iterations)) this.marks.clear();
+    this.retired = nextRetired(this.retired, this.meta, meta);
     for (const [id, mark] of this.marks) if (mark.day < meta.listDay) this.marks.delete(id);
     for (const entry of entries) this.entries.set(entry.k, mergeEntry(structuredClone(entry), pending.get(entry.k)));
     this.meta = structuredClone(meta);
@@ -95,6 +98,10 @@ export class MemoryDoorStore implements DoorLocalStore {
     this.putMark(k, day);
     const next = markedEntry(this.entries.get(k) ?? null, day);
     if (next !== null) this.entries.set(k, structuredClone(next));
+  }
+
+  async retiredParams(): Promise<RetiredParams[]> {
+    return structuredClone(this.retired);
   }
 
   async raiseHighWater(ms: number): Promise<void> {
@@ -126,6 +133,7 @@ export class MemoryDoorStore implements DoorLocalStore {
     this.guardWrite();
     this.entries.clear();
     this.marks.clear();
+    this.retired = [];
     this.meta = null;
   }
 

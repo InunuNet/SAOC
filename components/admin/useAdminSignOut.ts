@@ -18,7 +18,11 @@ async function wipeDoorListBestEffort(): Promise<void> {
       import('@/lib/door-offline/idb-store'),
       import('@/lib/door-offline/sign-out'),
     ]);
-    // G14: no approved wording for a failed wipe; it is logged (no data) and signing out goes on.
+    // A failed wipe (result 'failed', logged without data) leaves the signed-out marker set: the
+    // remaining list reads as absent (idb-store.ts readMeta) and no pull can write over it until a
+    // successful authenticated pull lifts the marker. The next door page start wipes it again and
+    // shows a failure through the storage-failure state (controller.ts wipeUnusableList). G14: no
+    // wording of its own.
     await wipeDoorPhoneOnSignOut({
       store: openIndexedDbStore(),
       deleteDatabase: () => deleteDoorDatabase(),
