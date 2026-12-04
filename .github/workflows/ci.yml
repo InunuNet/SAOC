@@ -80,7 +80,7 @@ jobs:
         run: pnpm exec tsx scripts/checks/buy-path-live-reads.mts
 
       - name: Secret bundle loader tests
-        run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts lib/deploy-env.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts
+        run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts
 
       # These import .ts/.tsx and mock modules, so they need tsx; plain node cannot load them.
       - name: Checkout terms consent tests
