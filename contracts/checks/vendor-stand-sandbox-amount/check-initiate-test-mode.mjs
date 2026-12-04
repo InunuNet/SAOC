@@ -11,7 +11,10 @@
 //   NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" \
 //     npx tsx contracts/checks/vendor-stand-sandbox-amount/check-initiate-test-mode.mjs
 
+import { createRequire } from 'node:module';
 import { initiate, resetAll, seedSubmission, setTestMode } from './_harness.mjs';
+
+const { setRequestHost } = createRequire(import.meta.url)('../../harness/route-runner/fixture-next-headers.mjs');
 
 const failures = [];
 const expect = (cond, msg) => { if (!cond) failures.push(msg); };
@@ -51,6 +54,35 @@ setTestMode(false);
 const second = await initiate(ID, 'ozow');
 expect(first.order?.expectedGatewayAmount === 0.01, 're-initiate setup: first attempt must be test mode.');
 expect(second.order?.expectedGatewayAmount === null && second.call.amountFormatted === second.order.amount.toFixed(2), 're-initiate after flag off must store null and send the real amount (set, not merge).');
+
+// REPAIRED (live-beta-split F4): the sandbox amount override is sandbox-only. On the live host the
+// stored toggle must be ignored even when ON: real amount sent, expectation null, stamp false. The
+// beta host with the toggle ON still sends 0.01 and stamps true. Live with the launch flag unset
+// refuses before any order write.
+{
+  const priorFlag = process.env.LIVE_PAYMENTS_ENABLED;
+  try {
+    resetAll(); seedSubmission(ID); setTestMode(true); setRequestHost('saoc.co.za');
+    process.env.LIVE_PAYMENTS_ENABLED = 'true';
+    const live = await initiate(ID, 'ozow');
+    expect(live.status === 200, `live host: initiate returned ${live.status} ${JSON.stringify(live.body)}`);
+    expect(live.order?.expectedGatewayAmount === null, `live host + toggle ON: expectedGatewayAmount must be null, got ${live.order?.expectedGatewayAmount}.`);
+    expect(live.call?.amountFormatted === live.order?.amount.toFixed(2), `live host + toggle ON: must send the real amount, got ${live.call?.amountFormatted}.`);
+    expect(live.order?.issuedInTestMode === false, `live host: order must be stamped issuedInTestMode false, got ${live.order?.issuedInTestMode}.`);
+
+    resetAll(); seedSubmission(ID); setTestMode(true); setRequestHost('beta.saoc.co.za');
+    const beta = await initiate(ID, 'ozow');
+    expect(beta.order?.issuedInTestMode === true, `beta host: order must be stamped issuedInTestMode true, got ${beta.order?.issuedInTestMode}.`);
+
+    resetAll(); seedSubmission(ID); setTestMode(true); setRequestHost('saoc.co.za');
+    delete process.env.LIVE_PAYMENTS_ENABLED;
+    const off = await initiate(ID, 'ozow');
+    expect(off.status === 500 && off.order === undefined, `live host, flag unset: must refuse with 500 and write no order, got ${off.status} order=${JSON.stringify(off.order)}.`);
+  } finally {
+    setRequestHost('beta.saoc.co.za');
+    if (priorFlag === undefined) delete process.env.LIVE_PAYMENTS_ENABLED; else process.env.LIVE_PAYMENTS_ENABLED = priorFlag;
+  }
+}
 
 if (failures.length > 0) {
   failures.forEach((f) => console.error(`FAIL: ${f}`));

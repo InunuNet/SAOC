@@ -15,7 +15,10 @@ const notice = require('../../harness/route-runner/fixture-vendor-payment-admin-
 export const sentConfirmations = conf.sentVendorPaymentConfirmations;
 export const sentAdminNotices = notice.sentVendorPaymentAdminNotices;
 
-export const { POST: initiatePost } = withExpectedAmount(await import('../../../app/api/vendors/stand-payment/initiate/route.ts'));
+const initiateRoute = await import('../../../app/api/vendors/stand-payment/initiate/route.ts');
+export const { POST: initiatePost } = withExpectedAmount(initiateRoute);
+// Unwrapped route: one request is exactly one limiter attempt (the wrapper retries once on a stale price).
+export const rawInitiatePost = initiateRoute.POST;
 export const { POST: ozowItnPost } = await import('../../../app/api/vendors/stand-payment/ozow-itn/route.ts');
 export const { POST: payfastItnPost } = await import('../../../app/api/vendors/stand-payment/payfast-itn/route.ts');
 const { mintVendorStandPaymentToken } = await import('../../../lib/vendor-stand-payment-token.ts');
@@ -43,12 +46,26 @@ export function seedSubmission(id) {
   store.vendorSubmissions.set(id, { status: 'approved', businessName: 'Fynbos Pottery', contactPersonName: 'Jane Vendor', contactEmail: 'jane@fynbospottery.example' });
 }
 
+// REPAIRED: the initiate route rate-limits per client IP (5 per window); one check makes more than
+// five attempts, so each call presents its own address. This exercises the same route, unchanged.
+let callCount = 0;
 export async function initiate(id, gateway, headers = {}) {
+  // A caller that names its own client key (the limiter checks) keeps it.
+  if (!('x-forwarded-for' in headers) && !('x-fah-client-ip' in headers)) {
+    headers = { ...headers, 'x-fah-client-ip': `203.0.113.${(callCount += 1) % 250 + 1}` };
+  }
   setActiveGateway(gateway);
   const token = mintVendorStandPaymentToken({ vendorSubmissionId: id, secret: SECRET, now: new Date() }).token;
   const res = await initiatePost(new Request("http://localhost/api/vendors/stand-payment/initiate", { method: "POST", headers, body: JSON.stringify(({ token, boothSize: 1 })) }));
   const body = await res.json();
   return { status: res.status, body, call: payments.initiateCalls.at(-1), order: store.vendorStandOrders.get(id) };
+}
+
+export async function rawInitiate(id, headers) {
+  setActiveGateway('ozow');
+  const token = mintVendorStandPaymentToken({ vendorSubmissionId: id, secret: SECRET, now: new Date() }).token;
+  const res = await rawInitiatePost(new Request('http://localhost/api/vendors/stand-payment/initiate', { method: 'POST', headers, body: JSON.stringify({ token, boothSize: 1 }) }));
+  return { status: res.status, body: await res.json() };
 }
 
 export async function notify(gateway, payload) {
