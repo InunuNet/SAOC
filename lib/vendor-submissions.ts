@@ -15,6 +15,7 @@
 
 import { isKnownCountry } from './countries.ts';
 import { isValidPhone } from './phone.ts';
+import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import {
@@ -39,6 +40,12 @@ import type {
 } from '@/types/index';
 
 export const VENDOR_SUBMISSIONS_COLLECTION = 'vendorSubmissions';
+
+// Once the committee has decided (approved or rejected), the public upload routes stop
+// replacing files; they still answer 202 so submission existence stays non-enumerable.
+export function isUploadLockedStatus(status: unknown): boolean {
+  return status === 'approved' || status === 'rejected';
+}
 
 // M2 F13 (vendor-gated-registration-flow) — replaced (not widened) with the 26 Aug source
 // doc's 14-item list, byte-identical in value and order to VENDOR_APPLICATION_CATEGORIES in
@@ -238,7 +245,10 @@ const MAX_EQUIPMENT_ENTRIES = 20; // engineering ceiling against a pathologicall
 // Caller-supplied subset of VendorSubmission — id/status/submittedAt are structurally
 // absent, not merely optional, so a caller cannot smuggle a self-approved status or a
 // backdated submittedAt through the type system (see A5/the golden README).
-export type VendorSubmissionDraft = Omit<VendorSubmission, 'id' | 'status' | 'submittedAt'>;
+export type VendorSubmissionDraft = Omit<
+  VendorSubmission,
+  'id' | 'status' | 'submittedAt' | 'applicationId'
+>;
 
 /**
  * Fail-fast validation of a raw, untyped payload (an HTTP request body arrives as
@@ -805,7 +815,7 @@ function requireNonEmptyString(
   maxLength?: number,
 ): void {
   const value = record[field];
-  if (typeof value !== 'string' || value.length === 0) {
+  if (typeof value !== 'string' || value.trim().length === 0) {
     errors.push(`${field} is required and must be a non-empty string`);
     return;
   }
@@ -878,6 +888,10 @@ function validateOptionalPhone(
 function validateVendorCategory(value: unknown, errors: string[]): void {
   if (!Array.isArray(value) || value.length === 0) {
     errors.push('vendorCategory is required and must be a non-empty array');
+    return;
+  }
+  if (value.length > VENDOR_CATEGORIES.length || new Set(value).size !== value.length) {
+    errors.push(`vendorCategory contains invalid value(s): ${duplicateSummary(value)}`);
     return;
   }
   const invalid = value.filter((entry) => !VENDOR_CATEGORIES.includes(entry as VendorCategory));
@@ -971,7 +985,7 @@ function validateProductLiabilityInsuranceStatus(value: unknown, errors: string[
 }
 
 function validatePositiveInteger(value: unknown, field: string, errors: string[]): void {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
     errors.push(`${field} is required and must be a positive integer`);
   }
 }
@@ -980,7 +994,7 @@ function validateOptionalNonNegativeInteger(value: unknown, field: string, error
   if (value === undefined) {
     return;
   }
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     errors.push(`${field} must be a non-negative integer`);
   }
 }
@@ -1089,7 +1103,7 @@ export function buildVendorSubmission(
     vehicleRegistrations: input.vehicleRegistrations,
     loadInSlot: input.loadInSlot,
     loadOutSlot: input.loadOutSlot,
-    bio: input.bio,
+    bio: typeof input.bio === 'string' && input.bio.trim() === '' ? undefined : input.bio,
     paymentMethodsAccepted: input.paymentMethodsAccepted,
     paymentReference: input.paymentReference,
     termsAccepted: input.termsAccepted,

@@ -108,13 +108,18 @@ export interface VendorPaymentUpdateInput {
   confirmedBy: string;
   now: Date;
   allocatedBoothNumbers: string[];
+  /** Stored payment state, so a request that omits `paymentReceived` leaves it unchanged. */
+  currentPaymentReceived?: boolean;
+  currentPaymentConfirmedBy?: string | null;
+  currentPaymentConfirmedAt?: Date | null;
 }
 
 export interface VendorPaymentPatch {
   boothNumber: string | null;
-  paymentReceived: boolean;
-  paymentConfirmedBy: string;
-  paymentConfirmedAt: Date;
+  /** Absent when the request omitted it: payment and confirmer are then left as stored. */
+  paymentReceived?: boolean;
+  paymentConfirmedBy?: string;
+  paymentConfirmedAt?: Date;
 }
 
 export type VendorPaymentDecision =
@@ -133,6 +138,10 @@ export type VendorPaymentDecision =
  * additive-only 4-key patch. `now`/`confirmedBy` are always taken verbatim from the input,
  * never derived internally.
  */
+function normaliseBoothNumber(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 export function decideVendorPaymentUpdate(
   input: VendorPaymentUpdateInput,
 ): VendorPaymentDecision {
@@ -145,18 +154,29 @@ export function decideVendorPaymentUpdate(
 
   const boothNumber = input.boothNumber ?? null;
 
-  if (boothNumber !== null && input.allocatedBoothNumbers.includes(boothNumber)) {
+  if (
+    boothNumber !== null &&
+    input.allocatedBoothNumbers.some(
+      (allocated) => normaliseBoothNumber(allocated) === normaliseBoothNumber(boothNumber),
+    )
+  ) {
     return {
       ok: false,
       error: `Booth number '${boothNumber}' is already allocated to another approved submission.`,
     };
   }
 
+  // A request that omits paymentReceived writes neither it nor the confirmer fields, whatever is
+  // stored (true, false or absent). Only an explicit value is stamped with the caller and `now`.
+  if (input.paymentReceived === undefined) {
+    return { ok: true, patch: { boothNumber } };
+  }
+
   return {
     ok: true,
     patch: {
       boothNumber,
-      paymentReceived: input.paymentReceived ?? false,
+      paymentReceived: input.paymentReceived,
       paymentConfirmedBy: input.confirmedBy,
       paymentConfirmedAt: input.now,
     },

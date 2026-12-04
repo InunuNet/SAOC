@@ -1,5 +1,6 @@
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { isLookupableRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
 
 /**
@@ -11,6 +12,8 @@ import { initAdmin } from '@/lib/firebase-admin';
  * status. Throws on a Firestore error; callers decide what an error means.
  */
 export async function getTicketStatus(ref: string): Promise<string | null> {
+  if (!isLookupableRef(ref)) return null;
+
   initAdmin();
   const db = getFirestore();
   const snapshot = await db.collection('tickets').where('bookingRef', '==', ref).limit(1).get();
