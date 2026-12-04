@@ -2,7 +2,7 @@
 // a version change or a half-finished write: a record that fails any check is treated as absent
 // (no list, so the phone refuses to decide offline), never repaired with a default.
 import type { OfflineEntry } from './decide';
-import type { StoredListMeta } from './store';
+import type { DoorMark, StoredListMeta } from './store';
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -59,6 +59,16 @@ export function isStoredMeta(value: unknown): value is StoredListMeta {
     isInstant(value['lastSyncServerAt']) &&
     isFiniteNumber(value['clockOffsetMs']) &&
     (value['highWaterMs'] === undefined || isFiniteNumber(value['highWaterMs']))
+  );
+}
+
+export function isMark(value: unknown): value is DoorMark {
+  return (
+    isRecord(value) &&
+    typeof value['id'] === 'string' &&
+    typeof value['k'] === 'string' &&
+    typeof value['day'] === 'string' &&
+    DAY_PATTERN.test(value['day'])
   );
 }
 

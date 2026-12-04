@@ -55,7 +55,12 @@ syncs. The list stays on the phone; only a 401 or 403 from the server removes it
   server names its event id in its answer. A dropped connection never loses a scan.
 - Signing out removes the ticket list but NOT the queue. The queue is sent after the next
   sign-in. Do not clear the browser's site data while scans are queued.
-- If the server limits uploads (429) the phone waits for the time the server gives.
+- If the server limits uploads (429) the phone waits for the time the server gives, and no scan
+  or probe brings the next request earlier than a pending wait or backoff.
+- A queued scan is deleted only when the server's answer for its id is a decided outcome (an
+  applied admission or one of the listed conflicts). An answer with an unknown status leaves the
+  scan queued.
+- If the browser cannot open its database the page scans online only, as before this feature.
 
 ## Storage
 
@@ -77,14 +82,21 @@ stop scanning. A good sync sets the mark to the server's own time.
 Checking a ticket and writing the admission happen in one database transaction that re-reads the
 ticket and the list. Two scans of one ticket (two tabs, a double tap) admit once. A void or a
 new list that arrived between the check and the write wins: the scan is decided again, never
-written from the old read. Online admissions leave the same mark on the phone, so going offline
-straight after cannot admit the ticket a second time.
+written from the old read. Every admission (offline or online) also writes a durable mark: the
+lookup key and the day, in its own store, in the same transaction. A new list, a delta or an
+upload acknowledgement never removes a mark. Marks of earlier days are removed when a newer list
+arrives, and all marks go when the list's keys change. Every offline decision reads the marks, and
+an online scan of a marked ticket is answered "already checked in" on the phone without asking
+the server.
 
 ## When the server answers
 
 A network error, timeout, any 5xx, an unreadable 200 or an `infra-error` answer is decided on
-the phone with the same event id. A 401 or 403 removes the list from the phone (the queue stays)
-and asks to sign in. A 429 or any other answer without a decision stays online and decides
+the phone with the same event id (an `infra-error` answer at any status counts). A 401 or 403, from
+a scan, an upload or a list pull alike, runs one sign-out path: requests in flight are aborted, the
+phone is marked signed out, and the list is removed (the queue stays). While the mark is set no
+offline decision is made and no list is written; only a successful signed-in list pull lifts it,
+never a page load. The phone then asks to sign in. A 429 or any other answer without a decision stays online and decides
 nothing (G14: it shows the shipped network text). A delta whose salt or iterations differ from the
 stored list discards the list (never the queue) and fetches a full list at once.
 
@@ -92,7 +104,7 @@ stored list discards the list (never the queue) and fetches a full list at once.
 
 Signing out stops the sync, marks the phone signed out (so a pull in flight cannot refill the
 list), removes the list, retries once, and only then deletes the whole database, and only when
-the queue is empty. A failed wipe is logged without data (G14).
+the queue was read and is empty. If the queue cannot be read the database and the mark stay. A failed wipe is logged without data (G14).
 
 ## Dependencies on other branches
 

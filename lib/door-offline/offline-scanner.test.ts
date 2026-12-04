@@ -426,7 +426,10 @@ test('R7: an online admission leaves the local mark, so the same ticket is refus
 
 test('ruling b: 401 asks to sign in, wipes the list, keeps the queue and queues nothing', async () => {
   const store = await loadedStore();
-  await scan(store, EVENT_A);
+  store.queue.set(EVENT_A, {
+    eventId: EVENT_A, k: 'f'.repeat(64), outcome: 'unknown', day: null, deviceScannedAt: new Date(NOW_MS).toISOString(),
+    clockOffsetMs: 0, scannedByUid: UID, listStamp: STAMP, scanProof: 'b'.repeat(64),
+  }); // a waiting refusal row: no admitted mark
   const controller = controllerFor(store, async () => jsonResponse({}, 401));
   assert.deepEqual(await controller.scan(BOOKING_REF), { via: 'none', reason: 'sign-in' });
   assert.equal(await store.readMeta(), null);
@@ -465,4 +468,88 @@ test('delta with other salt or iterations wipes the list (not the queue) and ask
   assert.equal(urls.length, 2);
   assert.equal((await store.readMeta())?.salt, SALT);
   assert.equal(await store.queueSize(), 1);
+});
+
+test('A: a mark survives a delta that lacks the admission and the upload acknowledgement', async () => {
+  const store = await loadedStore();
+  assert.equal((await scan(store, EVENT_A)).kind, 'admitted');
+  const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
+  await store.removeScans([EVENT_A]); // acknowledged and gone from the queue
+  const stale = { k, t: 'day-visitor', s: 'paid' as const, d: null, c: [], x: false };
+  await store.applyList(metaFor({ cursor: 'c2' }), [stale], false);
+  assert.deepEqual(await store.markedDays(k), ['2027-09-24']);
+  assert.deepEqual(await scan(store, EVENT_B), { kind: 'refused', code: 'already-checked-in' });
+});
+
+test('A: marks of earlier days are pruned and a salt change clears them', async () => {
+  const store = await loadedStore();
+  const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
+  await store.markAdmitted(k, '2027-09-23');
+  await store.markAdmitted(k, '2027-09-24');
+  await store.applyList(metaFor({ listDay: '2027-09-24', cursor: 'c2' }), [], false);
+  assert.deepEqual(await store.markedDays(k), ['2027-09-24']);
+  await store.applyList(metaFor({ salt: 'dd'.repeat(16), cursor: 'c3' }), [], true);
+  assert.deepEqual(await store.markedDays(k), []);
+});
+
+test('A: an online scan of a marked ticket is answered here without asking the server', async () => {
+  const store = await loadedStore();
+  assert.equal((await scan(store, EVENT_A)).kind, 'admitted');
+  let asked = 0;
+  const controller = controllerFor(store, async () => {
+    asked += 1;
+    return jsonResponse({ success: true });
+  });
+  assert.deepEqual(await controller.scan(BOOKING_REF), {
+    via: 'offline',
+    result: { kind: 'refused', code: 'already-checked-in' },
+  });
+  assert.equal(asked, 0);
+});
+
+test('B: a 403 on the upload sets the marker, wipes the list and keeps the queue; a pull clears it', async () => {
+  const store = await loadedStore();
+  assert.equal((await scan(store, EVENT_A)).kind, 'admitted');
+  const result = await uploadQueue(depsWith(store, async () => jsonResponse({}, 403)), 'door-1');
+  assert.equal(result.kind, 'forbidden');
+  assert.equal(store.signedOut, true);
+  assert.equal(await store.readMeta(), null);
+  assert.equal(await store.queueSize(), 1);
+  assert.deepEqual(await scan(store, EVENT_B), { kind: 'cannot-decide' });
+  const pulled = await pullList(depsWith(store, async () => jsonResponse(manifestBody(true))), UID);
+  assert.equal(pulled.kind, 'ok');
+  assert.equal(store.signedOut, false);
+});
+
+test('B: a controller start does not lift the signed-out marker', async () => {
+  const store = await loadedStore();
+  await store.setSignedOut(true);
+  const controller = controllerFor(store, async () => {
+    throw new TypeError('down');
+  });
+  await controller.start();
+  controller.stop();
+  assert.equal(store.signedOut, true);
+});
+
+test('D: a result with an unknown status keeps the event queued', async () => {
+  const store = await loadedStore();
+  assert.equal((await scan(store, EVENT_A)).kind, 'admitted');
+  await uploadQueue(
+    depsWith(store, async () => jsonResponse({ results: [{ eventId: EVENT_A, status: 'unknown-outcome' }] })),
+    'door-1'
+  );
+  assert.equal(await store.queueSize(), 1);
+  await uploadQueue(
+    depsWith(store, async () => jsonResponse({ results: [{ eventId: EVENT_A, recorded: true, conflict: null }] })),
+    'door-1'
+  );
+  assert.equal(await store.queueSize(), 0);
+});
+
+test('E: a JSON infra-error falls back offline at a 4xx status too', async () => {
+  const store = await loadedStore();
+  const controller = controllerFor(store, async () => jsonResponse({ code: 'infra-error' }, 424));
+  const outcome = await controller.scan(BOOKING_REF);
+  assert.equal(outcome.via, 'offline');
 });

@@ -163,7 +163,10 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
   // answer in time (spec B5). Without a controller this is the original online-only request.
   async function checkInOnce(bookingRef: string): Promise<CheckInResult> {
     const scanWithController = offlineScanRef.current;
-    if (scanWithController !== null) return bannerResultFor(await scanWithController(bookingRef));
+    if (scanWithController !== null) {
+      const outcome = await scanWithController(bookingRef);
+      if (outcome !== null) return bannerResultFor(outcome);
+    }
     const res = await fetch('/api/admin/checkin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

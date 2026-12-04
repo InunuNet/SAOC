@@ -28,7 +28,8 @@ async function requestPersistence(): Promise<boolean> {
  */
 export function useDoorOffline(sessionUid: string | null): {
   state: DoorState;
-  scan: ((rawScan: string) => Promise<ScanOutcome>) | null;
+  /** Resolves null when there is no controller (no IndexedDB): the page then asks online alone. */
+  scan: ((rawScan: string) => Promise<ScanOutcome | null>) | null;
 } {
   const [state, setState] = useState<DoorState>(INITIAL);
   const controllerRef = useRef<DoorController | null>(null);
@@ -61,9 +62,9 @@ export function useDoorOffline(sessionUid: string | null): {
     };
   }, [sessionUid]);
 
-  const scan = useCallback((rawScan: string): Promise<ScanOutcome> => {
+  const scan = useCallback((rawScan: string): Promise<ScanOutcome | null> => {
     const controller = controllerRef.current;
-    if (controller === null) return Promise.reject(new Error('door offline controller not started'));
+    if (controller === null) return Promise.resolve(null);
     return controller.scan(rawScan);
   }, []);
 
