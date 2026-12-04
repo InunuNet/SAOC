@@ -3,6 +3,8 @@ import type { TicketType } from '@/types/index';
 export type CheckInResult =
   | {
       success: true;
+      /** Door-test admission (offline-door-checkin T3): set only by the test path. */
+      test?: true;
       firstAdmission: boolean;
       ticket: {
         attendeeName: string;
@@ -53,7 +55,9 @@ export function DoorResultBanner({ result }: DoorResultBannerProps) {
   return (
     <div
       role={kind === 'valid' ? 'status' : 'alert'}
-      className={`${BANNER_BASE} ${BANNER_STYLES[kind]}`}
+      // W6 gap (spec T4): the test mark is wordless, a dashed border; the TEST- reference below
+      // is the existing text. A designer check decides whether this stays.
+      className={`${BANNER_BASE} ${BANNER_STYLES[kind]}${result.success && result.test ? ' border-dashed' : ''}`}
     >
       <span className="text-[32px] leading-none" aria-hidden="true">
         {BANNER_ICONS[kind]}
