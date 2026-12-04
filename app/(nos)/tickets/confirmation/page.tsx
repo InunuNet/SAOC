@@ -14,6 +14,7 @@ import {
   type ConfirmedOrderDisplay,
 } from '@/lib/orders';
 import { resolveMissingOrder, type MissingOrderOutcome } from '@/lib/booking-not-found';
+import { loadConfirmedTicketTitles } from '@/lib/ticket-pdf-data';
 import { getTicketStatus } from '@/lib/ticket-status';
 
 // F1 (confirmation-page-qr-and-download) — this page reads live Firestore via the Admin SDK
@@ -134,6 +135,7 @@ export default async function TicketConfirmationPage({
   const downloadTicketButtonLabel = copy?.downloadTicketButtonLabel ?? 'Download ticket';
 
   const { positions } = confirmedOrder;
+  const ticketTitles = await loadConfirmedTicketTitles(positions);
   const orderTotal = positions.reduce((sum, position) => sum + position.amount, 0);
 
   return (
@@ -154,6 +156,7 @@ export default async function TicketConfirmationPage({
           <ConfirmedTicketList
             confirmedOrder={confirmedOrder}
             downloadTicketButtonLabel={downloadTicketButtonLabel}
+            ticketTitles={ticketTitles}
           />
 
           {ticketIncludesNote ? (
