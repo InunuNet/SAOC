@@ -1,6 +1,7 @@
 import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import type { AdminAuthResult } from './admin-auth';
+import { CSV_BYTE_ORDER_MARK } from './csv-field';
 import {
   applySubscribe,
   buildSubscribersCsv,
@@ -271,8 +272,13 @@ export async function handleNewsletterOneClick(
   input: { token: unknown; form: unknown; rateLimitKey: string },
   deps: UnsubscribeDeps,
 ): Promise<NewsletterHandlerResult> {
-  const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_UNSUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS);
-  if (limited) return limited;
+  // A well-formed token is its own protection (43 random characters), and mail providers post
+  // every recipient's one-click request from shared addresses, so only the rest is rate limited.
+  const wellFormed = isWellFormedUnsubscribeToken(input.token);
+  if (!wellFormed) {
+    const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_UNSUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS);
+    if (limited) return limited;
+  }
   if (input.form !== ONE_CLICK_FORM_BODY) {
     return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.genericError } };
   }
@@ -420,7 +426,7 @@ export async function handleNewsletterExport(deps: ExportDeps): Promise<ExportRe
   const rows = (await deps.listSubscribers()).filter((row) => rowMatches(row, deps.list, 'subscribed'));
   return {
     status: HTTP_OK,
-    body: buildSubscribersCsv(rows, deps.origin),
+    body: CSV_BYTE_ORDER_MARK + buildSubscribersCsv(rows, deps.origin),
     headers: EXPORT_HEADERS,
   };
 }

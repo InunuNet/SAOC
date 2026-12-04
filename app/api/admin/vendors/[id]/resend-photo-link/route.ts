@@ -9,6 +9,7 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
 import { nosOrigin } from '@/lib/site-hosts';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * POST /api/admin/vendors/[id]/resend-photo-link -- gives an admin a fresh photo-resume link
@@ -21,9 +22,12 @@ import { nosOrigin } from '@/lib/site-hosts';
  * product photos.
  */
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;

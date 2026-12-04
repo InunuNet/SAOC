@@ -15,6 +15,14 @@ import {
   normalizeVendorCodeName,
   VENDOR_REGISTRATION_CODE_DEFAULT_TTL_MS,
 } from '@/lib/vendor-registration-code';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { commitReviewTransition } from '@/lib/admin-review-transaction';
+import {
+  decideReissue,
+  isRegistrationConsumed,
+  REISSUE_NOT_APPROVED_ERROR,
+  REISSUE_REGISTERED_ERROR,
+} from '@/lib/vendor-code-reissue';
 
 /**
  * POST /api/admin/vendors/applications/[id]/reissue-code -- mission
@@ -43,9 +51,12 @@ const REISSUE_EMAIL_FAILED_MESSAGE =
   'The code was reissued, but the email to the vendor could not be sent. Please send them the new code yourself.';
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -70,9 +81,14 @@ export async function POST(
   const data = snapshot.data() ?? {};
   if (data.status !== 'approved') {
     return NextResponse.json(
-      { error: 'Cannot reissue a code: this application is not approved.' },
+      { error: REISSUE_NOT_APPROVED_ERROR },
       { status: 409 },
     );
+  }
+
+  // Round 2 BUG 6: a vendor who has already registered must not get a second code.
+  if (isRegistrationConsumed(data)) {
+    return NextResponse.json({ error: REISSUE_REGISTERED_ERROR }, { status: 409 });
   }
 
   // Same two redemption preconditions the approval route checks before it commits, applied here
@@ -114,24 +130,29 @@ export async function POST(
     );
   }
 
+  // Round 2 BUG 6: read, decide and write in ONE transaction, so a registration claim committing
+  // after the early reads above is seen and refused. Nothing with a side effect runs inside it.
+  let committed: Awaited<ReturnType<typeof commitReviewTransition>>;
   try {
-    await ref.update({
-      registrationCodeId,
-      registrationCodeNameSlug,
-      registrationCodeIssuedAt: Timestamp.fromDate(now),
-      registrationCodeExpiresAt: Timestamp.fromDate(registrationCodeExpiresAt),
-      registrationCodeFailedAttempts: 0,
-      registrationCodeFailedAttemptTimes: [],
-      registrationCodeDailyFailureTimes: [],
-      registrationCodeLockedAt: null,
-      // M4 fix pass -- REVOCATION, not just re-issuance. Bumping the generation invalidates
-      // every vendor_registration_session cookie already minted against the OLD code: those
-      // sessions carry the old generation in their signed payload and are refused by both the
-      // register page's gate and POST /api/vendors/register's claim. Without this, a code
-      // reissued precisely because it leaked or was being guessed left the holder of an
-      // outstanding session with up to 30 more minutes of access.
-      registrationCodeGeneration: FieldValue.increment(1),
-    });
+    committed = await commitReviewTransition(db, ref, (fresh) =>
+      decideReissue(fresh, {
+        registrationCodeId,
+        registrationCodeNameSlug,
+        registrationCodeIssuedAt: Timestamp.fromDate(now),
+        registrationCodeExpiresAt: Timestamp.fromDate(registrationCodeExpiresAt),
+        registrationCodeFailedAttempts: 0,
+        registrationCodeFailedAttemptTimes: [],
+        registrationCodeDailyFailureTimes: [],
+        registrationCodeLockedAt: null,
+        // M4 fix pass -- REVOCATION, not just re-issuance. Bumping the generation invalidates
+        // every vendor_registration_session cookie already minted against the OLD code: those
+        // sessions carry the old generation in their signed payload and are refused by both the
+        // register page's gate and POST /api/vendors/register's claim. Without this, a code
+        // reissued precisely because it leaked or was being guessed left the holder of an
+        // outstanding session with up to 30 more minutes of access.
+        registrationCodeGeneration: FieldValue.increment(1),
+      }),
+    );
   } catch (error) {
     console.error(
       '[admin/vendors/applications/reissue-code] Failed to reissue a registration code:',
@@ -139,18 +160,25 @@ export async function POST(
     );
     return NextResponse.json({ error: 'Failed to reissue a registration code.' }, { status: 500 });
   }
+  if (committed.kind === 'not-found') {
+    return NextResponse.json({ error: 'Vendor application not found.' }, { status: 404 });
+  }
+  if (committed.kind === 'refused') {
+    return NextResponse.json({ error: committed.error }, { status: 409 });
+  }
+  const committedData = committed.data;
 
   let emailSent = false;
-  const contactEmail = typeof data.contactEmail === 'string' ? data.contactEmail.trim() : '';
+  const contactEmail = typeof committedData.contactEmail === 'string' ? committedData.contactEmail.trim() : '';
   if (contactEmail) {
     await deliverConfirmationEmailAfterCommit(
       async () => {
         await sendVendorApprovalConfirmationEmail({
-          businessName: String(data.businessName ?? ''),
-          contactPersonName: String(data.contactPersonName ?? ''),
+          businessName: String(committedData.businessName ?? ''),
+          contactPersonName: String(committedData.contactPersonName ?? ''),
           contactEmail,
           registrationCode: registrationCodeId,
-          registrationLink: buildVendorRegistrationLink(data.businessName, registrationCodeId),
+          registrationLink: buildVendorRegistrationLink(committedData.businessName, registrationCodeId),
         });
         emailSent = true;
       },

@@ -1,5 +1,8 @@
 // CSV cell escaping shared by every CSV export. Pure.
 
+/** Prefix for a CSV body so Excel reads it as UTF-8 (accents in names and societies). */
+export const CSV_BYTE_ORDER_MARK = '\uFEFF';
+
 const FORMULA_LEADERS = ['=', '+', '-', '@', '\t', '\r'];
 
 /**
