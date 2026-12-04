@@ -32,6 +32,7 @@ function ticket(extra: Record<string, unknown>): StoredTicket {
 function store(tickets: StoredTicket[], saved: DoorKeyUpdate[] = []): ManifestStore {
   return {
     getOrCreateConfig: async () => ({ salt: 'a'.repeat(32), iterations: 10 }),
+    getOrCreateStampKey: async () => 'b'.repeat(64),
     readAll: async () => ({ readTime: SERVER_NOW, tickets }),
     readDelta: async () => ({ readTime: SERVER_NOW, tickets }),
     saveDoorKeys: async (updates) => { saved.push(...updates); },

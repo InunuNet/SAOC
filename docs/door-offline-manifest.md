@@ -8,7 +8,8 @@ the venue internet fails. Same gate as `POST /api/admin/checkin`: cross-site gua
 
 `door-manifest/v1`: `full`, `showId`, `serverNow`, `cursor`, `salt`, `iterations`, `window`,
 `daySelectionTypes`, `excludedDaysByType`, `testing` (always `null` until F2), `liveMode`,
-`grantExpiresAt`, `uid`, `entries`. Each entry is exactly `{k,t,s,d,c,x}`, built field by field in
+`grantExpiresAt`, `uid`, `complete`, `pending`, `listStamp` (signed `serverNow`, key in
+`doorStampKeys/{showId}`, never returned), `entries`. Each entry is exactly `{k,t,s,d,c,x}`, built field by field in
 `lib/door-offline/manifest-entry.ts`. No names, e-mails, orders, payments or booking references.
 
 ## Door key
@@ -86,3 +87,48 @@ The route writes `doorKey` on tickets that lack one and creates `doorConfig/{sho
 call. `lib/checkin.ts` sets `doorUpdatedAt` on every online admit. Run
 `scripts/ops/backfill-door-keys.mts` (dry run by default, `--apply` writes) before doors open.
 Deploy the two new `tickets` indexes (`showId` + `doorUpdatedAt`, `showId` + `purchasedAt`) first.
+
+## Parameter change forces a full list
+
+`doorConfig/{showId}.paramsChangedAt` records when the salt or iteration count last changed
+(written at creation; any change to either must set it in the same write). When the caller's
+`since` cursor is older than it, the answer is a full list with `full: true` whatever was asked,
+so the phone replaces its list (never merges) and uses the `salt` and `iterations` in that
+response. A document without the field is treated as changed at its `createdAt`; one with
+neither field has an unknown change time and always gets a full list. `getOrCreateConfig` is the
+only code that writes salt or iterations and it sets `paramsChangedAt` in the same write. A
+manual edit of either field MUST set `paramsChangedAt` in the same write; the backfill dry run
+prints a warning when the field is missing. The limiter counts what is served: a delta request
+answered as a full list is billed against the full-list allowance. Refused requests are not
+counted and never lengthen the wait; the full-list check covers hourly and daily together.
+
+## A keyed ticket is never dropped
+
+A ticket that has a current door key and is selected by a delta is always sent. If it is no longer
+admittable (back to reserved, unknown status) it is sent as `s: 'void'`, so the phone overwrites
+its entry. Only tickets that never had a key are left out.
+
+## Rate limits and read budget
+
+Per signed-in account, counted per server instance: full lists 6 an hour and 12 a day, deltas 60
+an hour. The 429 body is `{ success: false, code: 'rate-limited' }` with `Retry-After`. A real
+phone needs one full list at sign-in, after a wipe and after a parameter change; a delta every
+minute is 60 an hour. A request is "full" when its cursor is absent, invalid, future or before
+today (SAST). Run the backfill script before doors open: a list with `complete: false` makes the
+phone ask for another full list at once, and 1,000 unkeyed tickets need five of them.
+
+Firestore free tier: 50,000 document reads a day. Cost of a full list is N reads (every ticket of
+the show). A delta costs 2 reads at minimum (one per query, even when empty) plus one per changed
+ticket. Assumption for the table: one full list per phone per day, a delta every minute for a
+12-hour door day (1,440 reads) plus about 500 changed-ticket reads, so about N + 2,000 per phone.
+
+| Phones | 1,000 tickets | 5,000 tickets |
+|---|---|---|
+| 4 | 12,000 reads | 28,000 reads |
+| 10 | 30,000 reads | 70,000 reads |
+
+Ten phones at 5,000 tickets do NOT fit: 70,000 reads, and one full list each already uses
+50,000, before the admin pages, online check-ins and ticket sales that share the same quota.
+Options at that size: fewer phones syncing a full list, a delta interval of 2 minutes, or
+enabling billing for reads above the free tier. The rate limits do not guard the daily total:
+one account at its cap (12 full lists) costs 12,000 reads at 1,000 tickets and 60,000 at 5,000.

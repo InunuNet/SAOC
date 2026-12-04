@@ -55,7 +55,7 @@ show, no scan proof, event already applied, voided, test ticket in live mode, da
 | `no-scan-proof-at-sync` | the proof does not match the found ticket's own booking reference; never applied |
 | `unknown-at-sync` | no ticket has that key |
 | `wrong-show-at-sync` | the ticket belongs to another show |
-| `already-applied` | the ticket already carries this event id (an online admit committed) |
+| `already-applied` | the ticket already carries this event id, or the id is bound to this ticket (an online admit committed) |
 | `void-at-sync` | refunded or voided since the phone's list; status is never changed back |
 | `test-at-sync` | a test ticket the server would refuse now |
 | `duplicate-admit` | already admitted that day; the first timestamp is kept |
@@ -67,6 +67,18 @@ is audited under an ordinary auto id, not the event id, so the phone's queued up
 the ticket. A leftover `infra-error` document under an event id is replaced by the upload. Whether a
 ticket is already admitted is answered by its own `checkinEventIds`, never by an audit line.
 
+## One event id, one ticket
+
+`doorEventBindings/{eventId}` holds `{ticketPath, day, firstAdmission}` and is created in the SAME
+transaction that admits, by the online scan and the upload alike (`lib/door-offline/admit-write.ts`,
+`readEventBinding` and `writeEventBinding`). Cost: one read and one write per admission that carries
+an event id. If the record names the same ticket the event is a replay (online: the first answer,
+no write; upload: `already-applied`). If it names a different ticket, or cannot be read, nothing is
+admitted: online answers 400 `event-id-conflict` with the shipped sentence 'Invalid request body.'
+(the scanner shows any non-5xx JSON `error` as its banner; audited as `malformed`, so the id stays bound);
+the upload answers `duplicate-upload` and writes nothing. The binding survives a lost audit write, so an id that an
+online admission used can never admit another ticket by upload.
+
 ## Time
 
 The phone's own time claim is never trusted. Each event carries the `listStamp` of the list it was
@@ -75,7 +87,11 @@ the server holds. The route verifies it (constant time) and uses the stamp time 
 `manifestServerNow`; a stamp that fails, is newer than the upload or is older than the upload minus
 48 hours leaves the event `unverified-time-at-sync`, with the effective time set to the upload time
 and `clockSuspect` true. Otherwise the phone's scan time plus its measured server offset is clamped
-into `[stamp, min(uploadServerNow, stamp + 12 h)]` (a list's grant never outlives 12 hours). A clamp
+into `[stamp, min(uploadServerNow, stamp + 12 h, cutoff)]`, where `cutoff` is one ms before the first
+02:00 SAST (00:00 UTC) after the stamp: a list's grant never outlives 12 hours or the end of its
+night. The day rules (`decideDayAdmission`) then run at `min(effectiveScannedAt, last ms of the SAST
+calendar day of the stamp)`, so nothing a phone claims moves an admission off its list's calendar
+day; the stored scan time stays `effectiveScannedAt` (ruling C2). A clamp
 that moves the time by more than 5 minutes sets `clockSuspect`. The audit keeps
 the phone's claimed time (`deviceScannedAt`), the corrected time (`effectiveScannedAt`) and the
 server receive time (`syncedAt`).

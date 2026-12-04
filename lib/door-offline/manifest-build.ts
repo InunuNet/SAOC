@@ -29,6 +29,19 @@ const HEX64 = /^[0-9a-f]{64}$/;
 export interface DoorConfig {
   salt: string;
   iterations: number;
+  /**
+   * When the salt or iteration count last changed (doorConfig.paramsChangedAt, written with the
+   * change or at creation). A phone whose cursor is older holds keys under the old parameters, so
+   * it is answered with a full list. The Firestore store reports the field, else `createdAt`
+   * (a document older than the field), else null (unknown: always a full list).
+   */
+  paramsChangedAt?: Date | null;
+  /**
+   * When the config was read. The cursor handed to the phone is never later than this, so a
+   * salt change landing after the read has paramsChangedAt at or after the cursor and forces a
+   * full list on the next request. Absent from stores that cannot report it.
+   */
+  readTime?: Date;
 }
 
 export interface StoredTicket {
@@ -163,10 +176,17 @@ export async function entriesWithKeys(
       key = await deriveDoorKey(normalizeManualBookingRef(ref), config.salt, config.iterations);
       backfill.push({ id: ticket.id, doorKey: key, doorKeyParams: doorKeyParamsOf(config) });
     }
-    const entry = toManifestEntry(ticket.data, key, { showId, liveMode });
+    const entry = toManifestEntry(ticket.data, key, {
+      showId,
+      liveMode,
+      keyed: storedKey(ticket, config) !== null,
+    });
     if (entry !== null) byKey.set(entry.k, entry);
   }
-  return { entries: [...byKey.values()], backfill, deferred };
+  // Sorted by key (plain code-unit order; keys are lowercase hex): the order of entries must not
+  // reveal when tickets were bought or updated, which is how the store returns them.
+  const entries = [...byKey.values()].sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
+  return { entries, backfill, deferred };
 }
 
 export interface BuildManifestInput {
@@ -175,17 +195,49 @@ export interface BuildManifestInput {
   showId: string;
   serverNow: Date;
   since: string | null;
+  /** The route passes the plan it already rate-limited on; absent, the build plans for itself. */
+  plan?: ManifestPlan;
   liveMode: boolean;
   uid: string;
   /** Defaults to "testing off". The F2 wiring passes the resolved testing period here. */
   testing?: TestingSource;
 }
 
+/** What a request will be answered with: decided once, used by the rate limiter and the build. */
+export interface ManifestPlan {
+  config: DoorConfig;
+  /** null means a FULL list is served; otherwise the delta starts from this cursor. */
+  cursor: Date | null;
+}
+
+/**
+ * Reads the door config and decides full or delta. Keys the phone holds were derived under older
+ * parameters when its cursor predates `paramsChangedAt`: a delta cannot replace them, so the
+ * answer is a full list (`full: true` tells the phone to replace its list, not merge). A config
+ * whose `paramsChangedAt` is null (the store found neither that field nor `createdAt`) has an
+ * unknown change time and always gets a full list. `undefined` (a store that does not report it)
+ * never forces one.
+ */
+export async function planManifest(
+  store: ManifestStore,
+  showId: string,
+  since: string | null,
+  serverNow: Date
+): Promise<ManifestPlan> {
+  const config = await store.getOrCreateConfig(showId);
+  const requested = parseSinceCursor(since, serverNow);
+  const changedAt = config.paramsChangedAt;
+  const forceFull =
+    requested !== null && changedAt !== undefined && (changedAt === null || requested <= changedAt);
+  return { config, cursor: forceFull ? null : requested };
+}
+
 export async function buildManifest(input: BuildManifestInput): Promise<ManifestResponse> {
   const { store, context, showId, serverNow, liveMode, uid } = input;
-  const config = await store.getOrCreateConfig(showId);
+  const plan = input.plan ?? (await planManifest(store, showId, input.since, serverNow));
+  const { config } = plan;
+  const cursorIn = plan.cursor;
   const stampKey = await store.getOrCreateStampKey(showId);
-  const cursorIn = parseSinceCursor(input.since, serverNow);
   const read =
     cursorIn === null
       ? await store.readAll(showId)
@@ -205,7 +257,9 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   const testing = input.testing ? await input.testing(serverNow) : null;
   // Tickets still waiting for a key must come back on the next call: hand out a cursor that
   // re-selects them (the caller's own cursor, or one that forces a full list).
-  const cursor = deferred === 0 ? read.readTime : (cursorIn ?? RESTART_CURSOR);
+  const earliestRead =
+    config.readTime !== undefined && config.readTime < read.readTime ? config.readTime : read.readTime;
+  const cursor = deferred === 0 ? earliestRead : (cursorIn ?? RESTART_CURSOR);
   return {
     schema: MANIFEST_SCHEMA,
     full: cursorIn === null,

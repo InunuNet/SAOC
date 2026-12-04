@@ -72,7 +72,7 @@ function rateLimited(uid: string, now: Date): NextResponse | null {
   );
   if (limit.allowed) return null;
   return NextResponse.json(
-    { success: false, code: 'rate-limited', error: 'Too many uploads. Try again shortly.' },
+    { success: false, code: 'rate-limited', error: 'Too many attempts. Please try again later.' },
     { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSeconds) } }
   );
 }
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
       operation: 'read check-in context',
       exceptionType: error instanceof Error ? error.name : typeof error,
     });
-    return json({ success: false, code: 'unavailable', error: 'Upload unavailable. Try again.' }, 503);
+    return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
   }
 
   let verifiers: DoorVerifiers;
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
       operation: 'read door verification inputs',
       exceptionType: error instanceof Error ? error.name : typeof error,
     });
-    return json({ success: false, code: 'unavailable', error: 'Upload unavailable. Try again.' }, 503);
+    return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
   }
 
   const env = deployEnvForHeaders(request.headers);
@@ -147,7 +147,7 @@ export async function POST(request: Request) {
         eventId: event.eventId,
         exceptionType: error instanceof Error ? error.name : typeof error,
       });
-      return json({ success: false, code: 'infra-error', error: 'Upload failed. Try again.', results }, 500);
+      return json({ success: false, code: 'infra-error', error: 'Check-in failed. Please try again.', results }, 500);
     }
   }
   return json({ success: true, serverNow: uploadServerNow.toISOString(), results }, 200);
