@@ -13,7 +13,14 @@ interface DayPolicyInput {
   now: Date;
   window: { startDate: Date; endDate: Date } | null;
   requiresDaySelection: boolean;
+  /** The ticket type's Sanity `excludedDays`. Anything but an array means not configured. */
+  excludedDays?: unknown;
 }
+
+/** Types that always need a chosen day, whatever the Sanity catalogue says. */
+export const ALWAYS_DAY_SELECTION_TYPES: readonly string[] = ['day-visitor', 'early-bird'];
+
+const NO_VALID_SELECTED_DAY = 'This ticket has no valid selected day. Please contact the ticket desk.';
 
 export type DayAdmissionDecision =
   | { ok: true; day: string; firstAdmission: boolean }
@@ -33,7 +40,39 @@ function usableMap(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-export function decideDayAdmission({ ticket, now, window, requiresDaySelection }: DayPolicyInput): DayAdmissionDecision {
+function isoDaySet(excludedDays: unknown): Set<string> | null {
+  if (!Array.isArray(excludedDays)) return null;
+  return new Set(excludedDays.filter(validChosenDay));
+}
+
+function formatLongDay(isoDay: string): string {
+  const date = new Date(`${isoDay}T00:00:00.000Z`);
+  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' }).format(date);
+  const calendarDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+  return `${weekday} ${calendarDate}`;
+}
+
+function usableWindow(window: { startDate: Date; endDate: Date } | null): window is { startDate: Date; endDate: Date } {
+  return window !== null && Number.isFinite(window.startDate.getTime()) &&
+    Number.isFinite(window.endDate.getTime()) && window.startDate.getTime() <= window.endDate.getTime();
+}
+
+/**
+ * The show days a ticket type is valid on: the show's days minus the type's `excludedDays`.
+ * Null when `excludedDays` is not an array (the type is not configured). Junk entries are
+ * ignored; an unusable window has no valid days.
+ */
+export function validDaysFor(
+  window: { startDate: Date; endDate: Date } | null,
+  excludedDays: unknown
+): string[] | null {
+  const excluded = isoDaySet(excludedDays);
+  if (excluded === null) return null;
+  if (!usableWindow(window)) return [];
+  return computeShowDays(window).filter((day) => !excluded.has(day));
+}
+
+export function decideDayAdmission({ ticket, now, window, requiresDaySelection, excludedDays }: DayPolicyInput): DayAdmissionDecision {
   if (!window || !Number.isFinite(now.getTime()) || !Number.isFinite(window.startDate.getTime()) ||
       !Number.isFinite(window.endDate.getTime()) || window.startDate.getTime() > window.endDate.getTime()) {
     return { ok: false, code: 'not_show_day', httpStatus: 403, error: 'The show is not open today.' };
@@ -42,19 +81,26 @@ export function decideDayAdmission({ ticket, now, window, requiresDaySelection }
   if (!computeShowDays(window).includes(day)) {
     return { ok: false, code: 'not_show_day', httpStatus: 403, error: 'The show is not open today.' };
   }
+  const excluded = isoDaySet(excludedDays);
+  let pass = false; // admitted once per valid day (more than one valid day)
   if (requiresDaySelection) {
-    if (!validChosenDay(ticket.chosenDay)) {
-      return { ok: false, code: 'wrong_day', httpStatus: 403, error: 'This ticket has no valid selected day. Please contact the ticket desk.' };
+    if (!validChosenDay(ticket.chosenDay) || excluded?.has(ticket.chosenDay)) {
+      return { ok: false, code: 'wrong_day', httpStatus: 403, error: NO_VALID_SELECTED_DAY };
     }
     if (ticket.chosenDay !== day) {
-      const date = new Date(`${ticket.chosenDay}T00:00:00.000Z`);
-      const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' }).format(date);
-      const calendarDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
-      const label = `${weekday} ${calendarDate}`;
-      return { ok: false, code: 'wrong_day', httpStatus: 403, error: `Valid on ${label}` };
+      return { ok: false, code: 'wrong_day', httpStatus: 403, error: `Valid on ${formatLongDay(ticket.chosenDay)}` };
     }
+  } else if (excluded !== null) {
+    const validDays = validDaysFor(window, excludedDays) ?? [];
+    if (!validDays.includes(day)) {
+      // W1 (offline-door-checkin spec.md T4): no approved refusal text for a fixed-date ticket
+      // on another day. Reuse the shipped Day Pass sentence for one valid day and the shipped
+      // ticket-desk sentence otherwise; the wording stays a gap for the designer.
+      const error = validDays.length === 1 ? `Valid on ${formatLongDay(validDays[0])}` : NO_VALID_SELECTED_DAY;
+      return { ok: false, code: 'wrong_day', httpStatus: 403, error };
+    }
+    pass = validDays.length > 1;
   }
-  const pass = ticket.ticketType === 'weekend-pass' || ticket.ticketType === 'weekend-pass-early-bird';
   const first = ticket.checkedInAt;
   const hasFirst = Object.prototype.toString.call(first) === '[object Date]' &&
     first !== null && first !== undefined && Number.isFinite(first.getTime());
