@@ -1962,6 +1962,30 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day})'
     assert.deepEqual(world.db.get('tickets', 't1'), before, 'ticket A is exactly as the online admit left it');
   });
 
+  test('round 3 (1): an online door-test admit with an eventId leaves checkinEventIds {day: eventId} on the door-test ticket doc', async () => {
+    const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+    seedTestTicket(world);
+    const { status } = await world.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, { 'x-forwarded-host': 'beta.saoc.co.za' });
+    assert.equal(status, 200);
+    const ids = rec(world.db.get('doorTestTickets', 'tt1')?.['checkinEventIds']);
+    assert.deepEqual(Object.values(ids), [uuid(1)], 'the test ticket carries its event id');
+    assert.equal(Object.keys(ids).length, 1, 'exactly one day entry');
+  });
+
+  test('round 3 (2) an online admit of A whose audit write failed, then an uploaded REFUSAL with that eventId: duplicate-upload, not recorded, no audit written', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
+    const online = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(online.status, 200);
+    world.db.failDirectCreate = null;
+    assert.deepEqual(world.db.ids('checkinAttempts'), [], 'the audit really was lost');
+    const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), outcome: 'not-on-device', day: null })]));
+    assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+    assert.deepEqual(world.db.ids('checkinAttempts'), [], 'the refusal wrote no audit under the bound id');
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in', 'ticket A stays admitted');
+  });
+
   test('B15 (5) an unparseable doorEventBindings doc: nothing is applied, duplicate-upload on upload and a 400 online', async () => {
     const world = makeWorld();
     seedTicket(world);
