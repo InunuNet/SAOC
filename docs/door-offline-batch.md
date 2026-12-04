@@ -56,7 +56,6 @@ show, no scan proof, event already applied, voided, test ticket in live mode, da
 | `unknown-at-sync` | no ticket has that key |
 | `wrong-show-at-sync` | the ticket belongs to another show |
 | `already-applied` | the ticket already carries this event id, or the id is bound to this ticket (an online admit committed) |
-| `event-id-conflict` | the event id is already bound to a different ticket; nothing applied |
 | `void-at-sync` | refunded or voided since the phone's list; status is never changed back |
 | `test-at-sync` | a test ticket the server would refuse now |
 | `duplicate-admit` | already admitted that day; the first timestamp is kept |
@@ -75,8 +74,9 @@ transaction that admits, by the online scan and the upload alike (`lib/door-offl
 `readEventBinding` and `writeEventBinding`). Cost: one read and one write per admission that carries
 an event id. If the record names the same ticket the event is a replay (online: the first answer,
 no write; upload: `already-applied`). If it names a different ticket, or cannot be read, nothing is
-admitted: online answers 400 `event-id-conflict` (audited as `malformed`, so the id stays bound);
-the upload records `event-id-conflict`. The binding survives a lost audit write, so an id that an
+admitted: online answers 400 `event-id-conflict` with the shipped sentence 'Invalid request body.'
+(the scanner shows any non-5xx JSON `error` as its banner; audited as `malformed`, so the id stays bound);
+the upload answers `duplicate-upload` and writes nothing. The binding survives a lost audit write, so an id that an
 online admission used can never admit another ticket by upload.
 
 ## Time

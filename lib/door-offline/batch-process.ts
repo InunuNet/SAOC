@@ -23,7 +23,6 @@ import { initAdmin } from '../firebase-admin';
 import { auditSpendsEventId } from './decided-outcome';
 import {
   buildAdmitFields,
-  EVENT_ID_CONFLICT,
   readEventBinding,
   readEventIds,
   storedInstant,
@@ -270,15 +269,16 @@ function writeOutcome(
 }
 
 /**
- * Binds the event id to the ticket it was decided against (event-binding.ts), the same record the
- * online scan writes. An id that admitted another ticket applies nothing; an id this ticket already
+ * Binds the event id to the ticket it was decided against (admit-write.ts), the same record the
+ * online scan writes. An id that admitted another ticket is a duplicate-upload, nothing applied
+ * or written; an id this ticket already
  * holds is a replay. Reads only here: the binding itself is created in writeOutcome.
  */
 async function bindEvent(db: Firestore, transaction: Transaction, event: QueuedEvent, decided: Decided): Promise<Decided> {
   if (!decided.ticketRef || decided.result.conflict === 'duplicate-upload') return decided;
   const state = await readEventBinding(transaction, db, event.eventId, decided.ticketRef.path);
   if (state.kind === 'free') return decided;
-  const conflict = state.kind === 'conflict' ? EVENT_ID_CONFLICT : 'already-applied';
+  const conflict = state.kind === 'conflict' ? 'duplicate-upload' : 'already-applied';
   return { ...decided, result: { ...decided.result, apply: null, conflict } };
 }
 

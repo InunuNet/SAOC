@@ -74,9 +74,7 @@ export type SyncConflict =
   | 'duplicate-admit'
   | 'not_show_day-at-sync'
   | 'wrong_day-at-sync'
-  | 'unpaid-at-sync'
-  /** Set by the batch transaction, not by this pure decision: the event id admitted another ticket. */
-  | 'event-id-conflict';
+  | 'unpaid-at-sync';
 
 export interface ReconcileResult {
   apply: { day: string; at: Date; firstAdmission: boolean } | null;
