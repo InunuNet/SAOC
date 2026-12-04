@@ -15,6 +15,11 @@ import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { DOOR_TEST_TICKETS_COLLECTION } from '@/lib/checkin-testing/purge-select';
 import { decideTestTicketDoorAdmission } from '@/lib/checkin-testing/test-admission';
 import { initAdmin } from '@/lib/firebase-admin';
+import {
+  EVENT_ID_CONFLICT,
+  readEventStateForAdmission,
+  writeEventBinding,
+} from '@/lib/door-offline/admit-write';
 
 /** What the door screen may show of a test ticket: never the email address. */
 export interface DoorTestTicketView {
@@ -34,6 +39,8 @@ export interface TestCheckinDeps {
   db?: Firestore;
   getContext?: (now: Date) => Promise<CheckinContext>;
   readTesting?: (env: DeployEnv, now: Date) => Promise<unknown>;
+  /** The phone's event id for this scan; bound to the ticket it admits exactly like a real ticket. */
+  eventId?: string | null;
 }
 
 function refuse(code: CheckinRefusalCode, error?: string): TestCheckinResult {
@@ -57,6 +64,28 @@ function asStringOrNull(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+function admitted(
+  id: string,
+  bookingRef: string,
+  data: FirebaseFirestore.DocumentData,
+  env: DeployEnv,
+  firstAdmission: boolean,
+): TestCheckinResult {
+  return {
+    ok: true,
+    test: true,
+    firstAdmission,
+    ticket: {
+      id,
+      bookingRef,
+      attendeeName: asStringOrNull(data['attendeeName']) ?? '',
+      ticketType: asStringOrNull(data['ticketType']) ?? '',
+      status: 'checked-in',
+      env,
+    },
+  };
+}
+
 /**
  * Admit a test ticket exactly once per testing day. The read, the decision and the write sit in
  * one transaction, so two phones scanning the same test ticket admit once.
@@ -78,8 +107,13 @@ export async function checkInTestTicket(
     if (snapshot.empty) return refuse('not-found');
     const doc = snapshot.docs[0];
     const data = doc.data();
-
     const ticketType = asStringOrNull(data['ticketType']) ?? '';
+
+    // One event id admits one ticket, in the same collection and under the same rules as a real ticket.
+    const eventId = deps.eventId ?? null;
+    const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
+    if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
+    if (binding?.kind === 'replay') return admitted(doc.id, bookingRef, data, env, binding.binding.firstAdmission);
     const firstDate = toDate(data['checkedInAt']);
     const decision = decideTestTicketDoorAdmission({
       ticket: {
@@ -98,6 +132,12 @@ export async function checkInTestTicket(
     });
     if (!decision.ok) return refuse(decision.code);
 
+    if (eventId !== null) {
+      writeEventBinding(transaction, db, eventId, {
+        ticketPath: doc.ref.path, day: decision.day, firstAdmission: decision.firstAdmission,
+      });
+    }
+
     const previous = data['checkIns'];
     const checkIns: Record<string, Timestamp> =
       previous !== null && typeof previous === 'object' && !Array.isArray(previous)
@@ -113,18 +153,6 @@ export async function checkInTestTicket(
       doorUpdatedAt: stamp,
     });
 
-    return {
-      ok: true,
-      test: true,
-      firstAdmission: decision.firstAdmission,
-      ticket: {
-        id: doc.id,
-        bookingRef,
-        attendeeName: asStringOrNull(data['attendeeName']) ?? '',
-        ticketType,
-        status: 'checked-in',
-        env,
-      },
-    };
+    return admitted(doc.id, bookingRef, data, env, decision.firstAdmission);
   });
 }

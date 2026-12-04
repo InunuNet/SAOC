@@ -40,6 +40,29 @@ function usableMap(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function instantMs(value: unknown): number | null {
+  if (value instanceof Date) return value.getTime();
+  if (value === null || typeof value !== 'object') return null;
+  const toDate = (value as { toDate?: unknown }).toDate; // duck-typed Firestore Timestamp
+  if (typeof toDate !== 'function') return null;
+  const date: unknown = toDate.call(value);
+  return date instanceof Date ? date.getTime() : null;
+}
+
+/**
+ * The SAST day the first-admission time `first` stands for, or null when `checkIns` already holds
+ * that very instant under its own day. A day-aware admission stores its real time in both fields,
+ * and that time can fall after the SAST midnight of the day it counted for (ruling C2), so the day of
+ * `checkedInAt` is evidence only for a first time the day map does not account for.
+ */
+export function unmappedFirstDay(first: Date, checkIns: unknown): string | null {
+  if (usableMap(checkIns)) {
+    const firstMs = first.getTime();
+    if (Object.values(checkIns).some((stamp) => instantMs(stamp) === firstMs)) return null;
+  }
+  return sastDay(first);
+}
+
 function isoDaySet(excludedDays: unknown): Set<string> | null {
   if (!Array.isArray(excludedDays)) return null;
   return new Set(excludedDays.filter(validChosenDay));
@@ -106,7 +129,8 @@ export function decideDayAdmission({ ticket, now, window, requiresDaySelection, 
     first !== null && first !== undefined && Number.isFinite(first.getTime());
   const duplicate = pass
     ? (usableMap(ticket.checkIns) && Object.prototype.hasOwnProperty.call(ticket.checkIns, day)) ||
-      (hasFirst && sastDay(first) === day) || (ticket.status === 'checked-in' && !hasFirst)
+      (hasFirst && unmappedFirstDay(first, ticket.checkIns) === day) ||
+      (ticket.status === 'checked-in' && !hasFirst)
     : ticket.status === 'checked-in';
   if (duplicate) return { ok: false, code: 'already-checked-in', httpStatus: 409, error: 'Already checked in' };
   if (ticket.status !== 'paid' && !(pass && ticket.status === 'checked-in')) {

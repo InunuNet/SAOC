@@ -3,7 +3,7 @@
 // reach a phone. Pure: the Firestore adapter converts Timestamps to Date before calling.
 import { BOOKING_REF_PREFIX } from '../booking-ref-normalize';
 import { decideTestTicketAdmission } from '../checkin-test-ticket-guard';
-import { sastDay } from '../checkin-day-policy';
+import { unmappedFirstDay } from '../checkin-day-policy';
 
 export interface OfflineEntry {
   k: string;
@@ -48,7 +48,12 @@ function admittedDays(source: ManifestSourceTicket): string[] {
   for (const [key, value] of Object.entries(source.checkIns ?? {})) {
     if (DAY_KEY_SHAPE.test(key) && isValidDate(value)) days.add(key);
   }
-  if (isValidDate(source.checkedInAt)) days.add(sastDay(source.checkedInAt));
+  // checkedInAt dates a day only when the day map does not already hold that very instant: a
+  // day-aware admission's real time can fall after the SAST midnight of the day it counted for.
+  if (isValidDate(source.checkedInAt)) {
+    const firstDay = unmappedFirstDay(source.checkedInAt, source.checkIns);
+    if (firstDay !== null) days.add(firstDay);
+  }
   return [...days].sort();
 }
 

@@ -148,7 +148,7 @@ export async function POST(request: Request) {
   // audited in doorTestAttempts only (offline-door-checkin T3). Any other value, including a
   // malformed TEST-looking one, goes to the real path, which never reads the test collections.
   if (bookingRef !== null && isTestBookingRef(bookingRef.toUpperCase())) {
-    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid);
+    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid, eventId);
   }
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
@@ -215,12 +215,13 @@ export async function POST(request: Request) {
 async function handleTestScan(
   request: Request,
   bookingRef: string,
-  scannedByUid: string
+  scannedByUid: string,
+  eventId: string | null
 ): Promise<NextResponse> {
   const env = deployEnvForHeaders(request.headers);
   const now = new Date();
   try {
-    const result = await checkInTestTicket(bookingRef, env, now);
+    const result = await checkInTestTicket(bookingRef, env, now, { eventId });
     await recordDoorTestAttempt({
       env,
       bookingRef,
@@ -228,6 +229,7 @@ async function handleTestScan(
       refusalReason: result.ok ? null : result.error,
       scannedByUid,
       now,
+      eventId,
     });
     if (!result.ok) {
       return NextResponse.json(

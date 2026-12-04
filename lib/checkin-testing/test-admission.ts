@@ -6,7 +6,7 @@
  * day. The real day policy (lib/checkin-day-policy.ts) is never consulted for a test ticket.
  */
 
-import { sastDay } from '@/lib/checkin-day-policy';
+import { sastDay, unmappedFirstDay } from '@/lib/checkin-day-policy';
 import type { DeployEnv } from '@/lib/checkin-testing/env';
 import { isCheckinTestingOn } from '@/lib/checkin-testing/switch';
 
@@ -70,7 +70,7 @@ export function decideTestDay({ ticket, now, testing, requiresDaySelection }: Te
   const first = isInstant(ticket.checkedInAt) ? ticket.checkedInAt : null;
   const alreadyToday =
     (usableMap(ticket.checkIns) && Object.prototype.hasOwnProperty.call(ticket.checkIns, day)) ||
-    (first !== null && sastDay(first) === day) ||
+    (first !== null && unmappedFirstDay(first, ticket.checkIns) === day) ||
     (ticket.status === 'checked-in' && first === null && !usableMap(ticket.checkIns));
   if (alreadyToday) return { ok: false, code: 'already-checked-in' };
   if (ticket.status !== 'paid' && ticket.status !== 'checked-in') return { ok: false, code: 'unpaid' };

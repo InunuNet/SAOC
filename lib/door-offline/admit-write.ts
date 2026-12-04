@@ -2,7 +2,13 @@
 // the door-test path so they cannot drift (door plan F5). Server only (Firestore Timestamps).
 import { Timestamp, type DocumentData, type Firestore, type Transaction } from 'firebase-admin/firestore';
 
+import { CHECKIN_ATTEMPTS_COLLECTION } from '../checkin-audit';
 import { sastDay } from '../checkin-day-policy';
+import { isDecidedOutcome } from './offline-audit';
+
+// Same name as DOOR_TEST_ATTEMPTS_COLLECTION (checkin-testing/purge-select.ts); not imported so this
+// write-shape module keeps its few, pure dependencies.
+const TEST_ATTEMPTS_COLLECTION = 'doorTestAttempts';
 
 export interface AdmitFields {
   status: 'checked-in';
@@ -47,7 +53,10 @@ export function buildAdmitFields(data: DocumentData, day: string, at: Date, even
   const checkIns: Record<string, Timestamp> = usableMap(previous)
     ? { ...(previous as Record<string, Timestamp>) } // the map this door wrote: day to Timestamp
     : {};
-  if (firstDate) {
+  // Legacy backfill only: a ticket with checkedInAt and no checkIns map at all was admitted before
+  // day-aware check-in. With a map the day is never re-derived from checkedInAt, whose real time can
+  // fall after the SAST midnight of the day the admission counted for (ruling C2).
+  if (firstDate && !usableMap(previous)) {
     const firstDay = sastDay(firstDate);
     if (!Object.prototype.hasOwnProperty.call(checkIns, firstDay)) checkIns[firstDay] = checkedInAt;
   }
@@ -103,6 +112,27 @@ export async function readEventBinding(
   const binding = parseBinding(snapshot.data());
   if (binding === null || binding.ticketPath !== ticketPath) return { kind: 'conflict' };
   return { kind: 'replay', binding };
+}
+
+/**
+ * The state an ADMISSION sees for `eventId`: the binding first (same ticket is a replay, another or
+ * unreadable is a conflict), and when no binding exists the audit records under the id, real and
+ * test. An id with any decided outcome is spent: it may never admit afterwards, because the answer
+ * its first request gave (a refusal) cannot be undone by the same id. Reads only.
+ */
+export async function readEventStateForAdmission(
+  transaction: Transaction,
+  db: Firestore,
+  eventId: string,
+  ticketPath: string
+): Promise<EventBindingState> {
+  const state = await readEventBinding(transaction, db, eventId, ticketPath);
+  if (state.kind !== 'free') return state;
+  const real = await transaction.get(db.collection(CHECKIN_ATTEMPTS_COLLECTION).doc(eventId));
+  const test = await transaction.get(db.collection(TEST_ATTEMPTS_COLLECTION).doc(eventId));
+  const spent = (real.exists && isDecidedOutcome(real.data()?.['outcome'])) ||
+    (test.exists && isDecidedOutcome(test.data()?.['outcome']));
+  return spent ? { kind: 'conflict' } : state;
 }
 
 /** Creates the binding in the admitting transaction; a concurrent second create fails the commit. */

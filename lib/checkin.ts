@@ -7,7 +7,7 @@ import { decideDayAdmission } from '@/lib/checkin-day-policy';
 import {
   buildAdmitFields,
   EVENT_ID_CONFLICT,
-  readEventBinding,
+  readEventStateForAdmission,
   writeEventBinding,
   type EventBinding,
 } from '@/lib/door-offline/admit-write';
@@ -118,7 +118,7 @@ async function admit(
 
   // The event id is bound to ONE ticket inside this transaction (door-offline/event-binding.ts): the
   // same ticket is an idempotent replay with its first answer, any other ticket is refused.
-  const binding = eventId === null ? null : await readEventBinding(transaction, db, eventId, doc.ref.path);
+  const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
   if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
   if (binding?.kind === 'replay') return replayResult(doc.id, data, binding.binding);
 
