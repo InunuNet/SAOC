@@ -1375,6 +1375,36 @@ describe('F5 review follow-ups (PR #326): spent event ids, door-test binding, no
     assert.deepEqual(Object.keys(rec(world.db.get('tickets', 't1')?.['checkIns'])).sort(), [FRI, SAT], 'Friday backfilled once, Saturday added');
   });
 
+  // Backfill ruling (5 Dec, BF3/BF5/BF6): the first day is recorded exactly when no value in the map is the
+  // same INSTANT as checkedInAt (lib/checkin-day-policy.ts unmappedFirstDay); an existing key is never overwritten.
+  const THU = '2027-09-23';
+  const backfill = async (checkIns: Rec | null): Promise<Rec> => {
+    const world = makeWorld({ now: '2027-09-24T10:00:00.000Z' });
+    seedTicket(world, 't1', { status: 'checked-in', checkedInAt: new FakeTs(new Date('2027-09-23T10:00:00.000Z')), checkIns });
+    const { status } = await world.online({ bookingRef: REF, eventId: uuid(5), deviceId: 'phone-A' });
+    assert.equal(status, 200);
+    const map = rec(world.db.get('tickets', 't1')?.['checkIns']);
+    return Object.fromEntries(Object.entries(map).map(([day, value]) => [day, iso(value)]));
+  };
+
+  test('BF3: a legacy ticket with an EMPTY checkIns map (the issued shape) backfills the first day', async () => {
+    assert.deepEqual(await backfill({}), { [THU]: '2027-09-23T10:00:00.000Z', [FRI]: '2027-09-24T10:00:00.000Z' });
+  });
+
+  test('BF5: a map without the first instant backfills the first day and keeps the other days', async () => {
+    assert.deepEqual(
+      await backfill({ [SAT]: new FakeTs(new Date('2027-09-25T10:00:00.000Z')) }),
+      { [THU]: '2027-09-23T10:00:00.000Z', [FRI]: '2027-09-24T10:00:00.000Z', [SAT]: '2027-09-25T10:00:00.000Z' },
+    );
+  });
+
+  test('BF6: a different instant already stored under the first instant\'s day is never overwritten', async () => {
+    assert.deepEqual(
+      await backfill({ [THU]: new FakeTs(new Date('2027-09-23T09:00:00.000Z')) }),
+      { [THU]: '2027-09-23T09:00:00.000Z', [FRI]: '2027-09-24T10:00:00.000Z' },
+    );
+  });
+
   test('stamp 21:50Z, scan 23:00Z on a multi-day ticket, then a day-3 admission: checkIns is exactly the stamp day and day 3; a genuine next-day offline admission is still accepted', async () => {
     const world = makeWorld({ now: '2027-09-25T05:00:00.000Z' });
     seedTicket(world);
