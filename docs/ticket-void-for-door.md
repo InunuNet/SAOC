@@ -22,7 +22,7 @@ the owner; door staff, and legacy admins with no roles claim, are refused 403), 
 ## Data
 
 On `tickets/{id}`: `voidedAt`, `voidedByUid`, `voidReason` (null when none given) and
-`doorUpdatedAt`. One-way: no code clears `voidedAt`. Each void also appends one document to
+`doorUpdatedAt` (`FieldValue.serverTimestamp()` in the same write as the void; the field F4's delta reads). One-way: no code clears `voidedAt`. Each void also appends one document to
 `ticketVoids` (ticket id, reference, order id, acting uid and email, reason, time), written with
 `create` in the same transaction as the ticket update. Admin SDK only; Firestore rules deny clients.
 

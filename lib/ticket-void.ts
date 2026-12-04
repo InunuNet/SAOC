@@ -1,4 +1,4 @@
-import { getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
 
 import { normalizeManualBookingRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -54,7 +54,7 @@ export interface TicketVoidUpdate {
   voidedAt: Timestamp;
   voidedByUid: string;
   voidReason: string | null;
-  doorUpdatedAt: Timestamp;
+  doorUpdatedAt: FieldValue;
 }
 
 export interface TicketVoidAuditRecord {
@@ -107,7 +107,9 @@ export function decideTicketVoid(input: {
       voidedAt: at,
       voidedByUid: actor.uid,
       voidReason: request.reason,
-      doorUpdatedAt: at,
+      // Server clock, in the same write as the void: the F4 delta (`doorUpdatedAt > cursor`) is
+      // how an offline phone learns of the void before its next full list.
+      doorUpdatedAt: FieldValue.serverTimestamp(),
     },
     audit: {
       ticketId: input.ticketId,

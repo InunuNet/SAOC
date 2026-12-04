@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
+import { FieldValue } from 'firebase-admin/firestore';
+
 import { decideTicketVoid, parseVoidRequest, VOID_REASON_MAX_LENGTH, type VoidRequest } from './ticket-void';
 import { NATIONAL_SHOW_ID } from './tickets-constants';
 
@@ -36,7 +38,7 @@ test('V2: a paid ticket gets voidedAt, voidedByUid, voidReason and doorUpdatedAt
   assert.equal(decision.update.voidedByUid, 'manager-uid');
   assert.equal(decision.update.voidReason, 'Refunded in the portal');
   assert.equal(decision.update.voidedAt.toMillis(), NOW.getTime());
-  assert.equal(decision.update.doorUpdatedAt.toMillis(), NOW.getTime());
+  assert.ok(decision.update.doorUpdatedAt.isEqual(FieldValue.serverTimestamp()), 'doorUpdatedAt is a server timestamp');
   assert.equal('status' in decision.update, false);
 });
 
@@ -115,5 +117,6 @@ test('V3 wiring: the door refuses a voided ticket with code void after test_tick
 test('V4 wiring: the manifest field the F4 phone list reads is voidedAt, which the void write sets', () => {
   const source = read('lib/ticket-void.ts');
   assert.match(source, /voidedAt: at/);
-  assert.match(source, /doorUpdatedAt: at/);
+  assert.match(source, /doorUpdatedAt: FieldValue\.serverTimestamp\(\)/);
+  assert.match(source, /transaction\.update\(doc\.ref, \{ \.\.\.decision\.update \}\)/);
 });
