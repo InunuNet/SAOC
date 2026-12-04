@@ -21,15 +21,15 @@ function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(HEX_RADIX).padStart(HEX_BYTE_WIDTH, '0')).join('');
 }
 
-/**
- * Lowercase hex of PBKDF2-HMAC-SHA256(UTF-8 of the normalised reference, salt bytes,
- * iterations, 32 bytes). Rejects a non-hex salt or a non-positive iteration count.
- */
-export async function deriveDoorKey(
+const KEY_BYTES = KEY_BITS / 8;
+const SCAN_PROOF_PREFIX = 'door-scan/v1|';
+
+async function pbkdf2Bytes(
   normalizedRef: string,
   saltHex: string,
-  iterations: number
-): Promise<string> {
+  iterations: number,
+  bits: number
+): Promise<Uint8Array> {
   if (!Number.isInteger(iterations) || iterations < 1) {
     throw new Error('door-key: iterations must be a positive integer');
   }
@@ -42,12 +42,47 @@ export async function deriveDoorKey(
     false,
     ['deriveBits']
   );
-  const bits = await subtle.deriveBits(
+  const derived = await subtle.deriveBits(
     { name: 'PBKDF2', hash: 'SHA-256', salt: hexToBytes(saltHex), iterations },
     material,
-    KEY_BITS
+    bits
   );
-  return bytesToHex(new Uint8Array(bits));
+  return new Uint8Array(derived);
+}
+
+/**
+ * Lowercase hex of PBKDF2-HMAC-SHA256(UTF-8 of the normalised reference, salt bytes,
+ * iterations, 32 bytes). Rejects a non-hex salt or a non-positive iteration count.
+ */
+export async function deriveDoorKey(
+  normalizedRef: string,
+  saltHex: string,
+  iterations: number
+): Promise<string> {
+  return bytesToHex(await pbkdf2Bytes(normalizedRef, saltHex, iterations, KEY_BITS));
+}
+
+/**
+ * One 64-byte PBKDF2 call: `k` is bytes 0-31 (identical to deriveDoorKey, so stored keys stay
+ * valid) and `scanKey` is bytes 32-63. The scanKey proves that the reference itself was scanned; it
+ * is never stored, listed, uploaded, logged or audited.
+ */
+export async function deriveDoorKeys(
+  normalizedRef: string,
+  saltHex: string,
+  iterations: number
+): Promise<{ k: string; scanKey: string }> {
+  const bytes = await pbkdf2Bytes(normalizedRef, saltHex, iterations, KEY_BITS * 2);
+  return { k: bytesToHex(bytes.slice(0, KEY_BYTES)), scanKey: bytesToHex(bytes.slice(KEY_BYTES)) };
+}
+
+/** Lowercase hex HMAC-SHA256(scanKey bytes, 'door-scan/v1|' + eventId + '|' + k). */
+export async function doorScanProof(scanKeyHex: string, eventId: string, k: string): Promise<string> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error('door-key: WebCrypto is not available');
+  const key = await subtle.importKey('raw', hexToBytes(scanKeyHex), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await subtle.sign('HMAC', key, new TextEncoder().encode(`${SCAN_PROOF_PREFIX}${eventId}|${k}`));
+  return bytesToHex(new Uint8Array(mac));
 }
 
 /** A raw scan (camera text or manual entry) to its key: same normaliser the online door uses. */
