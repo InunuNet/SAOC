@@ -35,6 +35,7 @@ import {
 const failures = [];
 
 const BASE = {
+  env: 'live',
   businessName: 'Cape Orchid Traders',
   contactPersonName: 'Jane Vendor',
   contactEmail: 'jane@example.com',
@@ -87,7 +88,7 @@ function assertNoUndefined(label, html) {
   const html = await renderFor({
     ...BASE,
     boothNumber: undefined,
-    boothType: 'standard',
+    boothType: 'standard-in-row',
     staffPerDay: 2,
     waterRequired: false,
     loadInSlot: 'Thursday',
@@ -107,7 +108,7 @@ function assertNoUndefined(label, html) {
   const html = await renderFor({
     ...BASE,
     boothNumber: '   ',
-    boothType: 'standard',
+    boothType: 'standard-in-row',
     staffPerDay: 2,
     waterRequired: false,
     loadInSlot: 'Thursday',

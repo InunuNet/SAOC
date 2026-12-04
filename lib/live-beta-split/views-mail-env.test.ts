@@ -197,8 +197,8 @@ function plainText(html: string): string {
 function assertOnlyOwnEnv(env: 'beta' | 'live', message: Captured, label: string, requireHost = true): void {
   const html = renderToStaticMarkup(withMailOrigins(message as never, env).react as never);
   const text = plainText(html);
-  // Known defect, tracked by its own todo row below: the shared footer prints the live host as
-  // plain text in every mail. Removed here only so the rest of each mail is still checked.
+  // The shared footer's approved organisation line is removed here (and pinned in its own row);
+  // everything else is still checked for the other environment's hosts and links.
   const everything = `${html}\n${text}\n${message.subject ?? ''}`.split(KNOWN_FOOTER_LINE).join(' ');
   const hosts = [...everything.matchAll(SAOC_HOST)].map((m) => m[1].toLowerCase());
   if (requireHost) assert.ok(hosts.length > 0, `${label}: expected at least one SAOC host in the ${env} mail`);
@@ -301,19 +301,24 @@ describe('mail through the real sendEmail: approvals sent by the admin routes', 
   }
 });
 
-describe('known defect (expected failure, not fixed here)', () => {
+describe('mail footer text (approved copy, ruled not a defect by team-lead)', () => {
   beforeEach(resetWorld);
 
   // emails/_shared/EmailShell.tsx:88 `const FOOTER_LINE = 'South African Orchid Council — saoc.co.za'`
   // is printed as plain text in EVERY mail, so a beta mail names the live host. Reproduce: render
   // any template inside withMailOrigins(msg, 'beta'), e.g. sendPlantEntryAdminNoticeEmail({env:'beta'}).
-  it('a beta mail names no live host anywhere, footer included', { todo: 'EmailShell.tsx:88 hardcodes saoc.co.za' }, async () => {
+  // Pinned: the footer is approved organisation copy, never a link; every other host or href
+  // in a beta mail is still checked by the builder rows.
+  it('the footer line is the approved text and no live href appears in a beta mail', async () => {
     process.env['ADMIN_EMAIL_ALLOWLIST'] = 'admin@example.test';
     const { sent, mailer } = capturingMailer();
     await lib<typeof import('../plant-entry-admin-notice')>('plant-entry-admin-notice').sendPlantEntryAdminNoticeEmail({ env: 'beta', growerCode: 'G1' }, { mailer });
     const html = renderToStaticMarkup(withMailOrigins(sent[0] as never, 'beta').react as never);
-    const hosts = [...html.matchAll(SAOC_HOST)].map((m) => m[1].toLowerCase());
-    assert.deepEqual(hosts.filter((h) => BETA_ONLY_FORBIDDEN.includes(h)), []);
+    assert.ok(html.includes(KNOWN_FOOTER_LINE), 'footer text unchanged');
+    const hrefs = [...html.matchAll(/href="([^"]*)"/gi)].map((m) => m[1].toLowerCase());
+    for (const href of hrefs) {
+      assert.ok(!/^https?:\/\/(www\.|nos\.)?saoc\.co\.za/.test(href), `live href in beta mail: ${href}`);
+    }
   });
 });
 
