@@ -130,9 +130,11 @@ assertions:
     # ---------- F4: deployed ITN callback origin ----------
     - id: A12
       description: >-
-        F4 - apphosting.yaml declares SITE_URL as a plain RUNTIME-only https value that
-        is not saoc.co.za. STRUCTURAL by necessity (the gate cannot deploy), but the YAML
-        is PARSED, not grepped, so a mention in a comment cannot satisfy it.
+        F4, updated for live/beta split spec F3 - apphosting.yaml pins
+        NEXT_PUBLIC_SAOC_SITE_URL to https://saoc.co.za and NEXT_PUBLIC_NOS_SITE_URL to
+        https://nos.saoc.co.za as plain BUILD+RUNTIME values, and carries no SITE_URL.
+        STRUCTURAL by necessity (the gate cannot deploy); the YAML is PARSED, not
+        grepped, so a mention in a comment cannot satisfy it.
       command: node contracts/checks/ticketing-hardening/check-site-url-apphosting.mjs
     # ---------- Structural guards ----------
     - id: A14
