@@ -1,0 +1,702 @@
+// Independent QA for the offline door scanner (offline-door-checkin F7). Written without reading the
+// dev's own test: it drives the controller, the sync halves and the scan through their public
+// interfaces with an in-memory store, a fake clock, a fake timer queue and a fake fetch.
+//
+// LIMIT: the real IndexedDB backend (idb-store.ts) cannot run here (no fake IndexedDB, no browser
+// allowed). Everything below runs against MemoryDoorStore, which implements the same interface;
+// transaction atomicity of the real backend is NOT proven by this file.
+//
+// Tests marked `todo` are EXPECTED RED: they pin a defect found by review. node:test reports them as
+// todo and does not fail the run; when the defect is fixed, drop the flag.
+import assert from 'node:assert/strict';
+import { createHmac, pbkdf2Sync } from 'node:crypto';
+import { describe, it, mock } from 'node:test';
+
+import { normalizeManualBookingRef } from '../booking-ref-normalize';
+import { DoorController, type ControllerDeps } from './controller';
+import type { OfflineEntry } from './decide';
+import { MemoryDoorStore } from './memory-store.test-helper';
+import { scanOffline } from './offline-scan';
+import { StoreError, type QueuedScan, type StoredListMeta } from './store';
+import { BATCH_PATH, MANIFEST_PATH, pullList, uploadQueue } from './sync';
+
+const REF = 'SAOC-2027-ABCDEFGHJKMN';
+const REF_TAIL = 'ABCDEFGHJKMN';
+const SALT = '00ff00ff11ee11ee';
+const ITER = 1;
+const UID = 'uid-a';
+const STAMP = `v1.1.${'a'.repeat(64)}`;
+const T0 = Date.parse('2027-09-23T08:00:00.000Z');
+const HOUR = 3_600_000;
+const WINDOW = { startDate: '2027-09-22T22:00:00.000Z', endDate: '2027-09-26T21:00:00.000Z' };
+const QUEUE_FIELDS = ['clockOffsetMs', 'day', 'deviceScannedAt', 'eventId', 'k', 'listStamp', 'outcome', 'scanProof', 'scannedByUid'];
+
+// ---- independent crypto (node:crypto, not the code under test) ----
+function independent(ref: string, eventId: string) {
+  const normalised = normalizeManualBookingRef(ref);
+  const bytes = pbkdf2Sync(normalised, Buffer.from(SALT, 'hex'), ITER, 64, 'sha256');
+  const k = bytes.subarray(0, 32).toString('hex');
+  const scanKey = bytes.subarray(32);
+  const proof = createHmac('sha256', scanKey).update(`door-scan/v1|${eventId}|${k}`).digest('hex');
+  return { k, proof };
+}
+
+const KEY = independent(REF, 'x').k;
+
+function entry(over: Partial<OfflineEntry> = {}): OfflineEntry {
+  return { k: KEY, t: 'weekend', s: 'paid', d: null, c: [], x: false, ...over };
+}
+
+function meta(syncAtMs: number, over: Partial<StoredListMeta> = {}): StoredListMeta {
+  return {
+    showId: 'show-1',
+    salt: SALT,
+    iterations: ITER,
+    window: WINDOW,
+    daySelectionTypes: ['day-visitor'],
+    excludedDaysByType: { weekend: [] },
+    testing: null,
+    liveMode: true,
+    grantExpiresAt: new Date(syncAtMs + 6 * HOUR).toISOString(),
+    uid: UID,
+    cursor: 'c1',
+    listStamp: STAMP,
+    complete: true,
+    pending: 0,
+    listDay: '2027-09-23',
+    lastSyncServerAt: new Date(syncAtMs).toISOString(),
+    clockOffsetMs: 0,
+    ...over,
+  };
+}
+
+async function seeded(entries: OfflineEntry[], syncAtMs = T0, over: Partial<StoredListMeta> = {}) {
+  const store = new MemoryDoorStore();
+  await store.applyList(meta(syncAtMs, over), entries, true);
+  return store;
+}
+
+let eventCounter = 0;
+function scan(store: MemoryDoorStore, nowMs: number, ref = REF, eventId = `ev-${(eventCounter += 1)}`) {
+  return scanOffline({ store, rawScan: ref, eventId, phoneNowMs: nowMs, sessionUid: UID });
+}
+
+function queued(i: number, over: Partial<QueuedScan> = {}): QueuedScan {
+  return {
+    eventId: `q-${String(i).padStart(4, '0')}`,
+    k: KEY,
+    outcome: 'admit',
+    day: '2027-09-23',
+    deviceScannedAt: new Date(T0 + i * 1000).toISOString(),
+    clockOffsetMs: 0,
+    scannedByUid: UID,
+    listStamp: STAMP,
+    scanProof: 'b'.repeat(64),
+    ...over,
+  };
+}
+
+// ---- fake network ----
+interface Seen {
+  url: string;
+  method: string;
+  body: string;
+}
+type Handler = (url: string, init: RequestInit, seen: Seen[]) => Promise<Response> | Response;
+
+function fakeFetch(handler: Handler): { fetchImpl: typeof fetch; seen: Seen[] } {
+  const seen: Seen[] = [];
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    const url = String(input);
+    seen.push({ url, method: init.method ?? 'GET', body: typeof init.body === 'string' ? init.body : '' });
+    return handler(url, init, seen);
+  };
+  return { fetchImpl, seen };
+}
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+function manifest(nowMs: number, over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    schema: 'door-manifest/v1',
+    full: true,
+    showId: 'show-1',
+    serverNow: new Date(nowMs).toISOString(),
+    cursor: 'c2',
+    salt: SALT,
+    iterations: ITER,
+    window: WINDOW,
+    daySelectionTypes: ['day-visitor'],
+    excludedDaysByType: { weekend: [] },
+    testing: null,
+    liveMode: true,
+    grantExpiresAt: new Date(nowMs + 6 * HOUR).toISOString(),
+    uid: UID,
+    complete: true,
+    pending: 0,
+    listStamp: STAMP,
+    entries: [entry()],
+    ...over,
+  };
+}
+
+function abortable(init: RequestInit): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+}
+
+const settle = async (turns = 12) => {
+  for (let i = 0; i < turns; i += 1) await new Promise((resolve) => setImmediate(resolve));
+};
+
+// ---- fake timers + controller ----
+class FakeTimers {
+  now = T0;
+  private nextId = 1;
+  readonly live = new Map<number, { at: number; ms: number; fn: () => void }>();
+  setTimer = (fn: () => void, ms: number): unknown => {
+    const id = this.nextId;
+    this.nextId += 1;
+    this.live.set(id, { at: this.now + ms, ms, fn });
+    return id;
+  };
+  clearTimer = (handle: unknown): void => {
+    this.live.delete(handle as number); // handle came from setTimer above
+  };
+  async advance(ms: number): Promise<void> {
+    const target = this.now + ms;
+    for (;;) {
+      let nextId: number | null = null;
+      for (const [id, t] of this.live) if (t.at <= target && (nextId === null || t.at < (this.live.get(nextId)?.at ?? Infinity))) nextId = id;
+      if (nextId === null) break;
+      const timer = this.live.get(nextId);
+      this.live.delete(nextId);
+      if (timer === undefined) break;
+      this.now = Math.max(this.now, timer.at);
+      timer.fn();
+      await settle(6);
+    }
+    this.now = target;
+  }
+}
+
+function controllerFor(store: MemoryDoorStore, timers: FakeTimers, fetchImpl: typeof fetch, uid = UID) {
+  let id = 0;
+  const deps: ControllerDeps = {
+    store,
+    fetchImpl,
+    now: () => timers.now,
+    sessionUid: uid,
+    newId: () => `id-${(id += 1)}`,
+    monotonic: () => timers.now - T0,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    requestPersistence: async () => true,
+  };
+  return new DoorController(deps);
+}
+
+/** A server that answers full (no `since`) or delta manifests, acks every batch, refuses nothing. */
+function healthyServer(timers: FakeTimers): Handler {
+  return (url, init) => {
+    if (url.startsWith(MANIFEST_PATH)) return json(manifest(timers.now, { full: !url.includes('since='), entries: url.includes('since=') ? [] : [entry()] }));
+    if (url === BATCH_PATH) {
+      const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
+      return json({ results: events.map((e) => ({ eventId: e.eventId, status: 'applied' })) });
+    }
+    return json({ success: true });
+  };
+}
+
+// =====================================================================================
+describe('privacy: nothing identifying is stored, sent, logged or thrown', () => {
+  it('store dump, queue rows, result objects and console hold no reference', async () => {
+    const logged: unknown[] = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) mock.method(console, level, (...args: unknown[]) => void logged.push(args));
+    try {
+      const store = await seeded([entry({ t: 'day-visitor', d: '2027-09-23' }), entry({ k: 'f'.repeat(64), s: 'void' })]);
+      const admitted = await scan(store, T0, REF.toLowerCase());
+      const refused = await scan(store, T0 + 1000, REF);
+      const full = await seeded([entry()]);
+      full.failWrites = 'quota';
+      const failed = await scan(full, T0 + 2000, REF);
+      const everything = JSON.stringify([store.dump(), full.dump(), admitted, refused, failed, logged]);
+      assert.equal(admitted.kind, 'admitted');
+      assert.equal(refused.kind, 'refused');
+      assert.equal(failed.kind, 'storage-failed');
+      assert.ok(!everything.includes(REF_TAIL) && !everything.toLowerCase().includes(REF_TAIL.toLowerCase()));
+      assert.ok(!/@|\+27|name|phone|email/i.test(JSON.stringify([...store.queue.values()])));
+    } finally {
+      mock.restoreAll();
+    }
+  });
+
+  it('queue rows carry exactly the interfaces.md fields', async () => {
+    const store = await seeded([entry()]);
+    await scan(store, T0);
+    for (const row of store.queue.values()) assert.deepEqual(Object.keys(row).sort(), QUEUE_FIELDS);
+    assert.equal(store.queue.size, 1);
+  });
+
+  it('manifest and batch requests never carry the reference; only the online check-in does', async () => {
+    const timers = new FakeTimers();
+    const store = await seeded([entry()]);
+    await store.recordScan(queued(1), null);
+    const handler = healthyServer(timers);
+    const { fetchImpl, seen } = fakeFetch(handler);
+    const controller = controllerFor(store, timers, fetchImpl);
+    await controller.start();
+    await controller.scan(REF);
+    controller.stop();
+    const sync = seen.filter((s) => s.url !== '/api/admin/checkin');
+    assert.ok(sync.length >= 2);
+    for (const s of sync) assert.ok(!(s.url + s.body).includes(REF_TAIL), `${s.url} leaked the reference`);
+    const checkin = seen.filter((s) => s.url === '/api/admin/checkin');
+    assert.equal(checkin.length, 1);
+    assert.deepEqual(Object.keys(JSON.parse(checkin[0].body) as object).sort(), ['bookingRef', 'deviceId', 'eventId']);
+  });
+
+  it('a storage error message names the failure kind only', () => {
+    assert.ok(!new StoreError('quota', new Error(REF)).message.includes(REF_TAIL));
+  });
+});
+
+// =====================================================================================
+describe('decisions', () => {
+  it('unknown key on a complete list refuses and is queued as audit', async () => {
+    const store = await seeded([]);
+    assert.deepEqual(await scan(store, T0), { kind: 'refused', code: 'not-on-device' });
+    assert.equal(store.queue.size, 1);
+  });
+
+  it('unknown key on an incomplete list is cannot-decide and queues nothing', async () => {
+    const store = await seeded([], T0, { complete: false });
+    assert.deepEqual(await scan(store, T0), { kind: 'cannot-decide' });
+    assert.equal(store.queue.size, 0);
+  });
+
+  it('an expired grant refuses even a valid ticket', async () => {
+    const store = await seeded([entry()], T0, { grantExpiresAt: new Date(T0 - 1).toISOString() });
+    assert.deepEqual(await scan(store, T0), { kind: 'refused', code: 'offline-expired' });
+    assert.equal(store.entries.get(KEY)?.s, 'paid');
+  });
+
+  it('void, test-ticket and unpaid-style mismatches refuse and never mark the entry used', async () => {
+    for (const [over, code] of [
+      [{ s: 'void' as const }, 'void'],
+      [{ x: true }, 'test_ticket'],
+      [{ z: true as const }, 'test_ticket'],
+    ] as const) {
+      const store = await seeded([entry(over)]);
+      assert.deepEqual(await scan(store, T0), { kind: 'refused', code });
+      assert.equal(store.entries.get(KEY)?.c.length, 0);
+    }
+  });
+
+  it('same-day second scan is refused; the next valid day admits again on a fresh list', async () => {
+    const store = await seeded([entry()]);
+    const first = await scan(store, T0);
+    assert.equal(first.kind === 'admitted' && first.day, '2027-09-23');
+    assert.deepEqual(await scan(store, T0 + 60_000), { kind: 'refused', code: 'already-checked-in' });
+    const nextDay = Date.parse('2027-09-24T08:00:00.000Z');
+    const stored = await store.readMeta();
+    assert.ok(stored);
+    await store.applyList(meta(nextDay, { listDay: '2027-09-24' }), [], false);
+    const second = await scan(store, nextDay);
+    assert.equal(second.kind === 'admitted' && second.day, '2027-09-24');
+  });
+
+  it('Africa/Johannesburg day edges: 23:59 is the 23rd, 00:01 on a fresh list is the 24th', async () => {
+    const lateStore = await seeded([entry({ t: 'day-visitor', d: '2027-09-23' })], Date.parse('2027-09-23T21:00:00.000Z'));
+    const late = await scan(lateStore, Date.parse('2027-09-23T21:59:00.000Z'));
+    assert.equal(late.kind === 'admitted' && late.day, '2027-09-23');
+    const freshSync = Date.parse('2027-09-23T22:00:30.000Z');
+    const next = await seeded([entry({ t: 'day-visitor', d: '2027-09-24' }), entry({ k: 'e'.repeat(64), t: 'day-visitor', d: '2027-09-23' })], freshSync);
+    const early = await scan(next, Date.parse('2027-09-23T22:01:00.000Z'));
+    assert.equal(early.kind === 'admitted' && early.day, '2027-09-24');
+  });
+
+  it('after midnight on a list from the evening before the decision stays on the list day (ruling C2)', async () => {
+    const store = await seeded([entry({ t: 'day-visitor', d: '2027-09-24' })], Date.parse('2027-09-23T21:00:00.000Z'));
+    assert.deepEqual(await scan(store, Date.parse('2027-09-23T22:01:00.000Z')), { kind: 'refused', code: 'wrong_day' });
+  });
+
+  it('the stored clock offset is applied; a phone hours wrong decides the same day', async () => {
+    const trueNow = Date.parse('2027-09-23T21:59:00.000Z');
+    for (const skew of [-5 * HOUR, 3 * HOUR]) {
+      const store = await seeded([entry({ t: 'day-visitor', d: '2027-09-23' })], Date.parse('2027-09-23T21:00:00.000Z'), { clockOffsetMs: -skew });
+      const result = await scan(store, trueNow + skew);
+      assert.equal(result.kind === 'admitted' && result.day, '2027-09-23', `skew ${skew}`);
+    }
+  });
+});
+
+// =====================================================================================
+describe('durability', () => {
+  it('admission is reported only after the queue write resolves', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    class Gated extends MemoryDoorStore {
+      override async recordScan(s: QueuedScan, e: OfflineEntry | null) {
+        await gate;
+        return super.recordScan(s, e);
+      }
+    }
+    const store = new Gated();
+    await store.applyList(meta(T0), [entry()], true);
+    let done = false;
+    const pending = scan(store, T0).then((r) => ((done = true), r));
+    await settle(30);
+    assert.equal(done, false, 'reported before the write resolved');
+    assert.equal(store.queue.size, 0);
+    release();
+    assert.equal((await pending).kind, 'admitted');
+    assert.equal(store.queue.size, 1);
+  });
+
+  it('a rejected write is a visible failure: no admission, no row, entry untouched', async () => {
+    const store = await seeded([entry()]);
+    store.failWrites = 'quota';
+    assert.deepEqual(await scan(store, T0), { kind: 'storage-failed', failure: 'quota' });
+    assert.equal(store.queue.size, 0);
+    assert.equal(store.entries.get(KEY)?.s, 'paid');
+  });
+
+  describe('rows leave the queue only for acknowledged event ids', () => {
+    const cases: [string, (init: RequestInit) => Promise<Response> | Response, number][] = [
+      ['500', () => new Response('boom', { status: 500 }), 3],
+      ['partial result', (init) => json({ results: [{ eventId: (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events[0].eventId }] }), 2],
+      ['429 with Retry-After', () => json({}, 429, { 'Retry-After': '90' }), 3],
+      ['401', () => json({}, 401), 3],
+      ['unknown ids acknowledged', () => json({ results: [{ eventId: 'not-mine' }] }), 3],
+    ];
+    for (const [name, answer, left] of cases) {
+      it(name, async () => {
+        const store = new MemoryDoorStore();
+        for (let i = 1; i <= 3; i += 1) await store.recordScan(queued(i), null);
+        const { fetchImpl } = fakeFetch((_u, init) => answer(init));
+        const result = await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
+        assert.equal(await store.queueSize(), left, JSON.stringify(result));
+        if (name.startsWith('429')) assert.deepEqual(result, { kind: 'rate-limited', sent: 0, retryAfterMs: 90_000 });
+        if (name === '401') assert.equal(result.kind, 'sign-in-needed');
+      });
+    }
+
+    it('timeout', async () => {
+      mock.timers.enable({ apis: ['setTimeout'] });
+      try {
+        const store = new MemoryDoorStore();
+        await store.recordScan(queued(1), null);
+        const { fetchImpl } = fakeFetch((_u, init) => abortable(init));
+        const pending = uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
+        await settle();
+        mock.timers.tick(30_000);
+        assert.equal((await pending).kind, 'offline');
+        assert.equal(await store.queueSize(), 1);
+      } finally {
+        mock.timers.reset();
+      }
+    });
+  });
+
+  it('the queue survives wipes, a full replacement and a salt change', async () => {
+    const store = await seeded([entry()]);
+    await scan(store, T0);
+    await store.wipeList();
+    assert.equal(store.queue.size, 1);
+    await store.applyList(meta(T0, { salt: 'aabbccdd' }), [entry({ k: 'c'.repeat(64) })], true);
+    assert.equal(store.queue.size, 1);
+    const { fetchImpl } = fakeFetch(() => json(manifest(T0, { salt: '99887766', iterations: 2 })));
+    const pulled = await pullList({ store, fetchImpl, now: () => T0 }, UID);
+    assert.equal(pulled.kind, 'ok');
+    assert.equal(store.queue.size, 1);
+  });
+
+  it('a 401 on the list route wipes the list but never the queue', async () => {
+    for (const status of [401, 403]) {
+      const store = await seeded([entry()]);
+      await scan(store, T0);
+      const { fetchImpl } = fakeFetch(() => json({}, status));
+      const pulled = await pullList({ store, fetchImpl, now: () => T0 }, UID);
+      assert.equal(pulled.kind, 'unauthorized');
+      assert.equal(store.meta, null);
+      assert.equal(store.entries.size, 0);
+      assert.equal(store.queue.size, 1);
+    }
+  });
+
+  it('uploads in batches of at most 200, oldest first, per-ticket order kept', async () => {
+    const store = new MemoryDoorStore();
+    for (let i = 1; i <= 450; i += 1) await store.recordScan(queued(i, { k: i % 2 === 0 ? KEY : 'd'.repeat(64) }), null);
+    const { fetchImpl, seen } = fakeFetch((_u, init) => {
+      const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
+      return json({ results: events.map((e) => ({ eventId: e.eventId })) });
+    });
+    const result = await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
+    assert.deepEqual(result, { kind: 'done', sent: 450 });
+    const batches = seen.map((s) => (JSON.parse(s.body) as { events: { eventId: string; k: string }[] }).events);
+    assert.deepEqual(batches.map((b) => b.length), [200, 200, 50]);
+    const order = batches.flat().map((e) => e.eventId);
+    assert.deepEqual(order, [...order].sort());
+    assert.equal(await store.queueSize(), 0);
+  });
+
+  it('D6 (expected red): one permanently rejected event must not block every later one', { todo: 'poison head-of-line blocking' }, async () => {
+    const store = new MemoryDoorStore();
+    for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
+    const { fetchImpl } = fakeFetch((_u, init) => {
+      const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
+      return events.some((e) => e.eventId === 'q-0001') ? json({ error: 'invalid' }, 400) : json({ results: events.map((e) => ({ eventId: e.eventId })) });
+    });
+    for (let round = 0; round < 3; round += 1) await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
+    assert.ok((await store.queueSize()) < 250, 'the queue never drains past the first rejected batch');
+  });
+
+  it('D7 (expected red): scans of one ticket in the same millisecond upload in scan order', { todo: 'ordering tie-break is a random event id' }, async () => {
+    const store = await seeded([entry()]);
+    await scan(store, T0, REF, 'zzzz-first');
+    await scan(store, T0, REF, 'aaaa-second');
+    const order = (await store.queuedScans(10)).map((s) => s.eventId);
+    assert.deepEqual(order, ['zzzz-first', 'aaaa-second']);
+  });
+
+  it('D5 (expected red): a list change between the read and the write is not overwritten by a stale entry', { todo: 'recordScan writes entryAfter from a stale read' }, async () => {
+    let reached: () => void = () => undefined;
+    const atWrite = new Promise<void>((resolve) => (reached = resolve));
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    class Gated extends MemoryDoorStore {
+      override async recordScan(s: QueuedScan, e: OfflineEntry | null) {
+        reached();
+        await gate;
+        return super.recordScan(s, e);
+      }
+    }
+    const store = new Gated();
+    await store.applyList(meta(T0), [entry()], true);
+    const pending = scan(store, T0);
+    await atWrite;
+    await store.applyList(meta(T0, { cursor: 'c3' }), [entry({ s: 'void' })], false);
+    release();
+    await pending;
+    assert.equal(store.entries.get(KEY)?.s, 'void', 'a voided ticket was resurrected as checked-in');
+  });
+});
+
+// =====================================================================================
+describe('sync', () => {
+  const deps = (store: MemoryDoorStore, fetchImpl: typeof fetch) => ({ store, fetchImpl, now: () => T0 });
+
+  it('a captive portal (200 HTML) counts as offline and changes nothing', async () => {
+    const store = await seeded([entry()]);
+    const before = store.dump();
+    const { fetchImpl } = fakeFetch(() => new Response('<html>log in to wifi</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+    assert.deepEqual(await pullList(deps(store, fetchImpl), UID), { kind: 'offline' });
+    assert.equal(store.dump(), before);
+  });
+
+  it('a hung request counts as offline after the timeout (delta 5 s, full 30 s)', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      for (const [seededList, ms] of [[true, 5_000], [false, 30_000]] as const) {
+        const store = seededList ? await seeded([entry()]) : new MemoryDoorStore();
+        const { fetchImpl } = fakeFetch((_u, init) => abortable(init));
+        const pending = pullList(deps(store, fetchImpl), UID);
+        await settle();
+        mock.timers.tick(ms);
+        assert.deepEqual(await pending, { kind: 'offline' });
+      }
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('D1 (expected red): headers arrive, the body stalls (half-open): the pull still gives up', { todo: 'timeout cleared once headers arrive' }, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const stalled = { status: 200, headers: new Headers(), json: () => new Promise(() => undefined) } as unknown as Response; // minimal stand-in for a stalled body
+      const { fetchImpl } = fakeFetch(() => stalled);
+      const pending = pullList(deps(await seeded([entry()]), fetchImpl), UID);
+      await settle();
+      mock.timers.tick(120_000);
+      const verdict = await Promise.race([pending.then(() => 'settled'), settle(40).then(() => 'hung')]);
+      assert.equal(verdict, 'settled', 'pullList never returns, so the sync loop dies with busy=true');
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('Retry-After is honoured on the list route', async () => {
+    const { fetchImpl } = fakeFetch(() => json({}, 429, { 'Retry-After': '45' }));
+    assert.deepEqual(await pullList(deps(await seeded([entry()]), fetchImpl), UID), { kind: 'rate-limited', retryAfterMs: 45_000 });
+  });
+
+  it('full:true replaces list, salt and iterations; a delta merges', async () => {
+    const store = await seeded([entry({ k: '1'.repeat(64) })]);
+    const second = entry({ k: '2'.repeat(64) });
+    let answer = manifest(T0, { full: false, entries: [second] });
+    const { fetchImpl, seen } = fakeFetch(() => json(answer));
+    assert.equal((await pullList(deps(store, fetchImpl), UID)).kind, 'ok');
+    assert.ok(seen[0].url.includes('since='));
+    assert.deepEqual([...store.entries.keys()].sort(), ['1'.repeat(64), '2'.repeat(64)]);
+    answer = manifest(T0, { full: true, salt: 'abcdef01', iterations: 7, entries: [entry({ k: '3'.repeat(64) })] });
+    assert.equal((await pullList(deps(store, fetchImpl), UID)).kind, 'ok');
+    assert.deepEqual([...store.entries.keys()], ['3'.repeat(64)]);
+    assert.equal(store.meta?.salt, 'abcdef01');
+    assert.equal(store.meta?.iterations, 7);
+  });
+
+  it('a manifest without listStamp or complete is rejected and leaves the list alone', async () => {
+    for (const drop of ['listStamp', 'complete']) {
+      const store = await seeded([entry()]);
+      const before = store.dump();
+      const body = manifest(T0);
+      delete body[drop];
+      const { fetchImpl } = fakeFetch(() => json(body));
+      assert.deepEqual(await pullList(deps(store, fetchImpl), UID), { kind: 'offline' }, drop);
+      assert.equal(store.dump(), before);
+    }
+  });
+
+  it('a delta for another show wipes the list; a full list for another show replaces it', async () => {
+    const store = await seeded([entry()]);
+    const { fetchImpl } = fakeFetch(() => json(manifest(T0, { full: false, showId: 'show-2' })));
+    assert.deepEqual(await pullList(deps(store, fetchImpl), UID), { kind: 'offline' });
+    assert.equal(store.meta, null);
+    const { fetchImpl: full } = fakeFetch(() => json(manifest(T0, { showId: 'show-2' })));
+    assert.equal((await pullList(deps(store, full), UID)).kind, 'ok');
+    assert.equal(store.meta?.showId, 'show-2');
+  });
+
+  it('another account cannot read the previous list; its queue goes up under the new session with the old uid kept', async () => {
+    const store = await seeded([entry()]);
+    await scan(store, T0);
+    const timers = new FakeTimers();
+    const server = healthyServer(timers);
+    const { fetchImpl, seen } = fakeFetch((url, init, all) => {
+      if (url === '/api/admin/checkin') throw new TypeError('network down');
+      return server(url, init, all);
+    });
+    const controller = controllerFor(store, timers, fetchImpl, 'uid-b');
+    assert.deepEqual(await controller.scan(REF).then((o) => (o.via === 'offline' ? o.result : o)), { kind: 'cannot-decide' });
+    await controller.start();
+    controller.stop();
+    const manifestCall = seen.find((s) => s.url.startsWith(MANIFEST_PATH));
+    assert.ok(manifestCall && !manifestCall.url.includes('since='), 'a different account must ask for a full list');
+    const batch = seen.find((s) => s.url === BATCH_PATH);
+    assert.ok(batch);
+    const sent = (JSON.parse(batch.body) as { events: { scannedByUid: string }[] }).events;
+    assert.deepEqual(sent.map((e) => e.scannedByUid), [UID]);
+    assert.equal(store.queue.size, 0);
+  });
+});
+
+// =====================================================================================
+describe('one event id per scan', () => {
+  it('the id in the online request is the id of the queued offline event', async () => {
+    const timers = new FakeTimers();
+    const store = await seeded([entry()]);
+    const { fetchImpl, seen } = fakeFetch((url) => {
+      if (url === '/api/admin/checkin') throw new TypeError('network down');
+      return json({});
+    });
+    const controller = controllerFor(store, timers, fetchImpl);
+    const outcome = await controller.scan(REF);
+    assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+    const sentId = (JSON.parse(seen[0].body) as { eventId: string }).eventId;
+    assert.deepEqual([...store.queue.keys()], [sentId]);
+  });
+
+  it('an unanswered online request (5 s) falls back with the same id', async () => {
+    const timers = new FakeTimers();
+    const store = await seeded([entry()]);
+    const { fetchImpl, seen } = fakeFetch((_u, init) => abortable(init));
+    const controller = controllerFor(store, timers, fetchImpl);
+    const pending = controller.scan(REF);
+    await settle();
+    await timers.advance(5_000);
+    const outcome = await pending;
+    assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+    assert.deepEqual([...store.queue.keys()], [(JSON.parse(seen[0].body) as { eventId: string }).eventId]);
+  });
+});
+
+// =====================================================================================
+describe('scanProof', () => {
+  it('matches an independent PBKDF2(64) + HMAC-SHA256 computation, and k is bytes 0-31', async () => {
+    assert.equal(normalizeManualBookingRef(REF), REF);
+    const store = await seeded([entry()]);
+    await scan(store, T0, REF, 'proof-event-1');
+    const row = store.queue.get('proof-event-1');
+    const expected = independent(REF, 'proof-event-1');
+    assert.equal(row?.k, expected.k);
+    assert.equal(row?.scanProof, expected.proof);
+    assert.notEqual(independent(REF, 'proof-event-2').proof, expected.proof);
+  });
+});
+
+// =====================================================================================
+describe('request budget over a simulated hour', () => {
+  async function simulate(handler: (timers: FakeTimers) => Handler, store: MemoryDoorStore) {
+    const timers = new FakeTimers();
+    const { fetchImpl, seen } = fakeFetch(handler(timers));
+    const controller = controllerFor(store, timers, fetchImpl);
+    await controller.start();
+    await timers.advance(HOUR);
+    controller.stop();
+    const manifests = seen.filter((s) => s.url.startsWith(MANIFEST_PATH));
+    return { deltas: manifests.filter((s) => s.url.includes('since=')).length, fulls: manifests.filter((s) => !s.url.includes('since=')).length, timers };
+  }
+
+  it('healthy and online: at most 60 deltas and 6 full lists', async () => {
+    const { deltas, fulls } = await simulate(healthyServer, new MemoryDoorStore());
+    assert.ok(deltas <= 60 && fulls <= 6, `${deltas} deltas, ${fulls} fulls`);
+    assert.ok(deltas > 0);
+  });
+
+  it('D3 (expected red): a persistently failing server, no list yet: at most 6 full lists an hour', { todo: 'back-off capped at the 20 s probe' }, async () => {
+    const { fulls } = await simulate(() => () => new Response('down', { status: 503 }), new MemoryDoorStore());
+    assert.ok(fulls <= 6, `${fulls} full-list requests in one hour`);
+  });
+
+  it('D3b (expected red): a persistently failing server with a list: at most 60 deltas an hour', { todo: 'back-off capped at the 20 s probe' }, async () => {
+    const { deltas } = await simulate(() => () => new Response('down', { status: 503 }), await seeded([entry()]));
+    assert.ok(deltas <= 60, `${deltas} deltas in one hour`);
+  });
+
+  it('D2 (expected red): a 429 on the batch upload delays the next round by its Retry-After', { todo: 'upload retryAfter ignored when the pull succeeds' }, async () => {
+    const timers = new FakeTimers();
+    const store = await seeded([entry()]);
+    await store.recordScan(queued(1), null);
+    const base = healthyServer(timers);
+    const { fetchImpl } = fakeFetch((url, init, seen) => (url === BATCH_PATH ? json({}, 429, { 'Retry-After': '900' }) : base(url, init, seen)));
+    const controller = controllerFor(store, timers, fetchImpl);
+    await controller.start();
+    const next = [...timers.live.values()].map((t) => t.ms);
+    controller.stop();
+    assert.ok(next.every((ms) => ms >= 900_000) || next.length === 0, `next round in ${next.join(',')} ms`);
+  });
+
+  it('D4 (expected red): a scan during a running sync round leaves exactly one timer chain', { todo: 'scheduleSoon vs tick timer overwrite' }, async () => {
+    const timers = new FakeTimers();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const base = healthyServer(timers);
+    const { fetchImpl } = fakeFetch(async (url, init, seen) => {
+      if (url === '/api/admin/checkin') throw new TypeError('down');
+      if (url.startsWith(MANIFEST_PATH)) await gate;
+      return base(url, init, seen);
+    });
+    const controller = controllerFor(new MemoryDoorStore(), timers, fetchImpl);
+    const started = controller.start();
+    await settle();
+    await controller.scan(REF);
+    release();
+    await started;
+    assert.equal(timers.live.size, 1, `${timers.live.size} live timers: a second chain was leaked`);
+    controller.stop();
+  });
+});
