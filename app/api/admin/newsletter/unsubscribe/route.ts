@@ -10,6 +10,7 @@ import { toNewsletterResponse } from '@/lib/newsletter-http';
 import { findSubscriberById, newsletterTx, removeSubscriberTopics } from '@/lib/newsletter-store';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
@@ -34,6 +35,9 @@ function forbidden(): NextResponse {
 }
 
 export async function POST(request: NextRequest) {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   // Session, then capability, then body: a caller who may not manage the list never gets a body parsed.
   const now = new Date();
   initAdmin();

@@ -11,6 +11,8 @@ import {
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
  * Door check-in endpoint. Auth only — every admission rule lives in lib/checkin.ts
@@ -52,6 +54,9 @@ async function refuseNotAuthorized(request: Request, status: 401 | 403): Promise
 }
 
 export async function POST(request: Request) {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     return refuseNotAuthorized(
@@ -89,15 +94,14 @@ export async function POST(request: Request) {
     }
   }
 
-  let body: { bookingRef?: unknown };
-  try {
-    body = (await request.json()) as { bookingRef?: unknown };
-  } catch (error) {
-    console.error('[admin/checkin] Failed to parse request body:', error);
+  const parsedBody = await readAdminJsonObject(request);
+  if (!parsedBody.ok) {
+    console.error('[admin/checkin] Failed to parse request body:', parsedBody.reason);
     await audit('malformed', null, null, null, 'Invalid request body.');
     return NextResponse.json({ success: false, code: 'bad-request', error: 'Invalid request body.' }, { status: 400 });
   }
 
+  const body: { bookingRef?: unknown } = parsedBody.body;
   const bookingRef = typeof body.bookingRef === 'string' ? body.bookingRef.trim() : null;
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;

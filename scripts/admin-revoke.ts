@@ -37,7 +37,7 @@ import { config } from 'dotenv';
 import { initializeApp, cert, type App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
-import { computeRevokePlan } from '@/lib/admin-revoke-plan';
+import { computeRevokePlan, isHalfSpecifiedScope } from '@/lib/admin-revoke-plan';
 import type { RolesClaim } from '@/lib/admin-auth';
 import { assertClaimSizeOrThrow } from '@/lib/claim-size-guard';
 
@@ -90,10 +90,10 @@ function parseArgs(argv: string[]): ParsedArgs {
     const arg = argv[i];
     if (arg === '--role') {
       i += 1;
-      role = argv[i];
+      role = argv[i] ?? '';
     } else if (arg === '--show') {
       i += 1;
-      show = argv[i];
+      show = argv[i] ?? '';
     } else if (!arg.startsWith('--') && !email) {
       email = arg;
     }
@@ -107,6 +107,16 @@ async function main(): Promise<void> {
   if (!email) {
     console.log(
       'Usage: pnpm exec tsx scripts/admin-revoke.ts <email>\n' +
+        '   or: pnpm exec tsx scripts/admin-revoke.ts <email> --role <role> --show <showId>',
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (isHalfSpecifiedScope(role, show)) {
+    console.log(
+      'Both --role and --show are required for a scoped revoke; refusing to guess.\n' +
+        'Usage: pnpm exec tsx scripts/admin-revoke.ts <email>   (full revoke)\n' +
         '   or: pnpm exec tsx scripts/admin-revoke.ts <email> --role <role> --show <showId>',
     );
     process.exitCode = 1;

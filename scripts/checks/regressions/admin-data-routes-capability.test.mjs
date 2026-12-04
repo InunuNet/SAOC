@@ -55,7 +55,8 @@ const baseStubs = (gate, session = SESSION_OK) => ({
 test('export-csv: 403 without export-buyer-data, 200 with it', async () => {
   const stubs = (gate) => ({
     ...baseStubs(gate),
-    '@/lib/csv-field': { csvField: (value) => value },
+    '@/lib/csv-field': { csvField: (value) => value, CSV_BYTE_ORDER_MARK: '\uFEFF' },
+    '@/lib/admin-format': { formatAdminDateTime: (value) => String(value) },
     '@/lib/registration': { formatDietary: () => '' },
   });
   const asked = [];
@@ -146,6 +147,12 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
       },
     },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
+    // The cross-site guard and body reader have their own tests (lib/admin-request-guard.test.ts,
+    // lib/admin-json-body.test.ts).
+    '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
+    '@/lib/admin-json-body': {
+      readAdminJsonObject: async (req) => ({ ok: true, body: await req.json() }),
+    },
   });
   const request = { headers: new Headers(), json: async () => ({ bookingRef: 'REF' }) };
 
