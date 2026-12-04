@@ -7,6 +7,20 @@ import { useRouter } from 'next/navigation';
  * even if the Firebase client call throws, so it is try/finally, not a bare sequential await.
  * Firebase is imported lazily because AdminPill mounts on every public page and the SDK is only needed on sign-out.
  */
+/**
+ * Spec B8: signing out removes the downloaded ticket list from this phone. The queue of unsent
+ * admissions is NOT touched; it is uploaded after the next sign-in. G8 (a warning before signing
+ * out with unsent scans) has no approved wording and is not built.
+ */
+async function wipeDoorListBestEffort(): Promise<void> {
+  try {
+    const { openIndexedDbStore } = await import('@/lib/door-offline/idb-store');
+    await openIndexedDbStore().wipeList();
+  } catch {
+    // No IndexedDB or a failed wipe: the list is useless to another account anyway (uid check).
+  }
+}
+
 export async function signOutAdmin(): Promise<void> {
   try {
     const [{ getAuth, signOut }, { getFirebaseApp }] = await Promise.all([
@@ -20,6 +34,7 @@ export async function signOutAdmin(): Promise<void> {
       exceptionType: error instanceof Error ? error.name : typeof error,
     });
   } finally {
+    await wipeDoorListBestEffort();
     await fetch('/api/admin/session', { method: 'DELETE' }).catch(() => undefined);
   }
 }

@@ -1,0 +1,89 @@
+# Door procedure: the offline scanner
+
+This is for the person who runs the door and the person who supports them. It describes what the
+door page does on a phone that loses its connection, and what the staff do about it. Spec:
+`.agent/memory/project/specs/offline-door-checkin/spec.md` (B2, B5, B8, B10). Code:
+`lib/door-offline/` and `components/admin/DoorScannerClient.tsx`.
+
+Door wording is plain staff copy. No new sentence was written for this feature; the open wording
+and visual gaps (G1 to G13) are listed at the end for the designer and the owner.
+
+## Before the doors open
+
+1. Sign in on the door phone in ONE place only: Safari, or the home-screen app, not both. On iOS
+   they keep separate storage.
+2. Open the door page while online and wait for the status strip to show a last-sync time. The
+   phone has now downloaded the ticket list.
+3. Do not use a private tab. Its storage is deleted when the tab closes.
+4. Keep the phone charged and the screen awake; the page requests a screen wake lock.
+
+## During the show
+
+- Online, every scan goes to the server first (5 second limit) and the answer is the same as it
+  always was.
+- If the server does not answer in time, answers with an error, or answers with a page that is not
+  the door (a Wi-Fi login page), the phone switches to offline and decides from its own list. A
+  scan done offline shows a dashed border, the day and the ticket type, never a name.
+- Offline, the phone checks every 20 seconds whether the server is back. Online it asks for
+  changes every 2 minutes (30 an hour, half the 60-an-hour limit, so ten phones stay well inside
+  the free daily database reads).
+- A ticket admitted offline is refused on a second scan on the same phone straight away. Another
+  phone learns of it only after it syncs.
+- When the phone cannot know (no list, the list is not complete, a different account's list, the
+  grant has expired, the phone clock was changed) it says "Network error — try again" and does
+  not admit and does not refuse. Check the ticket by hand or online.
+
+## What the phone keeps
+
+A salt, slow one-way keys, ticket types, days, statuses, the staff account id, and the queue of
+unsent scans (key, proof, time, staff id). Never a booking reference, name, e-mail or phone. A
+lost phone therefore holds no personal data. Close its session with the existing admin revoke
+script; an offline phone stops deciding at the end of its grant either way.
+
+## The grant
+
+An offline list may decide for at most 12 hours after the last sync and never past 02:00 SAST the
+next day. After that every offline scan is refused as expired until the phone signs in online and
+syncs. The list stays on the phone; only a 401 or 403 from the server removes it.
+
+## The queue of unsent scans
+
+- Every offline decision is written to the phone before the screen says "Checked in". If the
+  write fails (full storage, browser cleared it) the scan fails visibly with "Check-in failed.
+  Please try again." and nothing was admitted.
+- Scans leave the phone in batches of 200, oldest first, and a scan is deleted only after the
+  server names its event id in its answer. A dropped connection never loses a scan.
+- Signing out removes the ticket list but NOT the queue. The queue is sent after the next
+  sign-in. Do not clear the browser's site data while scans are queued.
+- If the server limits uploads (429) the phone waits for the time the server gives.
+
+## Storage
+
+The list is about 150 bytes a ticket, under 1 MB for 5,000 tickets. The page asks the browser to
+keep the data (`navigator.storage.persist()`). iOS Safari may remove site data after seven days
+without use: open the door page the day before. The dry run must test both Safari and the
+home-screen app on real phones.
+
+## Clock
+
+The phone adds the distance to the server clock measured at each sync. If someone changes the
+phone's time by more than five minutes the page stops deciding offline until the next good sync.
+How `performance.now()` behaves across device sleep on iOS is still to be confirmed on real
+phones; a false alarm only stops offline decisions until the next sync.
+
+## Dependencies on other branches
+
+- Needs the F4/F5 manifest and batch routes: `complete`, `pending`, `listStamp`, `paramsChangedAt`,
+  signed list stamp, `scanProof`, rate limits.
+- The online `/api/admin/checkin` route does not take the phone's event id. A scan whose online
+  answer was lost and which is then decided offline is recorded once offline; the server reports
+  it as already checked in when the queue syncs.
+
+## Open gaps (no approved wording or visual, spec B9)
+
+Each is marked `G<n>` in the code. G1 and G2 and G3: `components/admin/DoorStatusStrip.tsx`.
+G4, G5, G9 and the clock, storage and persistence warnings: exposed only as `data-door-*`
+attributes on the strip. G6: `components/admin/DoorResultBanner.tsx` and
+`components/admin/doorOfflineResult.ts`. G7, G12, G13: `components/admin/doorOfflineResult.ts`.
+G8: `components/admin/useAdminSignOut.ts`, not built. G10 (a "work offline" switch) and G11 (the
+void action, F6) are not part of F7.
