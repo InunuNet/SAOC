@@ -35,9 +35,15 @@ export function DoorStatusStrip({ state }: { state: DoorState }) {
         offline ? 'border-2 border-dashed border-primary' : 'border border-rule'
       } ${needsAttention ? 'bg-accent text-primary-800' : 'text-ink'}`}
     >
-      {needsAttention ? <span aria-hidden="true">⚠</span> : null}
-      {/* G2 */}
-      <span>{state.queued}</span>
+      <span className="flex items-center gap-2">
+        {needsAttention ? (
+          <span aria-hidden="true" className="text-[18px] leading-none">
+            ⚠
+          </span>
+        ) : null}
+        {/* G2 */}
+        <span>{state.queued}</span>
+      </span>
       {/* G3 */}
       <span>{synced ?? '—'}</span>
     </div>
