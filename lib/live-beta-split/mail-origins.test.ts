@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { createElement, type ReactElement } from 'react';
+import { createElement, type ComponentProps, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import EmailShell from '../../emails/_shared/EmailShell';
@@ -17,6 +17,8 @@ import { sendVendorRegistrationConfirmationEmail } from '../vendor-registration-
 import { buildVendorStandPaymentUrl } from '../vendor-stand-payment-url';
 
 const ROOT = process.cwd();
+// A typed value, so the shell's children are not passed inline to createElement.
+const SHELL_PROPS: ComponentProps<typeof EmailShell> = { family: 'A', preview: 'x', children: 'body' };
 const LIVE_HOSTS = ['saoc.co.za', 'nos.saoc.co.za'];
 const BETA_HOSTS = ['beta.saoc.co.za', 'beta-nos.saoc.co.za'];
 
@@ -127,14 +129,14 @@ for (const env of ['live', 'beta'] as const) {
   });
 
   test(`email shell logos come from the ${env} origin`, () => {
-    const html = renderAs(env, { react: createElement(EmailShell, { family: 'A', preview: 'x' }, 'body') });
+    const html = renderAs(env, { react: createElement(EmailShell, SHELL_PROPS) });
     assertOnlyEnvHosts(html, env);
   });
 }
 
 test('a template rendered outside the provider throws instead of defaulting to live', () => {
   assert.throws(() =>
-    renderToStaticMarkup(createElement(EmailShell, { family: 'A', preview: 'x' }, 'body')),
+    renderToStaticMarkup(createElement(EmailShell, SHELL_PROPS)),
   );
 });
 

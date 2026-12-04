@@ -1,6 +1,6 @@
 import { getSecret } from './secrets';
 import { Resend } from 'resend';
-import { createElement, JSX } from 'react';
+import { createElement, type ComponentProps, JSX } from 'react';
 
 import { EmailOriginsProvider } from '@/emails/_shared/email-origins';
 import type { DeployEnv } from '@/lib/deploy-env';
@@ -132,11 +132,12 @@ export interface SendEmailDeps {
  * build-time default. A known environment is guaranteed here: reserveMailSlot refuses unknown.
  */
 export function withMailOrigins<T extends { react: JSX.Element }>(message: T, env: DeployEnv): T {
-  const origins = mailOriginsFor(env);
-  return {
-    ...message,
-    react: createElement(EmailOriginsProvider, { origins }, message.react),
+  // Props built as a typed value: the provider's children are this message's own element.
+  const providerProps: ComponentProps<typeof EmailOriginsProvider> = {
+    origins: mailOriginsFor(env),
+    children: message.react,
   };
+  return { ...message, react: createElement(EmailOriginsProvider, providerProps) };
 }
 
 export async function sendEmail(
