@@ -490,6 +490,8 @@ export async function POST(
   // notification, which finds the order already paid, never sends a second one. Same isolation as
   // the receipt: a failure is logged (error name only, a mailer message can embed an address) and
   // never rolls back or blocks the settlement.
+  // The admin link points at the environment the order belongs to (F4).
+  const adminUrl = orderOrigins.saoc + '/admin/tickets';
   await deliverConfirmationEmailAfterCommit(
     () =>
       sendTicketSaleAdminNotice({
@@ -498,8 +500,7 @@ export async function POST(
         buyerEmail: outcome.buyerEmail,
         positions: outcome.positions,
         total: lookup.amount,
-        // The admin link points at the environment the order belongs to (F4).
-        adminUrl: `${orderOrigins.saoc}/admin/tickets`,
+        adminUrl,
         receiptFailed,
       }),
     (error) => {
