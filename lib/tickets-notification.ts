@@ -180,13 +180,9 @@ export async function POST(
       reference: verification.reference,
     });
     // A VALID signature whose IsTest disagrees with the order's mode: money may have moved, so
-    // the order stays 'reserved' (the reconcile job alerts at expiry) and one capped,
-    // best-effort field records why. An invalid or unsigned notice reaches no write at all.
-    if (
-      verification.reason === 'mode-mismatch' &&
-      verification.mode !== null &&
-      lookup.status === 'reserved'
-    ) {
+    // one capped, best-effort field records why, whatever the order's status; status and every
+    // other field stay untouched. An invalid or unsigned notice reaches no write at all.
+    if (verification.reason === 'mode-mismatch' && verification.mode !== null) {
       await recordPaymentModeMismatch({
         collection: ORDERS_COLLECTION,
         docId: lookup.orderId,
@@ -494,6 +490,8 @@ export async function POST(
   // notification, which finds the order already paid, never sends a second one. Same isolation as
   // the receipt: a failure is logged (error name only, a mailer message can embed an address) and
   // never rolls back or blocks the settlement.
+  // The admin link points at the environment the order belongs to (F4).
+  const adminUrl = orderOrigins.saoc + '/admin/tickets';
   await deliverConfirmationEmailAfterCommit(
     () =>
       sendTicketSaleAdminNotice({
@@ -502,8 +500,7 @@ export async function POST(
         buyerEmail: outcome.buyerEmail,
         positions: outcome.positions,
         total: lookup.amount,
-        // The admin link points at the environment the order belongs to (F4).
-        adminUrl: `${orderOrigins.saoc}/admin/tickets`,
+        adminUrl,
         receiptFailed,
       }),
     (error) => {

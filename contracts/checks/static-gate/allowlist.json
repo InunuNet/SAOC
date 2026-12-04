@@ -146,6 +146,10 @@
    "id": "A12"
   },
   {
+   "contract": ".agent/memory/project/specs/ozow-sandbox-toggle/contract-m1-f1.yaml",
+   "id": "A13"
+  },
+  {
    "contract": ".agent/memory/project/specs/vendor-flow-fixes/contract-f4.yaml",
    "id": "A1"
   },

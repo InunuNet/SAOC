@@ -61,7 +61,6 @@ const PROBE_AMOUNT = '0.01'; // same minimum the adminSettings/ozowSandboxTestMo
 const BOGUS_API_KEY = 'PROBE-INVALID-API-KEY';
 const BOGUS_HASH = '0'.repeat(128);
 const REQUEST_TIMEOUT_MS = 15_000;
-const BODY_PREVIEW_MAX = 200;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_OK = 200;
@@ -132,14 +131,12 @@ function stepShape(env: Record<string, string | undefined>): Outcome {
 
 interface Recorded {
   status: number | null;
-  text: string;
 }
 
 function recordingFetch(record: Recorded): typeof fetch {
   return async (input, init) => {
     const response = await fetch(input, init);
     record.status = response.status;
-    record.text = (await response.clone().text()).slice(0, BODY_PREVIEW_MAX);
     return response;
   };
 }
@@ -148,7 +145,7 @@ async function statusCall(
   env: Record<string, string | undefined>,
   reference: string
 ): Promise<Recorded> {
-  const record: Recorded = { status: null, text: '' };
+  const record: Recorded = { status: null };
   const provider = createOzowProvider({ mode: 'live', env, fetch: recordingFetch(record) });
   const notification: ProviderNotification = {
     reference,
@@ -170,8 +167,9 @@ async function stepApiKey(env: Record<string, string | undefined>): Promise<Outc
   const reference = `PROBE-NOREF-${Date.now()}`;
   const real = await statusCall(env, reference);
   const control = await statusCall({ ...env, OZOW_API_KEY: BOGUS_API_KEY }, reference);
-  say(`  real key:    HTTP ${real.status} body: ${JSON.stringify(real.text)}`);
-  say(`  invalid key: HTTP ${control.status} body: ${JSON.stringify(control.text)}`);
+  // Numeric HTTP status only: a response body, header or derived string is never printed.
+  say(`  real key:    HTTP ${real.status}`);
+  say(`  invalid key: HTTP ${control.status}`);
   if (real.status === null || control.status === null) {
     return { verdict: 'FAIL', detail: 'no HTTP response from the status endpoint' };
   }

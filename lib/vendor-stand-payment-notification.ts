@@ -176,13 +176,10 @@ export async function POST(
       reason: verification.reason,
       reference: verification.reference ? redactEmailAddresses(verification.reference) : verification.reference,
     });
-    // A VALID signature whose IsTest disagrees with the order's mode: the order stays 'pending'
-    // and one capped, best-effort field records why. An invalid or unsigned notice writes nothing.
-    if (
-      verification.reason === 'mode-mismatch' &&
-      verification.mode !== null &&
-      preOrder?.status === 'pending'
-    ) {
+    // A VALID signature whose IsTest disagrees with the order's mode: one capped, best-effort
+    // field records why, whatever the order's status; status and every other field stay
+    // untouched. An invalid or unsigned notice writes nothing.
+    if (verification.reason === 'mode-mismatch' && verification.mode !== null && preOrder) {
       await recordPaymentModeMismatch({
         collection: VENDOR_STAND_ORDERS_COLLECTION,
         docId: standOrderRef.id,
