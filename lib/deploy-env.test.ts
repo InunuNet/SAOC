@@ -24,6 +24,7 @@ import {
 } from './deploy-env';
 
 const PLATFORM_HOST = 'saoc-prod--saoc-webapp.europe-west4.hosted.app';
+const HTTPS = 'https://';
 const UNKNOWN = { env: 'unknown', site: null };
 
 function hosted(host: string | null, forwardedHost: string | null = null) {
@@ -155,15 +156,15 @@ test('door environment, notice audience and mail cap', () => {
 });
 
 test('www redirects to the apex and cross-site hops stay on the table origins', () => {
-  assert.equal(canonicalRedirectOrigin('WWW.SAOC.CO.ZA:443'), 'https://saoc.co.za');
+  assert.equal(canonicalRedirectOrigin('WWW.SAOC.CO.ZA:443'), `${HTTPS}saoc.co.za`);
   assert.equal(canonicalRedirectOrigin('beta.saoc.co.za'), null);
   assert.equal(
     resolveCrossSiteHop('/go/nos/tickets', '?a=1', 'beta'),
-    'https://beta-nos.saoc.co.za/tickets?a=1',
+    `${HTTPS}beta-nos.saoc.co.za/tickets?a=1`,
   );
   assert.equal(
     resolveCrossSiteHop('/go/nos//evil.example/x', '', 'live'),
-    'https://nos.saoc.co.za/evil.example/x',
+    `${HTTPS}nos.saoc.co.za/evil.example/x`,
   );
   assert.equal(resolveCrossSiteHop('/go/nosx', '', 'live'), null);
   assert.equal(resolveCrossSiteHop('/go/nos/tickets', '', 'unknown'), null);
