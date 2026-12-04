@@ -7,10 +7,13 @@ interface VendorCheckboxFieldProps {
   onChange: (value: boolean) => void;
   disabled: boolean;
   required: boolean;
+  /** Optional linked inline message (aria-describedby + aria-invalid on the checkbox). */
+  error?: string;
 }
 
 const checkboxClass =
   'size-6 rounded-sm border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const labelClass = 'flex min-h-11 items-center gap-2.5 font-sans text-[15px] leading-relaxed text-ink';
 
 export function VendorCheckboxField({
@@ -20,10 +23,12 @@ export function VendorCheckboxField({
   onChange,
   disabled,
   required,
+  error,
 }: VendorCheckboxFieldProps) {
   const id = `vendor-register-${fieldKey}`;
+  const errorId = `${id}-error`;
 
-  return (
+  const box = (
     <label htmlFor={id} className={labelClass}>
       <input
         id={id}
@@ -33,11 +38,23 @@ export function VendorCheckboxField({
         checked={value}
         onChange={(e) => onChange(e.target.checked)}
         disabled={disabled}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         className={`${checkboxClass} mt-0.5`}
       />
       <span>
         {label}
       </span>
     </label>
+  );
+
+  if (!error) return box;
+  return (
+    <div className="space-y-1.5">
+      {box}
+      <p id={errorId} className={errorClass}>
+        {error}
+      </p>
+    </div>
   );
 }
