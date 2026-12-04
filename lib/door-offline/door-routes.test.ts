@@ -26,6 +26,12 @@ const ALLOWED = new Set([
   'app/api/admin/door/manifest/route.ts',
   'lib/door-offline/door-key.ts', 'lib/door-offline/manifest-build.ts',
   'lib/door-offline/manifest-entry.ts', 'lib/door-offline/manifest-store.ts',
+  // list-stamp: the HMAC over serverNow the route returns (node:crypto only, no I/O). The two rate
+  // modules are the project's existing in-memory sliding-window limiter the route uses per uid;
+  // resend-rate-limit is their pure decision function. None of the three reads or writes anything
+  // outside the process, so loading them adds no network, Firestore or server surface to the harness.
+  'lib/door-offline/list-stamp.ts', 'lib/newsletter-rate-limit.ts', 'lib/newsletter-rate-store.ts',
+  'lib/resend-rate-limit.ts',
   'lib/booking-ref-normalize.ts', 'lib/show-days.ts',
   'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
   'lib/checkin-context.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts',
@@ -63,13 +69,25 @@ interface Fake {
   configCreates: Json[];
   clock: { now: number };
   audits: Json[];
+  /** The list-stamp HMAC key document's hex value, null until created. */
+  stampKey: string | null;
+  stampKeyCreates: number;
+  /** Every audit input or record, serialised in full (the key must be in none of them). */
+  auditRaw: string[];
+  /** Ticket documents returned by any query (a read budget meter). */
+  ticketReads: number;
+  /** Every console call the module code made, stringified. */
+  logs: string[];
 }
 
 function newFake(now: string): Fake {
-  return { tickets: new Map(), config: null, accesses: 0, doorKeyWrites: [], configCreates: [], clock: { now: new Date(now).getTime() }, audits: [] };
+  return { tickets: new Map(), config: null, accesses: 0, doorKeyWrites: [], configCreates: [], clock: { now: new Date(now).getTime() }, audits: [], stampKey: null, stampKeyCreates: 0, auditRaw: [], ticketReads: 0, logs: [] };
 }
 
 function fakeDb(fake: Fake): Json {
+  /** serverTimestamp() sentinels become the fake clock at write time, like Firestore. */
+  const resolveSentinels = (data: Json): Json => Object.fromEntries(
+    Object.entries(data).map(([k, v]) => [k, v === SERVER_TIMESTAMP ? new FakeTimestamp(fake.clock.now) : v]));
   const query = (filters: ((data: Json) => boolean)[]): Json => ({
     where: (field: string, op: string, value: unknown) => {
       assert.ok(op === '==' || op === '>', `unexpected operator ${op}`);
@@ -80,26 +98,48 @@ function fakeDb(fake: Fake): Json {
       };
       return query([...filters, test]);
     },
-    get: async () => ({
-      docs: [...fake.tickets.entries()].filter(([, data]) => filters.every((f) => f(data))).map(([id, data]) => ({ id, data: () => data })),
-      readTime: new FakeTimestamp(fake.clock.now),
-    }),
+    get: async () => {
+      const docs = [...fake.tickets.entries()].filter(([, data]) => filters.every((f) => f(data))).map(([id, data]) => ({ id, data: () => data }));
+      fake.ticketReads += docs.length;
+      return { docs, readTime: new FakeTimestamp(fake.clock.now) };
+    },
   });
   return {
     collection: (name: string) => {
       fake.accesses += 1;
       if (name === 'tickets') return { ...query([]), doc: (id: string) => ({ ticketId: id }) };
+      if (name === 'doorStampKeys') return { doc: (id: string) => ({ stampKeyFor: id }) };
       assert.equal(name, 'doorConfig', `unexpected collection ${name}`);
       return {
         doc: () => ({
           get: async () => ({ exists: fake.config !== null, data: () => fake.config ?? undefined }),
           create: async (data: Json) => {
             if (fake.config !== null) throw Object.assign(new Error('exists'), { code: 6 });
-            fake.config = { ...data };
+            fake.config = resolveSentinels(data);
             fake.configCreates.push(data);
           },
         }),
       };
+    },
+    // create-if-absent with retry: a transaction that lost the race re-runs and sees the winner's key.
+    runTransaction: async (run: (tx: Json) => Promise<unknown>) => {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const creates: Json[] = [];
+        const tx = {
+          get: async () => {
+            await Promise.resolve(); // yield, so two concurrent callers both read before either commits
+            return { exists: fake.stampKey !== null, get: (field: string) => (field === 'key' ? fake.stampKey ?? undefined : undefined) };
+          },
+          create: (_ref: unknown, data: Json) => { creates.push(data); },
+        };
+        const result = await run(tx);
+        if (creates.length === 0) return result;
+        if (fake.stampKey !== null) continue;
+        fake.stampKey = String(creates[0]?.['key']);
+        fake.stampKeyCreates += 1;
+        return result;
+      }
+      throw new Error('transaction kept conflicting');
     },
     batch: () => {
       const ops: { id: string; patch: Json }[] = [];
@@ -109,7 +149,7 @@ function fakeDb(fake: Fake): Json {
           for (const { id, patch } of ops) {
             const data = fake.tickets.get(id);
             assert.ok(data, `update of unknown ticket ${id}`);
-            Object.assign(data, patch);
+            Object.assign(data, resolveSentinels(patch));
             fake.doorKeyWrites.push({ id, doorKey: patch['doorKey'] });
           }
         },
@@ -139,14 +179,16 @@ interface Options {
   testMode?: boolean;
   traits?: unknown[];
   windowFails?: boolean;
+  /** Mutable signed-in uid, so one loader (one set of rate counters) can serve several accounts. */
+  uidRef?: { uid: string };
 }
 
-function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false, traits = [], windowFails = false }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false, traits = [], windowFails = false, uidRef }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
   const PinnedDate = pinnedDate(fake.clock);
-  const decodedToken = { uid: 'staff-uid', roles };
+  const decodedToken = { get uid() { return uidRef?.uid ?? 'staff-uid'; }, roles };
   const stubs: Record<string, unknown> = {
     'firebase-admin/firestore': {
       getFirestore: () => db, Timestamp: FakeTimestamp, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP },
@@ -158,8 +200,8 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
       isAdminToken: () => true,
       hasCapability: (token: { roles?: string[] }, _show: string, capability: string) => (token.roles ?? []).includes(capability),
     },
-    '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async () => ({ id: 'audit' }) }) },
-    '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async (input: Json) => { fake.audits.push({ error: input['error'] }); return true; } },
+    '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record: unknown) => { fake.auditRaw.push(JSON.stringify(record)); return { id: 'audit' }; } }) },
+    '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async (input: Json) => { fake.audits.push({ error: input['error'] }); fake.auditRaw.push(JSON.stringify(input)); return true; } },
     '@/lib/show-window-lookup': {
       resolveShowWindowLookup: async () => () => WINDOW,
       resolveShowWindowLookupStrict: async () => {
@@ -191,8 +233,8 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
       return loadModule(target);
     };
     vm.runInNewContext(code, {
-      module: loaded, exports: loaded.exports, require: resolve, console: { ...console, error: () => undefined, warn: () => undefined },
-      Date: PinnedDate, process: { env: { NODE_ENV: 'test' } }, URL, TextEncoder, Uint8Array, crypto: globalThis.crypto,
+      module: loaded, exports: loaded.exports, require: resolve, console: Object.fromEntries(['log', 'info', 'debug', 'warn', 'error'].map((m) => [m, (...args: unknown[]) => { fake.logs.push(args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack ?? ''}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' ')); }])),
+      Date: PinnedDate, process: { env: { NODE_ENV: 'test' } }, URL, TextEncoder, Uint8Array, Buffer, crypto: globalThis.crypto,
     }, { filename: relative, timeout: 20_000 });
     return loaded.exports;
   }
@@ -200,6 +242,16 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
 }
 
 type Handler = (request: Request) => Promise<Response>;
+
+/** One loader for many requests: the route's per-instance rate counters live in the loaded module. */
+function makeRoute(options: Options): (query?: string) => Promise<{ response: Response; body: Json; text: string }> {
+  const route = makeLoader(options)('app/api/admin/door/manifest/route.ts') as { GET: Handler };
+  return async (query = '') => {
+    const response = await route.GET(new Request(`http://fixture.invalid/api/admin/door/manifest${query}`, { method: 'GET' }));
+    const text = await response.text();
+    return { response, body: JSON.parse(text) as Json, text };
+  };
+}
 
 async function getManifest(options: Options, query = '', headers: Record<string, string> = {}): Promise<{ response: Response; body: Json; text: string }> {
   const load = makeLoader(options);
@@ -360,7 +412,7 @@ describe('F4 door list download (M1-M14)', () => {
     }
     assert.deepEqual(Object.keys(body).sort(), [
       'complete', 'cursor', 'daySelectionTypes', 'entries', 'excludedDaysByType', 'full', 'grantExpiresAt', 'iterations',
-      'liveMode', 'pending', 'salt', 'schema', 'serverNow', 'showId', 'testing', 'uid', 'window',
+      'listStamp', 'liveMode', 'pending', 'salt', 'schema', 'serverNow', 'showId', 'testing', 'uid', 'window',
     ]);
   });
 
@@ -465,6 +517,8 @@ describe('F4 door list download (M1-M14)', () => {
   test('M11: a cursor from before the current SAST day, a future, unparseable or empty cursor all get the full list', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
+    // Parameters older than every cursor below, so only the cursor rules decide full or delta here.
+    fake.config = { salt: '1'.repeat(32), iterations: 10_000, paramsChangedAt: ts('2027-09-01T00:00:00Z') };
     const cases: [string, boolean][] = [
       ['2027-09-23T08:00:00.000Z', true], // yesterday
       ['2027-09-23T21:59:59.999Z', true], // one millisecond before SAST midnight
@@ -527,7 +581,7 @@ describe('F4 door list download (M1-M14)', () => {
   });
 });
 
-describe('F4 bounded derivation, key parameters, injected testing (M16-M18)', () => {
+describe('F4 bounded derivation, key parameters, injected testing (M16, P1, M18)', () => {
   const MAX = 200;
   const TOTAL = 250;
 
@@ -577,7 +631,7 @@ describe('F4 bounded derivation, key parameters, injected testing (M16-M18)', ()
     assert.equal(second.body['cursor'], new Date(fake.clock.now).toISOString());
   });
 
-  test('M17: a key counts only when doorKeyParams equals "<iterations>:<salt>"; anything else is rederived and rewritten', async () => {
+  test('P1: a key counts only when doorKeyParams equals "<iterations>:<salt>"; anything else is rederived and rewritten', async () => {
     const fake = newFake(FRI_10_SAST);
     const first = await getManifest({ fake });
     const salt = first.body['salt'] as string;
@@ -598,7 +652,7 @@ describe('F4 bounded derivation, key parameters, injected testing (M16-M18)', ()
     assert.deepEqual(fake.doorKeyWrites.map((w) => w.id).sort(), ['p2', 'p3', 'p4'], 'the matching ticket is not rewritten');
   });
 
-  test('M17b: every written key carries doorKeyParams, and a second call writes nothing', async () => {
+  test('P1b: every written key carries doorKeyParams, and a second call writes nothing', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
     const { body } = await getManifest({ fake });
@@ -617,6 +671,7 @@ describe('F4 bounded derivation, key parameters, injected testing (M16-M18)', ()
     }).buildManifest;
     const store = {
       getOrCreateConfig: async () => ({ salt: 'a'.repeat(32), iterations: 10_000 }),
+      getOrCreateStampKey: async () => 'b'.repeat(64),
       readAll: async () => ({ readTime: new Date(FRI_10_SAST), tickets: [] }),
       readDelta: async () => ({ readTime: new Date(FRI_10_SAST), tickets: [] }),
       saveDoorKeys: async () => undefined,
@@ -721,5 +776,280 @@ describe('F4 complete and pending (M19), expiry boundary (M13b)', () => {
       assert.equal(body['serverNow'], now, label);
       assert.equal(body['grantExpiresAt'], expected, label);
     }
+  });
+});
+
+describe('F4 list stamp and doorUpdatedAt (M16c, M17)', () => {
+  const MAX = 200;
+  type StampApi = { verifyDoorListStamp: (key: string, showId: string, stamp: unknown) => Date | null };
+  const stampApi = (fake: Fake): StampApi => makeLoader({ fake })('lib/door-offline/list-stamp.ts') as unknown as StampApi;
+
+  test('M16c: every key written stamps doorUpdatedAt, and a phone with an older cursor receives tickets keyed later', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const phoneB = (await getManifest({ fake })).body['cursor'] as string; // complete list of an empty show
+    assert.equal(phoneB, FRI_10_SAST);
+    // 250 tickets bought long ago (an import): purchasedAt can never select them for a delta.
+    for (let n = 1; n <= 250; n += 1) fake.tickets.set(`b${n}`, ticket(n, { purchasedAt: ts('2027-01-01T00:00:00Z') }));
+    fake.clock.now += 1000;
+    const first = await getManifest({ fake }); // phone A: 200 of 250
+    assert.equal(first.body['complete'], false);
+    const stamped = [...fake.tickets.values()].filter((t) => t['doorUpdatedAt'] instanceof FakeTimestamp);
+    assert.equal(stamped.length, MAX, 'exactly the tickets that were just keyed carry doorUpdatedAt');
+    assert.ok(stamped.every((t) => typeof t['doorKey'] === 'string' && (t['doorUpdatedAt'] as FakeTimestamp).ms === fake.clock.now));
+    fake.clock.now += 1000;
+    const second = await getManifest({ fake }); // phone A again: the 50 left out
+    assert.equal(second.body['complete'], true);
+    assert.equal([...fake.tickets.values()].filter((t) => t['doorUpdatedAt'] instanceof FakeTimestamp).length, 250);
+    fake.clock.now += 1000;
+    const delta = await getManifest({ fake }, `?since=${encodeURIComponent(phoneB)}`);
+    assert.equal(delta.body['full'], false, 'phone B stays on a delta');
+    assert.equal(delta.body['complete'], true);
+    const salt = delta.body['salt'] as string;
+    assert.deepEqual(
+      entriesOf(delta.body).map((e) => e['k']).sort(),
+      Array.from({ length: 250 }, (_, i) => oracleKey(ref(i + 1), salt, 10_000)).sort(),
+      'all 250, including the 50 that missed the first list, reach the older cursor');
+  });
+
+  test('M17: the body carries listStamp, and verifying it with the stored key gives exactly serverNow', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { body } = await getManifest({ fake });
+    assert.match(body['listStamp'] as string, /^v1\.\d+\.[0-9a-f]{64}$/);
+    assert.match(fake.stampKey ?? '', /^[0-9a-f]{64}$/, 'a 32-byte key, hex');
+    const at = stampApi(fake).verifyDoorListStamp(fake.stampKey ?? '', SHOW_ID, body['listStamp']);
+    assert.equal(at?.toISOString(), body['serverNow']);
+    assert.equal(at?.getTime(), new Date(FRI_10_SAST).getTime());
+    fake.clock.now += 5000;
+    const next = await getManifest({ fake });
+    assert.equal(stampApi(fake).verifyDoorListStamp(fake.stampKey ?? '', SHOW_ID, next.body['listStamp'])?.toISOString(), next.body['serverNow'], 'the stamp follows each response');
+    assert.notEqual(next.body['listStamp'], body['listStamp']);
+    assert.equal(fake.stampKeyCreates, 1, 'the key is created once and reused');
+  });
+
+  test('M17b: a stamp for another show, one flipped character, a wrong key or a wrong type does not verify', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const stamp = (await getManifest({ fake })).body['listStamp'] as string;
+    const key = fake.stampKey ?? '';
+    const { verifyDoorListStamp } = stampApi(fake);
+    assert.ok(verifyDoorListStamp(key, SHOW_ID, stamp), 'control: the genuine stamp verifies');
+    assert.equal(verifyDoorListStamp(key, 'other-show', stamp), null, 'another show');
+    assert.equal(verifyDoorListStamp('0'.repeat(64), SHOW_ID, stamp), null, 'another key');
+    for (let i = 0; i < stamp.length; i += 1) {
+      const original = stamp[i] ?? '';
+      if (original === '.') continue;
+      const flipped = original === '0' ? '1' : '0';
+      assert.equal(verifyDoorListStamp(key, SHOW_ID, stamp.slice(0, i) + flipped + stamp.slice(i + 1)), null, `character ${i} flipped`);
+    }
+    for (const bad of [null, undefined, 42, {}, '', 'v1', stamp.toUpperCase(), stamp.replace('v1.', 'v2.'), `${stamp}0`, stamp.slice(0, -1)]) {
+      assert.equal(verifyDoorListStamp(key, SHOW_ID, bad), null, String(bad));
+    }
+  });
+
+  test('M17c: two first calls at once leave one key, and both stamps verify with it', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const [a, b] = await Promise.all([getManifest({ fake }), getManifest({ fake })]);
+    assert.equal(a.response.status, 200);
+    assert.equal(b.response.status, 200);
+    assert.equal(fake.stampKeyCreates, 1, 'exactly one key was created');
+    const { verifyDoorListStamp } = stampApi(fake);
+    for (const { body } of [a, b]) assert.ok(verifyDoorListStamp(fake.stampKey ?? '', SHOW_ID, body['listStamp']), 'verifies with the surviving key');
+  });
+
+  test('M17d: the stamp key appears in no response body, header, audit record or log call', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const seen: string[] = [];
+    const take = ({ response, text }: { response: Response; text: string }): void => {
+      seen.push(text, JSON.stringify([...response.headers.entries()]));
+    };
+    const full = await getManifest({ fake });
+    take(full);
+    take(await getManifest({ fake }, `?since=${encodeURIComponent(full.body['cursor'] as string)}`));
+    take(await getManifest({ fake, session: { ok: false, reason: 'no-session' } }));
+    take(await getManifest({ fake, roles: ['none'] }));
+    take(await getManifest({ fake, windowFails: true }));
+    const key = fake.stampKey ?? '';
+    assert.match(key, /^[0-9a-f]{64}$/);
+    assert.ok(fake.auditRaw.length >= 2, 'the refusals were audited, so the audit check observes something');
+    assert.ok(fake.logs.length >= 1, 'the 503 logged, so the log check observes something');
+    for (const where of [...seen, ...fake.auditRaw, ...fake.logs, JSON.stringify(fake.audits)]) {
+      assert.ok(!where.includes(key), 'the key leaked');
+      assert.ok(!where.includes(Buffer.from(key, 'hex').toString('base64')), 'the key leaked as base64');
+    }
+  });
+});
+
+describe('F4 review round 2 (RA paramsChangedAt, RB revert to reserved, RC rate limits)', () => {
+  const setup = async (): Promise<{ fake: Fake; first: Json; salt: string }> => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const first = (await getManifest({ fake })).body;
+    return { fake, first, salt: first['salt'] as string };
+  };
+  const OTHER_SALT = '9'.repeat(32);
+
+  test('RA1: a cursor older than doorConfig.paramsChangedAt gets full:true with every keyed ticket, under the new salt', async () => {
+    const { fake, first } = await setup();
+    const cursor = first['cursor'] as string;
+    fake.clock.now += 60_000;
+    // The key parameters change: salt differs and paramsChangedAt is set with it.
+    assert.ok(fake.config);
+    fake.config['salt'] = OTHER_SALT;
+    fake.config['paramsChangedAt'] = new FakeTimestamp(fake.clock.now);
+    fake.clock.now += 1000;
+    const { body } = await getManifest({ fake }, `?since=${encodeURIComponent(cursor)}`);
+    assert.equal(body['full'], true, 'a delta cannot replace keys held under the old salt');
+    assert.equal(body['salt'], OTHER_SALT);
+    assert.deepEqual(
+      entriesOf(body).map((e) => e['k']).sort(),
+      STORED_REFS.map((r) => oracleKey(r, OTHER_SALT, 10_000)).sort(),
+      'every keyed ticket, rederived under the new salt, not an empty delta');
+  });
+
+  test('RA2: a cursor newer than paramsChangedAt stays a delta', async () => {
+    const { fake, first } = await setup();
+    fake.clock.now += 60_000;
+    assert.ok(fake.config);
+    fake.config['paramsChangedAt'] = new FakeTimestamp(fake.clock.now - 30_000); // changed before the cursor was issued
+    const cursor = new Date(fake.clock.now - 10_000).toISOString();
+    fake.clock.now += 1000;
+    const { body } = await getManifest({ fake }, `?since=${encodeURIComponent(cursor)}`);
+    assert.equal(body['full'], false);
+    assert.equal(entriesOf(body).length, 0, 'nothing changed since: an empty delta');
+    assert.ok(first['cursor']);
+  });
+
+  test('RB1: a keyed ticket that goes paid -> reserved arrives in the delta as s:void', async () => {
+    const { fake, first, salt } = await setup();
+    assert.ok(entriesOf(first).some((e) => e['k'] === oracleKey(ref(1), salt, 10_000) && e['s'] === 'paid'));
+    const cursor = first['cursor'] as string;
+    fake.clock.now += 60_000;
+    Object.assign(fake.tickets.get('t1') ?? {}, { status: 'reserved', doorUpdatedAt: new FakeTimestamp(fake.clock.now) });
+    const writesBefore = fake.doorKeyWrites.length;
+    const { body } = await getManifest({ fake }, `?since=${encodeURIComponent(cursor)}`);
+    assert.equal(body['full'], false);
+    const entries = entriesOf(body);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0]?.['k'], oracleKey(ref(1), salt, 10_000));
+    assert.equal(entries[0]?.['s'], 'void', 'the phone overwrites its paid entry');
+    assert.deepEqual(Object.keys(entries[0] ?? {}).sort(), ['c', 'd', 'k', 's', 't', 'x']);
+    assert.equal(fake.doorKeyWrites.length, writesBefore, 'no new key derived for it');
+  });
+
+  test('RB2: a reserved ticket that never had a key stays out of the list and the delta', async () => {
+    const { fake, first } = await setup();
+    const cursor = first['cursor'] as string;
+    fake.clock.now += 60_000;
+    fake.tickets.set('t9', ticket(9, { status: 'reserved', purchasedAt: new FakeTimestamp(fake.clock.now), doorUpdatedAt: new FakeTimestamp(fake.clock.now) }));
+    const writesBefore = fake.doorKeyWrites.length;
+    const delta = await getManifest({ fake }, `?since=${encodeURIComponent(cursor)}`);
+    assert.equal(entriesOf(delta.body).length, 0);
+    assert.equal(fake.doorKeyWrites.length, writesBefore, 'no key was derived for it');
+    assert.equal(fake.tickets.get('t9')?.['doorKey'], undefined);
+    const full = await getManifest({ fake });
+    assert.ok(!entriesOf(full.body).some((e) => e['k'] === oracleKey(ref(9), full.body['salt'] as string, 10_000)));
+    assert.equal(full.body['pending'], 0);
+  });
+
+  const HOUR = 3_600_000;
+  const rateSetup = (): { fake: Fake; uidRef: { uid: string }; get: (query?: string) => ReturnType<ReturnType<typeof makeRoute>> } => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const uidRef = { uid: 'uid-a' };
+    return { fake, uidRef, get: makeRoute({ fake, uidRef }) };
+  };
+  const statuses = async (get: ReturnType<typeof makeRoute>, count: number, query = ''): Promise<number[]> => {
+    const out: number[] = [];
+    for (let i = 0; i < count; i += 1) out.push((await get(query)).response.status);
+    return out;
+  };
+
+  test('RC1: the 7th full list in an hour is 429 with Retry-After, no ticket is read, and a delta still works', async () => {
+    const { fake, get } = rateSetup();
+    assert.deepEqual(await statuses(get, 6), [200, 200, 200, 200, 200, 200]);
+    const reads = fake.ticketReads;
+    const accesses = fake.accesses;
+    const refused = await get();
+    assert.equal(refused.response.status, 429);
+    assert.deepEqual(refused.body, { success: false, code: 'rate-limited', error: 'Too many requests.' });
+    const retry = Number(refused.response.headers.get('retry-after'));
+    assert.ok(Number.isInteger(retry) && retry > 0 && retry <= 3600, `Retry-After ${retry}`);
+    assert.match(refused.response.headers.get('cache-control') ?? '', /private/);
+    assert.match(refused.response.headers.get('cache-control') ?? '', /no-store/);
+    assert.equal(fake.ticketReads, reads, 'a refused request reads no ticket');
+    assert.equal(fake.accesses, accesses, 'and touches no Firestore collection at all');
+    // Full and delta are separate buckets: a delta is still served, and the next full is still refused.
+    const delta = await get(`?since=${encodeURIComponent(FRI_10_SAST)}`);
+    assert.equal(delta.response.status, 200);
+    assert.equal(delta.body['full'], false);
+    assert.equal((await get()).response.status, 429);
+  });
+
+  test('RC2: the 13th full list in a day is 429 even though each hour stayed under its cap', async () => {
+    const { fake, get } = rateSetup();
+    assert.deepEqual(await statuses(get, 6), [200, 200, 200, 200, 200, 200]);
+    fake.clock.now += 61 * 60_000;
+    assert.deepEqual(await statuses(get, 6), [200, 200, 200, 200, 200, 200]);
+    fake.clock.now += 61 * 60_000;
+    const refused = await get();
+    assert.equal(refused.response.status, 429, 'daily cap');
+    assert.ok(Number(refused.response.headers.get('retry-after')) > HOUR / 1000, 'the wait is the daily one, longer than an hour');
+    assert.ok(Number(refused.response.headers.get('retry-after')) <= 24 * HOUR / 1000);
+  });
+
+  test('RC3: the 61st delta in an hour is 429, the 60th is not', async () => {
+    const { get } = rateSetup();
+    const since = `?since=${encodeURIComponent(FRI_10_SAST)}`;
+    const results = await statuses(get, 60, since);
+    assert.ok(results.every((s) => s === 200), 'sixty deltas are served');
+    const refused = await get(since);
+    assert.equal(refused.response.status, 429);
+    assert.ok(Number(refused.response.headers.get('retry-after')) > 0);
+  });
+
+  test('RC4: requests refused by the hourly cap do not spend the daily allowance', async () => {
+    const { fake, get } = rateSetup();
+    assert.deepEqual(await statuses(get, 6), [200, 200, 200, 200, 200, 200]);
+    assert.ok((await statuses(get, 10)).every((s) => s === 429), 'ten hourly refusals');
+    fake.clock.now += 61 * 60_000;
+    assert.deepEqual(await statuses(get, 6), [200, 200, 200, 200, 200, 200], 'the daily count is 12, not 22');
+  });
+
+  test('RC5: one account\'s use does not limit another, and limits are not lifted by it either', async () => {
+    const { uidRef, get } = rateSetup();
+    assert.deepEqual(await statuses(get, 6), [200, 200, 200, 200, 200, 200]);
+    assert.equal((await get()).response.status, 429);
+    uidRef.uid = 'uid-b';
+    assert.deepEqual(await statuses(get, 6), [200, 200, 200, 200, 200, 200], 'uid-b has its own allowance');
+    assert.equal((await get()).response.status, 429);
+    uidRef.uid = 'uid-a';
+    assert.equal((await get()).response.status, 429, 'uid-a is still limited');
+  });
+
+  test('RC6: a refusal for authentication comes before and never spends the limiter', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const uidRef = { uid: 'uid-a' };
+    const denied = makeRoute({ fake, uidRef, session: { ok: false, reason: 'no-session' } });
+    assert.ok((await statuses(denied, 20)).every((s) => s === 401), 'a signed-out caller always gets 401, never 429');
+  });
+
+  // Defect D1 (reported to the lead): the limiter classifies a request by the raw `since`, but the
+  // list builder answers a cursor older than paramsChangedAt with a FULL list. Such a request is
+  // billed as a cheap delta (60/hour) and returns every ticket. todo: stays visible, never fails the run.
+  test('D1: a request answered with full:true is counted against the full-list budget', { todo: 'defect D1: limiter bills a params-change full list as a delta' }, async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const get = makeRoute({ fake });
+    const first = (await get()).body;
+    fake.clock.now += 60_000;
+    assert.ok(fake.config);
+    fake.config['paramsChangedAt'] = new FakeTimestamp(fake.clock.now);
+    fake.clock.now += 1000;
+    const since = `?since=${encodeURIComponent(first['cursor'] as string)}`;
+    const results: number[] = [];
+    for (let i = 0; i < 12; i += 1) results.push((await get(since)).response.status);
+    assert.ok(results.includes(429), 'twelve full-list reads in one hour must hit the full-list cap of six');
   });
 });
