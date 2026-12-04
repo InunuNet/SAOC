@@ -329,3 +329,52 @@ test('supporter registration: with no origin no link is built, and never one on 
     assert.equal(outcome.emailErrors, 1, 'the missing origin must surface through onEmailError, not vanish');
   });
 });
+
+// ------------------------------------------------------------------ (d) www: one effective public host
+
+const MEMBERS = '/members?x=1';
+const WWW_TARGET = 'https://saoc.co.za/members?x=1';
+
+test('www redirect decides one effective public host: apex+www mixes are unknown (401, no Location)', async () => {
+  await withEnv({}, async () => {
+    const rows: Array<[string, Record<string, string>]> = [
+      ['Host apex + XFH www', { host: 'saoc.co.za', 'x-forwarded-host': 'www.saoc.co.za' }],
+      ['Host www + XFH apex', { host: 'www.saoc.co.za', 'x-forwarded-host': 'saoc.co.za' }],
+    ];
+    for (const [label, headers] of rows) {
+      const r = await proxy(exemptRequest(MEMBERS, headers, 'GET'));
+      assert.equal(r.status, 401, label);
+      assert.equal(r.headers.get('location'), null, label);
+    }
+  });
+});
+
+test('www redirect: 308 to the apex when www is the one effective host, however it arrives', async () => {
+  await withEnv({}, async () => {
+    const rows: Array<[string, Record<string, string>]> = [
+      ['Host www + XFH www', { host: 'www.saoc.co.za', 'x-forwarded-host': 'www.saoc.co.za' }],
+      ['platform Host + XFH www', { host: PLATFORM_HOST, 'x-forwarded-host': 'www.saoc.co.za' }],
+      ['Host www alone', { host: 'www.saoc.co.za' }],
+    ];
+    for (const [label, headers] of rows) {
+      const r = await proxy(exemptRequest(MEMBERS, headers, 'GET'));
+      assert.equal(r.status, 308, label);
+      assert.equal(r.headers.get('location'), WWW_TARGET, label);
+    }
+    // Platform Host + XFH apex is the apex, not www: no 308 and no Location.
+    const apex = await proxy(exemptRequest(MEMBERS, { host: PLATFORM_HOST, 'x-forwarded-host': 'saoc.co.za' }, 'GET'));
+    assert.notEqual(apex.status, 308);
+    assert.equal(apex.headers.get('location'), null);
+  });
+});
+
+test('exempt webhook paths with a comma-listed forwarded host are 401, on a table Host and a platform Host', async () => {
+  await withEnv({}, async () => {
+    for (const path of EXEMPT) {
+      for (const host of ['saoc.co.za', PLATFORM_HOST]) {
+        const r = await proxy(exemptRequest(path, { host, 'x-forwarded-host': 'a,b' }));
+        assert.equal(r.status, 401, `${host} ${path}`);
+      }
+    }
+  });
+});
