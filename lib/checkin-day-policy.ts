@@ -1,4 +1,4 @@
-import { computeShowDays } from '@/lib/show-window-lookup';
+import { computeShowDays } from '@/lib/show-days';
 
 interface DayPolicyTicket {
   ticketType?: unknown;

@@ -1,17 +1,16 @@
 import { randomBytes } from 'node:crypto';
 
+import { BOOKING_REF_PREFIX, RANDOM_SEGMENT_LENGTH } from './booking-ref-normalize';
+
+// Moved to ./booking-ref-normalize (pure, no node:crypto); re-exported so callers are unchanged.
+export { BOOKING_REF_PREFIX, normalizeManualBookingRef } from './booking-ref-normalize';
+
 /**
  * Crockford base32 — no I, L, O or U, so a reference survives being read aloud or
  * hand-copied at a door without ambiguity.
  * See contracts/golden/ticketing-hardening/booking-ref-format.golden.txt.
  */
 const CROCKFORD_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-
-/** Human-recognisable on a bank statement and in the PayFast merchant dashboard. */
-export const BOOKING_REF_PREFIX = 'SAOC-2027-';
-
-/** 12 chars x 5 bits = ~60 bits of entropy. */
-const RANDOM_SEGMENT_LENGTH = 12;
 
 /**
  * The booking reference is simultaneously the door code and the PayFast
@@ -35,23 +34,6 @@ export function generateBookingRef(): string {
     }
   }
   return `${BOOKING_REF_PREFIX}${segment}`;
-}
-
-const MISREAD_CHARACTERS: Record<string, string> = { O: '0', I: '1', L: '1' };
-
-/**
- * Door manual entry: upper-cases, maps the letters the alphabet excludes (O to 0, I and L to
- * 1) in the random segment only, and accepts the segment without `BOOKING_REF_PREFIX`.
- * Anything that is not a 12-character segment is returned trimmed and upper-cased, so a
- * wrong code still reports "not found" rather than being rewritten into another reference.
- */
-export function normalizeManualBookingRef(input: string): string {
-  const upper = input.trim().toUpperCase();
-  const hasPrefix = upper.startsWith(BOOKING_REF_PREFIX);
-  const tail = hasPrefix ? upper.slice(BOOKING_REF_PREFIX.length) : upper;
-  const mapped = tail.replace(/[OIL]/g, (letter) => MISREAD_CHARACTERS[letter] ?? letter);
-  if (hasPrefix || mapped.length === RANDOM_SEGMENT_LENGTH) return `${BOOKING_REF_PREFIX}${mapped}`;
-  return upper;
 }
 
 /** A `ref` search param is only usable when it is a single string; an array or absence is ''. */
