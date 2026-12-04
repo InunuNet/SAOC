@@ -39,6 +39,10 @@ export function useDoorReadiness(sessionUid: string | null, state: DoorState): D
     void registerDoorShell(
       'serviceWorker' in navigator ? navigator.serviceWorker : undefined,
       process.env.NODE_ENV === 'production',
+      {
+        fetchFn: (input, init) => fetch(input, init),
+        cacheStorage: typeof caches === 'undefined' ? undefined : caches,
+      },
     );
   }, [sessionUid]);
 

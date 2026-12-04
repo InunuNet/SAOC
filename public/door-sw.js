@@ -50,8 +50,9 @@ function decideFetch(req, origin) {
   const path = url.pathname;
   if (path.startsWith('/api/')) return PASS;
   if (req.mode === 'navigate') {
-    const isDoor = path === DOOR_PATH || path === `${DOOR_PATH}/`;
-    return isDoor && url.search === '' ? DOOR_DOCUMENT : PASS;
+    // Exactly one URL. /admin/door/ is the framework's redirect to this one; the browser follows
+    // it from the network, the worker never answers for it.
+    return path === DOOR_PATH && url.search === '' ? DOOR_DOCUMENT : PASS;
   }
   if (path.startsWith(STATIC_PREFIX) && path.length > STATIC_PREFIX.length) return STATIC_ASSET;
   return PASS;
@@ -177,9 +178,9 @@ function classifyDocumentResponse(response, origin) {
   if (response.status === 401 || response.status === 403) return 'signed-out';
   if (response.status >= 500) return 'unavailable';
   if (response.redirected) {
+    // The server answered: whatever redirect it gave goes to the browser untouched.
     const target = new URL(response.url);
-    if (target.origin !== origin) return 'unavailable';
-    return target.pathname === LOGIN_PATH ? 'signed-out' : 'other';
+    return target.origin === origin && target.pathname === LOGIN_PATH ? 'signed-out' : 'other';
   }
   if (isStorableDocument(response)) return 'candidate';
   return response.status === 200 ? 'unavailable' : 'other';
@@ -228,18 +229,31 @@ async function pruneCaches(cacheStorage) {
   }
 }
 
-/** Sign-out: nothing of the shell stays, and any build in flight is told to throw itself away. */
+/**
+ * Sign-out: nothing of the shell stays. The purge epoch changes FIRST, then the caches go: a
+ * build that writes after the epoch changed sees it on its next check and deletes what it wrote,
+ * so no write can bring a cache back once the purge has started.
+ */
 async function purgeShell(cacheStorage, nowMs) {
-  for (const name of await shellCacheNames(cacheStorage)) await cacheStorage.delete(name);
   const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
-  await marker.put(MARKER_KEY, new Response(String(nowMs)));
+  await marker.put(MARKER_KEY, new Response(`${nowMs}-${Math.random()}`));
+  for (const name of await shellCacheNames(cacheStorage)) await cacheStorage.delete(name);
 }
 
-async function purgedSince(cacheStorage, startedAtMs) {
-  if (!(await cacheStorage.has(PURGE_MARKER_CACHE))) return false;
+/** The purge epoch: changes whenever any purge starts. '' before the first. */
+async function readEpoch(cacheStorage) {
+  if (!(await cacheStorage.has(PURGE_MARKER_CACHE))) return '';
   const marker = await (await cacheStorage.open(PURGE_MARKER_CACHE)).match(MARKER_KEY);
-  if (!marker) return false;
-  return Number(await marker.text()) >= startedAtMs;
+  return marker ? marker.text() : '';
+}
+
+class PurgedError extends Error {}
+
+/** Every write of a build goes through here: check, write, check again. */
+async function guardedPut(cacheStorage, epoch, cache, key, response) {
+  if ((await readEpoch(cacheStorage)) !== epoch) throw new PurgedError('door-sw: signed out during the build');
+  await cache.put(key, response);
+  if ((await readEpoch(cacheStorage)) !== epoch) throw new PurgedError('door-sw: signed out during the build');
 }
 
 async function fetchStatic(deps, path) {
@@ -279,7 +293,7 @@ async function openDocument(deps) {
  * manifest is written last: a cache without one is never used and is pruned.
  */
 async function buildShell(deps) {
-  const startedAt = deps.now();
+  const epoch = deps.epoch ?? (await readEpoch(deps.cacheStorage));
   const document = await openDocument(deps);
   if (!isStorableDocument(document)) throw new Error('door-sw: the door page was not served');
   const html = await document.clone().text();
@@ -295,22 +309,26 @@ async function buildShell(deps) {
   const cs = deps.cacheStorage;
   let created = false;
   try {
-    if (await purgedSince(cs, startedAt)) throw new Error('door-sw: signed out during the build');
-    const complete = (await cs.has(name)) && (await readManifest(await cs.open(name))) !== null;
-    if (complete) {
-      await (await cs.open(name)).put(DOOR_PATH, document.clone());
-    } else {
+    // A complete cache of the same files is reused (a rollback to a build still kept), but its
+    // stamp is renewed below: "current" is the cache last completed or re-validated, never the
+    // one with the newest original build time.
+    const reuse = (await cs.has(name)) && (await readManifest(await cs.open(name))) !== null;
+    if (!reuse) {
       await cs.delete(name); // a half-build under this name is never reused
       created = true;
-      const fresh = await cs.open(name);
-      for (const [path, response] of assets) await fresh.put(path, response.clone());
-      await fresh.put(DOOR_PATH, document.clone());
-      const manifest = { version: MANIFEST_VERSION, builtAt: deps.now(), assets: paths };
-      await fresh.put(MANIFEST_KEY, new Response(JSON.stringify(manifest)));
     }
-    if (await purgedSince(cs, startedAt)) throw new Error('door-sw: signed out during the build');
+    const cache = await cs.open(name);
+    if (!reuse) {
+      for (const [path, response] of assets) {
+        await guardedPut(cs, epoch, cache, path, response.clone());
+      }
+    }
+    await guardedPut(cs, epoch, cache, DOOR_PATH, document.clone());
+    const manifest = { version: MANIFEST_VERSION, builtAt: deps.now(), assets: paths };
+    await guardedPut(cs, epoch, cache, MANIFEST_KEY, new Response(JSON.stringify(manifest)));
   } catch (error) {
-    if (created) await cs.delete(name);
+    // After a purge no shell cache may exist, so even a reused one is deleted.
+    if (created || error instanceof PurgedError) await cs.delete(name);
     throw error;
   }
   await pruneCaches(cs);
@@ -355,9 +373,9 @@ async function askNetworkForDocument(deps) {
 async function classifyRedirect(deps) {
   try {
     const probe = await deps.fetchFn(DOOR_PATH, { credentials: 'same-origin', cache: 'no-store' });
-    return classifyDocumentResponse(probe, deps.origin) === 'signed-out' ? 'signed-out' : 'unavailable';
+    return classifyDocumentResponse(probe, deps.origin) === 'signed-out' ? 'signed-out' : 'other';
   } catch {
-    return 'unavailable';
+    return 'other'; // the server did answer with a redirect; the browser follows it itself
   }
 }
 
@@ -367,6 +385,10 @@ function afterTimeout(ms) {
 
 async function respondToDocument(deps) {
   const cached = await cachedDocument(deps.cacheStorage).catch(() => null);
+  // The epoch is read before the network answers, so a purge that lands while this page is in
+  // flight keeps the page from being stored afterwards.
+  const epoch = await readEpoch(deps.cacheStorage).catch(() => '');
+  deps = { ...deps, epoch };
   const asking = askNetworkForDocument(deps);
   const outcome = cached === null ? await asking : await Promise.race([asking, afterTimeout(NAV_TIMEOUT_MS)]);
   if (outcome.kind === 'door') {
