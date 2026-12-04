@@ -1,6 +1,8 @@
 // Event submission guard. Pure: validation, the verified-email gate and the host-society check are
 // all injectable so they run offline against fixtures.
 
+import { sastDate } from './sast-date.ts';
+
 export const ALLOWED_EVENT_KINDS = ['exhibition', 'meeting', 'show', 'workshop', 'social'] as const;
 
 export const EVENT_FIELD_MAX_LENGTHS = {
@@ -42,7 +44,8 @@ function parseStrictDate(value: unknown): Date | null {
 function validateDates(record: Record<string, unknown>, now: Date): EventValidation | null {
   const { date, endDate } = record;
   const dateObj = parseStrictDate(date);
-  if (!dateObj || dateObj <= now) {
+  // Calendar days in South Africa: an event today is accepted, yesterday is refused, at any hour.
+  if (!dateObj || dateObj.toISOString().slice(0, 10) < sastDate(now)) {
     return reject('Date must be a valid date in the future', 'date');
   }
   if (endDate === undefined || endDate === '') return null;
@@ -108,6 +111,19 @@ export function validateEventSubmission(raw: unknown, now: Date): EventValidatio
     validateDescription(record.description) ??
     validateHostSociety(record.hostSocietyId) ?? { ok: true }
   );
+}
+
+/** The free-text fields as stored: surrounding whitespace is never kept. */
+export function trimEventText(body: { title: string; venue: string; description: string }): {
+  title: string;
+  venue: string;
+  description: string;
+} {
+  return {
+    title: body.title.trim(),
+    venue: body.venue.trim(),
+    description: body.description.trim(),
+  };
 }
 
 /** Only a verified email may submit: the token claim must be the boolean true. */

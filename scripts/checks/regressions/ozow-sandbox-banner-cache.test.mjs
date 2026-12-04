@@ -144,6 +144,13 @@ function loadAdminRoute({ revalidateThrows }) {
       hasCapability: () => true,
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // The cross-site guard and body reader have their own tests (lib/admin-request-guard.test.ts,
+    // lib/admin-json-body.test.ts); this test is about the write-then-expire order.
+    '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
+    '@/lib/admin-json-body': {
+      readAdminJsonObject: async (req) => ({ ok: true, body: await req.json() }),
+      invalidAdminBodyResponse: () => ({ status: 400 }),
+    },
     '@/lib/ozow-sandbox-test-mode': {
       isOzowSandboxTestModeEnabled: async () => false,
       OZOW_SANDBOX_BANNER_CACHE_TAG: 'ozow-sandbox-banner',

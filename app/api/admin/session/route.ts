@@ -3,12 +3,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 
 import { classifyRefusal, isAdminToken } from '@/lib/admin-auth';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { readBodyCapped } from '@/lib/admin-session-body';
 import { initAdmin } from '@/lib/firebase-admin';
 
 const SESSION_DURATION_MS = 60 * 60 * 24 * 5 * 1000; // 5 days
 
 export async function POST(request: NextRequest) {
+  // Login CSRF: a sibling-host page could otherwise post an attacker's idToken (text/plain body)
+  // and set the victim's session cookie.
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const capped = await readBodyCapped(request);
   if (!capped.ok) {
     return capped.reason === 'too-large'
@@ -79,7 +85,11 @@ export async function POST(request: NextRequest) {
 // This also revokes the signed-out user's Firebase refresh tokens server-side, so the
 // cookie is refused everywhere (lib/admin-auth.ts checks revocation on every request
 // via verifySessionCookie(cookie, true)), not just cleared locally.
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  // The request is read ONLY for the cross-site guard; the uid still comes from the cookie.
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   // Step 1: resolve a uid from the request's OWN 'session' cookie ONLY — never from a
   // body, query string, header, or any other client-supplied field. Revocation is
   // global per-user (see step 2 comment), so honouring a client-supplied uid would let
