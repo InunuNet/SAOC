@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { PLANT_ENTRY_MAX_PLANTS, validatePlantEntryInput } from './plant-entry.ts';
+import { PLANT_ENTRY_DECLARATION, PLANT_ENTRY_LABELS, PLANT_ENTRY_TERMS } from './plant-entry-copy.ts';
+import {
+  EMPTY_PLANT_ROW,
+  INITIAL_PLANT_ENTRY_VALUES,
+  addPlantRow,
+  buildPlantEntryPayload,
+  plantEntryErrorsByField,
+  plantEntryFieldId,
+  removePlantRow,
+  validatePlantEntryFormClientSide,
+  type PlantEntryFormValues,
+} from './plant-entry-form-validation.ts';
+
+// Fictional grower: no real person's data.
+const VALID: PlantEntryFormValues = {
+  name: 'Lena',
+  surname: 'Moreau',
+  societyName: 'Walker Bay Orchid Society',
+  contactCell: '+27821234567',
+  email: 'lena.test@example.invalid',
+  plants: [
+    { plantName: 'Test Cattleya', classNumber: '12', nationalShowJudging: 'true', saocJudging: 'false' },
+  ],
+  diseaseRemoval: true,
+  lateEntries: true,
+  collection: true,
+  declaration: true,
+};
+
+function withRows(count: number): PlantEntryFormValues {
+  return { ...VALID, plants: Array.from({ length: count }, () => ({ ...VALID.plants[0] })) };
+}
+
+test('a complete form has no client errors and the server accepts the same payload', () => {
+  assert.deepEqual(validatePlantEntryFormClientSide(VALID), []);
+  assert.equal(validatePlantEntryInput(buildPlantEntryPayload(VALID)).valid, true);
+});
+
+test('the client check is the server rule on the same payload, for every kind of mistake', () => {
+  const broken: PlantEntryFormValues[] = [
+    INITIAL_PLANT_ENTRY_VALUES,
+    { ...VALID, societyName: 'Not A Society' },
+    { ...VALID, email: 'not-an-email' },
+    { ...VALID, contactCell: '12' },
+    { ...VALID, name: '123' },
+    { ...VALID, declaration: false },
+    withRows(PLANT_ENTRY_MAX_PLANTS + 1),
+    { ...VALID, plants: [{ ...VALID.plants[0], nationalShowJudging: '' }] },
+  ];
+  for (const values of broken) {
+    assert.deepEqual(
+      validatePlantEntryFormClientSide(values),
+      validatePlantEntryInput(buildPlantEntryPayload(values)).errors,
+    );
+    assert.ok(validatePlantEntryFormClientSide(values).length > 0);
+  }
+});
+
+test('the payload never carries a code, an id, a status or a time, and trims email and cell', () => {
+  const payload = buildPlantEntryPayload({
+    ...VALID,
+    email: '  lena.test@example.invalid ',
+    contactCell: ' +27821234567 ',
+  });
+  assert.deepEqual(Object.keys(payload).sort(), [
+    'accepted',
+    'contactCell',
+    'email',
+    'name',
+    'plants',
+    'societyName',
+    'surname',
+  ]);
+  assert.equal(payload.email, 'lena.test@example.invalid');
+  assert.equal(payload.contactCell, '+27821234567');
+  assert.deepEqual(Object.keys(payload.plants[0]).sort(), [
+    'classNumber',
+    'nationalShowJudging',
+    'plantName',
+    'saocJudging',
+  ]);
+});
+
+test('an unanswered judging choice is flagged, a No is a valid answer', () => {
+  const unanswered = { ...VALID, plants: [{ ...VALID.plants[0], saocJudging: '' as const }] };
+  assert.deepEqual(
+    plantEntryErrorsByField(validatePlantEntryFormClientSide(unanswered)).map((e) => e.key),
+    ['plants.0.saocJudging'],
+  );
+  const no = { ...VALID, plants: [{ ...VALID.plants[0], nationalShowJudging: 'false' as const }] };
+  assert.deepEqual(validatePlantEntryFormClientSide(no), []);
+});
+
+test('errors are one sentence per field, in on-screen order, in her labels', () => {
+  const errors = plantEntryErrorsByField(validatePlantEntryFormClientSide(INITIAL_PLANT_ENTRY_VALUES));
+  assert.deepEqual(
+    errors.map((e) => e.key),
+    [
+      'name',
+      'surname',
+      'societyName',
+      'contactCell',
+      'email',
+      'plants.0.plantName',
+      'plants.0.classNumber',
+      'plants.0.nationalShowJudging',
+      'plants.0.saocJudging',
+      'diseaseRemoval',
+      'lateEntries',
+      'collection',
+      'declaration',
+    ],
+  );
+  const message = (key: string) => errors.find((e) => e.key === key)?.message;
+  assert.equal(message('name'), `${PLANT_ENTRY_LABELS.name} is required.`);
+  assert.equal(message('plants.0.plantName'), `${PLANT_ENTRY_LABELS.plantName} 1 is required.`);
+  assert.equal(message('declaration'), `${PLANT_ENTRY_DECLARATION} must be accepted.`);
+  const term4 = PLANT_ENTRY_TERMS.find((term) => term.number === 4);
+  assert.equal(message('diseaseRemoval'), `${term4?.text} must be accepted.`);
+});
+
+test('a bad value is invalid, not required', () => {
+  const errors = plantEntryErrorsByField(
+    validatePlantEntryFormClientSide({ ...VALID, email: 'nope', contactCell: '1' }),
+  );
+  assert.deepEqual(errors, [
+    { key: 'contactCell', message: `${PLANT_ENTRY_LABELS.contactCell} is invalid.` },
+    { key: 'email', message: `${PLANT_ENTRY_LABELS.email} is invalid.` },
+  ]);
+});
+
+test('errors on a later line carry that line number and sort after an earlier line', () => {
+  const rows = withRows(3);
+  rows.plants[2] = { ...rows.plants[2], plantName: '' };
+  rows.plants[1] = { ...rows.plants[1], classNumber: '' };
+  const errors = plantEntryErrorsByField(validatePlantEntryFormClientSide(rows));
+  assert.deepEqual(errors, [
+    { key: 'plants.1.classNumber', message: `${PLANT_ENTRY_LABELS.classNumber} 2 is required.` },
+    { key: 'plants.2.plantName', message: `${PLANT_ENTRY_LABELS.plantName} 3 is required.` },
+  ]);
+});
+
+test('server field errors map to the same fields and sentences', () => {
+  const errors = plantEntryErrorsByField([
+    'societyName is invalid',
+    'plants[1].plantName is required and must be a non-empty string',
+    'accepted.collection must be true',
+  ]);
+  assert.deepEqual(
+    errors.map((e) => e.key),
+    ['societyName', 'plants.1.plantName', 'collection'],
+  );
+});
+
+test('an unmapped message falls back to the vendor form line, never the raw text', () => {
+  const [only] = plantEntryErrorsByField(['input must be an object']);
+  assert.equal(only.key, 'form');
+  assert.equal(only.message, 'Please check the highlighted fields.');
+});
+
+test('field ids match the vendor form id contract', () => {
+  assert.equal(plantEntryFieldId('name'), 'vendor-register-name');
+  assert.equal(plantEntryFieldId('plants.2.plantName'), 'vendor-register-plants-2-plantName');
+});
+
+test('add stops at the cap, remove keeps the last line and drops only the chosen one', () => {
+  assert.equal(addPlantRow(withRows(PLANT_ENTRY_MAX_PLANTS).plants).length, PLANT_ENTRY_MAX_PLANTS);
+  const added = addPlantRow([VALID.plants[0]]);
+  assert.deepEqual(added[1], EMPTY_PLANT_ROW);
+  assert.notEqual(added[1], EMPTY_PLANT_ROW, 'a fresh object, never the shared constant');
+
+  const three = [
+    { ...EMPTY_PLANT_ROW, plantName: 'A' },
+    { ...EMPTY_PLANT_ROW, plantName: 'B' },
+    { ...EMPTY_PLANT_ROW, plantName: 'C' },
+  ];
+  assert.deepEqual(removePlantRow(three, 1).map((row) => row.plantName), ['A', 'C']);
+  assert.equal(removePlantRow([three[0]], 0).length, 1);
+});
