@@ -91,6 +91,8 @@ export function createFirestoreManifestStore(): ManifestStore {
             salt: randomBytes(SALT_BYTES).toString('hex'),
             iterations: DEFAULT_KEY_ITERATIONS,
             createdAt: FieldValue.serverTimestamp(),
+            // Anything that later changes salt or iterations must set this in the same write.
+            paramsChangedAt: FieldValue.serverTimestamp(),
           });
         } catch (error) {
           // A concurrent first call created it: reuse theirs, never overwrite.
@@ -104,7 +106,7 @@ export function createFirestoreManifestStore(): ManifestStore {
       if (typeof iterations !== 'number' || !Number.isInteger(iterations) || iterations < 1) {
         throw new Error('doorConfig: iterations is malformed');
       }
-      return { salt, iterations };
+      return { salt, iterations, paramsChangedAt: toDate(data?.['paramsChangedAt']) };
     },
 
     async getOrCreateStampKey(showId: string): Promise<string> {

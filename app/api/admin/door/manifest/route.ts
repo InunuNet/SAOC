@@ -6,8 +6,10 @@ import { refuseCrossSiteAdminReadRequest } from '@/lib/admin-request-guard';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
-import { buildManifest } from '@/lib/door-offline/manifest-build';
+import { buildManifest, parseSinceCursor } from '@/lib/door-offline/manifest-build';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
+import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
+import { createAttemptStore } from '@/lib/newsletter-rate-store';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 
@@ -36,6 +38,45 @@ async function refuseNotAuthorized(request: Request, status: 401 | 403): Promise
   return json({ success: false, code: 'not-authorized', error }, status);
 }
 
+// A full list reads every ticket of the show, so each account gets a small allowance; a real
+// phone needs one at sign-in, after a wipe and after a key-parameter change. Deltas are cheap
+// (docs/door-offline-manifest.md, "Read budget"). Counts are per server instance, like the
+// project's other limiters.
+const FULL_HOURLY_MAX = 6;
+const FULL_DAILY_MAX = 12;
+const DELTA_HOURLY_MAX = 60;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const FULL_HISTORY_PER_KEY = 20;
+const DELTA_HISTORY_PER_KEY = 100;
+
+const fullHourly = createAttemptStore(HOUR_MS, undefined, FULL_HISTORY_PER_KEY);
+const fullDaily = createAttemptStore(DAY_MS, undefined, FULL_HISTORY_PER_KEY);
+const deltaHourly = createAttemptStore(HOUR_MS, undefined, DELTA_HISTORY_PER_KEY);
+
+function refuseWhenRateLimited(uid: string, now: Date, isFull: boolean): NextResponse | null {
+  const checks = isFull
+    ? [
+        { store: fullHourly, key: `door-full-h:${uid}`, max: FULL_HOURLY_MAX, windowMs: HOUR_MS },
+        { store: fullDaily, key: `door-full-d:${uid}`, max: FULL_DAILY_MAX, windowMs: DAY_MS },
+      ]
+    : [{ store: deltaHourly, key: `door-delta-h:${uid}`, max: DELTA_HOURLY_MAX, windowMs: HOUR_MS }];
+  // Hourly first: a request refused by the hourly cap does not spend the daily allowance.
+  for (const check of checks) {
+    const outcome = consumeRateLimit({ now, ...check.store }, check.key, check.max, check.windowMs);
+    if (!outcome.allowed) {
+      return NextResponse.json(
+        { success: false, code: 'rate-limited', error: 'Too many requests.' },
+        {
+          status: 429,
+          headers: { ...NO_STORE_HEADERS, 'Retry-After': String(outcome.retryAfterSeconds) },
+        }
+      );
+    }
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
   const crossSite = refuseCrossSiteAdminReadRequest(request);
   if (crossSite) return crossSite;
@@ -52,6 +93,12 @@ export async function GET(request: Request) {
   }
 
   const serverNow = new Date();
+  const limited = refuseWhenRateLimited(
+    session.decodedToken.uid,
+    serverNow,
+    parseSinceCursor(new URL(request.url).searchParams.get('since'), serverNow) === null
+  );
+  if (limited) return limited;
   // Strict show-window read FIRST: a failure answers 503 before anything is created or written,
   // and the phone keeps the list it already holds.
   let context: CheckinContext;

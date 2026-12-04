@@ -29,6 +29,12 @@ const HEX64 = /^[0-9a-f]{64}$/;
 export interface DoorConfig {
   salt: string;
   iterations: number;
+  /**
+   * When the salt or iteration count last changed (doorConfig.paramsChangedAt, written with the
+   * change or at creation). A phone whose cursor is older holds keys under the old parameters, so
+   * it is answered with a full list. Absent on documents created before the field existed.
+   */
+  paramsChangedAt?: Date | null;
 }
 
 export interface StoredTicket {
@@ -163,7 +169,11 @@ export async function entriesWithKeys(
       key = await deriveDoorKey(normalizeManualBookingRef(ref), config.salt, config.iterations);
       backfill.push({ id: ticket.id, doorKey: key, doorKeyParams: doorKeyParamsOf(config) });
     }
-    const entry = toManifestEntry(ticket.data, key, { showId, liveMode });
+    const entry = toManifestEntry(ticket.data, key, {
+      showId,
+      liveMode,
+      keyed: storedKey(ticket, config) !== null,
+    });
     if (entry !== null) byKey.set(entry.k, entry);
   }
   return { entries: [...byKey.values()], backfill, deferred };
@@ -185,7 +195,14 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   const { store, context, showId, serverNow, liveMode, uid } = input;
   const config = await store.getOrCreateConfig(showId);
   const stampKey = await store.getOrCreateStampKey(showId);
-  const cursorIn = parseSinceCursor(input.since, serverNow);
+  const requestedCursor = parseSinceCursor(input.since, serverNow);
+  // Keys the phone holds were derived under older parameters: a delta cannot replace them, so
+  // answer with a full list (`full: true` tells the phone to replace its list, not merge).
+  const paramsChangedAt = config.paramsChangedAt ?? null;
+  const cursorIn =
+    requestedCursor !== null && paramsChangedAt !== null && requestedCursor < paramsChangedAt
+      ? null
+      : requestedCursor;
   const read =
     cursorIn === null
       ? await store.readAll(showId)
