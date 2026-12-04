@@ -177,7 +177,10 @@ export async function entriesWithKeys(
     });
     if (entry !== null) byKey.set(entry.k, entry);
   }
-  return { entries: [...byKey.values()], backfill, deferred };
+  // Sorted by key (plain code-unit order; keys are lowercase hex): the order of entries must not
+  // reveal when tickets were bought or updated, which is how the store returns them.
+  const entries = [...byKey.values()].sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
+  return { entries, backfill, deferred };
 }
 
 export interface BuildManifestInput {
