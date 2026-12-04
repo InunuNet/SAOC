@@ -22,7 +22,6 @@ import { ticketEmailKeyForSlug, type TicketEmailKey } from '@/lib/ticket-email-c
 import { buildTicketTypeEmail } from '@/lib/ticket-type-email';
 import { isTicketTypeEmailsLive } from '@/lib/ticket-type-emails-switch';
 import { logFailureSafely } from '@/lib/safe-log';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 import type { TicketType } from '@/types/index';
 
 /**
@@ -219,7 +218,7 @@ export async function sendConfirmationEmail(
         recoveryUrl,
       })
     : {
-        subject: withTestSubjectPrefix('Your National Orchid Show order is confirmed'),
+        subject: 'Your National Orchid Show order is confirmed',
         react: OrderConfirmation({ buyerName: input.buyerName, positions, recoveryUrl, visit }),
       };
 

@@ -3,7 +3,6 @@ import React from 'react';
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import VendorPaymentAdminNotice from '@/emails/VendorPaymentAdminNotice';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
  * G1 (vendor-flow-notifications) -- admin notice fired when a vendor's stand payment settles as
@@ -56,7 +55,7 @@ export async function sendVendorPaymentAdminNoticeEmail(
   await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
-        subject: withTestSubjectPrefix('Vendor stand payment received — SAOC'),
+        subject: 'Vendor stand payment received — SAOC',
         react,
         from: FORMS_FROM_ADDRESS,
       }),
