@@ -7,6 +7,7 @@ import { decideDayAdmission } from '@/lib/checkin-day-policy';
 import {
   buildAdmitFields,
   EVENT_ID_CONFLICT,
+  readEventBinding,
   readEventStateForAdmission,
   writeEventBinding,
   type EventBinding,
@@ -39,6 +40,7 @@ export type CheckinRefusalCode =
   | 'wrong-show'
   | 'test_ticket'
   | 'unpaid'
+  | 'void'
   | 'already-checked-in'
   | 'not_show_day'
   | 'wrong_day'
@@ -63,6 +65,9 @@ export const REFUSALS: Record<CheckinRefusalCode, RefusalSpec> = {
   'wrong-show': { httpStatus: 403, error: 'This ticket is not for this show.' },
   test_ticket: { httpStatus: 403, error: 'Test ticket — not valid for entry' },
   unpaid: { httpStatus: 403, error: 'This ticket has not been paid for.' },
+  // Door plan F6: reuses the existing "unpaid" sentence. WORDING GAP (spec B9 G13): a distinct
+  // sentence for a voided ticket is for the designer; none is invented here.
+  void: { httpStatus: 403, error: 'This ticket has not been paid for.' },
   'already-checked-in': { httpStatus: 409, error: 'Already checked in' },
   not_show_day: { httpStatus: 403, error: 'The show is not open today.' },
   wrong_day: { httpStatus: 403, error: 'This ticket has no valid selected day. Please contact the ticket desk.' },
@@ -111,7 +116,14 @@ async function admit(
   const snapshot = await transaction.get(
     db.collection(TICKETS_COLLECTION).where('bookingRef', '==', bookingRef).limit(1)
   );
-  if (snapshot.empty) return refuse('not-found');
+  if (snapshot.empty) {
+    // A binding means this event id already admitted a ticket: it may not now be audited as a
+    // not-found. No ticket path equals '', so any binding reads as a conflict (nothing claimed).
+    if (eventId !== null && (await readEventBinding(transaction, db, eventId, '')).kind !== 'free') {
+      return refuse(EVENT_ID_CONFLICT);
+    }
+    return refuse('not-found');
+  }
 
   const doc = snapshot.docs[0];
   const data = doc.data();
@@ -128,6 +140,10 @@ async function admit(
     issuedInTestMode: data['issuedInTestMode'],
     liveMode: !isTicketingTestMode(),
   }) === 'reject_test_ticket') return refuse('test_ticket');
+
+  // Door plan F6: a voided ticket (voidedAt set by POST /api/admin/tickets/void) is refused after
+  // the test-ticket check and before the day rules, whatever its status or days.
+  if (data['voidedAt'] !== undefined && data['voidedAt'] !== null) return refuse('void');
 
   if (contextError) throw contextError;
   if (!context) throw new Error('Check-in context unavailable');

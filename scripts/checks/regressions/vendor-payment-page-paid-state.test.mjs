@@ -61,6 +61,10 @@ function loadPage({ submission, order, tokenOk = true }) {
     '@/components/vendors/VendorStandPaymentForm': { VendorStandPaymentForm: FormStub },
     '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
     '@/lib/vendor-stand-orders': { VENDOR_STAND_ORDERS_COLLECTION: 'vendorStandOrders' },
+    '@/lib/vendor-stand-pricing': { deriveVendorStandEarlyBirdCutoffIso: () => null },
+    '@/lib/vendor-stand-price-quote': { buildVendorStandPriceQuotes: () => null },
+    '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => () => null },
+    '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos' },
     '@/lib/payments/pending-hold': {
       PENDING_NOTICE_BODY: 'pending body',
       PENDING_NOTICE_HEADING: 'pending heading',

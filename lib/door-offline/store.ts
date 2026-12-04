@@ -36,6 +36,11 @@ export interface StoredListMeta {
   highWaterMs?: number;
 }
 
+/** `clearSignedOut`: set only by a successful authenticated list pull; nothing else lifts the marker. */
+export interface ApplyListOptions {
+  clearSignedOut?: boolean;
+}
+
 /** What a recorded scan found when its transaction re-read the list. */
 export type RecordOutcome = 'recorded' | 'already-admitted' | 'stale';
 
@@ -49,6 +54,22 @@ export interface RecordGuard {
 /** Changes whenever the list is replaced, merged into or wiped; never when only bookkeeping moves. */
 export function listVersion(meta: StoredListMeta): string {
   return [meta.salt, meta.iterations, meta.cursor, meta.listStamp, meta.lastSyncServerAt].join('|');
+}
+
+/**
+ * A durable "admitted here" mark: lookup key and day only. It lives in its own store, written in
+ * the same transaction as the admission, and no list merge or upload acknowledgement touches it.
+ * It goes only when its day is before the list's day, or when the list's keys change (wipe).
+ */
+export interface DoorMark {
+  id: string;
+  k: string;
+  day: string;
+}
+
+/** The mark's primary key: the lookup key, a separator that cannot occur in it, and the day. */
+export function markId(k: string, day: string): string {
+  return `${k}|${day}`;
 }
 
 /** One decided scan waiting for upload. `k` is a key, never a reference. */
@@ -82,13 +103,19 @@ export interface DoorLocalStore {
   readMeta(): Promise<StoredListMeta | null>;
   /** Replaces the header only (clock offset, grant) without touching entries or the queue. */
   writeMeta(meta: StoredListMeta): Promise<void>;
+  /** The entry with every marked day merged into `c` (a mark always counts as checked in). */
   getEntry(k: string): Promise<OfflineEntry | null>;
   /**
    * One transaction: header, and the entries. `full` clears the old entries first; a delta
    * upserts by key. Admissions still waiting in the queue are kept on the entry they belong to
    * (see entry-merge.ts), so a list that has not yet seen them cannot re-open a used ticket.
    */
-  applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean): Promise<void>;
+  applyList(
+    meta: StoredListMeta,
+    entries: OfflineEntry[],
+    full: boolean,
+    options?: ApplyListOptions
+  ): Promise<void>;
   /**
    * ONE readwrite transaction that decides whether the scan may be written. It re-reads the list
    * header and the CURRENT entry (`decided` gives only its key), and writes nothing unless:
@@ -99,8 +126,10 @@ export interface DoorLocalStore {
    * rejection means NOTHING was written.
    */
   recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome>;
-  /** An admission the server itself recorded (online): the same local mark, no queue row. */
+  /** An admission the server itself recorded (online): the same durable mark, no queue row. */
   markAdmitted(k: string, day: string): Promise<void>;
+  /** Days this phone holds an admission mark for `k` (sorted); independent of the list entries. */
+  markedDays(k: string): Promise<string[]>;
   /** Raises the stored high-water mark to `ms` (never lowers it). */
   raiseHighWater(ms: number): Promise<void>;
   /**
@@ -113,7 +142,7 @@ export interface DoorLocalStore {
   queueSize(): Promise<number>;
   /** Called only for event ids the server acknowledged. */
   removeScans(eventIds: string[]): Promise<void>;
-  /** List header and entries; the queue stays (spec B8). */
+  /** List header, entries and marks (their keys die with the list); the queue stays (spec B8). */
   wipeList(): Promise<void>;
   readDeviceId(): Promise<string | null>;
   writeDeviceId(deviceId: string): Promise<void>;

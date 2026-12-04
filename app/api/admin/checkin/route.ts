@@ -44,6 +44,7 @@ const REFUSAL_CODE_TO_OUTCOME: Record<CheckinRefusalCode, CheckinAttemptOutcome>
   'wrong-show': 'wrong-show',
   test_ticket: 'test_ticket',
   unpaid: 'unpaid',
+  void: 'void',
   'already-checked-in': 'already-checked-in',
   not_show_day: 'not_show_day',
   wrong_day: 'wrong_day',

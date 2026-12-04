@@ -15,7 +15,7 @@ import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 /**
  * Public product-photo resume page (mission vendor-flow-fixes, F2). Token-gated via a `?token=`
  * search param: the registration code is single-use and is consumed when the full form is
- * submitted, so a vendor who left before uploading all 3 photos returns here instead. The
+ * submitted, so a vendor who left before uploading their (optional) photos returns here instead. The
  * token authorises only this page for its own submission id; it is NOT single-use, and every
  * load re-reads the submission's current photo state. The upload API itself is unchanged.
  */
@@ -80,7 +80,7 @@ export default async function VendorPhotosPage({ searchParams }: VendorPhotosPag
           )}
           {state.kind === 'complete' && (
             <p role="status" className="font-sans text-[15px] text-ink">
-              All 3 required product photos have been uploaded.
+              All 3 product photos have been uploaded.
             </p>
           )}
           {state.kind === 'upload' && (

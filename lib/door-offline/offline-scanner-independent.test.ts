@@ -207,7 +207,7 @@ function healthyServer(timers: FakeTimers): Handler {
     if (url.startsWith(MANIFEST_PATH)) return json(manifest(timers.now, { full: !url.includes('since='), entries: url.includes('since=') ? [] : [entry()] }));
     if (url === BATCH_PATH) {
       const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
-      return json({ results: events.map((e) => ({ eventId: e.eventId, status: 'applied' })) });
+      return json({ results: events.map((e) => ({ eventId: e.eventId, recorded: true, conflict: null })) });
     }
     return json({ success: true });
   };
@@ -370,7 +370,7 @@ describe('durability', () => {
   describe('rows leave the queue only for acknowledged event ids', () => {
     const cases: [string, (init: RequestInit) => Promise<Response> | Response, number][] = [
       ['500', () => new Response('boom', { status: 500 }), 3],
-      ['partial result', (init) => json({ results: [{ eventId: (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events[0].eventId }] }), 2],
+      ['partial result', (init) => json({ results: [{ eventId: (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events[0].eventId, recorded: true, conflict: null }] }), 2],
       ['429 with Retry-After', () => json({}, 429, { 'Retry-After': '90' }), 3],
       ['401', () => json({}, 401), 3],
       ['unknown ids acknowledged', () => json({ results: [{ eventId: 'not-mine' }] }), 3],
@@ -387,10 +387,27 @@ describe('durability', () => {
       });
     }
 
+    it('an unknown status word keeps the event', async () => {
+      const store = new MemoryDoorStore();
+      await store.recordScan(queued(1), null);
+      const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0001', recorded: true, conflict: null, status: 'maybe' }] }));
+      await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
+      assert.equal(await store.queueSize(), 1);
+    });
+
+    // interfaces.md:311 gives each result { eventId, recorded: boolean, conflict }. A bare id has no decision.
+    it('D8: a bare { eventId } with no recorded flag is not a decision and keeps the event', async () => {
+      const store = new MemoryDoorStore();
+      await store.recordScan(queued(1), null);
+      const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0001' }] }));
+      await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
+      assert.equal(await store.queueSize(), 1);
+    });
+
     it('an id the server names that was not in this batch removes nothing', async () => {
       const store = new MemoryDoorStore();
       for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
-      const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0250' }] }));
+      const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0250', recorded: true, conflict: null }] }));
       await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
       assert.equal(await store.queueSize(), 250);
       assert.ok(store.queue.has('q-0250'));
@@ -444,7 +461,7 @@ describe('durability', () => {
     for (let i = 1; i <= 450; i += 1) await store.recordScan(queued(i, { k: i % 2 === 0 ? KEY : 'd'.repeat(64) }), null);
     const { fetchImpl, seen } = fakeFetch((_u, init) => {
       const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
-      return json({ results: events.map((e) => ({ eventId: e.eventId })) });
+      return json({ results: events.map((e) => ({ eventId: e.eventId, recorded: true, conflict: null })) });
     });
     const result = await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
     assert.deepEqual(result, { kind: 'done', sent: 450 });
@@ -460,7 +477,7 @@ describe('durability', () => {
     for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
     const { fetchImpl } = fakeFetch((_u, init) => {
       const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
-      return events.some((e) => e.eventId === 'q-0001') ? json({ error: 'invalid' }, 400) : json({ results: events.map((e) => ({ eventId: e.eventId })) });
+      return events.some((e) => e.eventId === 'q-0001') ? json({ error: 'invalid' }, 400) : json({ results: events.map((e) => ({ eventId: e.eventId, recorded: true, conflict: null })) });
     });
     for (let round = 0; round < 3; round += 1) await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
     assert.ok((await store.queueSize()) < 250, 'the queue never drains past the first rejected batch');

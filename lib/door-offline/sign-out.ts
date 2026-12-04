@@ -6,7 +6,7 @@ import type { DoorLocalStore } from './store';
 
 export interface SignOutDeps {
   store: DoorLocalStore;
-  /** Deletes the whole database; only ever called when the queue is empty or unreadable. */
+  /** Deletes the whole database; only ever called when the queue was read and is empty. */
   deleteDatabase: () => Promise<void>;
 }
 
@@ -26,18 +26,18 @@ async function wipeWithRetry(store: DoorLocalStore): Promise<boolean> {
   return false;
 }
 
-/** True when deleting the database loses nothing: an empty queue, or one that cannot be read. */
-async function queueIsEmptyOrUnreadable(store: DoorLocalStore): Promise<boolean> {
+/** True only when the queue was READ and is empty; a read error keeps the database (it may hold unsent scans). */
+async function queueIsReadAndEmpty(store: DoorLocalStore): Promise<boolean> {
   try {
     return (await store.queueSize()) === 0;
   } catch {
-    return true; // unreadable bytes cannot be uploaded anyway
+    return false;
   }
 }
 
 /**
- * Never throws and never touches the queue unless it is empty. A failed wipe is reported as
- * `failed` (and logged without data) so the caller can show the G14 gap marker.
+ * Never throws and never touches the queue unless it is empty. A failed wipe, or a queue that could not be read, keeps
+ * the database and the marker and is reported as `failed` (and logged without data) so the caller can show the G14 gap marker.
  */
 export async function wipeDoorPhoneOnSignOut(deps: SignOutDeps): Promise<SignOutWipe> {
   stopAllDoorControllers();
@@ -47,7 +47,7 @@ export async function wipeDoorPhoneOnSignOut(deps: SignOutDeps): Promise<SignOut
     // The marker is a second line of defence; the wipe below is the main one.
   }
   if (await wipeWithRetry(deps.store)) return 'wiped';
-  if (await queueIsEmptyOrUnreadable(deps.store)) {
+  if (await queueIsReadAndEmpty(deps.store)) {
     try {
       await deps.deleteDatabase();
       return 'database-deleted';

@@ -79,6 +79,29 @@ admitted: online answers 400 `event-id-conflict` with the shipped sentence 'Inva
 the upload answers `duplicate-upload` and writes nothing. The binding survives a lost audit write, so an id that an
 online admission used can never admit another ticket by upload.
 
+An event id with any DECIDED outcome (admit or a refusal, not infra-error or malformed) is spent:
+the admitting transaction also reads `checkinAttempts/{eventId}` and `doorTestAttempts/{eventId}`
+when no binding exists (`readEventStateForAdmission`). A spent id with no binding for this ticket
+is refused with nothing admitted (online 400, upload `duplicate-upload`). The sequence online
+`not-found` with the answer lost, then an offline decision with the same id, then upload still
+answers `duplicate-upload`. The door-test path binds and audits its event id exactly as the real
+path does (same collection and rules; test attempts under `doorTestAttempts/{eventId}`), and the admitted
+test ticket records the id under `checkinEventIds` like a real one.
+
+A binding makes the id spent for every kind of event: an uploaded refusal or unmatched event whose
+id has a binding (the admit's own audit write having failed) answers `duplicate-upload` and writes
+nothing (one extra read). The online path closes the mirror case the same way: a not-found under a
+bound id is refused as `event-id-conflict` and never audited under that id.
+
+## Which day an admission counts for
+
+The day an admission counts for is never re-derived from `checkedInAt` when a `checkIns` map
+exists, because its real time can fall after the SAST midnight of the list day (ruling C2). The
+legacy backfill (`checkedInAt` recorded under its own SAST day, never over an existing key) runs
+only when the map does not already hold that exact instant, which includes a ticket with no map or
+an empty one. The write, the duplicate tests and the manifest `c` list all use the same predicate,
+`unmappedFirstDay` in `lib/checkin-day-policy.ts`.
+
 ## Time
 
 The phone's own time claim is never trusted. Each event carries the `listStamp` of the list it was

@@ -4,10 +4,13 @@
 // (quota, unavailable, failed) and never carry scan data.
 import type { OfflineEntry } from './decide';
 import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './entry-merge';
-import { isEntry, isStoredMeta } from './stored-validate';
+import { isEntry, isMark, isStoredMeta } from './stored-validate';
 import {
+  markId,
   StoreError,
+  type ApplyListOptions,
   type DoorLocalStore,
+  type DoorMark,
   type QueuedScan,
   type RecordGuard,
   type RecordOutcome,
@@ -16,10 +19,11 @@ import {
 } from './store';
 
 const DB_NAME = 'saoc-door-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const META_STORE = 'meta';
 const ENTRY_STORE = 'entries';
 const QUEUE_STORE = 'queue';
+const MARK_STORE = 'marks';
 const LIST_META_KEY = 'list';
 const DEVICE_KEY = 'device';
 const SIGNED_OUT_KEY = 'signedOut';
@@ -53,24 +57,51 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+/** Every mark of one key, read inside `tx`. */
+async function marksOf(tx: IDBTransaction, k: string): Promise<string[]> {
+  const range = IDBKeyRange.bound(`${k}|`, `${k}|\uffff`);
+  const found: unknown[] = await request(tx.objectStore(MARK_STORE).getAll(range));
+  return found.filter(isMark).map((mark) => mark.day).sort();
+}
+
+/** Marks of earlier days go; every mark goes when the list's keys changed (salt or iterations). */
+async function pruneMarks(tx: IDBTransaction, meta: StoredListMeta, prior: unknown): Promise<void> {
+  const markStore = tx.objectStore(MARK_STORE);
+  if (isStoredMeta(prior) && (prior.salt !== meta.salt || prior.iterations !== meta.iterations)) {
+    markStore.clear();
+    return;
+  }
+  const all: unknown[] = await request(markStore.getAll());
+  for (const mark of all) if (isMark(mark) && mark.day < meta.listDay) markStore.delete(mark.id);
+}
+
+function openDatabase(factory: IDBFactory, onClosed: () => void): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const opening = factory.open(DB_NAME, DB_VERSION);
     opening.onupgradeneeded = () => {
       const db = opening.result;
-      db.createObjectStore(META_STORE);
-      db.createObjectStore(ENTRY_STORE, { keyPath: 'k' });
-      db.createObjectStore(QUEUE_STORE, { keyPath: 'eventId' });
+      const missing = (name: string): boolean => !db.objectStoreNames.contains(name);
+      if (missing(META_STORE)) db.createObjectStore(META_STORE);
+      if (missing(ENTRY_STORE)) db.createObjectStore(ENTRY_STORE, { keyPath: 'k' });
+      if (missing(QUEUE_STORE)) db.createObjectStore(QUEUE_STORE, { keyPath: 'eventId' });
+      if (missing(MARK_STORE)) db.createObjectStore(MARK_STORE, { keyPath: 'id' });
     };
     opening.onsuccess = () => {
       const db = opening.result;
       // A sign-out that deletes the database must never wait on this page's open connection.
-      db.onversionchange = () => db.close();
+      db.onversionchange = () => {
+        db.close();
+        onClosed(); // the next use opens a fresh connection (it fails cleanly while the db is gone)
+      };
       resolve(db);
     };
     opening.onerror = () => reject(opening.error);
     opening.onblocked = () => reject(new DOMException('blocked', 'InvalidStateError'));
   });
+}
+
+function mark(k: string, day: string): DoorMark {
+  return { id: markId(k, day), k, day };
 }
 
 function byScanTime(a: QueuedScan, b: QueuedScan): number {
@@ -84,7 +115,9 @@ class IndexedDbDoorStore implements DoorLocalStore {
   constructor(private readonly factory: IDBFactory) {}
 
   private database(): Promise<IDBDatabase> {
-    this.opening ??= openDatabase(this.factory).catch((error: unknown) => {
+    this.opening ??= openDatabase(this.factory, () => {
+      this.opening = null;
+    }).catch((error: unknown) => {
       this.opening = null;
       throw toStoreError(error);
     });
@@ -138,16 +171,22 @@ class IndexedDbDoorStore implements DoorLocalStore {
   }
 
   getEntry(k: string): Promise<OfflineEntry | null> {
-    return this.run([ENTRY_STORE], 'readonly', async (tx) => {
+    return this.run([ENTRY_STORE, MARK_STORE], 'readonly', async (tx) => {
       const found: unknown = await request(tx.objectStore(ENTRY_STORE).get(k));
-      return isEntry(found) ? found : null;
+      return isEntry(found) ? mergeEntry(found, await marksOf(tx, k)) : null;
     });
   }
 
-  applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean): Promise<void> {
-    return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE], 'readwrite', async (tx) => {
+  markedDays(k: string): Promise<string[]> {
+    return this.run([MARK_STORE], 'readonly', (tx) => marksOf(tx, k));
+  }
+
+  applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options?: ApplyListOptions): Promise<void> {
+    return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE, MARK_STORE], 'readwrite', async (tx) => {
       const signedOut: unknown = await request(tx.objectStore(META_STORE).get(SIGNED_OUT_KEY));
-      if (signedOut === true) return; // signed out while this pull was in flight: write nothing
+      if (signedOut === true && options?.clearSignedOut !== true) return; // signed out: write nothing
+      tx.objectStore(META_STORE).delete(SIGNED_OUT_KEY);
+      await pruneMarks(tx, meta, await request(tx.objectStore(META_STORE).get(LIST_META_KEY)));
       const queue = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by recordScan
       const pending = pendingAdmissionDays(queue);
       const entryStore = tx.objectStore(ENTRY_STORE);
@@ -158,7 +197,7 @@ class IndexedDbDoorStore implements DoorLocalStore {
   }
 
   recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome> {
-    return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE], 'readwrite', async (tx) => {
+    return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE, MARK_STORE], 'readwrite', async (tx) => {
       // Everything is read INSIDE this transaction: the check and the write cannot be split by
       // another scan, another tab or a sync (IndexedDB serialises overlapping readwrite scopes).
       const metaStore = tx.objectStore(META_STORE);
@@ -167,23 +206,28 @@ class IndexedDbDoorStore implements DoorLocalStore {
         request(metaStore.get(SIGNED_OUT_KEY)),
       ]);
       const rawEntry: unknown = decided === null ? null : await request(tx.objectStore(ENTRY_STORE).get(decided.k));
+      const marked = decided === null ? [] : await marksOf(tx, decided.k);
       const plan = planRecord({
         scan,
-        current: isEntry(rawEntry) ? rawEntry : null,
+        current: isEntry(rawEntry) ? mergeEntry(rawEntry, marked) : null,
         meta: isStoredMeta(rawMeta) ? rawMeta : null,
         signedOut: signedOut === true,
         guard,
       });
       if (plan.outcome !== 'recorded') return plan.outcome;
       tx.objectStore(QUEUE_STORE).put(scan);
-      if (plan.entry !== null) tx.objectStore(ENTRY_STORE).put(plan.entry);
+      if (plan.entry !== null) {
+        tx.objectStore(ENTRY_STORE).put(plan.entry);
+        if (scan.day !== null) tx.objectStore(MARK_STORE).put(mark(plan.entry.k, scan.day));
+      }
       if (plan.meta !== null) metaStore.put(plan.meta, LIST_META_KEY);
       return plan.outcome;
     });
   }
 
   markAdmitted(k: string, day: string): Promise<void> {
-    return this.run([ENTRY_STORE], 'readwrite', async (tx) => {
+    return this.run([ENTRY_STORE, MARK_STORE], 'readwrite', async (tx) => {
+      tx.objectStore(MARK_STORE).put(mark(k, day));
       const found: unknown = await request(tx.objectStore(ENTRY_STORE).get(k));
       const next = markedEntry(isEntry(found) ? found : null, day);
       if (next !== null) tx.objectStore(ENTRY_STORE).put(next);
@@ -225,8 +269,9 @@ class IndexedDbDoorStore implements DoorLocalStore {
   }
 
   wipeList(): Promise<void> {
-    return this.run([META_STORE, ENTRY_STORE], 'readwrite', async (tx) => {
+    return this.run([META_STORE, ENTRY_STORE, MARK_STORE], 'readwrite', async (tx) => {
       tx.objectStore(ENTRY_STORE).clear();
+      tx.objectStore(MARK_STORE).clear();
       tx.objectStore(META_STORE).delete(LIST_META_KEY);
     });
   }

@@ -3,7 +3,7 @@
 import { Timestamp, type DocumentData, type Firestore, type Transaction } from 'firebase-admin/firestore';
 
 import { CHECKIN_ATTEMPTS_COLLECTION } from '../checkin-audit';
-import { sastDay } from '../checkin-day-policy';
+import { unmappedFirstDay } from '../checkin-day-policy';
 import { isDecidedOutcome } from './offline-audit';
 
 // Same name as DOOR_TEST_ATTEMPTS_COLLECTION (checkin-testing/purge-select.ts); not imported so this
@@ -53,12 +53,13 @@ export function buildAdmitFields(data: DocumentData, day: string, at: Date, even
   const checkIns: Record<string, Timestamp> = usableMap(previous)
     ? { ...(previous as Record<string, Timestamp>) } // the map this door wrote: day to Timestamp
     : {};
-  // Legacy backfill only: a ticket with checkedInAt and no checkIns map at all was admitted before
-  // day-aware check-in. With a map the day is never re-derived from checkedInAt, whose real time can
-  // fall after the SAST midnight of the day the admission counted for (ruling C2).
-  if (firstDate && !usableMap(previous)) {
-    const firstDay = sastDay(firstDate);
-    if (!Object.prototype.hasOwnProperty.call(checkIns, firstDay)) checkIns[firstDay] = checkedInAt;
+  // Legacy backfill: checkedInAt is recorded under its SAST day only when the map does not already
+  // hold that very instant (the policy's own predicate), never over an existing key. A map that
+  // holds the instant is never re-derived from checkedInAt, whose real time can fall after the SAST
+  // midnight of the day the admission counted for (ruling C2).
+  const firstDay = firstDate ? unmappedFirstDay(firstDate, previous) : null;
+  if (firstDay !== null && !Object.prototype.hasOwnProperty.call(checkIns, firstDay)) {
+    checkIns[firstDay] = checkedInAt;
   }
   checkIns[day] = Timestamp.fromDate(at);
   const fields: AdmitFields = { status: 'checked-in', checkedInAt, checkIns };

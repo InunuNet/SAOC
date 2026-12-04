@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-early-bird-pricing F1 (A4) -- behavioural (route-runner harness) + pure-function
 // proof. Now that all six prices and the 90-day cutoff RULE are confirmed, the only remaining
 // way this feature is "genuinely unpriceable" is operational: no active show is published in
@@ -72,7 +73,7 @@ if (pricing && typeof pricing.resolveVendorStandPrice === 'function') {
 let initiatePost;
 let mintVendorStandPaymentToken;
 try {
-  ({ POST: initiatePost } = await import(INITIATE));
+  ({ POST: initiatePost } = withExpectedAmount(await import(INITIATE)));
   ({ mintVendorStandPaymentToken } = await import(TOKEN));
 } catch (error) {
   failures.push(`failed to import route/token modules: ${error.message}`);

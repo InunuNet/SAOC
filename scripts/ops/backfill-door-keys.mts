@@ -84,8 +84,14 @@ async function main(): Promise<void> {
   try {
     const doorConfig = await store.getOrCreateConfig(showId);
     const { backfill } = await entriesWithKeys(read.tickets, doorConfig, showId, liveMode);
-    await store.saveDoorKeys(backfill);
-    process.stdout.write(`wrote doorKey on ${backfill.length} tickets\n`);
+    // Each write carries the ticket's updateTime as read and the config is re-read per batch:
+    // a ticket or config that changed meanwhile is skipped (the route keys it on its next call).
+    const report = { skipped: 0 };
+    await store.saveDoorKeys(backfill, { showId, report });
+    process.stdout.write(
+      `wrote doorKey on ${backfill.length - report.skipped} tickets, skipped ${report.skipped} ` +
+        'that changed since they were read\n'
+    );
   } catch (error) {
     fail(`write failed (${error instanceof Error ? error.name : 'unknown error'})`, EXIT_WRITE_FAILED);
   }

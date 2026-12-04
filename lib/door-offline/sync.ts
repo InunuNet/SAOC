@@ -43,6 +43,29 @@ export interface SyncDeps {
   now: () => number;
   /** Aborts every request in flight (sign-out, page leaving). */
   signal?: AbortSignal;
+  /** Aborts the requests in flight and installs a fresh signal for the next ones (sign-out). */
+  abortInFlight?: () => void;
+}
+
+/**
+ * The ONE signed-out path (401 or 403 from any route): abort what is in flight, set the signed-out
+ * marker (the list reads as absent and nothing refills it), then wipe the list. The queue stays.
+ * Both steps are always tried; a failure of either is thrown after the other ran.
+ */
+export async function handleSignedOut(deps: SyncDeps): Promise<void> {
+  deps.abortInFlight?.();
+  let failure: unknown;
+  try {
+    await deps.store.setSignedOut(true);
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await deps.store.wipeList();
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure !== undefined) throw failure;
 }
 
 export type PullResult =
@@ -175,6 +198,7 @@ function paramsDiffer(manifest: ParsedManifest, prior: StoredListMeta): boolean 
  * salt and iterations, whichever was asked for.
  */
 export async function pullList(deps: SyncDeps, sessionUid: string): Promise<PullResult> {
+  const signal = deps.signal; // the signal of THIS pull: a sign-out installs a new one for later
   const prior = await deps.store.readMeta();
   const wantDelta = prior !== null && prior.uid === sessionUid;
   const url = wantDelta ? `${MANIFEST_PATH}?since=${encodeURIComponent(prior.cursor)}` : MANIFEST_PATH;
@@ -185,13 +209,13 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
     { method: 'GET', cache: 'no-store' },
     wantDelta ? DELTA_TIMEOUT_MS : FULL_TIMEOUT_MS,
     (status) => status === 200,
-    deps.signal
+    signal
   );
   const endedAt = deps.now();
   if (answer === null) return { kind: 'offline' };
   const { response } = answer;
   if (response.status === 401 || response.status === 403) {
-    await deps.store.wipeList(); // spec B8: the list goes, the queue stays
+    await handleSignedOut(deps); // spec B8: the list goes, the queue stays
     return { kind: 'unauthorized', status: response.status };
   }
   if (response.status === 429) return { kind: 'rate-limited', retryAfterMs: retryAfterMs(response) };
@@ -200,7 +224,7 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
   if (manifest === null) return { kind: 'offline' };
   const offset = measureClockOffsetMs(manifest.serverNowMs, startedAt, endedAt);
   if (!offsetIsUsable(offset)) return { kind: 'clock-unusable' };
-  if (deps.signal?.aborted) return { kind: 'offline' }; // signed out or leaving: write nothing
+  if (signal?.aborted) return { kind: 'offline' }; // signed out or leaving: write nothing
   if (!manifest.full && !deltaFits(manifest, prior)) {
     await deps.store.wipeList(); // a delta for another show or account cannot be merged
     return { kind: 'offline' };
@@ -212,7 +236,7 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
     return pullList(deps, sessionUid);
   }
   const meta = buildMeta(manifest, prior, offset);
-  await deps.store.applyList(meta, manifest.entries, manifest.full);
+  await deps.store.applyList(meta, manifest.entries, manifest.full, { clearSignedOut: true });
   return { kind: 'ok', full: manifest.full, meta };
 }
 
@@ -230,14 +254,50 @@ function wireEvent(scan: QueuedScan): QueuedScan {
   };
 }
 
+/** The outcomes the batch route may give an event (interfaces.md, SyncConflict): each is a decision. */
+const DECIDED_CONFLICTS: ReadonlySet<string> = new Set([
+  'duplicate-upload',
+  'unknown-at-sync',
+  'wrong-show-at-sync',
+  'already-applied',
+  'void-at-sync',
+  'test-at-sync',
+  'duplicate-admit',
+  'not_show_day-at-sync',
+  'wrong_day-at-sync',
+  'unpaid-at-sync',
+  'unverified-time-at-sync',
+  'no-scan-proof-at-sync',
+]);
+/** Plain status words of an applied event. Any other status word means the outcome is unknown. */
+const APPLIED_STATUSES: ReadonlySet<string> = new Set(['applied', 'recorded']);
+
+function isDecidedResult(item: { recorded?: unknown; conflict?: unknown; status?: unknown }): boolean {
+  if (typeof item.recorded !== 'boolean') return false; // interfaces.md: only {recorded, conflict} is a decision
+  const { conflict, status } = item;
+  if (conflict !== undefined && conflict !== null && !(typeof conflict === 'string' && DECIDED_CONFLICTS.has(conflict))) {
+    return false;
+  }
+  if (status === undefined) return true;
+  return typeof status === 'string' && (APPLIED_STATUSES.has(status) || DECIDED_CONFLICTS.has(status));
+}
+
+/**
+ * An event is acknowledged only by a result for that exact id whose outcome is a decided one: a
+ * boolean `recorded`, a `conflict` that is null or one of the listed conflicts, and no status word
+ * outside the decided ones. An unknown outcome, or a result for another id, keeps the event.
+ */
 function acknowledgedIds(body: unknown, sent: Set<string>): string[] {
   if (typeof body !== 'object' || body === null) return [];
   const results: unknown = (body as { results?: unknown }).results; // untrusted JSON, shape checked below
   if (!Array.isArray(results)) return [];
   const ids: string[] = [];
   for (const item of results) {
-    const id: unknown = typeof item === 'object' && item !== null ? (item as { eventId?: unknown }).eventId : undefined; // untrusted JSON, type checked on the next line
-    if (typeof id === 'string' && sent.has(id)) ids.push(id);
+    if (typeof item !== 'object' || item === null) continue;
+    const result = item as { eventId?: unknown; recorded?: unknown; conflict?: unknown; status?: unknown }; // untrusted JSON, each field checked below and in isDecidedResult
+    if (typeof result.eventId === 'string' && sent.has(result.eventId) && isDecidedResult(result)) {
+      ids.push(result.eventId);
+    }
   }
   return ids;
 }
@@ -275,8 +335,12 @@ async function uploadChunk(
   );
   if (answer === null) return { kind: 'offline', sent: tally.sent };
   const { response, body } = answer;
-  if (response.status === 401) return { kind: 'sign-in-needed', sent: tally.sent };
-  if (response.status === 403) return { kind: 'forbidden', sent: tally.sent };
+  if (response.status === 401 || response.status === 403) {
+    await handleSignedOut(deps);
+    return response.status === 401
+      ? { kind: 'sign-in-needed', sent: tally.sent }
+      : { kind: 'forbidden', sent: tally.sent };
+  }
   if (response.status === 429) {
     return { kind: 'rate-limited', sent: tally.sent, retryAfterMs: retryAfterMs(response) };
   }

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-payment-confirm-gate F6 -- REWRITTEN 2026-09-02. The original version of this
 // check asserted `confirmNotificationCalls.length === 2` ("once per simulated transaction
 // attempt") as an unconditional SETUP precondition, evaluated before the crux property at all.
@@ -83,7 +84,7 @@ const INITIATE = '../../../app/api/vendors/stand-payment/initiate/route.ts';
 const PAYFAST_ITN = '../../../app/api/vendors/stand-payment/payfast-itn/route.ts';
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { POST: payfastItnPost } = await import(PAYFAST_ITN);
 const { mintVendorStandPaymentToken } = await import(TOKEN);
 

@@ -27,7 +27,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     '@/sanity/lib/client': { client: { fetch: async () => [] } },
     '@/sanity/queries': { ticketTypeScheduleTraitsQuery: 'fixture schedule traits' },
     '@/lib/show-window-lookup': {
-      resolveShowWindowLookup: async () => () => showWindow,
+      resolveShowWindowLookupStrict: async () => () => showWindow,
       computeShowDays: (window) => {
         assert.equal(window, showWindow);
         return [today];
@@ -36,13 +36,15 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
-    '@/lib/admin-auth': { getAdminSession: async () => session },
+    '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
+    '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async ({ error }) => { audits.push({ outcome: 'not-authorized', refusalReason: error }); return true; } },
+    'node:crypto': require('node:crypto'),
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record) => { audits.push(record); return { id: 'audit' }; } }) },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     'react/jsx-runtime': require('react/jsx-runtime'),
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;

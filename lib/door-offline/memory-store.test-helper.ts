@@ -6,7 +6,10 @@ import type { OfflineEntry } from './decide';
 import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './entry-merge';
 import {
   StoreError,
+  markId,
+  type ApplyListOptions,
   type DoorLocalStore,
+  type DoorMark,
   type QueuedScan,
   type RecordGuard,
   type RecordOutcome,
@@ -18,6 +21,7 @@ export class MemoryDoorStore implements DoorLocalStore {
   meta: StoredListMeta | null = null;
   entries = new Map<string, OfflineEntry>();
   queue = new Map<string, QueuedScan>();
+  marks = new Map<string, DoorMark>();
   deviceId: string | null = null;
   failWrites: StoreFailureKind | null = null;
   signedOut = false;
@@ -32,6 +36,7 @@ export class MemoryDoorStore implements DoorLocalStore {
       meta: this.meta,
       entries: [...this.entries.values()],
       queue: [...this.queue.values()],
+      marks: [...this.marks.values()],
       deviceId: this.deviceId,
     });
   }
@@ -47,31 +52,47 @@ export class MemoryDoorStore implements DoorLocalStore {
 
   async getEntry(k: string): Promise<OfflineEntry | null> {
     const found = this.entries.get(k);
-    return found === undefined ? null : structuredClone(found);
+    return found === undefined ? null : mergeEntry(structuredClone(found), await this.markedDays(k));
   }
 
-  async applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean): Promise<void> {
+  async markedDays(k: string): Promise<string[]> {
+    return [...this.marks.values()].filter((mark) => mark.k === k).map((mark) => mark.day).sort();
+  }
+
+  private putMark(k: string, day: string): void {
+    this.marks.set(markId(k, day), { id: markId(k, day), k, day });
+  }
+
+  async applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options?: ApplyListOptions): Promise<void> {
     this.guardWrite();
-    if (this.signedOut) return;
+    if (this.signedOut && options?.clearSignedOut !== true) return;
+    this.signedOut = false;
     const pending = pendingAdmissionDays([...this.queue.values()]);
     if (full) this.entries.clear();
+    if (this.meta !== null && (this.meta.salt !== meta.salt || this.meta.iterations !== meta.iterations)) this.marks.clear();
+    for (const [id, mark] of this.marks) if (mark.day < meta.listDay) this.marks.delete(id);
     for (const entry of entries) this.entries.set(entry.k, mergeEntry(structuredClone(entry), pending.get(entry.k)));
     this.meta = structuredClone(meta);
   }
 
   async recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome> {
     this.guardWrite();
-    const current = decided === null ? null : (this.entries.get(decided.k) ?? null);
+    const stored = decided === null ? undefined : this.entries.get(decided.k);
+    const current = stored === undefined || decided === null ? null : mergeEntry(structuredClone(stored), await this.markedDays(decided.k));
     const plan = planRecord({ scan, current, meta: this.meta, signedOut: this.signedOut, guard });
     if (plan.outcome !== 'recorded') return plan.outcome;
     this.queue.set(scan.eventId, structuredClone(scan));
-    if (plan.entry !== null) this.entries.set(plan.entry.k, structuredClone(plan.entry));
+    if (plan.entry !== null) {
+      this.entries.set(plan.entry.k, structuredClone(plan.entry));
+      if (scan.day !== null) this.putMark(plan.entry.k, scan.day);
+    }
     if (plan.meta !== null) this.meta = structuredClone(plan.meta);
     return 'recorded';
   }
 
   async markAdmitted(k: string, day: string): Promise<void> {
     this.guardWrite();
+    this.putMark(k, day);
     const next = markedEntry(this.entries.get(k) ?? null, day);
     if (next !== null) this.entries.set(k, structuredClone(next));
   }
@@ -104,6 +125,7 @@ export class MemoryDoorStore implements DoorLocalStore {
   async wipeList(): Promise<void> {
     this.guardWrite();
     this.entries.clear();
+    this.marks.clear();
     this.meta = null;
   }
 

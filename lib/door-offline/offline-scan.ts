@@ -108,7 +108,12 @@ async function decideOnce(input: OfflineScanInput): Promise<OfflineScanResult | 
   const entry = await store.getEntry(k);
   const effectiveMs = effectiveNowMs(meta, phoneNowMs);
   const decision = decideOffline(decisionInput(meta, entry, effectiveMs));
-  if (!decision.ok && decision.code === 'undecidable-offline') return { kind: 'cannot-decide' };
+  if (!decision.ok && decision.code === 'undecidable-offline') {
+    // An unknown key on an incomplete list: the same re-check as every other path, because a list
+    // that arrived meanwhile may know the ticket. Decide again once, never guess.
+    const again = await store.readMeta();
+    return again !== null && listVersion(again) === listVersion(meta) ? { kind: 'cannot-decide' } : 'stale';
+  }
 
   const scan: QueuedScan = {
     eventId,
@@ -151,6 +156,27 @@ async function recordRefusal(
     // Best effort by design (spec B10): the refusal is still shown; only its audit row is lost.
     return 'recorded';
   }
+}
+
+/**
+ * An online scan of a ticket this phone already marked for the day is answered here, without
+ * asking the server (ruling A). Only a mark can produce this answer; anything else is null.
+ */
+export async function localAlreadyCheckedIn(
+  store: DoorLocalStore,
+  rawScan: string,
+  phoneNowMs: number,
+  sessionUid: string
+): Promise<OfflineScanResult | null> {
+  const meta = await store.readMeta();
+  if (!listUsable(meta, sessionUid)) return null;
+  const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
+  const entry = await store.getEntry(k);
+  if (entry === null) return null;
+  const decision = decideOffline(decisionInput(meta, entry, effectiveNowMs(meta, phoneNowMs)));
+  return !decision.ok && decision.code === 'already-checked-in'
+    ? { kind: 'refused', code: 'already-checked-in' }
+    : null;
 }
 
 const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;

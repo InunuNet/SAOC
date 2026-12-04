@@ -34,18 +34,12 @@ export function VendorPhotoResumeUploads({
     <div className="space-y-4">
       {progress.complete ? (
         <p role="status" className="font-sans text-[15px] text-ink">
-          All 3 required product photos have been uploaded.
+          All 3 product photos have been uploaded.
         </p>
       ) : (
-        <>
-          <p className="font-sans text-[14px] text-ink/80">
-            Your registration is not complete until you have uploaded all 3 required product
-            photos.
-          </p>
-          <p className="font-sans text-[14px] text-ink/80">
-            {progress.uploadedCount} of 3 product photos uploaded.
-          </p>
-        </>
+        <p className="font-sans text-[14px] text-ink/80">
+          {progress.uploadedCount} of 3 product photos uploaded.
+        </p>
       )}
       {missingSlots.map((slot) => (
         <VendorMarketingUploadField

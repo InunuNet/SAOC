@@ -17,6 +17,8 @@ import { decideTestTicketDoorAdmission } from '@/lib/checkin-testing/test-admiss
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   EVENT_ID_CONFLICT,
+  readEventBinding,
+  readEventIds,
   readEventStateForAdmission,
   writeEventBinding,
 } from '@/lib/door-offline/admit-write';
@@ -104,13 +106,19 @@ export async function checkInTestTicket(
     const snapshot = await transaction.get(
       db.collection(DOOR_TEST_TICKETS_COLLECTION).where('bookingRef', '==', bookingRef).limit(1),
     );
-    if (snapshot.empty) return refuse('not-found');
+    // One event id admits one ticket, in the same collection and under the same rules as a real ticket.
+    const eventId = deps.eventId ?? null;
+    if (snapshot.empty) {
+      // A bound id already admitted a ticket and may not be audited as a not-found (path '' never matches).
+      if (eventId !== null && (await readEventBinding(transaction, db, eventId, '')).kind !== 'free') {
+        return refuse(EVENT_ID_CONFLICT);
+      }
+      return refuse('not-found');
+    }
     const doc = snapshot.docs[0];
     const data = doc.data();
     const ticketType = asStringOrNull(data['ticketType']) ?? '';
 
-    // One event id admits one ticket, in the same collection and under the same rules as a real ticket.
-    const eventId = deps.eventId ?? null;
     const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
     if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
     if (binding?.kind === 'replay') return admitted(doc.id, bookingRef, data, env, binding.binding.firstAdmission);
@@ -150,6 +158,10 @@ export async function checkInTestTicket(
       status: 'checked-in',
       checkedInAt,
       checkIns,
+      // Recorded exactly as the real-ticket writer does (buildAdmitFields): only with an event id.
+      ...(eventId !== null
+        ? { checkinEventIds: { ...readEventIds(data['checkinEventIds']), [decision.day]: eventId } }
+        : {}),
       doorUpdatedAt: stamp,
     });
 
