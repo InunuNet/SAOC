@@ -6,20 +6,17 @@ import { Html5Qrcode, type CameraCapabilities } from 'html5-qrcode';
 import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorResultBanner';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
+import { qrBoxForViewfinder } from '@/lib/door-qrbox';
 import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 type TorchFeature = ReturnType<CameraCapabilities['torchFeature']>;
 
 const SCANNER_ELEMENT_ID = 'qr-reader';
-const QR_BOX_RATIO = 0.7;
 const SCAN_CONFIG = {
   fps: 10,
   aspectRatio: 1,
-  qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
-    const side = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * QR_BOX_RATIO);
-    return { width: side, height: side };
-  },
+  qrbox: qrBoxForViewfinder,
 };
 const SUCCESS_AUTO_DISMISS_MS = 3000;
 
@@ -187,6 +184,14 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         undefined // per-frame "no QR found" noise — expected during normal scanning, not an error
       )
       .then(() => {
+        if (scannerRef.current !== scanner) {
+          // Unmounted (or retried) while the camera was opening: release this stream now.
+          scanner
+            .stop()
+            .then(() => scanner.clear())
+            .catch(() => undefined);
+          return;
+        }
         setCameraStatus('running');
         const torch = scanner.getRunningTrackCameraCapabilities().torchFeature();
         if (torch.isSupported()) {
@@ -203,6 +208,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
 
     return () => {
       const scanner = scannerRef.current;
+      scannerRef.current = null;
       if (!scanner) return;
       if (scanner.isScanning) {
         scanner
