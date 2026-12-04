@@ -30,6 +30,8 @@ const ALLOWED = new Set([
   'app/api/admin/checkin/route.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts',
   'lib/checkin-audit.ts', 'components/admin/DoorResultBanner.tsx', 'lib/show-days.ts',
   'lib/show-window-lookup.ts', 'lib/show-resolution.ts',
+  // The online admit now writes through the offline batch's shared admit-write.
+  'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts', 'lib/door-offline/attempt-store.ts',
 ]);
 
 const WINDOW = { startDate: new Date('2027-09-22T22:00:00.000Z'), endDate: new Date('2027-09-26T21:59:59.000Z') };
@@ -114,13 +116,17 @@ function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Opt
   const nodeRequire = require;
   const db = fakeDb(fake);
   const token = { uid: 'staff-uid', email: 'staff@example.test', role: roles };
-  let loadModule: (relative: string) => Json;
   const stubs: Record<string, unknown> = {
     'firebase-admin/firestore': {
       getFirestore: () => db, Timestamp: FakeTimestamp, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => !liveMode },
+    // The door-testing switch is outside these tests: the capability gate reads it, and it is always off here.
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => 'live' },
+    // Door-test tickets are outside these tests; a call into either would mean the route took the test path.
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit reached from a void test'); } },
+    '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test admit reached from a void test'); } },
     'next/navigation': { redirect: () => undefined, notFound: () => undefined },
     '@/lib/admin-auth': {
       getAdminSession: async () => { fake.sessionCalls += 1; return session ?? { ok: true, decodedToken: token }; },
@@ -140,7 +146,7 @@ function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Opt
     'next/server': { NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) } },
     'react/jsx-runtime': nodeRequire('react/jsx-runtime'),
   };
-  loadModule = (relative: string): Json => {
+  const loadModule = (relative: string): Json => {
     assert.ok(ALLOWED.has(relative), `Unapproved module: ${relative}`);
     const hit = cache.get(relative);
     if (hit) return hit.exports;
