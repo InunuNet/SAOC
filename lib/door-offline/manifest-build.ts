@@ -32,7 +32,8 @@ export interface DoorConfig {
   /**
    * When the salt or iteration count last changed (doorConfig.paramsChangedAt, written with the
    * change or at creation). A phone whose cursor is older holds keys under the old parameters, so
-   * it is answered with a full list. Absent on documents created before the field existed.
+   * it is answered with a full list. The Firestore store reports the field, else `createdAt`
+   * (a document older than the field), else null (unknown: always a full list).
    */
   paramsChangedAt?: Date | null;
 }
@@ -185,24 +186,49 @@ export interface BuildManifestInput {
   showId: string;
   serverNow: Date;
   since: string | null;
+  /** The route passes the plan it already rate-limited on; absent, the build plans for itself. */
+  plan?: ManifestPlan;
   liveMode: boolean;
   uid: string;
   /** Defaults to "testing off". The F2 wiring passes the resolved testing period here. */
   testing?: TestingSource;
 }
 
+/** What a request will be answered with: decided once, used by the rate limiter and the build. */
+export interface ManifestPlan {
+  config: DoorConfig;
+  /** null means a FULL list is served; otherwise the delta starts from this cursor. */
+  cursor: Date | null;
+}
+
+/**
+ * Reads the door config and decides full or delta. Keys the phone holds were derived under older
+ * parameters when its cursor predates `paramsChangedAt`: a delta cannot replace them, so the
+ * answer is a full list (`full: true` tells the phone to replace its list, not merge). A config
+ * whose `paramsChangedAt` is null (the store found neither that field nor `createdAt`) has an
+ * unknown change time and always gets a full list. `undefined` (a store that does not report it)
+ * never forces one.
+ */
+export async function planManifest(
+  store: ManifestStore,
+  showId: string,
+  since: string | null,
+  serverNow: Date
+): Promise<ManifestPlan> {
+  const config = await store.getOrCreateConfig(showId);
+  const requested = parseSinceCursor(since, serverNow);
+  const changedAt = config.paramsChangedAt;
+  const forceFull =
+    requested !== null && changedAt !== undefined && (changedAt === null || requested < changedAt);
+  return { config, cursor: forceFull ? null : requested };
+}
+
 export async function buildManifest(input: BuildManifestInput): Promise<ManifestResponse> {
   const { store, context, showId, serverNow, liveMode, uid } = input;
-  const config = await store.getOrCreateConfig(showId);
+  const plan = input.plan ?? (await planManifest(store, showId, input.since, serverNow));
+  const { config } = plan;
+  const cursorIn = plan.cursor;
   const stampKey = await store.getOrCreateStampKey(showId);
-  const requestedCursor = parseSinceCursor(input.since, serverNow);
-  // Keys the phone holds were derived under older parameters: a delta cannot replace them, so
-  // answer with a full list (`full: true` tells the phone to replace its list, not merge).
-  const paramsChangedAt = config.paramsChangedAt ?? null;
-  const cursorIn =
-    requestedCursor !== null && paramsChangedAt !== null && requestedCursor < paramsChangedAt
-      ? null
-      : requestedCursor;
   const read =
     cursorIn === null
       ? await store.readAll(showId)

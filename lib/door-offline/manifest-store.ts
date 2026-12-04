@@ -106,7 +106,8 @@ export function createFirestoreManifestStore(): ManifestStore {
       if (typeof iterations !== 'number' || !Number.isInteger(iterations) || iterations < 1) {
         throw new Error('doorConfig: iterations is malformed');
       }
-      return { salt, iterations, paramsChangedAt: toDate(data?.['paramsChangedAt']) };
+      return { salt, iterations, paramsChangedAt: toDate(data?.['paramsChangedAt']) ?? toDate(data?.['createdAt']),
+      };
     },
 
     async getOrCreateStampKey(showId: string): Promise<string> {

@@ -6,10 +6,10 @@ import { refuseCrossSiteAdminReadRequest } from '@/lib/admin-request-guard';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
-import { buildManifest, parseSinceCursor } from '@/lib/door-offline/manifest-build';
+import { buildManifest, parseSinceCursor, planManifest } from '@/lib/door-offline/manifest-build';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
-import { createAttemptStore } from '@/lib/newsletter-rate-store';
+import { createAttemptStore, type AttemptStore } from '@/lib/newsletter-rate-store';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 
@@ -54,26 +54,55 @@ const fullHourly = createAttemptStore(HOUR_MS, undefined, FULL_HISTORY_PER_KEY);
 const fullDaily = createAttemptStore(DAY_MS, undefined, FULL_HISTORY_PER_KEY);
 const deltaHourly = createAttemptStore(HOUR_MS, undefined, DELTA_HISTORY_PER_KEY);
 
-function refuseWhenRateLimited(uid: string, now: Date, isFull: boolean): NextResponse | null {
-  const checks = isFull
-    ? [
-        { store: fullHourly, key: `door-full-h:${uid}`, max: FULL_HOURLY_MAX, windowMs: HOUR_MS },
-        { store: fullDaily, key: `door-full-d:${uid}`, max: FULL_DAILY_MAX, windowMs: DAY_MS },
-      ]
-    : [{ store: deltaHourly, key: `door-delta-h:${uid}`, max: DELTA_HOURLY_MAX, windowMs: HOUR_MS }];
-  // Hourly first: a request refused by the hourly cap does not spend the daily allowance.
-  for (const check of checks) {
-    const outcome = consumeRateLimit({ now, ...check.store }, check.key, check.max, check.windowMs);
-    if (!outcome.allowed) {
-      return NextResponse.json(
-        { success: false, code: 'rate-limited', error: 'Too many requests.' },
-        {
-          status: 429,
-          headers: { ...NO_STORE_HEADERS, 'Retry-After': String(outcome.retryAfterSeconds) },
-        }
-      );
-    }
+interface Bucket {
+  store: AttemptStore;
+  key: string;
+  max: number;
+  windowMs: number;
+}
+
+/** Hourly first, then daily; a delta has one bucket. */
+function bucketsFor(uid: string, isFull: boolean): Bucket[] {
+  if (!isFull) {
+    return [{ store: deltaHourly, key: `door-delta-h:${uid}`, max: DELTA_HOURLY_MAX, windowMs: HOUR_MS }];
   }
+  return [
+    { store: fullHourly, key: `door-full-h:${uid}`, max: FULL_HOURLY_MAX, windowMs: HOUR_MS },
+    { store: fullDaily, key: `door-full-d:${uid}`, max: FULL_DAILY_MAX, windowMs: DAY_MS },
+  ];
+}
+
+/**
+ * Seconds to wait when any bucket is full, else null. Records nothing: a refused request must
+ * not spend an allowance or lengthen its own lockout. The wait is computed as if the attempt
+ * were counted, so it can be one step later than strictly needed, never earlier.
+ */
+function waitSeconds(buckets: Bucket[], now: Date): number | null {
+  let wait: number | null = null;
+  for (const bucket of buckets) {
+    const outcome = consumeRateLimit(
+      { now, getPriorAttempts: bucket.store.getPriorAttempts, recordAttempt: () => undefined },
+      bucket.key,
+      bucket.max,
+      bucket.windowMs
+    );
+    if (!outcome.allowed) wait = Math.max(wait ?? 0, outcome.retryAfterSeconds);
+  }
+  return wait;
+}
+
+function refusalFor(wait: number): NextResponse {
+  return NextResponse.json(
+    { success: false, code: 'rate-limited', error: 'Too many requests.' },
+    { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(wait) } }
+  );
+}
+
+/** Checks and, only when every bucket has room, counts the request (no await in between). */
+function consumeAll(buckets: Bucket[], now: Date): NextResponse | null {
+  const wait = waitSeconds(buckets, now);
+  if (wait !== null) return refusalFor(wait);
+  for (const bucket of buckets) bucket.store.recordAttempt(bucket.key, now);
   return null;
 }
 
@@ -93,12 +122,12 @@ export async function GET(request: Request) {
   }
 
   const serverNow = new Date();
-  const limited = refuseWhenRateLimited(
-    session.decodedToken.uid,
-    serverNow,
-    parseSinceCursor(new URL(request.url).searchParams.get('since'), serverNow) === null
-  );
-  if (limited) return limited;
+  const uid = session.decodedToken.uid;
+  const since = new URL(request.url).searchParams.get('since');
+  // Early refusal from the request as asked, before any Firestore access; nothing is counted yet.
+  const askedFull = parseSinceCursor(since, serverNow) === null;
+  const early = waitSeconds(bucketsFor(uid, askedFull), serverNow);
+  if (early !== null) return refusalFor(early);
   // Strict show-window read FIRST: a failure answers 503 before anything is created or written,
   // and the phone keeps the list it already holds.
   let context: CheckinContext;
@@ -110,14 +139,21 @@ export async function GET(request: Request) {
   }
 
   try {
+    const store = createFirestoreManifestStore();
+    // Decide full or delta ONCE, from what will be served (a key-parameter change turns a delta
+    // request into a full list), count that against the limiter, then build exactly that plan.
+    const plan = await planManifest(store, NATIONAL_SHOW_ID, since, serverNow);
+    const limited = consumeAll(bucketsFor(uid, plan.cursor === null), serverNow);
+    if (limited) return limited;
     const manifest = await buildManifest({
-      store: createFirestoreManifestStore(),
+      store,
+      plan,
       context,
       showId: NATIONAL_SHOW_ID,
       serverNow,
-      since: new URL(request.url).searchParams.get('since'),
+      since,
       liveMode: !isTicketingTestMode(),
-      uid: session.decodedToken.uid,
+      uid,
     });
     return json(manifest, 200);
   } catch (error) {
