@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
@@ -39,6 +39,16 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
   const [error, setError] = useState('');
   const [voided, setVoided] = useState(false);
   const runSingle = useRef(createSingleFlight()).current;
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+
+  // Designer F8: Cancel unmounts the confirm step, so focus goes back to the control that opened it.
+  useEffect(() => {
+    if (!confirming && returnFocus.current) {
+      returnFocus.current = false;
+      openerRef.current?.focus();
+    }
+  }, [confirming]);
 
   async function submit() {
     const outcome = await runSingle(async () => {
@@ -65,7 +75,12 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
 
   if (!confirming) {
     return (
-      <button type="button" onClick={() => setConfirming(true)} className={BUTTON_SECONDARY}>
+      <button
+        ref={openerRef}
+        type="button"
+        onClick={() => setConfirming(true)}
+        className={BUTTON_SECONDARY}
+      >
         {VOID_ACTION_LABEL}
       </button>
     );
@@ -82,6 +97,7 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
         <span className={FIELD_LABEL_CLASS}>{VOID_REASON_LABEL}</span>
         <input
           type="text"
+          autoFocus
           value={reason}
           maxLength={REASON_MAX_LENGTH}
           onChange={(event) => setReason(event.target.value)}
@@ -93,7 +109,11 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
         <button type="button" onClick={() => void submit()} disabled={busy} aria-busy={busy} className={BUTTON_PRIMARY}>
           {VOID_ACTION_LABEL}
         </button>
-        <button type="button" onClick={() => setConfirming(false)} disabled={busy} className={BUTTON_SECONDARY}>
+        <button type="button" onClick={() => {
+            returnFocus.current = true;
+            setConfirming(false);
+          }}
+          disabled={busy} className={BUTTON_SECONDARY}>
           {CANCEL_LABEL}
         </button>
       </div>

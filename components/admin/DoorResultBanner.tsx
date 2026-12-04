@@ -27,9 +27,24 @@ const BANNER_BASE = 'flex min-h-[72px] items-center gap-4 rounded-[2px] border-2
 
 // Every state carries an icon and text as well as colour, so none relies on colour alone.
 const BANNER_STYLES: Record<BannerKind, string> = {
-  valid: 'border-primary bg-primary text-white',
-  'already-used': 'border-accent bg-accent text-primary-800',
-  invalid: 'border-error bg-error text-white',
+  valid: 'bg-primary text-white',
+  'already-used': 'bg-accent text-primary-800',
+  invalid: 'bg-error text-white',
+};
+
+const BANNER_BORDER: Record<BannerKind, string> = {
+  valid: 'border-primary',
+  'already-used': 'border-accent',
+  invalid: 'border-error',
+};
+
+// Door-test mark (designer finding B1, interim, existing tokens only): the dashed border takes a
+// colour that contrasts with the fill instead of matching it. Only one border colour is emitted per
+// banner, so stylesheet order never decides which one shows.
+const BANNER_MARK_BORDER: Record<BannerKind, string> = {
+  valid: 'border-dashed border-accent-soft',
+  'already-used': 'border-dashed border-primary-800',
+  invalid: 'border-dashed border-accent-soft',
 };
 
 const BANNER_ICONS: Record<BannerKind, string> = {
@@ -59,7 +74,11 @@ export function DoorResultBanner({ result }: DoorResultBannerProps) {
       role={kind === 'valid' ? 'status' : 'alert'}
       // W6 gap (spec T4): the test mark is wordless, a dashed border; the TEST- reference below
       // is the existing text. A designer check decides whether this stays.
-      className={`${BANNER_BASE} ${BANNER_STYLES[kind]}${(result.success ? Boolean(result.test || result.offline) : result.offline === true) ? ' border-dashed' : ''}`}
+      className={`${BANNER_BASE} ${BANNER_STYLES[kind]} ${
+        (result.success ? Boolean(result.test || result.offline) : result.offline === true)
+          ? BANNER_MARK_BORDER[kind]
+          : BANNER_BORDER[kind]
+      }`}
     >
       <span className="text-[32px] leading-none" aria-hidden="true">
         {BANNER_ICONS[kind]}
