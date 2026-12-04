@@ -67,6 +67,7 @@ const SERVER_TIMESTAMP = Object.freeze({ sentinel: 'serverTimestamp' });
 interface Fake {
   /** Runs once, just before the next ticket query reads (so after the config read: a change landing in between). */
   beforeTicketRead?: () => void;
+  noConfigReadTime?: boolean;
   tickets: Map<string, Json>;
   config: Json | null;
   /** Every Firestore access (a collection() call) the request made. */
@@ -130,7 +131,7 @@ function fakeDb(fake: Fake): Json {
         doc: () => ({
           get: async () => {
             const read = fake.config === null ? undefined : { ...fake.config }; // what the read saw, whatever changes after it
-            const snapshot = { exists: fake.config !== null, data: () => read, readTime: new FakeTimestamp(fake.clock.now) };
+            const snapshot = { exists: fake.config !== null, data: () => read, readTime: fake.noConfigReadTime ? undefined : new FakeTimestamp(fake.clock.now) };
             return snapshot;
           },
           create: async (data: Json) => {
@@ -1289,6 +1290,24 @@ describe('F4 round 5 (config read time, params in every body, all-requests bucke
     const next = await getManifest({ fake }, q(racing.body['cursor'] as string));
     assert.equal(next.body['full'], true, 'the next request replaces the list under the new salt');
     assert.equal(next.body['salt'], 'a'.repeat(32));
+  });
+
+  test('RI1b: with no config read time at all, a salt change during the read still leads to a full list next time', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    fake.noConfigReadTime = true;
+    const first = await getManifest({ fake }, q('2027-09-24T07:30:00.000Z'));
+    fake.clock.now += 60_000;
+    fake.beforeTicketRead = () => {
+      fake.clock.now += 5;
+      assert.ok(fake.config);
+      fake.config['salt'] = 'a'.repeat(32);
+      fake.config['paramsChangedAt'] = new FakeTimestamp(fake.clock.now);
+      fake.clock.now += 5; // the tickets are read a little after the change
+    };
+    const racing = await getManifest({ fake }, q(first.body['cursor'] as string));
+    const next = await getManifest({ fake }, q(racing.body['cursor'] as string));
+    assert.equal(next.body['full'], true, 'cursor must not be later than the change when the config read time is unknown');
   });
 
   test('RI2: every full and delta body carries salt and iterations', async () => {
