@@ -24,7 +24,41 @@ every stored `doorKey`.
 (settlement writes `purchasedAt` from the app clock). An absent, invalid, future or
 before-today-SAST cursor gives a full list. The cursor is the Firestore read time.
 
-`grantExpiresAt` = min(serverNow + 12 h, the first 02:00 SAST after serverNow).
+`grantExpiresAt` = min(serverNow + 12 h, the first 02:00 Africa/Johannesburg after serverNow).
+The spec's M13 ("next 02:00 SAST") and B8 ("02:00 next day") disagree for a sync made between
+00:00 and 02:00; we keep the M13 reading, so a phone synced at 01:00 holds a grant until 02:00,
+not until 02:00 the next day. A grant that is too short only forces an earlier sync.
+
+## What a stolen list reveals
+
+Parameters, fixed in `lib/door-offline/door-key.ts` and `doorConfig/{showId}`:
+PBKDF2-HMAC-SHA256, 10,000 iterations, 32-byte output (64 lowercase hex characters), salt = 16
+random bytes (32 hex characters) shared by every ticket of the show, input = the normalised
+booking reference. The salt travels in every response, so it protects nothing by itself.
+
+A booking reference is `SAOC-2027-` plus 12 characters of a 32-letter alphabet: 60 bits, about
+1.15 x 10^18 possibilities. Someone holding a phone's list can:
+
+- Test guesses offline. Because the salt is shared, each guess is checked against every entry in
+  the list at once, so the cost per guess does not grow with the list. Our estimate, not a
+  measurement: a current GPU does on the order of 10^6 guesses per second at 10,000 iterations.
+  For a list of about 5,000 tickets the expected work to hit one reference is 2^60 / 5,000, about
+  2.3 x 10^14 guesses: roughly 7 GPU-years, so days on a rented fleet of a few thousand GPUs.
+  It is expensive but not impossible for a well-funded attacker; it is not a casual attack.
+- Learn per entry the ticket type, status (paid, checked in, void), chosen day, admitted days and
+  whether it is a test ticket.
+
+They cannot:
+
+- Read a name, e-mail, phone, order, payment or amount: none is in the list.
+- Read a booking reference from the list without guessing it. Legacy six-digit references are
+  never in the list, because they could be brute-forced in seconds.
+- Admit anyone online: the server re-checks every scan, and queued offline admits are reconciled
+  (F5) with duplicates flagged.
+
+What a recovered reference is worth: one admission for that ticket, the same as photographing the
+QR code. Raising `iterations` makes guessing slower but needs every stored `doorKey` re-derived,
+and slows every phone's first sync, so it is a deliberate change.
 
 ## Writes
 
