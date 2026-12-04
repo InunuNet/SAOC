@@ -54,6 +54,7 @@ export class FakeStore {
   }
 
   private docRef(collection: string, id: string) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the in-memory store is captured by the ref objects it hands out
     const store = this;
     return {
       id,
@@ -77,6 +78,7 @@ export class FakeStore {
   }
 
   private query(collection: string, filters: Array<[string, unknown]>, max: number | null) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the in-memory store is captured by the ref objects it hands out
     const store = this;
     const run = (): DocRecord[] => {
       const rows = store
@@ -110,6 +112,7 @@ export class FakeStore {
 
   /** The object `getFirestore()` returns. */
   db() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- the in-memory store is captured by the ref objects it hands out
     const store = this;
     return {
       collection(name: string) {
@@ -174,6 +177,7 @@ export function resetState(): void {
 
 class ReceiptSendTimeoutError extends Error {}
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- synchronous load of the real module so the stub spreads it
 const realFirestore = require('firebase-admin/firestore') as Json;
 
 const stubs: Record<string, unknown> = {

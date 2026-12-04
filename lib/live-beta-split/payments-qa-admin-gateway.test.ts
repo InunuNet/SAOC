@@ -32,7 +32,7 @@ const savedFlag = process.env['LIVE_PAYMENTS_ENABLED'];
 
 function put(body: unknown): Promise<Response> {
   return route.PUT(
-    new NextRequest('https://beta.saoc.co.za/api/admin/settings/active-payment-gateway', {
+    new NextRequest('http://localhost/api/admin/settings/active-payment-gateway', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: typeof body === 'string' ? body : JSON.stringify(body),

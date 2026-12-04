@@ -62,14 +62,20 @@ assertions:
       description: F2 old per-file https://saoc.co.za fallbacks removed from show, payment and email builders
       command: bash scripts/checks/nos-split-static.sh no-saoc-fallback-in-show-urls
     - id: A11
-      description: F2 payment checkout builds return and notify URLs from nosUrl
-      command: grep -q "nosUrl" app/api/tickets/checkout/route.ts
+      description: >-
+        F2 payment checkout builds return and notify URLs from the environment origin helper (originsFor), never a literal, build-time fallback or request header (restated by live-beta-split F4)
+      command: >-
+        bash scripts/checks/nos-split-static.sh origin-from-env app/api/tickets/checkout/route.ts "originsFor(" "orderOrigins.nos}/tickets/confirmation" "orderOrigins.nos}/tickets/cancelled"
     - id: A12
-      description: F2 vendor stand payment initiate builds URLs from nosUrl
-      command: grep -q "nosUrl" app/api/vendors/stand-payment/initiate/route.ts
+      description: >-
+        F2 vendor stand payment initiate builds URLs from the environment origin helper (originsFor), never a literal, build-time fallback or request header (restated by live-beta-split F4)
+      command: >-
+        bash scripts/checks/nos-split-static.sh origin-from-env app/api/vendors/stand-payment/initiate/route.ts "originsFor(" "buildVendorStandReturnUrl(orderOrigins.nos" "orderOrigins.nos}"
     - id: A13
-      description: F2 ticket confirmation email links use nosUrl
-      command: grep -q "nosUrl" lib/confirmation-email.ts
+      description: >-
+        F2 ticket confirmation email links use the order's own origin, a required siteUrl dependency with no literal or build-time fallback (restated by live-beta-split F4)
+      command: >-
+        bash scripts/checks/nos-split-static.sh origin-from-env lib/confirmation-email.ts "siteUrl: string;" "deps.siteUrl"
     - id: A14
       description: F2 vendor registration confirmation links use the request NOS origin (nosOrigin)
       command: grep -q "nosOrigin" lib/vendor-registration-confirmation.ts
