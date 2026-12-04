@@ -45,6 +45,8 @@ const REAL = {
   '@/lib/confirmation-email': null,
   '@/lib/vendor-registration-link': 'lib/vendor-registration-link.ts',
   '@/lib/site-hosts': 'lib/site-hosts.ts',
+  // Pure (host name to environment and origins, no I/O, no imports), so the real module is loaded.
+  '@/lib/deploy-env': 'lib/deploy-env.ts',
 };
 
 function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, realSiteHosts = false }) {
@@ -65,6 +67,11 @@ function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, 
       NOS_FORMS_FROM_ADDRESS: 'nos-forms',
     },
     '@/lib/site-hosts': { nosUrl: (p) => `https://nos.example${p}` },
+    // Reads request headers, so it is stubbed with the fixed origins of the environment under test
+    // (live) instead of being loaded.
+    '@/lib/request-origins': {
+      requestOrigins: () => ({ env: 'live', saoc: 'https://saoc.test', nos: 'https://nos.test' }),
+    },
     '@/lib/sponsor-enquiry': { sponsorLevelLabel: (level) => String(level) },
     '@/lib/show-title': { SHOW_TITLE: 'Show' },
     '@/emails/VendorApprovalConfirmation': {
@@ -158,7 +165,6 @@ test('a request host only counts as NOS when it is exactly the configured NOS ho
     ['nos.saoc.co.za', 'nos'],
     ['NOS.SAOC.CO.ZA', 'nos'],
     ['nos.saoc.co.za:443', 'nos'],
-    ['nos.saoc.co.za, evil.example', 'nos'],
     ['evil.example, nos.saoc.co.za', 'saoc'],
     ['xnos.saoc.co.za', 'saoc'],
     ['nos.saoc.co.za.evil.example', 'saoc'],
@@ -168,6 +174,39 @@ test('a request host only counts as NOS when it is exactly the configured NOS ho
     [null, 'saoc'],
   ];
   for (const [host, expected] of cases) assert.equal(siteForHost(host), expected, String(host));
+});
+
+// Golden env-vectors H16 and H26 (amended 5 Dec): a present, well-formed name outside the table is
+// a disagreement, not an abstention, and two listed sites also disagree. Either gives env unknown
+// and site null, so an attacker-supplied forwarded name can never SELECT a site or a recipient list.
+test('a forwarded host list that mixes in an unknown or a second site selects nothing', () => {
+  const { load } = makeLoader({
+    allowlist: undefined,
+    env: { NEXT_PUBLIC_NOS_SITE_URL: 'https://nos.saoc.co.za' },
+    realSiteHosts: true,
+  });
+  const { siteForHost } = load('lib/site-hosts.ts');
+  const { hostContext } = load('lib/deploy-env.ts');
+  const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
+  const whollyUnknown = 'unknown.example';
+  const unknownContext = hostContext({ forwardedHost: whollyUnknown, hostedRuntime: false });
+  assert.equal(unknownContext.env, 'unknown');
+  assert.equal(unknownContext.site, null);
+  const unknownSite = siteForHost(whollyUnknown);
+  const unknownRecipients = [...resolveAdminNoticeRecipients(unknownSite)];
+  for (const forwarded of [
+    'nos.saoc.co.za, evil.example',
+    'evil.example, nos.saoc.co.za',
+    'saoc.co.za, nos.saoc.co.za',
+    'nos.saoc.co.za, saoc.co.za',
+  ]) {
+    const context = hostContext({ forwardedHost: forwarded, hostedRuntime: false });
+    assert.equal(context.env, 'unknown', forwarded);
+    assert.equal(context.site, null, forwarded);
+    const site = siteForHost(forwarded);
+    assert.equal(site, unknownSite, forwarded);
+    assert.deepEqual([...resolveAdminNoticeRecipients(site)], unknownRecipients, forwarded);
+  }
 });
 
 test('the allowlist can never put the other site\'s Lee-Ann address on a notice', () => {

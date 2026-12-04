@@ -22,4 +22,4 @@ assertions:
       command: node --experimental-strip-types --no-warnings contracts/checks/mobile-qa-2026-11-25/check-email-aria.mjs
     - id: A3
       description: proxy.ts hands /faq and /plant-entry from the SAOC host to the NOS origin, query kept.
-      command: node contracts/checks/mobile-qa-2026-11-25/check-redirect.mjs
+      command: pnpm exec tsx contracts/checks/mobile-qa-2026-11-25/check-redirect.mjs
