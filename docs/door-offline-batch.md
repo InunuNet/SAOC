@@ -91,10 +91,10 @@ path does (same collection and rules; test attempts under `doorTestAttempts/{eve
 
 The day an admission counts for is never re-derived from `checkedInAt` when a `checkIns` map
 exists, because its real time can fall after the SAST midnight of the list day (ruling C2). The
-legacy backfill (`checkedInAt` recorded under its own SAST day) runs only for a ticket with
-`checkedInAt` and no `checkIns` map. For duplicate tests and the manifest `c` list, the
-`checkedInAt` day counts only when the map does not already hold that exact instant
-(`unmappedFirstDay` in `lib/checkin-day-policy.ts`).
+legacy backfill (`checkedInAt` recorded under its own SAST day, never over an existing key) runs
+only when the map does not already hold that exact instant, which includes a ticket with no map or
+an empty one. The write, the duplicate tests and the manifest `c` list all use the same predicate,
+`unmappedFirstDay` in `lib/checkin-day-policy.ts`.
 
 ## Time
 
