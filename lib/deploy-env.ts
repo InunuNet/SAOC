@@ -52,17 +52,23 @@ export const ENV_ORIGINS: {
 
 const ENV_ORDER: readonly KnownEnv[] = ['live', 'beta', 'local'];
 
-// Trim, lower case, drop :port, drop one trailing dot. A bracketed [v6] literal is kept.
-export function normaliseHostname(value: string): string {
-  let host = value.trim().toLowerCase();
-  if (host.startsWith('[')) {
-    const close = host.indexOf(']');
-    host = close === -1 ? host : host.slice(0, close + 1);
-  } else {
-    const colon = host.indexOf(':');
-    if (colon !== -1) host = host.slice(0, colon);
-  }
-  return host.endsWith('.') ? host.slice(0, -1) : host;
+// Cloud Run and App Hosting service names. They abstain from the host vote (see hostContext).
+export const PLATFORM_HOST_SUFFIXES = ['.run.app', '.hosted.app'] as const;
+
+// Strict grammar after trim and lower case: dot-joined labels of [a-z0-9-] (1-63 chars, no
+// leading or trailing hyphen), at most one trailing dot, at most ':' + 1-5 digits. Anything
+// else (userinfo, '/', spaces, empty, empty port, '..', brackets) is malformed: null.
+const HOSTNAME_PATTERN =
+  /^((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*)\.?(?::\d{1,5})?$/;
+
+export function normaliseHostname(value: string): string | null {
+  const match = HOSTNAME_PATTERN.exec(value.trim().toLowerCase());
+  return match ? match[1] : null;
+}
+
+export function isPlatformHostname(hostname: string): boolean {
+  const host = normaliseHostname(hostname);
+  return host !== null && PLATFORM_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
 export function classifyHostname(
@@ -70,7 +76,7 @@ export function classifyHostname(
   opts: { hostedRuntime: boolean },
 ): { env: KnownEnv; site: SiteId } | null {
   const host = normaliseHostname(hostname);
-  if (host === '') return null;
+  if (host === null) return null;
   for (const env of ENV_ORDER) {
     if (env === 'local' && opts.hostedRuntime) continue;
     const table = ENV_HOSTS[env];
@@ -81,20 +87,28 @@ export function classifyHostname(
 
 const UNKNOWN_CONTEXT: HostContext = { env: 'unknown', site: null };
 
-// Host agreement rule: classify Host and every X-Forwarded-Host entry, drop unrecognised
-// names, and require exactly one distinct {env, site} pair. Anything else is unknown.
+// Host agreement rule. Entries are the Host value (a comma in it is malformed) plus every
+// comma entry of X-Forwarded-Host. An absent header adds nothing; a present one adds its
+// entries, even empty ones. A malformed entry or a well-formed name outside the table makes the
+// whole result unknown; platform names abstain; the remaining votes must name one pair.
 export function hostContext(input: {
   host?: string | null;
   forwardedHost?: string | null;
   hostedRuntime: boolean;
 }): HostContext {
   const names: string[] = [];
-  if (typeof input.host === 'string') names.push(input.host);
+  if (typeof input.host === 'string') {
+    if (input.host.includes(',')) return { ...UNKNOWN_CONTEXT };
+    names.push(input.host);
+  }
   if (typeof input.forwardedHost === 'string') names.push(...input.forwardedHost.split(','));
   const pairs = new Map<string, { env: KnownEnv; site: SiteId }>();
   for (const name of names) {
+    if (normaliseHostname(name) === null) return { ...UNKNOWN_CONTEXT };
+    if (isPlatformHostname(name)) continue;
     const found = classifyHostname(name, { hostedRuntime: input.hostedRuntime });
-    if (found) pairs.set(`${found.env}/${found.site}`, found);
+    if (!found) return { ...UNKNOWN_CONTEXT };
+    pairs.set(`${found.env}/${found.site}`, found);
   }
   if (pairs.size !== 1) return { ...UNKNOWN_CONTEXT };
   const [only] = pairs.values();
@@ -201,18 +215,32 @@ export function ozowNoticeIsTestMatches(
   return rawIsTest.toLowerCase() === ozowIsTestField(mode);
 }
 
-// Only a boolean false marks a live order; anything else (legacy, null, strings) is a test order.
-export function orderModeMatches(orderIssuedInTestMode: unknown, mode: GatewayMode): boolean {
-  return mode === 'live' ? orderIssuedInTestMode === false : orderIssuedInTestMode !== false;
+// false is a live record; true or a missing field is a beta record; anything else (null,
+// 'false', 0, ...) is malformed and belongs to no environment.
+export function envOfPaymentRecord(issuedInTestMode: unknown): 'live' | 'beta' | 'unknown' {
+  if (issuedInTestMode === false) return 'live';
+  if (issuedInTestMode === true || issuedInTestMode === undefined) return 'beta';
+  return 'unknown';
 }
 
-export function envOfPaymentRecord(issuedInTestMode: unknown): 'live' | 'beta' {
-  return issuedInTestMode === false ? 'live' : 'beta';
+export function orderModeMatches(orderIssuedInTestMode: unknown, mode: GatewayMode): boolean {
+  return envOfPaymentRecord(orderIssuedInTestMode) === (mode === 'live' ? 'live' : 'beta');
+}
+
+function recordEnvOfDeployEnv(env: DeployEnv): 'live' | 'beta' | 'unknown' {
+  if (env === 'live') return 'live';
+  return env === 'beta' || env === 'local' ? 'beta' : 'unknown';
 }
 
 export function paymentRecordVisibleIn(env: DeployEnv, issuedInTestMode: unknown): boolean {
-  if (env === 'unknown') return false;
-  return envOfPaymentRecord(issuedInTestMode) === (env === 'live' ? 'live' : 'beta');
+  const recordEnv = envOfPaymentRecord(issuedInTestMode);
+  return recordEnv !== 'unknown' && recordEnv === recordEnvOfDeployEnv(env);
+}
+
+// Capacity counting: a malformed record, or an unknown request env, holds its seat everywhere.
+export function paymentRecordHoldsSeatIn(env: DeployEnv, issuedInTestMode: unknown): boolean {
+  if (env === 'unknown' || envOfPaymentRecord(issuedInTestMode) === 'unknown') return true;
+  return paymentRecordVisibleIn(env, issuedInTestMode);
 }
 
 export function formRecordStamp(env: KnownEnv): 'live' | 'beta' {
@@ -220,19 +248,24 @@ export function formRecordStamp(env: KnownEnv): 'live' | 'beta' {
 }
 
 // Records written before the split carry no stamp and count as live.
+export function envOfFormRecord(deployEnv: unknown): 'live' | 'beta' | 'unknown' {
+  if (deployEnv === undefined || deployEnv === 'live') return 'live';
+  return deployEnv === 'beta' ? 'beta' : 'unknown';
+}
+
 export function formRecordVisibleIn(env: DeployEnv, deployEnv: unknown): boolean {
-  if (env === 'unknown') return false;
-  const stamp = deployEnv === 'beta' ? 'beta' : 'live';
-  return stamp === (env === 'live' ? 'live' : 'beta');
+  const recordEnv = envOfFormRecord(deployEnv);
+  return recordEnv !== 'unknown' && recordEnv === recordEnvOfDeployEnv(env);
 }
 
-// The door reads an unknown host as live, the stricter side.
-export function checkinEnvFor(env: DeployEnv): 'live' | 'beta' | 'local' {
-  return env === 'beta' || env === 'local' ? env : 'live';
+// The door has its own unknown state: the identity mapping.
+export function checkinEnvFor(env: DeployEnv): DeployEnv {
+  return env;
 }
 
-export function adminNoticeAudience(env: DeployEnv): 'full' | 'owner' {
-  return env === 'live' ? 'full' : 'owner';
+export function adminNoticeAudience(env: DeployEnv): 'full' | 'owner' | 'none' {
+  if (env === 'live') return 'full';
+  return env === 'unknown' ? 'none' : 'owner';
 }
 
 export function mailAllowed(env: DeployEnv, sentTodayInEnv: number): boolean {
