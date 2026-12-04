@@ -1,0 +1,209 @@
+# Door procedure: the offline scanner
+
+This is for the person who runs the door and the person who supports them. It describes what the
+door page does on a phone that loses its connection, and what the staff do about it. Spec:
+`.agent/memory/project/specs/offline-door-checkin/spec.md` (B2, B5, B8, B10). Code:
+`lib/door-offline/` and `components/admin/DoorScannerClient.tsx`.
+
+Door wording is plain staff copy. No new sentence was written for this feature; the open wording
+and visual gaps (G1 to G13) are listed at the end for the designer and the owner.
+
+## Before the doors open
+
+1. Sign in on the door phone in ONE place only: Safari, or the home-screen app, not both. On iOS
+   they keep separate storage.
+2. Open the door page while online and wait for the status strip to show a last-sync time. The
+   phone has now downloaded the ticket list.
+3. Do not use a private tab. Its storage is deleted when the tab closes.
+4. Keep the phone charged and the screen awake; the page requests a screen wake lock.
+
+## During the show
+
+- Online, every scan goes to the server first (5 second limit) and the answer is the same as it
+  always was.
+- If the server does not answer in time, answers with an error, or answers with a page that is not
+  the door (a Wi-Fi login page), the phone switches to offline and decides from its own list. A
+  scan done offline shows a dashed border, the day and the ticket type, never a name.
+- Offline, the phone checks every 20 seconds whether the server is back. Online it asks for
+  changes every 2 minutes (30 an hour, half the 60-an-hour limit, so ten phones stay well inside
+  the free daily database reads).
+- A ticket admitted offline is refused on a second scan on the same phone straight away. Another
+  phone learns of it only after it syncs.
+- When the phone cannot know (no list, the list is not complete, a different account's list, the
+  grant has expired, the phone clock was changed) it says "Network error — try again" and does
+  not admit and does not refuse. Check the ticket by hand or online.
+
+## What the phone keeps
+
+A salt, slow one-way keys, ticket types, days, statuses, the staff account id, and the queue of
+unsent scans (key, proof, time, staff id). Never a booking reference, name, e-mail or phone. A
+lost phone therefore holds no personal data. Close its session with the existing admin revoke
+script; an offline phone stops deciding at the end of its grant either way.
+
+## The grant
+
+An offline list may decide for at most 12 hours after the last sync and never past 02:00 SAST the
+next day. After that every offline scan is refused as expired until the phone signs in online and
+syncs. The list stays on the phone; only a 401 or 403 from the server removes it.
+
+## The queue of unsent scans
+
+- Every offline decision is written to the phone before the screen says "Checked in". If the
+  write fails (full storage, browser cleared it) the scan fails visibly with "Check-in failed.
+  Please try again." and nothing was admitted.
+- Scans leave the phone in batches of 200, oldest first, and a scan is deleted only after the
+  server names its event id in its answer. A dropped connection never loses a scan.
+- Signing out removes the ticket list but NOT the queue. The queue is sent after the next
+  sign-in. Do not clear the browser's site data while scans are queued.
+- If the server limits uploads (429) the phone waits for the time the server gives, and no scan
+  or probe brings the next request earlier than a pending wait or backoff.
+- A queued scan is deleted only when the server's answer for its id is a decided outcome (an
+  applied admission or one of the listed conflicts). An answer with an unknown status leaves the
+  scan queued.
+- If the browser cannot open its database the page scans online only, as before this feature.
+
+## Storage
+
+The list is about 150 bytes a ticket, under 1 MB for 5,000 tickets. The page asks the browser to
+keep the data (`navigator.storage.persist()`). iOS Safari may remove site data after seven days
+without use: open the door page the day before. The dry run must test both Safari and the
+home-screen app on real phones.
+
+## Clock
+
+The phone adds the distance to the server clock measured at each sync, and never lets that time
+go below the latest time it has seen (the high-water mark, saved on the phone at every round and
+every scan). Setting the phone's clock back therefore cannot reopen a finished day or an expired
+grant. A clock more than five minutes behind the mark raises the clock warning, which does not
+stop scanning. A good sync sets the mark to the server's own time.
+
+## One scan, one decision
+
+Checking a ticket and writing the admission happen in one database transaction that re-reads the
+ticket and the list. Two scans of one ticket (two tabs, a double tap) admit once. A void or a
+new list that arrived between the check and the write wins: the scan is decided again, never
+written from the old read. Every admission (offline or online) also writes a durable mark: the
+lookup key and the day, in its own store, in the same transaction. A new list, a delta or an
+upload acknowledgement never removes a mark. Marks of earlier days are removed when a newer list
+arrives, and all marks go when the list's keys change. Every offline decision reads the marks, and
+an online scan of a marked ticket is answered "already checked in" on the phone without asking
+the server.
+
+## When the server answers
+
+A network error, timeout, any 5xx, an unreadable 200 or an `infra-error` answer is decided on
+the phone with the same event id (an `infra-error` answer at any status counts). A 401 or 403, from
+a scan, an upload or a list pull alike, runs one sign-out path: requests in flight are aborted, the
+phone is marked signed out, and the list is removed (the queue stays). While the mark is set no
+offline decision is made and no list is written; only a successful signed-in list pull lifts it,
+never a page load. The phone then asks to sign in. A 429 or any other answer without a decision stays online and decides
+nothing (G14: it shows the shipped network text). A delta whose salt or iterations differ from the
+stored list discards the list (never the queue) and fetches a full list at once.
+
+## Signing out
+
+Signing out stops the sync, marks the phone signed out (so a pull in flight cannot refill the
+list), removes the list, retries once, and only then deletes the whole database, and only when
+the queue was read and is empty. If the queue cannot be read the database and the mark stay. A failed wipe is logged without data (G14).
+
+## The page survives a reload offline (F8)
+
+A hand-written service worker, `public/door-sw.js`, lets `/admin/door` reload, and survive a tab
+kill, with no network. No dependency, no env var, no header change.
+
+- **Scope.** Registered at `/admin/door` (no trailing slash: a slash scope would not cover the page
+  itself) from the script at the site root, in production builds only. It handles only requests
+  from the door page: the door page itself (exactly `/admin/door` or `/admin/door/`, no query) and
+  `GET /_next/static/*`. It never handles the public site, tickets, checkout, payment returns or
+  any other admin page.
+- **The network wins when it answers.** The stored page is served only when the request itself
+  fails (offline, 3 s timeout) or the answer is a gateway error or a page that is not the door
+  page (a Wi-Fi sign-in screen). Any redirect or refusal the server gives online goes to the
+  browser untouched, so the worker answers for exactly `/admin/door`, never `/admin/door/`.
+  A late answer is never dropped: if the stored page was served at the 3 s mark and the network
+  then answers 401, 403 or a redirect to the login page (judged by where the redirect points,
+  before the target's own status), the purge still runs; a late door page refreshes the store.
+- **Only the marked page is stored.** The signed-in door page carries `data-door-page="signed-in"`
+  (`components/admin/DoorScannerClient.tsx`). A response is stored only when it is status 200, not
+  redirected, at exactly `/admin/door`, HTML, cookie-free and carries that marker. A login page,
+  unauthorized page or error boundary never does.
+- **A purge takes effect at once.** The epoch is written first; every reader (the page, the files,
+  the readiness check) ignores a cache completed before it, so a stalled build holding the lock
+  cannot keep a signed-out phone served. Sign-out waits for the cache deletion at most 2 s and ends
+  the session regardless; the worker's next build or prune finishes the deletion. Every fetch in a
+  build aborts after 10 s, and a build that sees the epoch change stops and releases the lock.
+- **One lock.** Every build, refresh, prune and purge sweep runs under one exclusive Web Lock
+  (`door-shell`), so two workers or a refresh and an install never write or delete the same
+  cache together. Without the Locks API nothing is built or refreshed (the phone keeps no stored
+  page); a purge still runs. The purge epoch is written before the sweep waits for the lock, so
+  a running build stops at its next write.
+- **Current build.** The stored build in use is the one last completed or re-validated: a
+  rollback to a build still kept renews that cache's stamp, so it stays current and is not pruned.
+- **Purge wins every race.** Sign-out changes a purge epoch before deleting the caches. Every
+  write of a build checks the epoch before and after, and a build that sees it changed deletes
+  what it wrote. After sign-out no `door-shell-*` cache exists until the next signed-in online load.
+- **Removing the worker.** On every online load of the door page the page fetches `/door-sw.js`
+  itself (no-store) BEFORE registering, because `register()` on a phone that already has the worker
+  resolves even when the script is gone. If it answers 404 or 410 the page unregisters the worker
+  for `/admin/door` and deletes its caches; it probes again if `registration.update()` rejects; a non-production build does the same. Offline or a server error never
+  removes it. To remove it deliberately, ship a `/door-sw.js` whose activate handler calls
+  `self.registration.unregister()` and deletes every `door-shell-*` cache (described, not built).
+- **Never stored or replayed.** Anything under `/api/`, any non-GET, Range requests, RSC requests,
+  `/_next/image`, other origins, redirects, error pages, JSON, and anything that carries a cookie.
+  For these the worker does not answer at all; the browser makes the request as if no worker
+  existed. Proven by a table of requests in `contracts/checks/door-service-worker/`.
+- **Stored.** The door page HTML and the static files it names, in one cache named
+  `door-shell-v1-<hash of the file list>`, so every deployment gets its own name. The manifest is
+  written last; a cache without it is treated as half-built and never served. One failed file
+  fails the whole install and the previous worker keeps serving.
+- **Update rule.** A deployment never changes an open page: it keeps its build until reloaded.
+  Each online load of the door page serves the network page, then rebuilds the stored copy in the
+  background; the new cache is used only when complete, and the two newest complete caches are
+  kept (so a page still running the old build keeps its files). Offline, or when the network does
+  not answer within 3 s, the stored page is served. A changed worker script installs and takes
+  over request handling without reloading any page.
+- **Sign-out leaves nothing usable.** Sign-out wipes the ticket list and deletes every stored page
+  cache (the unsent queue is kept). A build in flight when sign-out happens discards itself. If a
+  phone was signed out elsewhere, the first online load that redirects to the login page (or
+  answers 401/403) purges the cache too. The stored page holds the staff uid and the checked-in
+  count, no guest names; another account on the same phone also finds the list refused (uid check).
+- **Readiness.** The stored-page check reads only the current cache (the newest complete one),
+  never other caches, so a half-built cache cannot make it look whole. `data-door-ready` on the status strip is true only when the worker is active, the
+  page and every file it loaded are stored, the list is complete and belongs to this account, the
+  grant is current with a trusted clock, storage is persisted, and the queue is empty. The
+  `data-door-ready-*` attributes give each answer separately. G4 stays open: no sentence or mark.
+- **Limits.** Images and `/_next/image` are not stored, so images can be missing offline. An older
+  tab on a previous build asks the network for chunks it never loaded. One door URL per origin: iOS
+  Safari and a home-screen app have separate storage, so each must be opened online once.
+
+## Dependencies on other branches
+
+- Needs the F4/F5 manifest and batch routes: `complete`, `pending`, `listStamp`, `paramsChangedAt`,
+  signed list stamp, `scanProof`, rate limits.
+- The online `/api/admin/checkin` route takes `eventId` and `deviceId`. The phone makes one event
+  id per scan and sends it online; if the answer is lost and the scan is then decided offline,
+  the queued event reuses the same id, so the server treats it as the same admission.
+
+## Sync behaviour and failure handling
+
+- A request and the reading of its body share one deadline: a stalled body is the same as no
+  answer, and the sync lock is always released.
+- One scheduler, one pending timer. A failed pull waits 20 s once (with a list), then 120 s, doubling
+  up to 120 s with a list and 30 minutes without one (60 deltas and 6 full lists an hour). A 429
+  from the upload or the list always waits its `Retry-After`.
+- A batch the server rejects as a whole (400, 413) is halved until the bad event stands alone. The
+  good events are acknowledged and removed; the bad one stays on the phone, counts as unsent and
+  is not re-sent every round. Nothing leaves the queue without an acknowledgement.
+- A scan decided offline marks the entry as admitted inside one store transaction that re-reads
+  the current entry. A void a sync wrote in the meantime always wins.
+- Stored list records are validated on read; a record that fails is treated as no list (the phone
+  refuses to decide offline).
+
+## Open gaps (no approved wording or visual, spec B9)
+
+Each is marked `G<n>` in the code. G1 and G2 and G3: `components/admin/DoorStatusStrip.tsx`.
+G4 (readiness, F8: `components/admin/DoorStatusStrip.tsx`, `lib/door-offline/readiness.ts`), G5, G9 and the clock, storage and persistence warnings: exposed only as `data-door-*`
+attributes on the strip. G6: `components/admin/DoorResultBanner.tsx` and
+`components/admin/doorOfflineResult.ts`. G7, G12, G13: `components/admin/doorOfflineResult.ts`.
+G8: `components/admin/useAdminSignOut.ts`, not built. G10 (a "work offline" switch) and G11 (the
+void action, F6) are not part of F7.

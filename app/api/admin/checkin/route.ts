@@ -9,10 +9,18 @@ import {
   type CheckinAttemptOutcome,
 } from '@/lib/checkin-audit';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
+import { isTestBookingRef } from '@/lib/booking-ref-normalize';
+import { recordDoorTestAttempt } from '@/lib/checkin-testing/test-audit';
+import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
+import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { readAdminJsonObject } from '@/lib/admin-json-body';
+import { createAttemptWithId } from '@/lib/door-offline/attempt-store';
+import { EVENT_ID_CONFLICT } from '@/lib/door-offline/admit-write';
+import { isDecidedOutcome,parseDeviceId, parseEventId } from '@/lib/door-offline/offline-audit';
+import type { AppendOnlyCheckinAttemptsStore } from '@/lib/checkin-audit';
 
 /**
  * Door check-in endpoint. Auth only — every admission rule lives in lib/checkin.ts
@@ -36,10 +44,23 @@ const REFUSAL_CODE_TO_OUTCOME: Record<CheckinRefusalCode, CheckinAttemptOutcome>
   'wrong-show': 'wrong-show',
   test_ticket: 'test_ticket',
   unpaid: 'unpaid',
+  void: 'void',
   'already-checked-in': 'already-checked-in',
   not_show_day: 'not_show_day',
   wrong_day: 'wrong_day',
+  // Decided nothing: audited as malformed under a fresh id, so the event id stays bound to its ticket.
+  [EVENT_ID_CONFLICT]: 'malformed',
 };
+
+/** An append-only store that writes under the phone's event id; a repeat is a no-op, not an error. */
+function createEventIdStore(eventId: string): AppendOnlyCheckinAttemptsStore {
+  return {
+    async addCheckinAttempt(record) {
+      await createAttemptWithId(eventId, record);
+      return { id: eventId };
+    },
+  };
+}
 
 /** Refuses the request as 'not-authorized': audits the attempt (never throwing, and skipped once
  *  this IP is over the per-IP limit, see lib/checkin-unauth-audit.ts) and answers. */
@@ -73,6 +94,9 @@ export async function POST(request: Request) {
 
   /** Writes one audit record OUTSIDE the checkin transaction (golden README "Judgement call
    *  2") and never blocks the response on it — a failed write is logged loudly, never thrown. */
+  let eventId: string | null = null;
+  let deviceId: string | null = null;
+
   async function audit(
     outcome: CheckinAttemptOutcome,
     bookingRef: string | null,
@@ -80,15 +104,24 @@ export async function POST(request: Request) {
     orderId: string | null,
     refusalReason: string | null
   ): Promise<void> {
-    const auditResult = await recordCheckinAttempt(store, {
+    const input = {
       bookingRef,
       showId,
       orderId,
       outcome,
       refusalReason,
       scannedByUid,
+      deviceId,
       now: new Date(),
-    });
+    };
+    // A scan that carries an event id is audited under that id, so the phone's later upload of the
+    // same event finds it and records nothing twice (offline-door-checkin B3).
+    // Only a DECIDED outcome takes the id: an infra-error or malformed attempt decided nothing and
+    // must leave the id free for the phone's queued upload (D1).
+    const auditResult = await recordCheckinAttempt(
+      eventId === null || !isDecidedOutcome(outcome) ? store : createEventIdStore(eventId),
+      input
+    );
     if (!auditResult.recorded) {
       logAuditWriteFailure({ bookingRef, showId, outcome, error: auditResult.error });
     }
@@ -101,12 +134,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, code: 'bad-request', error: 'Invalid request body.' }, { status: 400 });
   }
 
-  const body: { bookingRef?: unknown } = parsedBody.body;
+  const body: { bookingRef?: unknown; eventId?: unknown; deviceId?: unknown } = parsedBody.body;
   const bookingRef = typeof body.bookingRef === 'string' ? body.bookingRef.trim() : null;
+  // Optional, but never half-valid: a value that is present and malformed is refused.
+  eventId = body.eventId === undefined ? null : parseEventId(body.eventId);
+  deviceId = body.deviceId === undefined ? null : parseDeviceId(body.deviceId);
+  if ((body.eventId !== undefined && eventId === null) || (body.deviceId !== undefined && deviceId === null)) {
+    eventId = null; // a refused request must not claim the event's audit id
+    await audit('malformed', null, null, null, 'bad-request');
+    return NextResponse.json({ success: false, code: 'bad-request', error: 'Invalid request body.' }, { status: 400 });
+  }
+
+  // A TEST reference never reaches the real path: it is decided against doorTestTickets only and
+  // audited in doorTestAttempts only (offline-door-checkin T3). Any other value, including a
+  // malformed TEST-looking one, goes to the real path, which never reads the test collections.
+  if (bookingRef !== null && isTestBookingRef(bookingRef.toUpperCase())) {
+    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid, eventId);
+  }
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
-    result = await checkInByBookingRef(body.bookingRef);
+    result = await checkInByBookingRef(body.bookingRef, { eventId });
   } catch (error) {
     console.error('[admin/checkin] Check-in failed:', error);
     // 'infra-error' (golden README "A third addition") — checkInByBookingRef() threw for a
@@ -137,7 +185,7 @@ export async function POST(request: Request) {
     const showId = outcome === 'not-found' || outcome === 'malformed' ? null : NATIONAL_SHOW_ID;
     await audit(outcome, bookingRef, showId, null, result.error);
     return NextResponse.json(
-      { success: false, code: result.code, error: result.error },
+      { success: false, code: result.code, error: result.error, serverNow: new Date().toISOString() },
       { status: result.httpStatus }
     );
   }
@@ -149,5 +197,62 @@ export async function POST(request: Request) {
     result.ticket.orderId,
     null
   );
-  return NextResponse.json({ success: true, ticket: result.ticket, firstAdmission: result.firstAdmission });
+  // Trimmed: the scanner needs the attendee line and the clock, not the buyer's email or payment ids.
+  const { attendeeName, ticketType, bookingRef: ref, checkIns } = result.ticket;
+  return NextResponse.json({
+    success: true,
+    firstAdmission: result.firstAdmission,
+    serverNow: new Date().toISOString(),
+    ticket: {
+      attendeeName,
+      ticketType,
+      bookingRef: ref,
+      day: result.day,
+      checkInDays: checkIns ? Object.keys(checkIns).sort() : [result.day],
+    },
+  });
+}
+
+async function handleTestScan(
+  request: Request,
+  bookingRef: string,
+  scannedByUid: string,
+  eventId: string | null
+): Promise<NextResponse> {
+  const env = deployEnvForHeaders(request.headers);
+  const now = new Date();
+  try {
+    const result = await checkInTestTicket(bookingRef, env, now, { eventId });
+    await recordDoorTestAttempt({
+      env,
+      bookingRef,
+      outcome: result.ok ? 'admit' : REFUSAL_CODE_TO_OUTCOME[result.code],
+      refusalReason: result.ok ? null : result.error,
+      scannedByUid,
+      now,
+      eventId,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        { success: false, code: result.code, error: result.error },
+        { status: result.httpStatus }
+      );
+    }
+    return NextResponse.json({
+      success: true,
+      test: true,
+      ticket: result.ticket,
+      firstAdmission: result.firstAdmission,
+    });
+  } catch (error) {
+    console.error('[admin/checkin] Test check-in failed:', {
+      operation: 'door-test check-in',
+      env,
+      exceptionType: error instanceof Error ? error.name : typeof error,
+    });
+    return NextResponse.json(
+      { success: false, code: 'infra-error', error: 'Check-in failed. Please try again.' },
+      { status: 500 }
+    );
+  }
 }
