@@ -3,6 +3,8 @@ import React from 'react';
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import TicketSaleAdminNotice from '@/emails/TicketSaleAdminNotice';
+import { loadConfirmedTicketTitles } from '@/lib/ticket-pdf-data';
+import type { TicketTypeTraits } from '@/lib/ticket-pdf-schedule';
 import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
@@ -53,14 +55,64 @@ export interface TicketSaleAdminNoticeMailer {
 
 export interface SendTicketSaleAdminNoticeDeps {
   mailer?: TicketSaleAdminNoticeMailer;
+  /** Injectable for tests; the default reads the ticket type names from Sanity. */
+  loadTraits?: () => Promise<ReadonlyMap<string, TicketTypeTraits>>;
+  /** Injectable for tests; defaults to TICKET_TITLE_LOOKUP_CAP_MS. */
+  titleLookupCapMs?: number;
 }
 
-/** One line per product, in first-seen order, with its quantity and the distinct chosen days. */
-export function buildTicketSaleLines(positions: TicketSalePosition[]): TicketSaleLine[] {
+/** The resolved name when `titles` holds its own non-empty string for the type, else the stored
+ *  value. `Object.hasOwn` keeps a stored value such as "constructor" off the prototype. */
+function namedProduct(ticketType: string, titles: Readonly<Record<string, string>>): string {
+  if (!Object.hasOwn(titles, ticketType)) return ticketType;
+  const title = titles[ticketType];
+  return typeof title === 'string' && title.trim().length > 0 ? title : ticketType;
+}
+
+/** Hard cap on the ticket-name lookup, so a hung content read cannot delay the gateway answer. */
+export const TICKET_TITLE_LOOKUP_CAP_MS = 3000;
+
+/**
+ * Names for the notice lines. Never rejects and never outlasts the cap: a failure, rejection or
+ * timeout yields {} so the notice still sends with the stored values.
+ */
+async function loadTitlesForNotice(
+  positions: TicketSalePosition[],
+  loadTraits: SendTicketSaleAdminNoticeDeps['loadTraits'],
+  capMs: number,
+): Promise<Record<string, string>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<Record<string, string>>((resolve) => {
+    timer = setTimeout(() => resolve({}), capMs);
+  });
+  const lookup = loadConfirmedTicketTitles(positions, { loadTraits }).catch(
+    (error: unknown): Record<string, string> => {
+      console.error('[ticket-sale-admin-notice] ticket title lookup failed — using stored values', {
+        errorType: error instanceof Error ? error.name : typeof error,
+      });
+      return {};
+    },
+  );
+  try {
+    return await Promise.race([lookup, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One line per product, in first-seen order, with its quantity and the distinct chosen days.
+ * `titles` (the confirmation page's resolver output) names each product; a type it left out keeps
+ * its stored value.
+ */
+export function buildTicketSaleLines(
+  positions: TicketSalePosition[],
+  titles: Readonly<Record<string, string>> = {},
+): TicketSaleLine[] {
   const lines = new Map<string, TicketSaleLine>();
   for (const position of positions) {
     const line = lines.get(position.ticketType) ?? {
-      product: position.ticketType,
+      product: namedProduct(position.ticketType, titles),
       quantity: 0,
       days: [],
     };
@@ -91,7 +143,14 @@ export async function sendTicketSaleAdminNotice(
     orderReference: input.orderReference,
     buyerName: input.buyerName,
     buyerEmail: input.buyerEmail,
-    lines: buildTicketSaleLines(input.positions),
+    lines: buildTicketSaleLines(
+      input.positions,
+      await loadTitlesForNotice(
+        input.positions,
+        deps.loadTraits,
+        deps.titleLookupCapMs ?? TICKET_TITLE_LOOKUP_CAP_MS,
+      ),
+    ),
     total: input.total,
     adminUrl: input.adminUrl,
     ...(input.receiptFailed === true ? { receiptFailed: true } : {}),
