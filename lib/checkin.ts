@@ -32,6 +32,7 @@ export type CheckinRefusalCode =
   | 'wrong-show'
   | 'test_ticket'
   | 'unpaid'
+  | 'void'
   | 'already-checked-in'
   | 'not_show_day'
   | 'wrong_day';
@@ -55,6 +56,9 @@ const REFUSALS: Record<CheckinRefusalCode, RefusalSpec> = {
   'wrong-show': { httpStatus: 403, error: 'This ticket is not for this show.' },
   test_ticket: { httpStatus: 403, error: 'Test ticket — not valid for entry' },
   unpaid: { httpStatus: 403, error: 'This ticket has not been paid for.' },
+  // Door plan F6: reuses the existing "unpaid" sentence. WORDING GAP (spec B9 G13): a distinct
+  // sentence for a voided ticket is for the designer; none is invented here.
+  void: { httpStatus: 403, error: 'This ticket has not been paid for.' },
   'already-checked-in': { httpStatus: 409, error: 'Already checked in' },
   not_show_day: { httpStatus: 403, error: 'The show is not open today.' },
   wrong_day: { httpStatus: 403, error: 'This ticket has no valid selected day. Please contact the ticket desk.' },
@@ -100,6 +104,10 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
     issuedInTestMode: data['issuedInTestMode'],
     liveMode: !isTicketingTestMode(),
   }) === 'reject_test_ticket') return refuse('test_ticket');
+
+  // Door plan F6: a voided ticket (voidedAt set by POST /api/admin/tickets/void) is refused after
+  // the test-ticket check and before the day rules, whatever its status or days.
+  if (data['voidedAt'] !== undefined && data['voidedAt'] !== null) return refuse('void');
 
   if (contextError) throw contextError;
   if (!context) throw new Error('Check-in context unavailable');

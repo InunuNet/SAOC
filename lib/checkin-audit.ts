@@ -31,6 +31,7 @@ export type CheckinAttemptOutcome =
   | 'wrong-show'
   | 'test_ticket'
   | 'unpaid'
+  | 'void'
   | 'already-checked-in'
   | 'not_show_day'
   | 'wrong_day'
