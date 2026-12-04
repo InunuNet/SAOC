@@ -7,7 +7,12 @@ import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorRes
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
 import { qrBoxForViewfinder } from '@/lib/door-qrbox';
-import { decideLateScanAction, mayClearSharedElement } from '@/lib/door-scanner-lifecycle';
+import {
+  claimScannerElement,
+  decideLateScanAction,
+  isScannerOwner,
+  releaseScanner,
+} from '@/lib/door-scanner-lifecycle';
 import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
@@ -20,26 +25,6 @@ const SCAN_CONFIG = {
   qrbox: qrBoxForViewfinder,
 };
 const SUCCESS_AUTO_DISMISS_MS = 3000;
-
-// A scanner replaced or unmounted before its camera opened: stop its stream (only if it is
-// running) and wipe the shared element only when no newer scanner owns it.
-function releaseStaleScanner(scanner: Html5Qrcode, newerScannerExists: boolean) {
-  const clearIfAllowed = () => {
-    if (mayClearSharedElement(newerScannerExists)) scanner.clear();
-  };
-  if (!scanner.isScanning) {
-    try {
-      clearIfAllowed();
-    } catch {
-      // Element already gone: nothing to clear.
-    }
-    return;
-  }
-  scanner
-    .stop()
-    .then(clearIfAllowed)
-    .catch(() => undefined);
-}
 
 // Camera lifecycle, surfaced to the volunteer instead of a blank box on failure.
 type CameraStatus = 'starting' | 'running' | 'permission-denied' | 'no-camera' | 'error';
@@ -194,6 +179,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
   const beginScan = useCallback(() => {
     const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID, { verbose: false });
     scannerRef.current = scanner;
+    claimScannerElement(scanner);
 
     scanner
       .start(
@@ -205,9 +191,9 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         undefined // per-frame "no QR found" noise — expected during normal scanning, not an error
       )
       .then(() => {
-        const action = decideLateScanAction('started', scannerRef.current === scanner);
+        const action = decideLateScanAction('started', isScannerOwner(scanner));
         if (action === 'release') {
-          releaseStaleScanner(scanner, scannerRef.current !== null);
+          releaseScanner(scanner);
           return;
         }
         setCameraStatus('running');
@@ -218,7 +204,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
       })
       .catch((error: unknown) => {
         // A stale instance's rejection must not overwrite the current scanner's status.
-        if (decideLateScanAction('failed', scannerRef.current === scanner) === 'ignore') return;
+        if (decideLateScanAction('failed', isScannerOwner(scanner)) === 'ignore') return;
         setCameraStatus(classifyCameraError(error));
       });
   }, []);
@@ -229,15 +215,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
     return () => {
       const scanner = scannerRef.current;
       scannerRef.current = null;
-      if (!scanner) return;
-      if (scanner.isScanning) {
-        scanner
-          .stop()
-          .then(() => scanner.clear())
-          .catch(() => undefined);
-      } else {
-        scanner.clear();
-      }
+      if (scanner) releaseScanner(scanner);
     };
   }, [beginScan]);
 
