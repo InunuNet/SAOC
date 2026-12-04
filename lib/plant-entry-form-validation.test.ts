@@ -5,6 +5,7 @@ import { PLANT_ENTRY_MAX_PLANTS, isValidSubmissionToken, validatePlantEntryInput
 import { PLANT_ENTRY_DECLARATION, PLANT_ENTRY_LABELS, PLANT_ENTRY_TERMS } from './plant-entry-copy.ts';
 import {
   EMPTY_PLANT_ROW,
+  acceptedErrorSentence,
   INITIAL_PLANT_ENTRY_VALUES,
   addPlantRow,
   buildPlantEntryPayload,
@@ -148,9 +149,9 @@ test('errors are one sentence per field, in on-screen order, in her labels', () 
   const message = (key: string) => errors.find((e) => e.key === key)?.message;
   assert.equal(message('name'), `${PLANT_ENTRY_LABELS.name} is required.`);
   assert.equal(message('plants.0.plantName'), `${PLANT_ENTRY_LABELS.plantName} 1 is required.`);
-  assert.equal(message('declaration'), `${PLANT_ENTRY_DECLARATION} must be accepted.`);
+  assert.equal(message('declaration'), acceptedErrorSentence(PLANT_ENTRY_DECLARATION));
   const term4 = PLANT_ENTRY_TERMS.find((term) => term.number === 4);
-  assert.equal(message('diseaseRemoval'), `${term4?.text} must be accepted.`);
+  assert.equal(message('diseaseRemoval'), acceptedErrorSentence(term4?.text ?? ''));
 });
 
 test('a bad value is invalid, not required', () => {
@@ -210,4 +211,30 @@ test('add stops at the cap, remove keeps the last line and drops only the chosen
   ];
   assert.deepEqual(removePlantRow(three, 1).map((row) => row.plantName), ['A', 'C']);
   assert.equal(removePlantRow([three[0]], 0).length, 1);
+});
+
+test('every tick-box error drops the own full stop of the term sentence and ends with exactly one', () => {
+  const errors = plantEntryErrorsByField(
+    validatePlantEntryFormClientSide({
+      ...VALID,
+      diseaseRemoval: false,
+      lateEntries: false,
+      collection: false,
+      declaration: false,
+    }),
+  );
+  const accepted = errors.filter((entry) =>
+    ['diseaseRemoval', 'lateEntries', 'collection', 'declaration'].includes(entry.key),
+  );
+  assert.equal(accepted.length, 4);
+  for (const { message } of accepted) {
+    assert.ok(!message.includes('. must'), message);
+    assert.ok(message.endsWith(' must be accepted.'), message);
+    assert.ok(!message.endsWith('..'), message);
+  }
+  const term8 = PLANT_ENTRY_TERMS.find((term) => term.number === 8);
+  assert.ok(term8);
+  const text = term8.text.replace(/[.\s]+$/, '');
+  assert.equal(acceptedErrorSentence(term8.text), `${text} must be accepted.`);
+  assert.ok(acceptedErrorSentence(term8.text).includes('orderly format by alphabetical order'), 'inner text kept');
 });
