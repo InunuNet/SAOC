@@ -43,8 +43,9 @@ function toDate(value: unknown): Date | null {
   return null;
 }
 
-function toPeriod(data: StoredDoc): CheckinTestingPeriod | null {
-  if (!data || data.on !== true) return null;
+function toPeriod(data: StoredDoc, env: DeployEnv): CheckinTestingPeriod | null {
+  // A document that names another environment (or none) is never this environment's switch.
+  if (!data || data.env !== env || data.on !== true) return null;
   const startedAt = toDate(data.startedAt);
   const endsAt = toDate(data.endsAt);
   if (!startedAt || !endsAt) return null;
@@ -67,7 +68,7 @@ export async function getCheckinTestingState(
     return cached.state;
   }
   try {
-    const state = toPeriod(await readDoc(env));
+    const state = toPeriod(await readDoc(env), env);
     cache.set(env, { readAt: nowMs, state });
     return state;
   } catch (error) {
