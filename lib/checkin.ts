@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 
 import { normalizeManualBookingRef } from '@/lib/booking-ref';
+import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { decideTestTicketAdmission } from '@/lib/checkin-test-ticket-guard';
 import { decideDayAdmission, sastDay } from '@/lib/checkin-day-policy';
@@ -84,7 +85,7 @@ function toTicket(id: string, data: FirebaseFirestore.DocumentData): Ticket {
   };
 }
 
-async function admit(transaction: Transaction, bookingRef: string, now: Date, context: CheckinContext | null, contextError: unknown): Promise<CheckinResult> {
+async function admit(transaction: Transaction, bookingRef: string, now: Date, context: CheckinContext | null, contextError: unknown, env: DeployEnv | null): Promise<CheckinResult> {
   const db = getFirestore(initAdmin());
   const snapshot = await transaction.get(
     db.collection(TICKETS_COLLECTION).where('bookingRef', '==', bookingRef).limit(1)
@@ -95,6 +96,12 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
   const data = doc.data();
 
   if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
+
+  // Split F5, DR4: a beta or unknown door never sees a live ticket (or an unclassifiable one):
+  // it reads as not found. The live door keeps its own test_ticket refusal below.
+  if (env !== null && env !== 'live' && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
+    return refuse('not-found');
+  }
 
   if (decideTestTicketAdmission({
     issuedInTestMode: data['issuedInTestMode'],
@@ -139,7 +146,7 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
  */
 export async function checkInByBookingRef(
   bookingRef: unknown,
-  deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext> }
+  deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext>; env?: DeployEnv }
 ): Promise<CheckinResult> {
   if (typeof bookingRef !== 'string' || bookingRef.trim().length === 0) {
     return refuse('bad-request');
@@ -154,5 +161,5 @@ export async function checkInByBookingRef(
     contextError = error;
   }
   const db = getFirestore(initAdmin());
-  return db.runTransaction((transaction) => admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError));
+  return db.runTransaction((transaction) => admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError, deps?.env ?? null));
 }

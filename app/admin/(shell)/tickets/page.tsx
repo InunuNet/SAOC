@@ -7,7 +7,9 @@ import {
   type TicketRow,
 } from '@/components/admin/TicketsTable';
 import { requireAdminPage } from '@/lib/admin-page-guard';
+import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
 // Firestore is read at request time only; see app/admin/(shell)/page.tsx.
 export const dynamic = 'force-dynamic';
@@ -15,7 +17,9 @@ export const dynamic = 'force-dynamic';
 export default async function AdminTicketsPage() {
   await requireAdminPage('search-buyers');
 
-  const tickets = await fetchTickets();
+  // Each environment lists only its own tickets (split F5, DR1): the filter runs in memory.
+  const { env } = await requestHostContext();
+  const tickets = await fetchTickets(env);
 
   return (
     <PageShell>
@@ -49,11 +53,13 @@ function registrationView(raw: unknown): TicketRegistrationView | null {
 
 // Newest purchase first, ordered by Firestore: an unordered .get() returns auto-ID order, which
 // is how a fresh record ends up buried. The table never re-sorts.
-async function fetchTickets(): Promise<TicketRow[]> {
+async function fetchTickets(env: DeployEnv): Promise<TicketRow[]> {
   const db = getFirestore(initAdmin());
   const snapshot = await db.collection('tickets').orderBy('purchasedAt', 'desc').get();
 
-  return snapshot.docs.map((doc) => {
+  return snapshot.docs
+    .filter((doc) => paymentRecordVisibleIn(env, doc.data()['issuedInTestMode']))
+    .map((doc) => {
     const data = doc.data();
     // DocumentData is untyped; purchasedAt is written as a Timestamp or null (lib/orders.ts).
     const purchasedAt = data['purchasedAt'] as Timestamp | null | undefined;
@@ -67,5 +73,5 @@ async function fetchTickets(): Promise<TicketRow[]> {
       purchasedAt: purchasedAt ? new Date(purchasedAt.toMillis()).toISOString() : null,
       registration: registrationView(data['registration']),
     };
-  });
+    });
 }

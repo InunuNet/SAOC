@@ -1,16 +1,19 @@
 import { getFirestore } from 'firebase-admin/firestore';
+import type { NextRequest } from 'next/server';
 
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { formatAdminDateTime } from '@/lib/admin-format';
 import { CSV_BYTE_ORDER_MARK, csvField } from '@/lib/csv-field';
+import { paymentRecordVisibleIn } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { formatDietary } from '@/lib/registration';
 
 const CSV_HEADER = 'bookingRef,attendeeName,attendeeEmail,ticketType,status,purchasedAt,dietary,mobile,societies,attendeeNumber,attending,judgeAccredited,judgeOrganisation,judgeAvailable,judgeDate,judgeCommunication,judgeForum';
 const SOCIETY_SEPARATOR = '; ';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -27,7 +30,11 @@ export async function GET() {
   const db = getFirestore(initAdmin());
   const snapshot = await db.collection('tickets').get();
 
-  const rows = snapshot.docs.map((doc) => {
+  // An export never mixes environments (split F5): only this environment's tickets leave.
+  const { env } = hostContextOfHeaders(request.headers);
+  const rows = snapshot.docs
+    .filter((doc) => paymentRecordVisibleIn(env, doc.data()['issuedInTestMode']))
+    .map((doc) => {
     const data = doc.data();
     const purchasedAt = data['purchasedAt']
       ? formatAdminDateTime(new Date((data['purchasedAt'] as { toMillis(): number }).toMillis()))
@@ -58,7 +65,7 @@ export async function GET() {
       csvField(String(registration['judgeCommunication'] ?? '')),
       csvField(String(registration['judgeForum'] ?? '')),
     ].join(',');
-  });
+    });
 
   const csv = CSV_BYTE_ORDER_MARK + [CSV_HEADER, ...rows].join('\n');
 

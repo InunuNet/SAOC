@@ -3,7 +3,9 @@ import { notFound, redirect } from 'next/navigation';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
+import { formRecordVisibleIn, paymentRecordVisibleIn } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { findApplicationForSubmission } from '@/lib/vendor-submission-application';
@@ -45,13 +47,19 @@ export default async function VendorSubmissionDetailPage({
   const db = getFirestore(initAdmin());
 
   const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id).get();
-  if (!snapshot.exists) {
+  const { env } = await requestHostContext();
+  // A registration of the other environment is not found here (split F5).
+  if (!snapshot.exists || !formRecordVisibleIn(env, snapshot.data()?.deployEnv)) {
     notFound();
   }
   const submission = serializeVendorSubmission(snapshot.id, snapshot.data() ?? {});
 
   const standOrderSnapshot = await db.collection(VENDOR_STAND_ORDERS_COLLECTION).doc(id).get();
-  const rawStandStatus = standOrderSnapshot.exists ? standOrderSnapshot.data()?.status : null;
+  // DR3: a stand order of the other environment reads as not started.
+  const standOrderVisible =
+    standOrderSnapshot.exists &&
+    paymentRecordVisibleIn(env, standOrderSnapshot.data()?.issuedInTestMode);
+  const rawStandStatus = standOrderVisible ? standOrderSnapshot.data()?.status : null;
   const standOrderStatus =
     STAND_ORDER_STATUSES.find((status) => status === rawStandStatus) ?? null;
 

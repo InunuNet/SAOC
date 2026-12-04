@@ -1,5 +1,6 @@
 import { getFirestore, Timestamp, type DocumentData, type Transaction } from 'firebase-admin/firestore';
 
+import { formRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   NEWSLETTER_REMOVAL_VIAS,
@@ -236,7 +237,10 @@ export async function restoreSubscriber(id: string, ntx: NewsletterTx): Promise<
   if (patch) stagePatch(ntx, id, data, patch);
 }
 
-export async function listAllSubscribers(): Promise<NewsletterSubscriber[]> {
+/** One environment's subscribers, never a mix (split F5). No `deployEnv` means live. */
+export async function listAllSubscribers(env: DeployEnv): Promise<NewsletterSubscriber[]> {
   const snapshot = await collection().get();
-  return snapshot.docs.map((doc) => toSubscriber(doc.id, doc.data()));
+  return snapshot.docs
+    .filter((doc) => formRecordVisibleIn(env, doc.data()['deployEnv']))
+    .map((doc) => toSubscriber(doc.id, doc.data()));
 }

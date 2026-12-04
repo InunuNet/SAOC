@@ -5,6 +5,7 @@ import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { handleNewsletterExport } from '@/lib/newsletter-handler';
 import { NEWSLETTER_LIST_FILTERS, type NewsletterListFilter } from '@/lib/newsletter-preferences';
 import { listAllSubscribers } from '@/lib/newsletter-store';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { nosOrigin, saocOrigin } from '@/lib/site-hosts';
 
 // The exported topics column is built by buildSubscribersCsv from each subscriber's stored or
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
     hasCapability: (decodedToken) => adminHasCapability(decodedToken, 'export-buyer-data'),
     origin: unsubscribeOrigin,
     list: listFilterOf(request),
-    listSubscribers: listAllSubscribers,
+    listSubscribers: () => listAllSubscribers(hostContextOfHeaders(request.headers).env),
   });
   return new Response(result.body, { status: result.status, headers: result.headers });
 }

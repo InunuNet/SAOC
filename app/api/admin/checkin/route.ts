@@ -10,6 +10,8 @@ import {
 } from '@/lib/checkin-audit';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
+import { checkinEnvFor } from '@/lib/deploy-env';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { readAdminJsonObject } from '@/lib/admin-json-body';
@@ -106,7 +108,9 @@ export async function POST(request: Request) {
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
-    result = await checkInByBookingRef(body.bookingRef);
+    result = await checkInByBookingRef(body.bookingRef, {
+      env: checkinEnvFor(hostContextOfHeaders(request.headers).env),
+    });
   } catch (error) {
     console.error('[admin/checkin] Check-in failed:', error);
     // 'infra-error' (golden README "A third addition") — checkInByBookingRef() threw for a

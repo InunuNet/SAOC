@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
 
+import { formRecordVisibleIn, type DeployEnv } from './deploy-env.ts';
 import { ACCEPTED_KEYS, PLANT_ENTRIES_COLLECTION, type PlantEntryDoc } from './plant-entry.ts';
 import { registerRows, type RegisterRow, type StoredAcceptance } from './plant-entry-register.ts';
 
@@ -78,7 +79,16 @@ export function parseStoredEntry(id: string, data: unknown): StoredEntry {
   };
 }
 
-export async function fetchRegisterRows(db: Firestore): Promise<RegisterRow[]> {
+/**
+ * One environment's register, never a mix (split F5). The stamp is checked before the entry is
+ * parsed, so a malformed entry of the other environment never blocks this one. An entry with no
+ * `deployEnv` predates the split and is live.
+ */
+export async function fetchRegisterRows(db: Firestore, env: DeployEnv): Promise<RegisterRow[]> {
   const snapshot = await db.collection(PLANT_ENTRIES_COLLECTION).get();
-  return registerRows(snapshot.docs.map((doc) => parseStoredEntry(doc.id, doc.data())));
+  return registerRows(
+    snapshot.docs
+      .filter((doc) => formRecordVisibleIn(env, doc.data().deployEnv))
+      .map((doc) => parseStoredEntry(doc.id, doc.data())),
+  );
 }

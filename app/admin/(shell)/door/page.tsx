@@ -1,6 +1,7 @@
 import { DoorScannerClient } from '@/components/admin/DoorScannerClient';
 import { fetchCheckedInCount } from '@/lib/admin-dashboard';
 import { requireAdminPage } from '@/lib/admin-page-guard';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
 // Server Component wrapper for the door check-in scanner. The session gate lives in
 // app/admin/(shell)/door/layout.tsx and the shell comes from app/admin/(shell)/layout.tsx. The
@@ -11,6 +12,6 @@ export const dynamic = 'force-dynamic';
 
 export default async function DoorPage() {
   await requireAdminPage('scan-checkin');
-  const checkedInCount = await fetchCheckedInCount();
+  const checkedInCount = await fetchCheckedInCount((await requestHostContext()).env);
   return <DoorScannerClient initialCheckedInCount={checkedInCount} />;
 }

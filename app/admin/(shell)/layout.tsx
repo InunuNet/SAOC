@@ -4,6 +4,7 @@ import { AdminPill } from '@/components/admin/AdminPill';
 import { AdminShell } from '@/components/admin/shell/AdminShell';
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { fetchPendingApplicationCount } from '@/lib/admin-dashboard';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -40,7 +41,7 @@ export default async function AdminShellLayout({ children }: { children: React.R
     'view-plant-entries',
     { now, lookupShowWindow }
   );
-  const pendingCount = canReviewVendors ? await fetchPendingApplicationCount() : null;
+  const pendingCount = canReviewVendors ? await fetchPendingApplicationCount((await requestHostContext()).env) : null;
 
   return (
     <>

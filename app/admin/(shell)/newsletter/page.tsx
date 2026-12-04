@@ -12,6 +12,7 @@ import {
   type NewsletterStatusFilter,
 } from '@/lib/newsletter-preferences';
 import { listAllSubscribers } from '@/lib/newsletter-store';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
 // Firestore must only be read at request time, never during the build (see the vendors page).
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,7 @@ export default async function NewsletterAdminPage({ searchParams }: { searchPara
   const list: NewsletterListFilter = pickFilter(params.list, NEWSLETTER_LIST_FILTERS, 'all');
   const status: NewsletterStatusFilter = pickFilter(params.status, NEWSLETTER_STATUS_FILTERS, 'all');
 
-  const subscribers = await listAllSubscribers();
+  const subscribers = await listAllSubscribers((await requestHostContext()).env);
   const sorted = [...subscribers].sort(
     (a, b) => (b.subscribedAt?.getTime() ?? 0) - (a.subscribedAt?.getTime() ?? 0),
   );
