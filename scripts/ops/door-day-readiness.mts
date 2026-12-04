@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { doorDayReadiness, type DoorDayType } from '../../lib/door-day-readiness.ts';
+import { doorDayReadiness, invalidExcludedDays, type DoorDayType } from '../../lib/door-day-readiness.ts';
 
 const EXIT_OK = 0;
 const EXIT_BLOCKING = 1;
@@ -80,8 +80,13 @@ async function main(): Promise<void> {
   for (const row of report.rows) {
     process.stdout.write(`${row.slug}\t${row.rule}\t${row.validDays.join(',') || '(none)'}${row.perDay ? '\tonce per day' : ''}\n`);
   }
-  if (report.blocking.length > 0) {
-    process.stderr.write(`NOT READY: ${report.blocking.join(', ')}\n`);
+  const invalid = invalidExcludedDays(types, window);
+  for (const entry of invalid) {
+    process.stderr.write(`INVALID excludedDays on ${entry.slug}: ${entry.value} is not a show day (YYYY-MM-DD)\n`);
+  }
+  if (report.blocking.length > 0 || invalid.length > 0) {
+    const names = [...new Set([...report.blocking, ...invalid.map((entry) => entry.slug)])];
+    process.stderr.write(`NOT READY: ${names.join(', ')}\n`);
     process.exit(EXIT_BLOCKING);
   }
   process.stdout.write('READY\n');

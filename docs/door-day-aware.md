@@ -56,6 +56,9 @@ multi-day entitlement is not changed here: with the table below VIP is valid on 
    `.agent/memory/scratch/` and patches published and draft documents with `ifRevisionID`.
    Deploying first would make `weekend-pass` and `weekend-pass-early-bird` single-use on any
    day until the patch lands.
+   The `excludedDays` field in Sanity now rejects anything that is not a `YYYY-MM-DD` show day
+   (placeholder messages, wording gap W3). The door still ignores a bad entry already stored
+   (golden V26), so the readiness script reports each one as blocking, naming the type and value.
 3. Check readiness: `pnpm exec tsx scripts/ops/door-day-readiness.mts` (or `--fixture <json>`
    offline). It exits 1 and names every active, non-demo type that is unconfigured or has no
    valid day, so it stays red until `field-trip` and any other unconfigured type is set.

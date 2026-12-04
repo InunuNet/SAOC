@@ -1,5 +1,24 @@
 import { defineField, defineType } from 'sanity';
 
+const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const SHOW_QUERY_API_VERSION = '2025-01-01';
+const ACTIVE_SHOW_WINDOW_QUERY = '*[_type == "show" && active == true][0]{ startDate, endDate }';
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Show days (SAST, inclusive) as computeShowDays in lib/show-window-lookup.ts derives them. */
+function showDayRange(start: string | undefined, end: string | undefined): string[] | null {
+  const startMs = start ? Date.parse(start) : NaN;
+  const endMs = end ? Date.parse(end) : NaN;
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
+  const toDay = (ms: number): string => new Date(ms + SAST_OFFSET_MS).toISOString().slice(0, 10);
+  const days: string[] = [];
+  for (let cursor = Date.parse(toDay(startMs)); cursor <= Date.parse(toDay(endMs)); cursor += MS_PER_DAY) {
+    days.push(new Date(cursor).toISOString().slice(0, 10));
+  }
+  return days;
+}
+
 // F1 (ticketing-pages): the council's real ticket categories (adult, pensioner, child,
 // SAOC member, exhibitor), replacing the hardcoded PLACEHOLDER_TICKET_PRICES map that
 // used to live in app/api/tickets/checkout/route.ts. Exactly these seven fields — no
@@ -210,6 +229,25 @@ export const ticketType = defineType({
       description:
         'ISO 8601 dates (e.g. "2027-09-23") this ticket type does NOT sell for. Leave unset ' +
         'for no exclusion. Additive to requiresDaySelection, not a replacement for it.',
+      // Door plan F1: the door ignores an entry that is not a show day, which would silently
+      // widen the days a ticket is valid on, so only YYYY-MM-DD show days may be saved.
+      // WORDING GAP (spec F1 W3): the two messages below are placeholders pending owner copy.
+      validation: (rule) =>
+        rule.custom(async (value, context) => {
+          if (value === undefined) return true;
+          const entries = Array.isArray(value) ? value : [];
+          const badFormat = entries.find(
+            (entry) => typeof entry !== 'string' || !ISO_DAY_PATTERN.test(entry)
+          );
+          if (badFormat !== undefined) return `"${String(badFormat)}" is not a YYYY-MM-DD date`;
+          const show = await context
+            .getClient({ apiVersion: SHOW_QUERY_API_VERSION })
+            .fetch<{ startDate?: string; endDate?: string } | null>(ACTIVE_SHOW_WINDOW_QUERY);
+          const days = show ? showDayRange(show.startDate, show.endDate) : null;
+          if (!days) return true; // no readable show window: the readiness script still flags it
+          const outside = entries.find((entry) => !days.includes(entry as string));
+          return outside === undefined ? true : `"${String(outside)}" is not a show day`;
+        }),
     }),
     defineField({
       name: 'cancellationTerms',
