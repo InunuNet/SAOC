@@ -13,9 +13,12 @@ manager and every other role are unaffected.
 
 - **Owner only.** The route needs capability `manage-checkin-testing`, checked strictly (no
   legacy no-roles fallback). Door-staff and manager get the same 403 as other owner-only routes.
-- **Environment from the host.** `x-forwarded-host`, else `host`; first comma entry; case, port
-  and trailing dot ignored. `beta.saoc.co.za` is `beta`; `localhost`, `127.0.0.1` and
-  `dev.saoc.co.za` are `local`; everything else is `live`. A body field never sets it.
+- **Environment from the host.** The shared model in `lib/deploy-env.ts`
+  (`docs/live-beta-split.md`): `Host` and `X-Forwarded-Host` must agree, else the host is
+  `unknown`. An `unknown` host reads the switch as OFF and cannot be written (POST is refused
+  with the invalid-body 400). A body field never sets the environment.
+- **A stored document must name its environment.** A `checkinTesting/{env}` document whose `env`
+  field differs from the requested one reads as OFF.
 - **On means all of:** stored `on` is the literal `true`, `startedAt` is before `endsAt`, the
   period is at most 14 days, and now is inside `[startedAt, endsAt)`. Anything else is off.
 - **Duration:** `durationHours` is an integer from 1 to 336, else 400 `bad-duration`; a missing

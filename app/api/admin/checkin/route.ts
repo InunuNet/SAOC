@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
-import { checkInByBookingRef, type CheckinRefusalCode } from '@/lib/checkin';
+import { checkInByBookingRef, REFUSALS, type CheckinRefusalCode } from '@/lib/checkin';
 import {
   logAuditWriteFailure,
   recordCheckinAttempt,
@@ -12,6 +12,7 @@ import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { isTestBookingRef } from '@/lib/booking-ref-normalize';
 import { recordDoorTestAttempt } from '@/lib/checkin-testing/test-audit';
 import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
+import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -169,6 +170,14 @@ async function handleTestScan(
   scannedByUid: string
 ): Promise<NextResponse> {
   const env = deployEnvForHeaders(request.headers);
+  if (!isStoredEnv(env)) {
+    // An unknown environment scans nothing and writes nothing (not even an audit row).
+    const refusal = REFUSALS.test_ticket;
+    return NextResponse.json(
+      { success: false, code: 'test_ticket', error: refusal.error },
+      { status: refusal.httpStatus }
+    );
+  }
   const now = new Date();
   try {
     const result = await checkInTestTicket(bookingRef, env, now);

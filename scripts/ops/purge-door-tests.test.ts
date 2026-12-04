@@ -100,6 +100,13 @@ test('PG4: a valid apply deletes only the selected test documents and keeps the 
   assert.deepEqual(left.tickets, SNAPSHOT.collections.tickets);
 });
 
+test('PG-unknown: an unknown environment name is refused and nothing is written', () => {
+  const fixture = prepare();
+  const res = run(['--env', 'staging', '--fixture', fixture, '--out-dir', '.tmp/sandbox/door-purge-test/out']);
+  assert.equal(res.status, USAGE);
+  assert.equal(fs.existsSync(path.join(WORK, 'out')), false);
+});
+
 test('PG-drift: a document added after the dry run fails the digest gate', () => {
   const fixture = prepare();
   const { manifest, token } = dry(fixture);

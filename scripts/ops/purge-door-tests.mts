@@ -22,6 +22,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { isStoredEnv } from '../../lib/checkin-testing/env.ts';
+import { checkinEnvFor } from '../../lib/deploy-env.ts';
 import {
   DOOR_TEST_ATTEMPTS_COLLECTION,
   DOOR_TEST_TICKETS_COLLECTION,
@@ -114,8 +116,10 @@ function parseOptions(argv: string[]): Options {
   } catch (err) {
     throw new ExitError(2, `usage error: ${err instanceof Error ? err.message : 'bad arguments'}`);
   }
-  const env = ENVS.find((candidate) => candidate === values.env);
-  if (!env) throw new ExitError(2, '--env must be local, beta or live');
+  // The environment name goes through the app-wide model; an unknown one is refused, never purged.
+  const named = ENVS.find((candidate) => candidate === values.env);
+  const env = named ? checkinEnvFor(named) : 'unknown';
+  if (!isStoredEnv(env)) throw new ExitError(2, '--env must be local, beta or live');
   const opts: Options = {
     env,
     apply: values.apply === true,

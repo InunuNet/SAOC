@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  adminNoticeAudience,
+  BETA_DAILY_MAIL_CAP,
+  canonicalRedirectOrigin,
+  checkinEnvFor,
+  envOfFormRecord,
+  envOfPaymentRecord,
+  formRecordVisibleIn,
+  hostContext,
+  isPlatformHostname,
+  mailAllowed,
+  normaliseHostname,
+  orderModeMatches,
+  ozowKeyNames,
+  ozowNoticeIsTestMatches,
+  paymentModeFor,
+  paymentRecordHoldsSeatIn,
+  paymentRecordVisibleIn,
+  resolveCrossSiteHop,
+  wallPolicy,
+} from './deploy-env';
+
+const PLATFORM_HOST = 'saoc-prod--saoc-webapp.europe-west4.hosted.app';
+const UNKNOWN = { env: 'unknown', site: null };
+
+function hosted(host: string | null, forwardedHost: string | null = null) {
+  return hostContext({ host, forwardedHost, hostedRuntime: true });
+}
+
+test('the four public hostnames resolve to their environment and site', () => {
+  assert.deepEqual(hosted('saoc.co.za'), { env: 'live', site: 'saoc' });
+  assert.deepEqual(hosted('nos.saoc.co.za'), { env: 'live', site: 'nos' });
+  assert.deepEqual(hosted('beta.saoc.co.za'), { env: 'beta', site: 'saoc' });
+  assert.deepEqual(hosted('beta-nos.saoc.co.za'), { env: 'beta', site: 'nos' });
+});
+
+test('case, port and a trailing dot are normalised', () => {
+  assert.deepEqual(hosted('BETA.SAOC.CO.ZA:443'), { env: 'beta', site: 'saoc' });
+  assert.deepEqual(hosted('beta.saoc.co.za.'), { env: 'beta', site: 'saoc' });
+});
+
+test('the platform host is dropped and the forwarded custom domain decides', () => {
+  assert.deepEqual(hosted(PLATFORM_HOST, 'beta-nos.saoc.co.za'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted(PLATFORM_HOST), UNKNOWN);
+});
+
+test('disagreeing Host and X-Forwarded-Host fail closed', () => {
+  assert.deepEqual(hosted('beta.saoc.co.za', 'saoc.co.za'), UNKNOWN);
+  assert.deepEqual(hosted(PLATFORM_HOST, 'saoc.co.za, beta.saoc.co.za'), UNKNOWN);
+  assert.deepEqual(hosted('beta.saoc.co.za', 'beta-nos.saoc.co.za'), UNKNOWN);
+  assert.deepEqual(hosted('nos.saoc.co.za', 'evil.example'), UNKNOWN);
+  assert.deepEqual(hosted('beta.saoc.co.za', 'localhost'), UNKNOWN);
+});
+
+test('malformed, empty-entry and comma Host values are unknown', () => {
+  assert.deepEqual(hosted('saoc.co.za', ''), UNKNOWN);
+  assert.deepEqual(hosted('beta.saoc.co.za', ' , '), UNKNOWN);
+  assert.deepEqual(hosted(null, 'saoc.co.za,'), UNKNOWN);
+  assert.deepEqual(hosted('saoc.co.za, saoc.co.za'), UNKNOWN);
+  assert.deepEqual(hosted('saoc.co.za:443@evil.com'), UNKNOWN);
+  assert.deepEqual(hosted('saoc.co.za..'), UNKNOWN);
+});
+
+test('platform names abstain from the vote', () => {
+  const runApp = 'saoc-prod-1003063203247.europe-west4.run.app';
+  assert.deepEqual(hosted(runApp, 'nos.saoc.co.za'), { env: 'live', site: 'nos' });
+  assert.deepEqual(hosted('saoc.co.za', 'evil.hosted.app'), { env: 'live', site: 'saoc' });
+  assert.deepEqual(hosted(runApp, PLATFORM_HOST), UNKNOWN);
+  assert.equal(isPlatformHostname('run.app.evil.example'), false);
+  assert.equal(isPlatformHostname('x.run.app:443@evil.com'), false);
+});
+
+test('normaliseHostname applies the strict grammar', () => {
+  assert.equal(normaliseHostname(' Beta.SAOC.co.za.:8080 '), 'beta.saoc.co.za');
+  assert.equal(normaliseHostname('[::1]:3002'), null);
+  assert.equal(normaliseHostname('a..b'), null);
+  assert.equal(normaliseHostname('saoc.co.za:123456'), null);
+  assert.equal(normaliseHostname(''), null);
+});
+
+test('look-alike and missing hosts are unknown', () => {
+  for (const host of ['evilbeta.saoc.co.za', 'beta.saoc.co.za.evil.example', 'nos.attacker.example', '', null]) {
+    assert.deepEqual(hosted(host), UNKNOWN, String(host));
+  }
+});
+
+test('local hosts count only off App Hosting', () => {
+  assert.deepEqual(hostContext({ host: 'localhost:3002', hostedRuntime: false }), {
+    env: 'local',
+    site: 'saoc',
+  });
+  assert.deepEqual(hosted('localhost:3002'), UNKNOWN);
+  assert.deepEqual(hosted('dev.saoc.co.za'), UNKNOWN);
+});
+
+test('wall policy: launch lifts only the live wall; unknown refuses credentials', () => {
+  assert.deepEqual(wallPolicy('live', 'true'), { prompt: false, acceptCredentials: true, noindex: false });
+  assert.equal(wallPolicy('live', 'TRUE').prompt, true);
+  assert.equal(wallPolicy('beta', 'true').prompt, true);
+  assert.equal(wallPolicy('unknown', 'true').acceptCredentials, false);
+});
+
+test('payment mode: live needs the exact flag, beta is always sandbox, unknown is off', () => {
+  assert.equal(paymentModeFor('live', 'true'), 'live');
+  assert.equal(paymentModeFor('live', ' true'), 'off');
+  assert.equal(paymentModeFor('live', undefined), 'off');
+  assert.equal(paymentModeFor('beta', 'true'), 'sandbox');
+  assert.equal(paymentModeFor('unknown', 'true'), 'off');
+});
+
+test('the live key names never name a sandbox key and the reverse', () => {
+  assert.ok(Object.values(ozowKeyNames('live')).every((name) => !name.includes('SANDBOX')));
+  assert.ok(Object.values(ozowKeyNames('sandbox')).every((name) => name.includes('SANDBOX')));
+});
+
+test('notice IsTest and order stamp must match the verified mode', () => {
+  assert.equal(ozowNoticeIsTestMatches('live', 'true'), false);
+  assert.equal(ozowNoticeIsTestMatches('sandbox', null), false);
+  assert.equal(orderModeMatches(false, 'live'), true);
+  assert.equal(orderModeMatches('false', 'live'), false);
+  assert.equal(orderModeMatches(undefined, 'sandbox'), true);
+});
+
+test('record views: unstamped payments are beta, unstamped forms are live', () => {
+  assert.equal(paymentRecordVisibleIn('live', undefined), false);
+  assert.equal(paymentRecordVisibleIn('local', true), true);
+  assert.equal(formRecordVisibleIn('live', undefined), true);
+  assert.equal(formRecordVisibleIn('live', 'BETA'), false);
+  assert.equal(formRecordVisibleIn('unknown', 'live'), false);
+  assert.equal(envOfPaymentRecord('false'), 'unknown');
+  assert.equal(envOfFormRecord(null), 'unknown');
+  assert.equal(orderModeMatches(null, 'sandbox'), false);
+});
+
+test('a malformed payment record holds its seat everywhere', () => {
+  for (const env of ['live', 'beta', 'local', 'unknown'] as const) {
+    assert.equal(paymentRecordHoldsSeatIn(env, null), true, env);
+  }
+  assert.equal(paymentRecordHoldsSeatIn('live', true), false);
+  assert.equal(paymentRecordHoldsSeatIn('beta', true), true);
+  assert.equal(paymentRecordHoldsSeatIn('unknown', false), true);
+});
+
+test('door environment, notice audience and mail cap', () => {
+  assert.equal(checkinEnvFor('unknown'), 'unknown');
+  assert.equal(adminNoticeAudience('beta'), 'owner');
+  assert.equal(adminNoticeAudience('unknown'), 'none');
+  assert.equal(mailAllowed('beta', BETA_DAILY_MAIL_CAP - 1), true);
+  assert.equal(mailAllowed('beta', BETA_DAILY_MAIL_CAP), false);
+  assert.equal(mailAllowed('beta', Number.NaN), false);
+  assert.equal(mailAllowed('unknown', 0), false);
+});
+
+test('www redirects to the apex and cross-site hops stay on the table origins', () => {
+  assert.equal(canonicalRedirectOrigin('WWW.SAOC.CO.ZA:443'), 'https://saoc.co.za');
+  assert.equal(canonicalRedirectOrigin('beta.saoc.co.za'), null);
+  assert.equal(
+    resolveCrossSiteHop('/go/nos/tickets', '?a=1', 'beta'),
+    'https://beta-nos.saoc.co.za/tickets?a=1',
+  );
+  assert.equal(
+    resolveCrossSiteHop('/go/nos//evil.example/x', '', 'live'),
+    'https://nos.saoc.co.za/evil.example/x',
+  );
+  assert.equal(resolveCrossSiteHop('/go/nosx', '', 'live'), null);
+  assert.equal(resolveCrossSiteHop('/go/nos/tickets', '', 'unknown'), null);
+});

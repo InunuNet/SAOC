@@ -5,6 +5,7 @@ import { SettingsProfile } from '@/components/admin/SettingsProfile';
 import { SettingsSignOut } from '@/components/admin/SettingsSignOut';
 import { requireAdminPage, strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { loadActiveTestTicketTypes } from '@/lib/checkin-testing/active-types';
+import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { currentDeployEnv } from '@/lib/checkin-testing/request';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { isCheckinTestingOn } from '@/lib/checkin-testing/switch';
@@ -50,9 +51,10 @@ export default async function AdminSettingsPage() {
   let testingOn = false;
   let testingEndsAt: string | null = null;
   let testTicketTypes: DoorTestTicketTypeChoice[] = [];
-  if (canManageCheckinTesting) {
+  const testingEnv = canManageCheckinTesting ? await currentDeployEnv() : 'unknown';
+  if (isStoredEnv(testingEnv)) {
     const now = new Date();
-    const state = await getCheckinTestingState(await currentDeployEnv(), now);
+    const state = await getCheckinTestingState(testingEnv, now);
     testingOn = isCheckinTestingOn(state, now);
     testingEndsAt = testingOn && state ? state.endsAt.toISOString() : null;
     try {

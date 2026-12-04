@@ -6,6 +6,7 @@ import { readAdminJsonObject, invalidAdminBodyResponse } from '@/lib/admin-json-
 import { strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { loadActiveTestTicketTypes } from '@/lib/checkin-testing/active-types';
+import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import {
   issueDoorTestTickets,
@@ -68,6 +69,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const env = deployEnvForHeaders(request.headers);
+  // An unknown environment issues nothing and writes nothing.
+  if (!isStoredEnv(env)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   try {
     const result = await issueDoorTestTickets(
       parsed.request,
