@@ -642,6 +642,7 @@ function seedTestTicket(world: World, over: Rec = {}): void {
   });
 }
 
+const conflicts = (body: Rec): unknown[] => arr(body['results']).map((entry) => rec(entry)['conflict']);
 const results = (body: Rec): Array<[boolean, unknown]> => arr(body['results']).map((entry) => [rec(entry)['recorded'] === true, rec(entry)['conflict']]);
 
 const TESTING_JUNE = { on: true, startedAt: new Date('2027-06-10T09:00:00.000Z'), endsAt: new Date('2027-06-11T09:00:00.000Z') };
@@ -961,12 +962,12 @@ describe('F5 offline upload: applying an admission (B3, B10) and attribution', (
     for (const collection of world.db.collections.keys()) for (const id of world.db.ids(collection)) assert.equal(deepHasUndefined(world.db.get(collection, id)), false, `${collection}/${id}`);
   });
 
-  test('a duplicate event id in one batch applies once; the second is a duplicate-upload', async () => {
+  test('a duplicate admit event id in one batch applies once; the second is already-applied (B4, same-ticket binding)', async () => {
     const world = makeWorld();
     seedTicket(world);
     const { body } = await world.batch(batchOf([ev(), ev()]));
-    assert.deepEqual(results(body), [[true, null], [false, 'duplicate-upload']]);
-    assert.equal(world.db.commits.length, 1);
+    assert.deepEqual(conflicts(body), [null, 'already-applied']);
+    assert.equal(world.db.commits.length, 1, 'only the first event wrote anything');
   });
 });
 
@@ -980,7 +981,7 @@ describe('F5 offline upload: idempotency (B4, B5)', () => {
     const commitsAfterFirst = world.db.commits.length;
     const { status, body } = await world.batch(batch);
     assert.equal(status, 200);
-    assert.deepEqual(results(body), [[false, 'duplicate-upload'], [false, 'duplicate-upload']]);
+    assert.deepEqual(conflicts(body), ['already-applied', 'duplicate-upload'], 'the admit is already-applied, the refusal a duplicate-upload');
     assert.equal(world.db.commits.length, commitsAfterFirst, 'no write at all on the replay');
     assert.equal(JSON.stringify(world.db.get('tickets', 't1'), (_k, v: unknown) => (v instanceof FakeTs ? v.date.toISOString() : v)), ticketAfterFirst);
     assert.deepEqual(world.db.ids('checkinAttempts').sort(), [uuid(1), uuid(2)]);
@@ -992,7 +993,7 @@ describe('F5 offline upload: idempotency (B4, B5)', () => {
     seedTicket(world, 't2', { doorKey: KEY_B, bookingRef: 'SAOC-2027-BBBBBBBBBBBB' });
     await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
     const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A }), ev({ eventId: uuid(2), k: KEY_B })]));
-    assert.deepEqual(results(body), [[false, 'duplicate-upload'], [true, null]]);
+    assert.deepEqual(conflicts(body), ['already-applied', null]);
     assert.equal(world.db.get('tickets', 't2')?.['status'], 'checked-in');
   });
 
@@ -1001,7 +1002,7 @@ describe('F5 offline upload: idempotency (B4, B5)', () => {
     seedTicket(world);
     await world.batch(batchOf([ev()]));
     const { body } = await world.batch(batchOf([ev({ eventId: uuid(1).toUpperCase() })]));
-    assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+    assert.deepEqual(conflicts(body), ['already-applied']);
     assert.equal(world.db.commits.length, 1);
   });
 
@@ -1011,7 +1012,7 @@ describe('F5 offline upload: idempotency (B4, B5)', () => {
     await world.batch(batchOf([ev()]));
     world.db.patch('tickets', 't1', { voidedAt: new FakeTs(new Date('2027-09-24T13:00:00Z')) });
     const { body } = await world.batch(batchOf([ev()]));
-    assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+    assert.deepEqual(conflicts(body), ['already-applied']);
     assert.equal(world.db.get('checkinAttempts', uuid(1))?.['conflict'], null, 'the first record is never rewritten');
   });
 
@@ -1039,7 +1040,7 @@ describe('F5 offline upload: idempotency (B4, B5)', () => {
     const before = world.db.commits.length;
     world.setNow('2027-09-24T12:30:00.000Z');
     const { body } = await world.batch(batchOf([ev({ deviceScannedAt: NOW_FRI })]));
-    assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+    assert.deepEqual(conflicts(body), ['already-applied']);
     assert.equal(world.db.commits.length, before);
   });
 });
@@ -1251,7 +1252,7 @@ describe('F5 offline upload: reconciliation conflicts (B6, B7, B9, B8, B11)', ()
     world.db.failTx = null;
     const retried = await world.batch(batch);
     assert.equal(retried.status, 200);
-    assert.deepEqual(results(retried.body), [[false, 'duplicate-upload'], [true, null], [true, null]]);
+    assert.deepEqual(conflicts(retried.body), ['already-applied', null, null]);
     assert.equal(world.db.get('tickets', 't3')?.['status'], 'checked-in');
     assert.equal(world.db.ids('checkinAttempts').length, 3, 'one audit per event, none doubled');
   });
@@ -1277,6 +1278,17 @@ describe('F5 offline upload: reconciliation conflicts (B6, B7, B9, B8, B11)', ()
       assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid', 'the real ticket collection is untouched');
       const written = world.db.commits.flatMap((commit) => commit.writes.map((w) => w.path));
       assert.deepEqual(written.sort(), ['doorEventBindings/' + uuid(1), 'doorTestAttempts/' + uuid(1), 'doorTestTickets/tt1']);
+    });
+
+    test('B11 / C2 (D36-D37): a test scan claimed at 01:30 SAST the next day is decided on the stamp\'s calendar day, at the claimed time', async () => {
+      const world = makeWorld({ now: '2027-06-11T05:00:00.000Z', testing: TESTING_JUNE });
+      seedTestTicket(world);
+      const claimed = '2027-06-10T23:30:00.000Z';
+      const { body } = await world.batch(batchOf([ev({ k: KEY_T, deviceScannedAt: claimed, stampAt: '2027-06-10T12:00:00.000Z', day: '2027-06-10' })]), beta);
+      assert.deepEqual(results(body), [[true, null]]);
+      const ticket = world.db.get('doorTestTickets', 'tt1');
+      assert.deepEqual(ticket?.['checkinEventIds'], { '2027-06-10': uuid(1) }, 'the stamp\'s day, not the day after');
+      assert.equal(iso(world.db.get('doorTestAttempts', uuid(1))?.['scannedAt']), claimed, 'the time itself is still the effective time');
     });
 
     test('testing switched off by upload time: test-at-sync, ticket unchanged, still audited in the test collection', async () => {
@@ -1788,18 +1800,18 @@ describe('F5 online check-in changes (C1, C2) and the lost-event defect', () => 
     assert.deepEqual(results(upload.body), [[true, null]]);
 
     const replay = await world.batch(batchOf([ev({ deviceScannedAt: '2027-09-24T12:00:05.000Z', stampAt: '2027-09-24T06:00:00.000Z' })]));
-    assert.deepEqual(results(replay.body), [[false, 'duplicate-upload']], 'admitted once, not twice');
+    assert.deepEqual(conflicts(replay.body), ['already-applied'], 'admitted once, not twice');
   });
 });
 
-describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day, firstAdmission})', () => {
+describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day})', () => {
   const REF_B = 'SAOC-2027-BBBBBBBBBBBB';
   const twoTickets = (world: ReturnType<typeof makeWorld>): void => {
     seedTicket(world);
     seedTicket(world, 't2', { doorKey: KEY_B, bookingRef: REF_B });
   };
 
-  test('online (1): two different valid tickets with the same eventId: the second is a 400 event-id-conflict, no ticket write, audited malformed under an auto id', async () => {
+  test('B15 online: two different valid tickets with the same eventId: the second is a 400 with the existing sentence, no ticket write, audited malformed under an auto id', async () => {
     const world = makeWorld();
     twoTickets(world);
     const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
@@ -1807,8 +1819,7 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day, f
     const commitsBefore = world.db.commits.length;
     const second = await world.online({ bookingRef: REF_B, eventId: uuid(1), deviceId: 'phone-A' });
     assert.equal(second.status, 400);
-    assert.equal(second.body['code'], 'event-id-conflict');
-    assert.equal(second.body['error'], 'Invalid request body.');
+    assert.equal(second.body['error'], 'Invalid request body.', 'no new sentence');
     assert.equal(world.db.get('tickets', 't2')?.['status'], 'paid', 'ticket B is unchanged');
     assert.equal(world.db.commits.length, commitsBefore, 'no ticket write');
     assert.equal(world.db.get('checkinAttempts', uuid(1))?.['outcome'], 'admit', 'the id still names ticket A\'s admit');
@@ -1830,10 +1841,12 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day, f
     assert.equal(second.body['firstAdmission'], first.body['firstAdmission']);
     assert.equal(world.db.commits.length, commitsBefore, 'no ticket write');
     assert.deepEqual(world.db.ids('doorEventBindings'), [uuid(1)]);
-    assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), { ticketPath: 'tickets/t1', day: FRI, firstAdmission: true });
+    const binding = world.db.get('doorEventBindings', uuid(1));
+    assert.equal(binding?.['ticketPath'], 'tickets/t1');
+    assert.equal(binding?.['day'], FRI);
   });
 
-  test('(3) an online admit of A whose audit write failed still binds the id: an upload of it against ticket B is event-id-conflict and applies nothing', async () => {
+  test('B15 (3) an online admit of A whose audit write failed still binds the id: an upload of it against ticket B is duplicate-upload and applies nothing', async () => {
     const world = makeWorld();
     twoTickets(world);
     world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
@@ -1844,13 +1857,13 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day, f
     assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in');
 
     const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_B })]));
-    assert.equal(results(body)[0]?.[1], 'event-id-conflict');
+    assert.deepEqual(conflicts(body), ['duplicate-upload']);
     assert.equal(world.db.get('tickets', 't2')?.['status'], 'paid', 'ticket B is unchanged');
     assert.equal(world.db.get('tickets', 't2')?.['checkIns'], null);
-    assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), { ticketPath: 'tickets/t1', day: FRI, firstAdmission: true }, 'the binding still names A');
+    assert.equal(world.db.get('doorEventBindings', uuid(1))?.['ticketPath'], 'tickets/t1', 'the binding still names A');
   });
 
-  test('(4) an online admit of A whose audit write failed: an upload of that eventId against A is already-applied and A is not admitted twice', async () => {
+  test('B4 (4) an online admit of A whose audit write failed: an upload of that eventId against A is already-applied and A is not admitted twice', async () => {
     const world = makeWorld();
     seedTicket(world);
     world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
@@ -1858,20 +1871,20 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day, f
     world.db.failDirectCreate = null;
     const before = world.db.get('tickets', 't1');
     const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
-    assert.equal(results(body)[0]?.[1], 'already-applied');
+    assert.deepEqual(conflicts(body), ['already-applied']);
     assert.deepEqual(world.db.get('tickets', 't1'), before, 'ticket A is exactly as the online admit left it');
   });
 
-  test('(5) an unparseable doorEventBindings doc is a conflict: nothing is applied, online or by upload', async () => {
+  test('B15 (5) an unparseable doorEventBindings doc: nothing is applied, duplicate-upload on upload and a 400 online', async () => {
     const world = makeWorld();
     seedTicket(world);
     world.db.seed('doorEventBindings', uuid(1), { ticketPath: 42, day: null });
     const upload = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
-    assert.equal(results(upload.body)[0]?.[1], 'event-id-conflict');
+    assert.deepEqual(conflicts(upload.body), ['duplicate-upload']);
     assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
     const online = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
     assert.equal(online.status, 400);
-    assert.equal(online.body['code'], 'event-id-conflict');
+    assert.equal(online.body['error'], 'Invalid request body.', 'no new sentence');
     assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
   });
 
