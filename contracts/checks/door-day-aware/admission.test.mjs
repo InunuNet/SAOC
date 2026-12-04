@@ -24,8 +24,8 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
   const stubs = {
     'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/admin-capability-gate': { adminHasCapability: async () => true },
-    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: testMode ? 'beta' : 'live' }) },
+    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
+    '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
     '@/lib/admin-auth': { getAdminSession: async () => session },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record) => { audits.push(record); if (auditFails) throw Error('audit unavailable'); return { id: 'audit' }; } }) },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
@@ -35,7 +35,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     '../sanity/queries': {},
     'react/jsx-runtime': require('react/jsx-runtime'),
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/deploy-env.ts', 'lib/booking-ref.ts', 'lib/phone.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -56,7 +56,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     }
     if (relative === 'lib/checkin.ts') {
       const real = loadedModule.exports.checkInByBookingRef;
-      loadedModule.exports.checkInByBookingRef = (ref, env) => real(ref, env, { now: () => { events.push({ kind: 'clock' }); return new Date(now); }, getContext: async () => { events.push({ kind: 'context' }); if (contextValue instanceof Error) throw contextValue; return contextValue; } });
+      loadedModule.exports.checkInByBookingRef = (ref) => real(ref, { now: () => { events.push({ kind: 'clock' }); return new Date(now); }, getContext: async () => { events.push({ kind: 'context' }); if (contextValue instanceof Error) throw contextValue; return contextValue; } });
     }
     return loadedModule.exports;
   }
