@@ -4,7 +4,8 @@ import { getStorage } from 'firebase-admin/storage';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { getStorageBucketName, initAdmin } from '@/lib/firebase-admin';
-import { VENDOR_SUBMISSIONS_COLLECTION, isUploadLockedStatus } from '@/lib/vendor-submissions';
+import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
+import { acceptsMarketingUploads } from '@/lib/vendor-upload-lock';
 import { base64BodyLimitBytes, isFirestoreAutoId, readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { MARKETING_ASSET_MAX_BYTES } from '@/lib/vendor-marketing-upload';
 import {
@@ -118,13 +119,18 @@ export async function POST(
   const db = getFirestore(initAdmin());
 
   // Submission ids are Firestore auto-ids: any other shape cannot exist, so skip the read
-  // (the handler's response is identical whether or not the submission exists). A submission
-  // the committee has decided on is treated like a missing one. Used both for the existence
-  // check and again right before the Storage save.
-  const uploadable = async (submissionId: string): Promise<boolean> => {
-    if (!isFirestoreAutoId(submissionId)) return false;
+  // (the handler's response is identical whether or not the submission exists). Existence and
+  // "still accepts uploads" are separate answers: a submission the committee has decided on
+  // exists but is refused for real (409), never answered as if the file had been stored.
+  const readStatus = async (
+    submissionId: string,
+  ): Promise<{ exists: boolean; accepts: boolean }> => {
+    if (!isFirestoreAutoId(submissionId)) return { exists: false, accepts: false };
     const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
-    return snapshot.exists && !isUploadLockedStatus(snapshot.data()?.status);
+    return {
+      exists: snapshot.exists,
+      accepts: snapshot.exists && acceptsMarketingUploads(snapshot.data()?.status),
+    };
   };
   const result = await handleMarketingAssetUpload(
     {
@@ -140,8 +146,8 @@ export async function POST(
       rateLimitKey,
       getPriorAttempts: () => [],
       recordAttempt: () => {},
-      submissionExists: uploadable,
-      stillUploadable: uploadable,
+      submissionExists: async (submissionId) => (await readStatus(submissionId)).exists,
+      stillUploadable: async (submissionId) => (await readStatus(submissionId)).accepts,
       uploadFile: async (plan, fileBase64, mimeType) => {
         const bucket = getStorage(initAdmin()).bucket();
         const file = bucket.file(plan.storagePath);

@@ -101,12 +101,13 @@ if (tableRaw) {
   const table = strip(tableRaw);
   expect(/resend-photo-link/.test(table), 'VendorReviewTable must call /resend-photo-link.');
   expect(/VendorPhotoLinkControl/.test(table), 'VendorReviewTable must render VendorPhotoLinkControl.');
-  // The admin redesign (commit 7877fffc) replaced the `!uploadsComplete` local with this inline
-  // condition; same rule: offered only while fewer than the maximum 3 photos are uploaded, and
-  // never for a rejected submission.
+  // The control is offered only by the shared decision (lib/vendor-photo-link-eligibility.ts):
+  // fewer than the maximum 3 photos AND a submission the upload endpoint still stores files for.
+  // The behaviour itself is proven per status x count in
+  // contracts/checks/vendor-photos-optional/check-upload-lock-agreement.test.mjs.
   expect(
-    /showPhotoLink\s*=\s*uploadedProductPhotoCount\s*<\s*MAX_PRODUCT_PHOTO_COUNT\s*&&\s*row\.status\s*!==\s*'rejected'/.test(table),
-    'the control must be offered only while photos are incomplete (uploaded count < MAX_PRODUCT_PHOTO_COUNT) and the submission is not rejected.',
+    /showPhotoLink\s*=\s*decidePhotoLink\(\{\s*status:\s*row\.status,\s*uploadedProductPhotoCount,?\s*\}\)\.ok/.test(table),
+    'the control must be offered only through decidePhotoLink (photo count and upload lock).',
   );
   expect(/\{showPhotoLink\s*&&\s*\(\s*<VendorPhotoLinkControl/.test(table), 'VendorPhotoLinkControl must render only behind showPhotoLink.');
 }

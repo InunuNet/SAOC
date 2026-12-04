@@ -1,6 +1,8 @@
 // Regression test (round2 BUG 11): the public vendor upload routes (marketing-asset and
 // proof-of-payment) must not replace a file once the submission is approved or rejected, and must
-// answer exactly as before (same 202 body) so whether an id exists is still not revealed.
+// proof-of-payment answers exactly as before (same 202 body). marketing-asset refuses a decided
+// submission with a 409 so the vendor is never told a photo was saved when it was not; an
+// unknown id still gets the 202, so a made-up id reveals nothing.
 // Real route modules and handlers, loaded through a tiny TS loader; fake Firestore and Storage.
 //   node --test scripts/checks/regressions/vendor-upload-status-lock.test.mjs
 import assert from 'node:assert/strict';
@@ -104,10 +106,14 @@ const ROUTES = {
   'marketing-asset': {
     file: 'app/api/vendors/[id]/marketing-asset/route.ts',
     body: { assetSlot: 'logo', fileName: 'logo.png', mimeType: 'image/png', sizeBytes: PNG_BYTES, fileBase64: PNG_BASE64 },
+    lockedStatus: 409,
+    lockedBody: { error: 'This submission is no longer accepting uploads.' },
   },
   'proof-of-payment': {
     file: 'app/api/vendors/[id]/proof-of-payment/route.ts',
     body: { fileName: 'proof.png', mimeType: 'image/png', sizeBytes: PNG_BYTES, fileBase64: PNG_BASE64 },
+    lockedStatus: 202,
+    lockedBody: { accepted: true },
   },
 };
 
@@ -125,11 +131,11 @@ async function upload(routeName, status, id = SUBMISSION_ID) {
 }
 
 for (const routeName of Object.keys(ROUTES)) {
-  test(`${routeName}: an approved or rejected submission is not overwritten, response unchanged`, async () => {
+  test(`${routeName}: an approved or rejected submission is not overwritten`, async () => {
     for (const status of ['approved', 'rejected']) {
       const result = await upload(routeName, status);
-      assert.equal(result.status, 202, status);
-      assert.deepEqual(result.body, { accepted: true }, status);
+      assert.equal(result.status, ROUTES[routeName].lockedStatus, status);
+      assert.deepEqual(result.body, ROUTES[routeName].lockedBody, status);
       assert.equal(result.state.saved.length, 0, `${status}: nothing may be stored`);
       assert.equal(result.state.updates.length, 0, `${status}: nothing may be written`);
     }
@@ -157,8 +163,8 @@ for (const routeName of Object.keys(ROUTES)) {
 for (const routeName of Object.keys(ROUTES)) {
   test(`${routeName}: a decision made while the upload is in flight stops the save`, async () => {
     const result = await upload(routeName, ['submitted', 'approved']);
-    assert.equal(result.status, 202);
-    assert.deepEqual(result.body, { accepted: true });
+    assert.equal(result.status, ROUTES[routeName].lockedStatus);
+    assert.deepEqual(result.body, ROUTES[routeName].lockedBody);
     assert.equal(result.state.saved.length, 0, 'nothing may be stored');
     assert.equal(result.state.updates.length, 0, 'nothing may be written');
   });

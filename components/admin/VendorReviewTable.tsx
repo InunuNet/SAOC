@@ -11,6 +11,7 @@ import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
+import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
@@ -328,8 +329,10 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     const actions = AVAILABLE_ACTIONS[row.status] ?? [];
     const standPaymentStatus = standPaymentOf(row.id);
     const uploadedProductPhotoCount = countUploadedProductPhotos(row);
-    const showPhotoLink =
-      uploadedProductPhotoCount < MAX_PRODUCT_PHOTO_COUNT && row.status !== 'rejected';
+    const showPhotoLink = decidePhotoLink({
+      status: row.status,
+      uploadedProductPhotoCount,
+    }).ok;
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
     const showPublishListing = isVendorListingEligible({
       status: row.status,

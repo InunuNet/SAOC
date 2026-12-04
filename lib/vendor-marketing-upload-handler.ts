@@ -38,8 +38,9 @@ export interface MarketingAssetHandlerDeps {
   getPriorAttempts(key: string): MarketingAssetAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
   submissionExists(id: string): Promise<boolean>;
-  /** Re-read right before the Storage save: false when a decision landed while the upload was in
-   *  flight. Optional so existing callers keep working. */
+  /** Re-read for an existing submission, right before the Storage save: false when the committee
+   *  has decided (before or while the upload was in flight), which is answered with a 409.
+   *  Optional so existing callers keep working. */
   stillUploadable?(id: string): Promise<boolean>;
   uploadFile(plan: MarketingAssetUploadPlan, fileBase64: string, mimeType: string): Promise<void>;
   updateSubmission(id: string, patch: Record<string, string | Date>): Promise<void>;
@@ -132,11 +133,17 @@ export async function handleMarketingAssetUpload(
 
   const fieldNames = SLOT_FIELD_NAMES[input.assetSlot];
 
-  // (c) Non-enumerable existence posture: the response below is byte-for-byte identical
-  // whether or not the submission exists -- only the side effects differ.
+  // (c) Non-enumerable existence posture: an id that does not exist gets the same 202 as a
+  // stored upload (only the side effects differ). A submission that exists but no longer accepts
+  // uploads (decided by the committee, or decided while this upload was in flight) is refused
+  // for real: the response must never claim success for a file that was not stored. The id is
+  // the only credential here, so this tells a caller who already holds a valid id nothing new.
   const exists = await deps.submissionExists(input.submissionId);
 
-  if (exists && (!deps.stillUploadable || (await deps.stillUploadable(input.submissionId)))) {
+  if (exists) {
+    if (deps.stillUploadable && !(await deps.stillUploadable(input.submissionId))) {
+      return { status: 409, body: { error: MARKETING_ASSET_NOT_ACCEPTING_ERROR } };
+    }
     // (d) Overwrite semantics: the deterministic path is always recomputed and re-saved --
     // never refused or versioned for a submission that already has an asset in that slot.
     await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType);
@@ -148,6 +155,9 @@ export async function handleMarketingAssetUpload(
 
   return { status: 202, body: { accepted: true } };
 }
+
+/** Never shown to the vendor: the upload widget maps any non-2xx to its own failure message. */
+const MARKETING_ASSET_NOT_ACCEPTING_ERROR = 'This submission is no longer accepting uploads.';
 
 /** Fallback only -- decideMarketingAssetRateLimit always returns a non-null retryAfterMs when
  *  allowed is false, so this branch is defensive, not load-bearing. */

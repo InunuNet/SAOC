@@ -8,7 +8,8 @@ import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
-import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
+import { countProductPhotoPaths } from '@/lib/vendor-product-photos';
+import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
 import { nosOrigin } from '@/lib/site-hosts';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
@@ -19,8 +20,8 @@ import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
  * resend-payment-link (no new capability).
  *
  * ALWAYS mints a fresh link, sends no email and writes nothing: the admin copies the returned
- * `photoUrl` to the vendor. Refused for rejected submissions and ones already holding all 3
- * product photos.
+ * `photoUrl` to the vendor. Refused for submissions the upload endpoint no longer accepts files for
+ * (approved or rejected) and ones already holding all 3 product photos.
  */
 export async function POST(
   request: NextRequest,
@@ -50,19 +51,26 @@ export async function POST(
   }
 
   const data = submissionSnapshot.data() ?? {};
-  if (data.status === 'rejected') {
+  const decision = decidePhotoLink({
+    status: data.status,
+    uploadedProductPhotoCount: countProductPhotoPaths([
+      data.productPhoto1Path,
+      data.productPhoto2Path,
+      data.productPhoto3Path,
+    ]),
+  });
+  if (!decision.ok && decision.reason === 'locked') {
     return NextResponse.json(
-      { error: 'Cannot generate a photo upload link: this submission has been rejected.' },
+      {
+        error:
+          data.status === 'rejected'
+            ? 'Cannot generate a photo upload link: this submission has been rejected.'
+            : 'Cannot generate a photo upload link: this submission has been decided and no longer accepts uploads.',
+      },
       { status: 409 },
     );
   }
-
-  const uploadedProductPhotos = countProductPhotoPaths([
-    data.productPhoto1Path,
-    data.productPhoto2Path,
-    data.productPhoto3Path,
-  ]);
-  if (uploadedProductPhotos >= MAX_PRODUCT_PHOTO_COUNT) {
+  if (!decision.ok) {
     return NextResponse.json(
       { error: 'Cannot generate a photo upload link: this submission already has all 3 product photos.' },
       { status: 409 },

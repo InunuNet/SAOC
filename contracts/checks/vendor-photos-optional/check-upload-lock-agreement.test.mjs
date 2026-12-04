@@ -1,0 +1,220 @@
+// A vendor is only ever offered a photo upload where the upload endpoint will store the file.
+// Four places must agree for every submission status x photo count: (a) the admin "photo link"
+// button, (b) the resend-photo-link route, (c) the photo-resume page state, (d) the upload
+// endpoint. Real route modules, handlers and rules, loaded through a tiny TS loader; only the
+// outermost stores (Firestore, Storage) and the admin session are faked.
+//   node --test contracts/checks/vendor-photos-optional/check-upload-lock-agreement.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const SUBMISSION_ID = 'aB3dEfGh1234567890ZZ';
+const SECRET = 'test-secret-not-real';
+const NOW = new Date('2026-12-04T10:00:00Z');
+// 8 PNG magic bytes + 'fakebody' (16 bytes), the same fixture the contract checks use.
+const PNG_BASE64 = 'iVBORw0KGgpmYWtlYm9keQ==';
+const PNG_BYTES = 16;
+const noop = () => undefined;
+const STATUSES = ['submitted', 'under-review', 'approved', 'rejected', 'paid', 'published', undefined];
+const COUNTS = [0, 1, 2, 3];
+const PATH_FIELDS = ['productPhoto1Path', 'productPhoto2Path', 'productPhoto3Path'];
+
+function transpile(file) {
+  return ts.transpileModule(readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+}
+
+function resolveRepoFile(spec, fromFile) {
+  const base = spec.startsWith('@/') ? path.join(ROOT, spec.slice(2)) : path.resolve(path.dirname(fromFile), spec);
+  for (const candidate of [base, `${base}.ts`, `${base}/index.ts`]) {
+    try {
+      readFileSync(candidate);
+      return candidate;
+    } catch {
+      // try the next candidate
+    }
+  }
+  throw new Error(`Cannot resolve ${spec} from ${fromFile}`);
+}
+
+function makeLoader(stubs) {
+  const cache = new Map();
+  function load(file) {
+    if (cache.has(file)) return cache.get(file).exports;
+    const mod = { exports: {} };
+    cache.set(file, mod);
+    const require = (spec) => {
+      if (Object.hasOwn(stubs, spec)) return stubs[spec];
+      if (spec.startsWith('@/') || spec.startsWith('.')) return load(resolveRepoFile(spec, file));
+      return globalThis.process.getBuiltinModule(spec.replace(/^node:/, ''));
+    };
+    vm.runInNewContext(
+      transpile(file),
+      {
+        module: mod, exports: mod.exports, require, Buffer, Response, Request, Headers, URL, Promise,
+        Object, Date, Math, Number, String, Array, Set, Map, JSON, Error, RegExp, Uint8Array,
+        TextDecoder, TextEncoder, setTimeout, clearTimeout, ReadableStream, process,
+        console: { error: noop, log: noop, warn: noop },
+      },
+      { filename: file },
+    );
+    return mod.exports;
+  }
+  return load;
+}
+
+function submissionDoc(status, count) {
+  const doc = { status };
+  PATH_FIELDS.slice(0, count).forEach((field, i) => {
+    doc[field] = `vendors/${SUBMISSION_ID}/product-photo-${i + 1}.png`;
+  });
+  return doc;
+}
+
+function fakeWorld(doc) {
+  const state = { saved: [], updates: [] };
+  const stubs = {
+    'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
+    'firebase-admin/firestore': {
+      getFirestore: () => ({
+        collection: () => ({
+          doc: (id) => ({
+            get: async () => ({ exists: id === SUBMISSION_ID, data: () => doc }),
+            update: async (patch) => void state.updates.push({ id, patch }),
+          }),
+        }),
+      }),
+    },
+    'firebase-admin/storage': {
+      getStorage: () => ({
+        bucket: () => ({ file: (p) => ({ save: async () => void state.saved.push(p) }) }),
+      }),
+    },
+    '@/lib/firebase-admin': { initAdmin: noop, getStorageBucketName: () => 'bucket' },
+    '@/lib/secrets': { getSecret: () => SECRET },
+    '@/lib/admin-auth': {
+      getAdminSession: async () => ({ ok: true, decodedToken: {} }),
+      hasCapability: () => true,
+    },
+    '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => noop },
+    '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'national-show' },
+    '@/lib/site-hosts': { nosOrigin: () => 'https://example.test' },
+    '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
+  };
+  return { state, load: makeLoader(stubs) };
+}
+
+async function offeredByAdminButton(world, status, count) {
+  const { decidePhotoLink } = world.load(path.join(ROOT, 'lib/vendor-photo-link-eligibility.ts'));
+  return decidePhotoLink({ status, uploadedProductPhotoCount: count }).ok;
+}
+
+async function issuedByResendRoute(world) {
+  const { POST } = world.load(path.join(ROOT, 'app/api/admin/vendors/[id]/resend-photo-link/route.ts'));
+  const response = await POST(new Request('http://localhost/x', { method: 'POST' }), {
+    params: Promise.resolve({ id: SUBMISSION_ID }),
+  });
+  const body = await response.json();
+  return { issued: response.status === 200 && typeof body.photoUrl === 'string', status: response.status, body };
+}
+
+async function pageState(world, doc) {
+  const { resolveVendorPhotoResumeState } = world.load(path.join(ROOT, 'lib/vendor-photo-resume-gate.ts'));
+  const { mintVendorPhotoResumeToken } = world.load(path.join(ROOT, 'lib/vendor-photo-resume-token.ts'));
+  const { token } = mintVendorPhotoResumeToken({ vendorSubmissionId: SUBMISSION_ID, secret: SECRET, now: NOW });
+  return resolveVendorPhotoResumeState({ token, secret: SECRET, now: NOW, loadSubmission: async () => doc });
+}
+
+async function uploadToEndpoint(world, slot) {
+  const { POST } = world.load(path.join(ROOT, 'app/api/vendors/[id]/marketing-asset/route.ts'));
+  const request = new Request(`http://localhost/api/vendors/${SUBMISSION_ID}/marketing-asset`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.7' },
+    body: JSON.stringify({
+      assetSlot: slot, fileName: 'photo.png', mimeType: 'image/png', sizeBytes: PNG_BYTES, fileBase64: PNG_BASE64,
+    }),
+  });
+  const response = await POST(request, { params: Promise.resolve({ id: SUBMISSION_ID }) });
+  const body = await response.json();
+  return {
+    status: response.status,
+    ok: response.ok,
+    claimsSuccess: response.ok && body.accepted === true,
+    stored: world.state.saved.length === 1 && world.state.updates.length === 1,
+    wroteNothing: world.state.saved.length === 0 && world.state.updates.length === 0,
+  };
+}
+
+const rows = [];
+for (const status of STATUSES) {
+  for (const count of COUNTS) {
+    const doc = submissionDoc(status, count);
+    const button = await offeredByAdminButton(fakeWorld(doc), status, count);
+    const resend = await issuedByResendRoute(fakeWorld(doc));
+    const page = await pageState(fakeWorld(doc), doc);
+    // The slot a vendor would actually fill: the first one still empty (a full set has none).
+    const slot = page.kind === 'upload' ? page.missingSlots[0] : `product-photo-${Math.min(count + 1, 3)}`;
+    const endpoint = await uploadToEndpoint(fakeWorld(doc), slot);
+    rows.push({ status: String(status), count, button, resend: resend.issued, resendStatus: resend.status,
+      page: page.kind, endpoint, fields: page.kind === 'upload' });
+  }
+}
+
+test('status x count table (printed for the report)', () => {
+  const lines = rows.map((r) =>
+    `${r.status.padEnd(13)} ${r.count}  button=${String(r.button).padEnd(5)} resend=${String(r.resend).padEnd(5)}` +
+    ` page=${r.page.padEnd(8)} endpoint=${r.endpoint.status} stored=${r.endpoint.stored}`);
+  process.stdout.write(`${lines.join('\n')}\n`);
+});
+
+test('where a link is offered, the endpoint stores; where it is not, nothing offers one', () => {
+  for (const r of rows.filter((x) => x.count < 3)) {
+    const label = `${r.status}/${r.count}`;
+    assert.equal(r.button, r.endpoint.stored, `${label}: admin button vs endpoint storing`);
+    assert.equal(r.resend, r.endpoint.stored, `${label}: resend route vs endpoint storing`);
+    assert.equal(r.fields, r.endpoint.stored, `${label}: upload fields on the page vs endpoint storing`);
+  }
+  for (const r of rows.filter((x) => x.count === 3)) {
+    assert.equal(r.button, false, `${r.status}/3: no button for a full set`);
+    assert.equal(r.resend, false, `${r.status}/3: no link for a full set`);
+    assert.equal(r.fields, false, `${r.status}/3: no upload fields for a full set`);
+  }
+});
+
+test('the endpoint never claims success for a file it did not store', () => {
+  for (const r of rows) {
+    assert.equal(r.endpoint.claimsSuccess, r.endpoint.stored, `${r.status}/${r.count}: success claim vs stored`);
+    assert.equal(r.endpoint.stored || r.endpoint.wroteNothing, true, `${r.status}/${r.count}: no partial write`);
+  }
+});
+
+test('upload on a decided submission is refused with a non-2xx the widget shows as failure', () => {
+  for (const r of rows.filter((x) => x.status === 'approved' || x.status === 'rejected')) {
+    assert.equal(r.endpoint.status, 409, `${r.status}/${r.count}`);
+    assert.equal(r.endpoint.ok, false, `${r.status}/${r.count}: widget treats !res.ok as failure`);
+    assert.equal(r.endpoint.wroteNothing, true, `${r.status}/${r.count}: nothing stored or written`);
+  }
+  const widget = readFileSync(path.join(ROOT, 'components/vendors/VendorMarketingUploadField.tsx'), 'utf8');
+  assert.match(widget, /if \(res\.ok\) \{[\s\S]*?setStatus\('success'\)[\s\S]*?\} else \{\s*setStatus\('error'\)/);
+});
+
+test('upload on an undecided submission stores and reports success', () => {
+  for (const r of rows.filter((x) => ['submitted', 'under-review', 'paid', 'published', 'undefined'].includes(x.status))) {
+    assert.equal(r.endpoint.status, 202, `${r.status}/${r.count}`);
+    assert.equal(r.endpoint.stored, true, `${r.status}/${r.count}: stored`);
+  }
+});
+
+test('the page and the button read the shared predicate, not their own copy', () => {
+  const page = readFileSync(path.join(ROOT, 'lib/vendor-photo-resume-gate.ts'), 'utf8');
+  const table = readFileSync(path.join(ROOT, 'components/admin/VendorReviewTable.tsx'), 'utf8');
+  assert.match(page, /acceptsMarketingUploads/);
+  assert.match(table, /decidePhotoLink/);
+  assert.doesNotMatch(table, /status !== 'rejected'/);
+});
