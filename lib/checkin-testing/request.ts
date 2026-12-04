@@ -7,24 +7,25 @@
 import { headers } from 'next/headers';
 
 import { ROLE_TO_CAPABILITIES, type Capability } from '@/lib/admin-roles';
-import { deployEnvForHost, type DeployEnv } from '@/lib/checkin-testing/env';
+import { isStoredEnv, type RequestEnv } from '@/lib/checkin-testing/env';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { isCheckinTestingOn } from '@/lib/checkin-testing/switch';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 
-/** `x-forwarded-host` first, then `host`: the order lib/admin-request-guard.ts uses. */
-export function deployEnvForHeaders(source: { get(name: string): string | null }): DeployEnv {
-  return deployEnvForHost(source.get('x-forwarded-host') ?? source.get('host'));
+/** Both headers go to the shared environment model, which needs them to agree. */
+export function deployEnvForHeaders(source: { get(name: string): string | null }): RequestEnv {
+  return hostContextOfHeaders(source).env;
 }
 
-/** The environment of the request being served now; live when it cannot be read. */
-export async function currentDeployEnv(): Promise<DeployEnv> {
+/** The environment of the request being served now; unknown when it cannot be read. */
+export async function currentDeployEnv(): Promise<RequestEnv> {
   try {
     return deployEnvForHeaders(await headers());
   } catch (error) {
-    console.warn('[checkin-testing] No request headers, treating the host as live:', {
+    console.warn('[checkin-testing] No request headers, treating the host as unknown:', {
       exceptionType: error instanceof Error ? error.name : typeof error,
     });
-    return 'live';
+    return 'unknown';
   }
 }
 
@@ -44,6 +45,7 @@ export async function checkinTestingOnForCapability(
 export async function checkinTestingOnForRequest(now: Date): Promise<boolean> {
   try {
     const env = await currentDeployEnv();
+    if (!isStoredEnv(env)) return false; // an unknown host reads OFF
     return isCheckinTestingOn(await getCheckinTestingState(env, now), now);
   } catch (error) {
     console.error('[checkin-testing] Could not resolve the switch, treating testing as off:', {
