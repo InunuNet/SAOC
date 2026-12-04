@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-// A1 — lib/payments/index.ts BECOMES A REGISTRY, NOT A SECOND HARDCODED CONST.
+// A1 — lib/payments/index.ts IS A KEYED, MODE-AWARE REGISTRY, NOT A SECOND HARDCODED CONST.
+//
+// live-beta-split F4: the registry is now a per-mode factory, `resolveProvider(id, mode)`. The
+// lookup contract below (null for unknown ids, hasOwnProperty guard) is unchanged. The historical
+// notes that follow describe the original F2 registry.
 //
 // F1's index.ts exported one const, `paymentProvider: PaymentProvider`, permanently bound to
 // PayFast. F2's whole job is making a SECOND provider selectable per-checkout, which a single
@@ -21,33 +25,31 @@
 //
 // Run as: npx tsx contracts/checks/ozow-m1-f2/check-registry.mjs
 
-import { paymentProviders, resolveProvider } from '../../../lib/payments/index.ts';
+import { resolveProvider } from '../../../lib/payments/index.ts';
 
 const failures = [];
 const ok = (name, cond, detail = '') => {
   if (!cond) failures.push(`${name}${detail ? `\n    ${detail}` : ''}`);
 };
 
-// 1. The registry has EXACTLY the two known providers, keyed correctly.
-const keys = Object.keys(paymentProviders).sort();
-ok('case 1: registry has exactly [ozow, payfast]', JSON.stringify(keys) === JSON.stringify(['ozow', 'payfast']),
-  `actual keys: ${JSON.stringify(keys)}`);
-ok('case 1b: payfast entry id is "payfast"', paymentProviders.payfast?.id === 'payfast');
-ok('case 1c: ozow entry id is "ozow"', paymentProviders.ozow?.id === 'ozow');
+// Obviously fake keys: nothing real is read, nothing is called.
+const env = {};
 
-// 2. resolveProvider resolves known ids to the SAME instances as the map.
-ok('case 2: resolveProvider("payfast") === paymentProviders.payfast',
-  resolveProvider('payfast') === paymentProviders.payfast);
-ok('case 2b: resolveProvider("ozow") === paymentProviders.ozow',
-  resolveProvider('ozow') === paymentProviders.ozow);
+// 1/2. Known ids resolve, in both modes, to a provider whose own id matches.
+for (const id of ['payfast', 'ozow']) {
+  for (const mode of ['sandbox', 'live']) {
+    const provider = resolveProvider(id, mode, { env });
+    ok(`case 1 (${id}/${mode}): resolves to a provider with id "${id}"`, provider?.id === id);
+  }
+}
 
-// 3. Unknown ids resolve to null — never throw, never fall back to a default provider.
+// 3. Unknown ids resolve to null: never throw, never fall back to a default provider.
 const unknownCases = ['', 'stripe', 'PayFast', 'PAYFAST', 'Ozow', ' payfast', 'payfast ', 'null', 'undefined'];
 for (const bad of unknownCases) {
   let result;
   let threw = false;
   try {
-    result = resolveProvider(bad);
+    result = resolveProvider(bad, 'sandbox', { env });
   } catch {
     threw = true;
   }
@@ -56,12 +58,11 @@ for (const bad of unknownCases) {
     `actual: ${JSON.stringify(result)}`);
 }
 
-// 4. Prototype-pollution-shaped lookups must not resolve to an Object.prototype method — the
-// exact failure mode a bare `paymentProviders[id]` (no hasOwnProperty guard) produces.
+// 4. Prototype-pollution-shaped lookups must not resolve to an Object.prototype member.
 for (const poison of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
   let result;
   try {
-    result = resolveProvider(poison);
+    result = resolveProvider(poison, 'sandbox', { env });
   } catch {
     result = 'threw';
   }
@@ -73,4 +74,4 @@ if (failures.length > 0) {
   console.error(`FAIL — ${failures.length} case(s):\n\n${failures.join('\n\n')}`);
   process.exit(1);
 }
-console.log('PASS — registry shape and resolveProvider fail-closed lookup verified.');
+console.log('PASS — mode-aware registry and resolveProvider fail-closed lookup verified.');

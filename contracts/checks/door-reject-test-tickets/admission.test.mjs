@@ -34,15 +34,15 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
-    '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
+    '@/lib/admin-capability-gate': { adminHasCapability: async () => true },
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: testMode ? 'beta' : 'live' }) },
     '@/lib/admin-auth': { getAdminSession: async () => session },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record) => { audits.push(record); return { id: 'audit' }; } }) },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     'react/jsx-runtime': require('react/jsx-runtime'),
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/deploy-env.ts', 'lib/booking-ref.ts', 'lib/phone.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -63,7 +63,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     }
     if (relative === 'lib/checkin.ts') {
       const checkIn = loadedModule.exports.checkInByBookingRef;
-      loadedModule.exports.checkInByBookingRef = (ref) => checkIn(ref, { now: () => new Date(now) });
+      loadedModule.exports.checkInByBookingRef = (ref, env) => checkIn(ref, env, { now: () => new Date(now) });
     }
     return loadedModule.exports;
   }
@@ -98,8 +98,9 @@ test('builders: both order and every ticket carry server-derived booleans', asyn
     const load = loader({ testMode, db });
     const builders = load('lib/checkout-reservation.ts');
     const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null };
-    // Omitted, undefined and forged caller markers must not control server provenance.
-    for (const extra of [{}, { issuedInTestMode: undefined }, { issuedInTestMode: !testMode }]) {
+    // live-beta-split F4: the caller (the route) derives the stamp from the request host and
+    // passes it in; the builders write exactly that boolean, never anything else.
+    for (const extra of [{ issuedInTestMode: testMode }]) {
       const single = builders.buildReservationDocs({ ...input, ...extra });
       hasMarker(single.order, testMode);
       hasMarker(single.position, testMode);
