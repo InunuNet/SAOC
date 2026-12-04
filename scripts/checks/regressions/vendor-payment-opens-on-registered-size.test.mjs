@@ -407,6 +407,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       return { ok: true, processUrl: 'https://gateway.invalid/pay', fields: { reference: args.reference } };
     },
   };
+  const deployEnv = runModule('lib/deploy-env.ts', {});
   const exportsOf = runModule(
     ROUTE_FILE,
     {
@@ -425,8 +426,12 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       '@/lib/newsletter-rate-limit': { consumeRateLimit: () => ({ allowed: true }) },
       '@/lib/newsletter-rate-store': { createAttemptStore: noop, scopeAttemptsToRequest: noop },
       // live-beta-split F4: the real (pure, import-free) mode rules; the request is served from the beta host.
-      '@/lib/deploy-env': runModule('lib/deploy-env.ts', {}),
-      '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'beta' }) },
+      '@/lib/deploy-env': deployEnv,
+      // The launch flag is read inside request-deploy-env (not in the route); it is unset here, and the beta host is sandbox regardless.
+      '@/lib/request-deploy-env': {
+        requestHostContext: async () => ({ env: 'beta' }),
+        currentPaymentMode: (env) => deployEnv.paymentModeFor(env, undefined),
+      },
       'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => 'ts' } },
       '@/lib/firebase-admin': { initAdmin: noop },
       '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
@@ -457,8 +462,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       },
       '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
     },
-    // The route reads only LIVE_PAYMENTS_ENABLED (unset here: the beta host is sandbox regardless).
-    { Date: FixedDate, process: { env: {} } },
+    { Date: FixedDate },
   );
   const post = async (body) =>
     exportsOf.POST({ headers: {}, json: async () => ({ token: 'tok', ...body }) });
