@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 
 import { OzowSandboxTestModeBanner } from '@/components/tickets/OzowSandboxTestModeBanner';
@@ -13,7 +13,10 @@ import {
   VENDOR_STAND_BOOTH_SIZE_LABELS,
   type VendorStandBoothSizeValue,
 } from '@/lib/vendor-stand-pricing';
-import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
+import {
+  VENDOR_STAND_PRICE_CHANGED_CODE,
+  type VendorStandPriceQuote,
+} from '@/lib/vendor-stand-price-quote';
 import { VENDOR_STAND_FORFEITURE_NOTICE } from '@/lib/vendor-stand-forfeiture-notice';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
@@ -31,7 +34,18 @@ interface InitiateResponse {
   fields?: Record<string, string>;
   amount?: string;
   error?: string;
+  /** Set (with `quotes`) when the displayed price is no longer the server's current price. */
+  code?: string;
+  quotes?: VendorStandPriceQuote[] | null;
 }
+
+/**
+ * Sentence telling the vendor the price changed after the page loaded. WORDING GAP: no approved
+ * sentence exists yet, so this stays null and nothing is rendered; the refreshed row prices and
+ * the aria-live total carry the change. Set it only to text Brad has approved. It renders in a
+ * role="status" paragraph directly above the Total / Pay Now block.
+ */
+const PRICE_CHANGED_NOTICE: string | null = null;
 
 /**
  * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
@@ -46,7 +60,12 @@ export function VendorStandPaymentForm({
 }: VendorStandPaymentFormProps) {
   const hydrated = useHydrated();
   const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(initialBoothSize);
+  const [quotes, setQuotes] = useState<VendorStandPriceQuote[] | null>(prices);
+  const [priceChanged, setPriceChanged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Set synchronously before the first await so two submit events in the same tick cannot both
+  // POST (state alone is a stale closure until the next render). Cleared on any non-redirect end.
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [redirect, setRedirect] = useState<{ processUrl: string; fields: Record<string, string> } | null>(
     null,
@@ -56,34 +75,52 @@ export function VendorStandPaymentForm({
   // is computed here. POST /api/vendors/stand-payment/initiate still re-derives the amount from
   // the submitted size, including the "no active show configured" refusal shown via `error`.
   const quoteFor = (size: VendorStandBoothSizeValue) =>
-    prices?.find((quote) => quote.size === size) ?? null;
+    quotes?.find((quote) => quote.size === size) ?? null;
   const selectedQuote = quoteFor(boothSize);
 
   async function handlePay() {
     setSubmitting(true);
     setError(null);
+    setPriceChanged(false);
+    let redirected = false;
     try {
+      // expectedAmountCents is the amount on screen, as the server gave it. The server compares
+      // it with its own current price and refuses (no payment attempt) when they differ.
       const res = await fetch('/api/vendors/stand-payment/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, boothSize }),
+        body: JSON.stringify({
+          token,
+          boothSize,
+          ...(selectedQuote ? { expectedAmountCents: selectedQuote.amountCents } : {}),
+        }),
       });
       const body = (await res.json()) as InitiateResponse;
+      if (res.status === 409 && body.code === VENDOR_STAND_PRICE_CHANGED_CODE) {
+        // Never redirect on a price change: show the current amounts and let the vendor press
+        // Pay Now again deliberately. Quotes the server could not price leave the page as is.
+        if (body.quotes) setQuotes(body.quotes);
+        setPriceChanged(true);
+        return;
+      }
       if (!res.ok || !body.processUrl || !body.fields) {
         setError(body.error ?? 'Failed to start payment. Please try again.');
         return;
       }
+      redirected = true;
       setRedirect({ processUrl: body.processUrl, fields: body.fields });
     } catch {
       setError('Failed to reach the server. Please try again.');
     } finally {
+      if (!redirected) inFlight.current = false;
       setSubmitting(false);
     }
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     void handlePay();
   }
 
@@ -152,6 +189,12 @@ export function VendorStandPaymentForm({
       )}
 
       <TicketingTestPayNotice />
+
+      {priceChanged && PRICE_CHANGED_NOTICE ? (
+        <p role="status" className="font-sans text-[14px] text-ink">
+          {PRICE_CHANGED_NOTICE}
+        </p>
+      ) : null}
 
       <div data-catalogue-total="" className="nk-checkout-total">
         {selectedQuote ? (

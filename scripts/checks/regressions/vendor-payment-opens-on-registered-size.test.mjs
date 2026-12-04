@@ -208,29 +208,13 @@ test('the early-bird rate holds through the end of the cutoff day (SAST) and not
   assert.ok(after.every((q) => q.regularAmount === null));
 });
 
-test('displayed amount equals the charged amount for every size and both tiers', async () => {
-  for (const nowIso of ['2026-12-04T10:00:00Z', LAST_EARLY_BIRD_INSTANT, FIRST_REGULAR_INSTANT]) {
-    const { props, real } = await renderPage(approved('single'), nowIso);
-    const now = new Date(nowIso);
-    const cutoffIso = real.pricing.deriveVendorStandEarlyBirdCutoffIso(SHOW_START);
-    for (const quote of props.prices) {
-      const charged = real.pricing.resolveVendorStandPrice(quote.size, now, cutoffIso);
-      assert.equal(charged.ok, true);
-      assert.equal(quote.amount, charged.amount, `size ${quote.size} at ${nowIso}`);
-    }
-  }
-});
-
-test('the initiate route still charges resolveVendorStandPrice(submitted size) and nothing else', () => {
-  const source = readFileSync(path.join(ROOT, ROUTE_FILE), 'utf8');
-  assert.match(source, /resolveVendorStandPrice\(boothSize, now, cutoffIso\)/);
-  assert.match(source, /const amount = priceResolution\.amount;/);
-});
+// (displayed amount vs real route charge: see the executed route tests below)
 
 // ---- client form -------------------------------------------------------------------------
 
-// Minimal stand-in for React state: re-renders the component after every setState.
-function mountForm(props) {
+// Minimal stand-in for React state: re-renders the component after every setState. `respond`
+// answers each POST (default: a gateway redirect); `hydrated` feeds the real useHydrated seam.
+function mountForm(props, { hydrated = true, respond } = {}) {
   const posts = [];
   const states = [];
   let cursor = 0;
@@ -245,12 +229,24 @@ function mountForm(props) {
         },
       ];
     },
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in states)) states[index] = { current: initial };
+      return states[index];
+    },
   };
-  const fetchStub = async (url, init) => {
-    posts.push({ url, body: JSON.parse(init.body) });
-    return { ok: true, json: async () => ({ processUrl: 'https://gateway.invalid', fields: {} }) };
+  const defaultRespond = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ processUrl: 'https://gateway.invalid', fields: {} }),
+  });
+  const fetchStub = (url, init) => {
+    const body = JSON.parse(init.body);
+    posts.push({ url, body });
+    return (respond ?? defaultRespond)(body);
   };
   const real = loadPricing({});
+  const RedirectStub = () => undefined;
   const exportsOf = runModule(
     FORM_FILE,
     {
@@ -258,13 +254,14 @@ function mountForm(props) {
       react,
       'lucide-react': { CircleAlert: () => undefined },
       '@/components/tickets/OzowSandboxTestModeBanner': { OzowSandboxTestModeBanner: () => undefined },
-      '@/components/tickets/PayfastRedirectForm': { PayfastRedirectForm: () => undefined },
+      '@/components/tickets/PayfastRedirectForm': { PayfastRedirectForm: RedirectStub },
       '@/components/tickets/TicketingTestPayNotice': { TicketingTestPayNotice: () => undefined },
       '@/components/nos/cheapest-admission': { formatRand: real.formatRand },
       '@/components/tickets/keepsake/parts': { ArrowIcon: () => undefined },
       '@/lib/vendor-stand-pricing': real.pricing,
+      '@/lib/vendor-stand-price-quote': real.quote,
       '@/lib/vendor-stand-forfeiture-notice': { VENDOR_STAND_FORFEITURE_NOTICE: 'notice' },
-      '@/lib/hooks/useHydrated': { useHydrated: () => true },
+      '@/lib/hooks/useHydrated': { useHydrated: () => hydrated },
     },
     { fetch: fetchStub },
   );
@@ -272,15 +269,20 @@ function mountForm(props) {
     cursor = 0;
     return exportsOf.VendorStandPaymentForm({ token: 'tok', businessName: 'Fynbos', ...props });
   };
-  return { render, posts };
+  return { render, posts, RedirectStub };
 }
 
 const EARLY_BIRD_QUOTES = [
-  { size: 1, amount: 1160, regularAmount: 1450 },
-  { size: 2, amount: 2320, regularAmount: 2900 },
-  { size: 3, amount: 3480, regularAmount: 4350 },
+  { size: 1, amount: 1160, amountCents: 116000, regularAmount: 1450 },
+  { size: 2, amount: 2320, amountCents: 232000, regularAmount: 2900 },
+  { size: 3, amount: 3480, amountCents: 348000, regularAmount: 4350 },
 ];
-const REGULAR_QUOTES = EARLY_BIRD_QUOTES.map((q) => ({ ...q, amount: q.regularAmount, regularAmount: null }));
+const REGULAR_QUOTES = EARLY_BIRD_QUOTES.map((q) => ({
+  ...q,
+  amount: q.regularAmount,
+  amountCents: q.regularAmount * 100,
+  regularAmount: null,
+}));
 
 const radios = (tree) => findAll(tree, (n) => n.type === 'input' && n.props?.type === 'radio');
 const checkedSizes = (tree) => radios(tree).filter((r) => r.props.checked).map((r) => r.props.value);
@@ -358,7 +360,7 @@ test('a vendor who changes the size POSTs the size they picked, not the initial 
   form.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(posts.length, 1);
-  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 1 });
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 1, expectedAmountCents: 116000 });
 });
 
 test('leaving the preselected size alone POSTs that size', async () => {
@@ -366,5 +368,266 @@ test('leaving the preselected size alone POSTs that size', async () => {
   const [form] = findAll(render(), (node) => node.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 3 });
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 3 });  // no prices -> no expected amount
+});
+
+// ---- real initiate route -----------------------------------------------------------------
+// The real route handler, real pricing/quote/ozow-amount modules and real clock-dependent
+// cutoff rule. Only the outermost dependencies are stubbed: Firestore (in memory, every write
+// recorded), the payment provider (every hand-off recorded), the show window, the token check,
+// the rate limiter, and the clock.
+
+const SUBMISSION_ID = 'sub-1';
+
+function loadRoute({ nowIso, testMode = false }) {
+  const FixedDate = fixedClock(nowIso);
+  const real = loadPricing({ Date: FixedDate });
+  const sandbox = runModule('lib/ozow-sandbox-test-mode-shared.ts', {}, {});
+  const orders = runModule('lib/vendor-stand-orders.ts', {}, {});
+  const returns = runModule('lib/vendor-stand-return.ts', {}, {});
+  const limits = runModule('lib/payments/gateway-field-limits.ts', {}, {});
+  const writes = [];
+  const handoffs = [];
+  const snapshot = (collection) => ({
+    exists: collection === 'vendorSubmissions',
+    data: () => (collection === 'vendorSubmissions' ? approved('single') : undefined),
+  });
+  const db = {
+    collection: (name) => ({ doc: (id) => ({ name, id, get: async () => snapshot(name) }) }),
+    runTransaction: async (work) =>
+      work({
+        get: async (ref) => snapshot(ref.name),
+        set: (ref, data) => writes.push({ collection: ref.name, id: ref.id, data }),
+      }),
+  };
+  const provider = {
+    readiness: () => ({ ready: true }),
+    initiate: async (args) => {
+      handoffs.push(args);
+      return { ok: true, processUrl: 'https://gateway.invalid/pay', fields: { reference: args.reference } };
+    },
+  };
+  const exportsOf = runModule(
+    ROUTE_FILE,
+    {
+      '@/lib/secrets': { getSecret: () => 'secret' },
+      'node:crypto': { randomBytes: () => ({ toString: () => '0123456789abcdef' }) },
+      'next/server': {
+        NextRequest: class {},
+        NextResponse: {
+          json: (body, init) => ({ status: init?.status ?? 200, json: async () => plain(body) }),
+        },
+      },
+      '@/lib/request-guards': {
+        readJsonBodyWithinLimit: async (request) => ({ ok: true, value: await request.json() }),
+      },
+      '@/lib/client-ip': { rateLimitKeyFromHeaders: () => 'ip' },
+      '@/lib/newsletter-rate-limit': { consumeRateLimit: () => ({ allowed: true }) },
+      '@/lib/newsletter-rate-store': { createAttemptStore: noop, scopeAttemptsToRequest: noop },
+      '@/lib/ticket-issuance-mode': { isIssuanceTestMode: ({ ozowSandboxTestMode }) => ozowSandboxTestMode },
+      'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => 'ts' } },
+      '@/lib/firebase-admin': { initAdmin: noop },
+      '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
+      '@/lib/vendor-stand-orders': orders,
+      '@/lib/vendor-stand-pricing': real.pricing,
+      '@/lib/vendor-stand-price-quote': real.quote,
+      '@/lib/vendor-stand-payment-token': {
+        verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: SUBMISSION_ID }),
+      },
+      '@/lib/payments': { resolveProvider: () => provider },
+      '@/lib/payments/pending-hold': {
+        PENDING_NOTICE_BODY: 'pending body',
+        isPendingPaymentHoldActive: () => false,
+      },
+      '@/lib/payments/gateway-field-limits': limits,
+      '@/lib/vendor-stand-return': returns,
+      '@/lib/payments/active-gateway': { resolveActiveGateway: async () => 'ozow' },
+      '@/lib/ozow-sandbox-test-mode': {
+        ...sandbox,
+        isOzowSandboxTestModeEnabled: async () => testMode,
+      },
+      '@/lib/show-window-lookup': {
+        resolveShowWindowLookup: async () => () => ({ startDate: SHOW_START, endDate: SHOW_START }),
+      },
+      '@/lib/site-hosts': {
+        nosOrigin: () => 'https://nos.example',
+        nosUrl: (p) => `https://nos.example${p}`,
+      },
+      '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
+    },
+    { Date: FixedDate },
+  );
+  const post = async (body) =>
+    exportsOf.POST({ headers: {}, json: async () => ({ token: 'tok', ...body }) });
+  return { post, writes, handoffs };
+}
+
+// The quotes the page rendered at `nowIso` (the real page module, as in the page tests above).
+async function pageQuotes(nowIso) {
+  return plain((await renderPage(approved('single'), nowIso)).props.prices);
+}
+
+const INSTANTS = [
+  ['today (well before the cutoff)', '2026-12-04T10:00:00Z'],
+  ['the last early-bird second', LAST_EARLY_BIRD_INSTANT],
+  ['the first regular second', FIRST_REGULAR_INSTANT],
+];
+
+test('the real route charges exactly what the page rendered, every size, both sides of the cutoff', async () => {
+  for (const [label, nowIso] of INSTANTS) {
+    const quotes = await pageQuotes(nowIso);
+    for (const quote of quotes) {
+      const { post, writes, handoffs } = loadRoute({ nowIso });
+      const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
+      const body = await res.json();
+      assert.equal(res.status, 200, `${label}, size ${quote.size}`);
+      assert.equal(body.amount, quote.amount.toFixed(2), `${label}, size ${quote.size}`);
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].data.amount, quote.amount);
+      assert.equal(handoffs.length, 1);
+      assert.equal(handoffs[0].amountFormatted, quote.amount.toFixed(2));
+    }
+  }
+});
+
+test('page open across the cutoff: the stale amount is refused, nothing is written or handed to the gateway', async () => {
+  const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
+  for (const quote of shown) {
+    const { post, writes, handoffs } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+    const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
+    const body = await res.json();
+    assert.equal(res.status, 409, `size ${quote.size}`);
+    assert.equal(body.code, 'stand-price-changed');
+    assert.equal(body.processUrl, undefined);
+    assert.equal(writes.length, 0, 'no stand order / attempt id written');
+    assert.equal(handoffs.length, 0, 'no gateway hand-off');
+    assert.deepEqual(body.quotes.map((q) => q.amount), [1450, 2900, 4350]);
+    assert.deepEqual(body.quotes.map((q) => q.amountCents), [145000, 290000, 435000]);
+  }
+});
+
+test('a request without a usable expectedAmountCents is refused the same way (no legacy path)', async () => {
+  for (const expectedAmountCents of [undefined, null, '116000', 116000.5, -1, 0, NaN, {}, [116000]]) {
+    const { post, writes, handoffs } = loadRoute({ nowIso: '2026-12-04T10:00:00Z' });
+    const res = await post(
+      expectedAmountCents === undefined ? { boothSize: 1 } : { boothSize: 1, expectedAmountCents },
+    );
+    assert.equal(res.status, 409, JSON.stringify(expectedAmountCents));
+    assert.equal((await res.json()).code, 'stand-price-changed');
+    assert.equal(writes.length + handoffs.length, 0);
+  }
+});
+
+test('an expected amount for a different size than the one submitted is refused', async () => {
+  const { post, writes } = loadRoute({ nowIso: '2026-12-04T10:00:00Z' });
+  const res = await post({ boothSize: 3, expectedAmountCents: 116000 });
+  assert.equal(res.status, 409);
+  assert.equal(writes.length, 0);
+});
+
+test('the R0.01 test-charge setting neither causes nor hides a mismatch', async () => {
+  const nowIso = '2026-12-04T10:00:00Z';
+  const [single] = await pageQuotes(nowIso);
+  const ok = loadRoute({ nowIso, testMode: true });
+  const res = await ok.post({ boothSize: 1, expectedAmountCents: single.amountCents });
+  const body = await res.json();
+  assert.equal(res.status, 200, 'the displayed price matches the server quote even with the setting on');
+  assert.equal(body.amount, '1160.00', 'the response keeps the real amount');
+  assert.equal(ok.handoffs[0].amountFormatted, '0.01', 'only the gateway hand-off is substituted');
+  assert.equal(ok.writes[0].data.amount, 1160);
+  assert.notEqual(ok.writes[0].data.expectedGatewayAmount, null);
+
+  const bad = loadRoute({ nowIso, testMode: true });
+  const refused = await bad.post({ boothSize: 1, expectedAmountCents: 1 });
+  assert.equal(refused.status, 409, 'the substituted R0.01 is not an accepted expected amount');
+  assert.equal(bad.writes.length + bad.handoffs.length, 0);
+});
+
+test('end to end across the cutoff: the form shows the new amounts, does not redirect, and a second press pays them', async () => {
+  const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
+  const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+  const respond = async (body) => {
+    const res = await route.post(body);
+    return { ok: res.status < 400, status: res.status, json: () => res.json() };
+  };
+  const { render, posts, RedirectStub } = mountForm({ prices: shown, initialBoothSize: 2 }, { respond });
+  assert.equal(totalOf(render()).text, 'Total R2320');
+
+  const [form] = findAll(render(), (n) => n.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 2, expectedAmountCents: 232000 });
+  const refreshed = render();
+  assert.equal(findAll(refreshed, (n) => n.type === RedirectStub).length, 0, 'no redirect on a price change');
+  assert.equal(route.writes.length + route.handoffs.length, 0, 'nothing was created');
+  assert.deepEqual(rowPrices(refreshed), ['R1450', 'R2900', 'R4350']);
+  assert.deepEqual(totalOf(refreshed), { text: 'Total R2900', live: 'polite' });
+  assert.equal(submitOf(refreshed).props.disabled, false, 'Pay Now is available again');
+  assert.deepEqual(findAll(refreshed, (n) => n.props?.role === 'alert'), [], 'no error banner');
+
+  const [again] = findAll(refreshed, (n) => n.type === 'form');
+  again.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(posts[1].body, { token: 'tok', boothSize: 2, expectedAmountCents: 290000 });
+  assert.equal(route.writes.length, 1);
+  assert.equal(route.writes[0].data.amount, 2900, 'the second press pays the amount now shown');
+  assert.equal(findAll(render(), (n) => n.type === RedirectStub).length, 1, 'then it redirects');
+});
+
+test('the price-changed sentence is an unset wording gap: nothing extra is rendered', async () => {
+  const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
+  const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+  const respond = async (body) => {
+    const res = await route.post(body);
+    return { ok: false, status: res.status, json: () => res.json() };
+  };
+  const { render } = mountForm({ prices: shown }, { respond });
+  const [form] = findAll(render(), (n) => n.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(findAll(render(), (n) => n.props?.role === 'status'), []);
+});
+
+// ---- form: hydration and double submit -----------------------------------------------------
+
+test('not hydrated: Pay Now and the size radios are disabled', () => {
+  const tree = mountForm({ prices: EARLY_BIRD_QUOTES }, { hydrated: false }).render();
+  assert.equal(submitOf(tree).props.disabled, true);
+  assert.ok(radios(tree).every((r) => r.props.disabled === true));
+  const hydrated = mountForm({ prices: EARLY_BIRD_QUOTES }).render();
+  assert.equal(submitOf(hydrated).props.disabled, false);
+});
+
+test('two submit events in the same tick make exactly one POST', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const respond = async () => {
+    await gate;
+    return { ok: true, status: 200, json: async () => ({ processUrl: 'https://gateway.invalid', fields: {} }) };
+  };
+  const { render, posts } = mountForm({ prices: EARLY_BIRD_QUOTES }, { respond });
+  const [form] = findAll(render(), (n) => n.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  form.props.onSubmit({ preventDefault: noop });
+  assert.equal(posts.length, 1, 'the second event must not POST, even before any re-render');
+  const pending = submitOf(render());
+  assert.equal(pending.props.disabled, true);
+  assert.ok(text(pending).includes('Starting payment'));
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  form.props.onSubmit({ preventDefault: noop });
+  assert.equal(posts.length, 1, 'after a successful hand-off no further POST is possible');
+});
+
+test('after a failed attempt the guard is released and Pay Now can be pressed again', async () => {
+  const respond = async () => ({ ok: false, status: 500, json: async () => ({ error: 'nope' }) });
+  const { render, posts } = mountForm({ prices: EARLY_BIRD_QUOTES }, { respond });
+  const [form] = findAll(render(), (n) => n.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(submitOf(render()).props.disabled, false);
+  const [again] = findAll(render(), (n) => n.type === 'form');
+  again.props.onSubmit({ preventDefault: noop });
+  assert.equal(posts.length, 2);
 });
