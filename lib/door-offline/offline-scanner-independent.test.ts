@@ -385,6 +385,15 @@ describe('durability', () => {
       });
     }
 
+    it('an id the server names that was not in this batch removes nothing', async () => {
+      const store = new MemoryDoorStore();
+      for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
+      const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0250' }] }));
+      await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
+      assert.equal(await store.queueSize(), 250);
+      assert.ok(store.queue.has('q-0250'));
+    });
+
     it('timeout', async () => {
       mock.timers.enable({ apis: ['setTimeout'] });
       try {
