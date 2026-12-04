@@ -45,6 +45,8 @@ const REAL = {
   '@/lib/confirmation-email': null,
   '@/lib/vendor-registration-link': 'lib/vendor-registration-link.ts',
   '@/lib/site-hosts': 'lib/site-hosts.ts',
+  // Pure (host name to environment and origins, no I/O, no imports), so the real module is loaded.
+  '@/lib/deploy-env': 'lib/deploy-env.ts',
 };
 
 function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, realSiteHosts = false }) {
@@ -65,6 +67,11 @@ function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, 
       NOS_FORMS_FROM_ADDRESS: 'nos-forms',
     },
     '@/lib/site-hosts': { nosUrl: (p) => `https://nos.example${p}` },
+    // Reads request headers, so it is stubbed with the fixed origins of the environment under test
+    // (live) instead of being loaded.
+    '@/lib/request-origins': {
+      requestOrigins: () => ({ env: 'live', saoc: 'https://saoc.test', nos: 'https://nos.test' }),
+    },
     '@/lib/sponsor-enquiry': { sponsorLevelLabel: (level) => String(level) },
     '@/lib/show-title': { SHOW_TITLE: 'Show' },
     '@/emails/VendorApprovalConfirmation': {
