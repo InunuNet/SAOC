@@ -5,7 +5,7 @@ import { useRef, useState, type ReactNode } from 'react';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { FOOTER_HEADINGS } from '@/components/chrome/footer-data';
-import type { NewsletterTopic } from '@/lib/newsletter';
+import { toggleTopicKeepingOne, type NewsletterTopic } from '@/lib/newsletter-topics';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
@@ -76,22 +76,13 @@ export function NewsletterSignup({
   const orderedTopics: NewsletterTopic[] = site === 'nos' ? ['nos', 'saoc'] : ['saoc', 'nos'];
 
   function toggleTopic(topic: NewsletterTopic, checked: boolean) {
-    setTopics((current) => checked ? [...current, topic] : current.filter((item) => item !== topic));
-    if (checked) setTopicsInvalid(false);
+    setTopics((current) => toggleTopicKeepingOne(current, topic, checked));
+    setTopicsInvalid(false);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === 'submitting') return;
-
-    if (topics.length === 0) {
-      setStatus('idle');
-      setErrorMessage('');
-      setEmailInvalid(false);
-      setTopicsInvalid(true);
-      firstTopicRef.current?.focus();
-      return;
-    }
 
     setStatus('submitting');
     setErrorMessage('');
