@@ -14,6 +14,7 @@ import { render } from '@react-email/components';
 import { PDFDocument } from 'pdf-lib';
 import { chromium, type Browser } from 'playwright';
 
+import { withMailOrigins } from '@/lib/email';
 import { buildTicketTypeEmail } from '@/lib/ticket-type-email';
 import { generateBookingRefQrDataUri } from '@/lib/qr';
 import { buildTicketPdf } from '@/lib/ticket-pdf';
@@ -86,7 +87,8 @@ async function renderEmailHtml(order: SampleOrder): Promise<string> {
     testMode: false,
   });
   const qrUri = await generateBookingRefQrDataUri(order.bookingReference);
-  const html = (await render(email.react)).replaceAll(`cid:${contentId}`, qrUri);
+  // The samples show the live mail Lee-Ann will receive, so they render against live origins.
+  const html = (await render(withMailOrigins(email, 'live').react)).replaceAll(`cid:${contentId}`, qrUri);
   const header =
     '<div style="font:600 15px Arial,sans-serif;padding:12px 16px;border-bottom:1px solid #999;' +
     `color:#222">Subject: ${escapeHtml(email.subject)}</div>`;

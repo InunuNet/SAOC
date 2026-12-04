@@ -3,7 +3,7 @@ import { Head, Html, Img, Preview } from '@react-email/components';
 
 import { FOOTER_REG } from '@/components/chrome/footer-data';
 import { SHOW_TITLE_EXPANDED } from '@/lib/show-title';
-import { saocUrl } from '@/lib/site-hosts';
+import { useEmailOrigins } from '@/emails/_shared/email-origins';
 
 /**
  * Shared email chrome (mission email-shell). Design source: Codi's final ruling, see
@@ -87,9 +87,10 @@ const NOS_LOGO_ALT = SHOW_TITLE_EXPANDED;
 const FOOTER_REG_LINE = FOOTER_REG.replace(/\s{2,}/, ' · ');
 const FOOTER_LINE = 'South African Orchid Council — saoc.co.za';
 
-// Static assets are served on every host (proxy.ts passes file paths through); the SAOC origin hosts them.
-function logoUrl(file: string): string {
-  return saocUrl(`/images/email/${file}`);
+// Static assets are served on every host (proxy.ts passes file paths through); the SAOC origin of
+// the environment that sends the mail hosts them (split F5: never the build-time live origin).
+function logoUrl(saocOrigin: string, file: string): string {
+  return `${saocOrigin}/images/email/${file}`;
 }
 
 function shellCss(t: ShellTheme): string {
@@ -123,6 +124,7 @@ interface EmailShellProps {
 }
 
 function Header({ theme: t }: { theme: ShellTheme }) {
+  const { saoc } = useEmailOrigins();
   return (
     <tr>
       <td
@@ -135,7 +137,7 @@ function Header({ theme: t }: { theme: ShellTheme }) {
         }}
       >
         <Img
-          src={logoUrl('nos-full-colour-reversed-horizontal-560.png')}
+          src={logoUrl(saoc, 'nos-full-colour-reversed-horizontal-560.png')}
           alt={NOS_LOGO_ALT}
           width={HEADER_LOGO_WIDTH}
           height={HEADER_LOGO_HEIGHT}
@@ -162,6 +164,7 @@ const footerLineStyle = (t: ShellTheme): CSSProperties => ({
 
 // Condensed footer on the card: one rule, a 48px monotone mark at the left, two 12px lines.
 function BrandedFooter({ theme: t }: { theme: ShellTheme }) {
+  const { saoc } = useEmailOrigins();
   return (
     <tr>
       <td
@@ -185,7 +188,7 @@ function BrandedFooter({ theme: t }: { theme: ShellTheme }) {
                 style={{ padding: '16px 0 0', width: `${FOOTER_MARK_HEIGHT + FOOTER_MARK_GAP}px` }}
               >
                 <Img
-                  src={logoUrl('nos-ink-purple-vertical-96h.png')}
+                  src={logoUrl(saoc, 'nos-ink-purple-vertical-96h.png')}
                   alt=""
                   width={FOOTER_MARK_WIDTH}
                   height={FOOTER_MARK_HEIGHT}

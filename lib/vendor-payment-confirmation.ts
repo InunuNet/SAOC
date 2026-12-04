@@ -3,7 +3,7 @@ import React from 'react';
 
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorPaymentConfirmation from '@/emails/VendorPaymentConfirmation';
-import { nosUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
@@ -35,7 +35,6 @@ export interface VendorPaymentConfirmationMailer {
 
 export interface SendVendorPaymentConfirmationDeps {
   mailer?: VendorPaymentConfirmationMailer;
-  siteUrl?: string;
 }
 
 export async function sendVendorPaymentConfirmationEmail(
@@ -43,7 +42,8 @@ export async function sendVendorPaymentConfirmationEmail(
   deps: SendVendorPaymentConfirmationDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? mailerFor(input.env);
-  const siteUrl = deps.siteUrl ?? nosUrl('');
+  // The link points at the stand ORDER's environment (input.env), never the build-time origin.
+  const siteUrl = mailOriginsFor(input.env).nos;
 
   await mailer.send({
     to: input.contactEmail,

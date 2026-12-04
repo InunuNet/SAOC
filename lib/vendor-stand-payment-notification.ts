@@ -15,7 +15,7 @@ import { vendorStandOrderAmountMatches } from '@/lib/vendor-stand-order-amount';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorPaymentAdminNoticeEmail } from '@/lib/vendor-payment-admin-notice';
 import { sendVendorPaymentConfirmationEmail } from '@/lib/vendor-payment-confirmation';
-import { saocUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * Vendor stand-payment notification handler -- SECURITY BOUNDARY, FAIL CLOSED (mission
@@ -463,7 +463,7 @@ export async function POST(
             businessName: notice.businessName,
             contactPersonName: notice.contactPersonName,
             standOrderRef: notice.standOrderRef,
-            reviewUrl: saocUrl('/admin/vendors'),
+            reviewUrl: `${mailOriginsFor(notice.env).saoc}/admin/vendors`,
           }),
           EMAIL_SEND_TIMEOUT_MS,
         ),

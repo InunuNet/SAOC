@@ -4,6 +4,7 @@ import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactElement } from 'react';
 
+import { withMailOrigins } from './email.ts';
 import { sendPlantEntryAdminNoticeEmail } from './plant-entry-admin-notice.ts';
 import {
   sendPlantEntryConfirmationEmail,
@@ -62,7 +63,7 @@ test('confirmation goes to the grower address only, with her heading as subject'
 test('confirmation body carries her heading, the grower code, every plant id, terms and declaration', async () => {
   const { sent, mailer } = fakeMailer();
   await sendPlantEntryConfirmationEmail(INPUT, { mailer });
-  const html = renderToStaticMarkup(sent[0].react);
+  const html = renderToStaticMarkup(withMailOrigins(sent[0], 'live').react);
   const text = html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
   for (const piece of [
     PLANT_ENTRY_EMAIL_HEADING,
@@ -95,7 +96,7 @@ test('admin notice: entry id only, never the grower name, cell or address', asyn
     assert.ok(!sent.some((mail) => mail.to === INPUT.email));
     for (const mail of sent) {
       assert.equal(mail.subject, PLANT_ENTRY_EMAIL_HEADING);
-      const html = renderToStaticMarkup(mail.react);
+      const html = renderToStaticMarkup(withMailOrigins(mail, 'live').react);
       assert.ok(html.includes('LM3-SS'));
       for (const pii of ['Lee-Ann', 'McCleland', '+27821234567', 'grower@example.com']) {
         assert.ok(!html.includes(pii), pii);

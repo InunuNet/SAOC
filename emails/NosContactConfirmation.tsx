@@ -9,8 +9,8 @@ import {
   Text,
 } from '@react-email/components';
 
+import { useEmailOrigins } from '@/emails/_shared/email-origins';
 import { SHOW_TITLE } from '@/lib/show-title';
-import { nosOrigin } from '@/lib/site-hosts';
 
 interface NosContactConfirmationProps {
   name: string;
@@ -23,6 +23,7 @@ interface NosContactConfirmationProps {
  * sentence is dropped, not replaced: the show inbox has no stated response time (docs/nos-contact.md, G4).
  */
 export default function NosContactConfirmation({ name, subject }: NosContactConfirmationProps) {
+  const { nos } = useEmailOrigins();
   return (
     <Html>
       <Head />
@@ -41,7 +42,7 @@ export default function NosContactConfirmation({ name, subject }: NosContactConf
           </Text>
           <Hr />
           <Text style={{ fontSize: '12px', color: '#999', marginTop: '24px' }}>
-            {`${SHOW_TITLE} — ${new URL(nosOrigin()).host}`}
+            {`${SHOW_TITLE} — ${new URL(nos).host}`}
           </Text>
         </Container>
       </Body>

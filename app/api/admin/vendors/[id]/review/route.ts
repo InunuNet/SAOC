@@ -15,7 +15,8 @@ import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confi
 import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-notice';
 import type { VendorSubmissionStatus } from '@/types/index';
-import { nosUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import { buildVendorStandPaymentUrl } from '@/lib/vendor-stand-payment-url';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { commitReviewTransition } from '@/lib/admin-review-transaction';
 import { approvalEmailNotice } from '@/lib/vendor-review-email-notice';
@@ -40,9 +41,6 @@ import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-
  * runs, and gating THAT commit on the payment-token secret would wrongly couple two
  * independent decisions. See the M3 golden README's "Approval triggers the mint".
  */
-function buildVendorStandPaymentUrl(token: string): string {
-  return nosUrl(`/vendors/payment?token=${encodeURIComponent(token)}`);
-}
 const VALID_ACTIONS: readonly VendorReviewAction[] = ['start-review', 'approve', 'reject'];
 
 interface ReviewRequestBody {
@@ -179,7 +177,10 @@ export async function POST(
               businessName: data.businessName,
               contactPersonName: data.contactPersonName,
               contactEmail: data.contactEmail,
-              paymentUrl: buildVendorStandPaymentUrl(token),
+              paymentUrl: buildVendorStandPaymentUrl(
+                token,
+                mailOriginsFor(hostContextOfHeaders(request.headers).env),
+              ),
             });
           },
           (error) => {

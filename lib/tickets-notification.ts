@@ -15,7 +15,7 @@ import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
 import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
 import { safeErrorType } from '@/lib/safe-log';
-import { saocUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 import { loadChosenDays } from '@/lib/ticket-pdf-data';
 import { buildOrderEmailFields } from '@/lib/ticket-order-fields';
 import { sendTicketSaleAdminNotice } from '@/lib/ticket-sale-admin-notice';
@@ -449,7 +449,7 @@ export async function POST(
         buyerEmail: outcome.buyerEmail,
         positions: outcome.positions,
         total: lookup.amount,
-        adminUrl: saocUrl('/admin/tickets'),
+        adminUrl: `${mailOriginsFor(orderEnv).saoc}/admin/tickets`,
         receiptFailed,
       }),
     (error) => {

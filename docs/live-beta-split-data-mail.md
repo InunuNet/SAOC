@@ -66,3 +66,16 @@ replace a beta record (rehearsal data); an unknown stamp is left alone by both.
 | `vendorApplications` (claim) | application id from a signed session | refused unless visible, before the claim |
 
 Test: `pnpm exec tsx --test lib/live-beta-split/by-id-env.test.ts`.
+
+## Mail origins (F5 follow-up)
+
+Every link and host in a mail comes from the environment that sends it, never from a build-time default.
+
+- `lib/mail-origins.ts` `mailOriginsFor(env)` returns `{ saoc, nos }` for live or beta and throws for `unknown`. There is no default environment.
+- `sendEmail({ env })` wraps the template in `EmailOriginsProvider` (`withMailOrigins`). The shared shell (logos) and any template read `useEmailOrigins()`, which throws when no provider is present, so a template cannot silently fall back to the live host.
+- Payment mails (ticket confirmation, vendor payment confirmation, both admin sale notices) use the ORDER's stamped environment, not the notifying request's host. Form and admin-action mails use the request's environment.
+- Link builders take the origins as a required argument: `buildVendorRegistrationLink`, `buildVendorStandPaymentUrl`. The `siteUrl` dependency was removed from `sendConfirmationEmail` and `sendVendorPaymentConfirmationEmail`.
+- The ticket PDF prints the show host of the order's environment (`loadTicketPdfVisit(env)`).
+- Out of scope: payment gateway return/cancel/notify URLs (F4) and the supporter-registration handler (F3).
+
+Test: `node --import tsx --test lib/live-beta-split/mail-origins.test.ts`. It renders each builder for live and beta and asserts no host of the other environment appears, and greps the builders for `nosUrl(`, `saocUrl(`, `nosOrigin(` and `saocOrigin(`.

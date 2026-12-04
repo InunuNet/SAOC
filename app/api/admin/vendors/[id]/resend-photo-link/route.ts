@@ -11,7 +11,8 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
 import { countProductPhotoPaths } from '@/lib/vendor-product-photos';
 import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
-import { nosOrigin } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
@@ -96,7 +97,7 @@ export async function POST(
     vendorSubmissionId: id,
     secret,
     now,
-    siteUrl: nosOrigin(),
+    siteUrl: mailOriginsFor(hostContextOfHeaders(request.headers).env).nos,
   });
 
   return NextResponse.json({ success: true, photoUrl: url });

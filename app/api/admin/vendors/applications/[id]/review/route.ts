@@ -5,6 +5,7 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { mailOriginsFor } from '@/lib/mail-origins';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -247,7 +248,11 @@ export async function POST(
       // Captured into a const so the closure below keeps TypeScript's narrowing -- `minted`
       // itself is a `let`, which loses narrowing inside a nested function expression.
       const mintedCode = minted;
-      const registrationLink = buildVendorRegistrationLink(data.businessName, mintedCode.codeId);
+      const registrationLink = buildVendorRegistrationLink(
+        data.businessName,
+        mintedCode.codeId,
+        mailOriginsFor(hostContextOfHeaders(request.headers).env),
+      );
 
       await deliverConfirmationEmailAfterCommit(
         async () => {

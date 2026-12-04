@@ -25,6 +25,7 @@
 // Run as: npx tsx contracts/checks/vendor-f8-approval-email/check-undefined-gate.mjs
 
 import { render } from '@react-email/components';
+import { withMailOrigins } from '../../../lib/email.ts';
 import { sendVendorApprovalConfirmationEmail } from '../../../lib/vendor-approval-confirmation.ts';
 import {
   BOOTH_NUMBER_PENDING_LABEL,
@@ -48,7 +49,7 @@ async function renderFor(input) {
     },
   };
   await sendVendorApprovalConfirmationEmail(input, { mailer: fixtureMailer });
-  return render(captured);
+  return render(withMailOrigins({ react: captured }, 'live').react);
 }
 
 function assertNoUndefined(label, html) {

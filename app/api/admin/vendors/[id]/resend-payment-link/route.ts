@@ -10,7 +10,9 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
-import { nosUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
+import { buildVendorStandPaymentUrl } from '@/lib/vendor-stand-payment-url';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
@@ -28,9 +30,6 @@ import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
  * and the admin control is copy-only, so this route sends nothing -- a click must not hand the
  * vendor a duplicate email. The response always returns `paymentUrl` for the admin to copy.
  */
-function buildVendorStandPaymentUrl(token: string): string {
-  return nosUrl(`/vendors/payment?token=${encodeURIComponent(token)}`);
-}
 
 export async function POST(
   request: NextRequest,
@@ -93,7 +92,10 @@ export async function POST(
   // ALWAYS mints fresh -- never re-reads or re-derives a prior token. See "reissue, not
   // unlock" above.
   const { token } = mintVendorStandPaymentToken({ vendorSubmissionId: id, secret, now });
-  const paymentUrl = buildVendorStandPaymentUrl(token);
+  const paymentUrl = buildVendorStandPaymentUrl(
+    token,
+    mailOriginsFor(hostContextOfHeaders(request.headers).env),
+  );
 
   return NextResponse.json({ success: true, paymentUrl });
 }

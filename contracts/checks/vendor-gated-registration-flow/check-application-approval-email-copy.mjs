@@ -19,6 +19,7 @@
 // Run as: npx tsx contracts/checks/vendor-gated-registration-flow/check-application-approval-email-copy.mjs
 
 import { render } from '@react-email/components';
+import { withMailOrigins } from '../../../lib/email.ts';
 import { sendVendorApprovalConfirmationEmail } from '../../../lib/vendor-approval-confirmation.ts';
 
 const failures = [];
@@ -29,7 +30,7 @@ async function capture(input) {
     mailer: { send: async (args) => { captured = args; } },
   });
   if (!captured) throw new Error('the fixture mailer was never called');
-  return { subject: captured.subject, text: await render(captured.react, { plainText: true }) };
+  return { subject: captured.subject, text: await render(withMailOrigins(captured, 'live').react, { plainText: true }) };
 }
 
 const BASE = {

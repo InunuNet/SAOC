@@ -24,7 +24,7 @@ import {
 import { createInMemoryVendorRegistrationRateLimitStore } from '@/lib/vendor-registration-rate-limit';
 import { sendVendorRegistrationConfirmationEmail } from '@/lib/vendor-registration-confirmation';
 import { sendVendorSubmissionAdminNoticeEmail } from '@/lib/vendor-submission-admin-notice';
-import { saocUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * POST /api/vendors/register -- gated, single-use vendor submission route (mission
@@ -200,7 +200,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       sendVendorSubmissionAdminNoticeEmail({
         ...input,
         env: formEnv.env,
-        reviewUrl: saocUrl('/admin/vendors'),
+        reviewUrl: `${mailOriginsFor(formEnv.env).saoc}/admin/vendors`,
       }),
     onEmailError: (error) => {
       console.error(

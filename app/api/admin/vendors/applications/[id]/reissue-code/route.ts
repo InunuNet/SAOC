@@ -5,6 +5,7 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { mailOriginsFor } from '@/lib/mail-origins';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -181,7 +182,11 @@ export async function POST(
           contactPersonName: String(committedData.contactPersonName ?? ''),
           contactEmail,
           registrationCode: registrationCodeId,
-          registrationLink: buildVendorRegistrationLink(committedData.businessName, registrationCodeId),
+          registrationLink: buildVendorRegistrationLink(
+            committedData.businessName,
+            registrationCodeId,
+            mailOriginsFor(hostContextOfHeaders(request.headers).env),
+          ),
         });
         emailSent = true;
       },

@@ -1,10 +1,12 @@
 import { getSecret } from './secrets';
 import { Resend } from 'resend';
-import { JSX } from 'react';
+import { createElement, JSX } from 'react';
 
+import { EmailOriginsProvider } from '@/emails/_shared/email-origins';
 import type { DeployEnv } from '@/lib/deploy-env';
 import { reserveMailSlot } from '@/lib/mail-budget';
 import type { MailBudgetStore } from '@/lib/mail-budget';
+import { mailOriginsFor } from '@/lib/mail-origins';
 import type { Site } from '@/lib/site-hosts';
 
 let resend: Resend | null = null;
@@ -124,13 +126,26 @@ export interface SendEmailDeps {
   now?: () => Date;
 }
 
+/**
+ * Wraps the message's template in the origins of the environment that sends it, so the shell's
+ * logo URLs and any origin a template shows come from that environment and never from a
+ * build-time default. A known environment is guaranteed here: reserveMailSlot refuses unknown.
+ */
+export function withMailOrigins<T extends { react: JSX.Element }>(message: T, env: DeployEnv): T {
+  const origins = mailOriginsFor(env);
+  return {
+    ...message,
+    react: createElement(EmailOriginsProvider, { origins, children: message.react }),
+  };
+}
+
 export async function sendEmail(
   { env, ...message }: SendEmailInput,
   deps: SendEmailDeps = {},
 ): Promise<void> {
   // Before Resend is even constructed: a refused or unreadable slot sends nothing.
   await reserveMailSlot(env, { store: deps.budgetStore, now: deps.now });
-  const { error } = await getResend().emails.send(buildEmailPayload(message));
+  const { error } = await getResend().emails.send(buildEmailPayload(withMailOrigins(message, env)));
   if (error) throw new Error(`Resend send failed: ${error.message}`);
 }
 

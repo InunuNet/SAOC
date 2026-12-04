@@ -4,6 +4,7 @@ import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { getConfirmedOrderForDisplay } from '@/lib/orders';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { buildTicketPdf } from '@/lib/ticket-pdf';
 import { authoriseTicketPdfRequest, refPrefix } from '@/lib/ticket-pdf-access';
 import { loadTicketPdfVisit, loadTicketTypeTraits, toPdfPositions } from '@/lib/ticket-pdf-data';
@@ -66,7 +67,10 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (!access.ok) return notFound();
 
   try {
-    const [visit, traits] = await Promise.all([loadTicketPdfVisit(), loadTicketTypeTraits()]);
+    const [visit, traits] = await Promise.all([
+      loadTicketPdfVisit(hostContextOfHeaders(request.headers).env),
+      loadTicketTypeTraits(),
+    ]);
     const bytes = await buildTicketPdf({
       orderReference: access.orderReference,
       positions: toPdfPositions(

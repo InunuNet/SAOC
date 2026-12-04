@@ -3,7 +3,8 @@ import type { ReactElement } from 'react';
 
 import { generateBookingRefQrPngBuffer } from '@/lib/qr';
 import { buildRecoveryUrl } from '@/lib/recovery-url';
-import { nosUrl, type Site } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import type { Site } from '@/lib/site-hosts';
 import { buildTicketPdf as renderTicketPdf, type TicketPdfPosition } from '@/lib/ticket-pdf';
 import {
   loadChosenDays,
@@ -68,6 +69,8 @@ export interface SendConfirmationEmailInput {
 }
 
 export interface TicketPdfEmailInput {
+  /** The order's environment: picks the host printed on the ticket. */
+  env: DeployEnv;
   orderReference: string | null;
   positions: TicketPdfPosition[];
 }
@@ -88,7 +91,6 @@ export interface ConfirmationEmailMailer {
 export interface SendConfirmationEmailDeps {
   mailer?: ConfirmationEmailMailer;
   generateQrPngBuffer?: (bookingRef: string) => Promise<Buffer>;
-  siteUrl?: string;
   /** Injectable for tests; the default reads the confirmed visit info from Sanity. */
   loadVisit?: () => Promise<OrderConfirmationVisit>;
   /** Injectable for tests; the default reads the ticket type names from Sanity. */
@@ -101,7 +103,7 @@ export interface SendConfirmationEmailDeps {
 
 async function defaultBuildTicketPdf(input: TicketPdfEmailInput): Promise<Uint8Array> {
   const [visit, chosenDays, traits] = await Promise.all([
-    loadTicketPdfVisit(),
+    loadTicketPdfVisit(input.env),
     loadChosenDays(input.orderReference),
     loadTicketTypeTraits(),
   ]);
@@ -119,6 +121,7 @@ async function buildPdfAttachment(
 ): Promise<EmailAttachment | null> {
   try {
     const bytes = await build({
+      env: input.env,
       orderReference: input.orderReference ?? null,
       positions: input.positions.map(({ bookingRef, attendeeName, ticketType }) => ({
         bookingRef,
@@ -176,7 +179,9 @@ export async function sendConfirmationEmail(
 
   const mailer = deps.mailer ?? mailerFor(input.env);
   const generateQrPngBuffer = deps.generateQrPngBuffer ?? generateBookingRefQrPngBuffer;
-  const siteUrl = deps.siteUrl ?? nosUrl('');
+  // The recovery link points at the ORDER's environment (input.env is the order's stamp for a
+  // payment mail), never at the build-time origin or the notifying request's host.
+  const siteUrl = mailOriginsFor(input.env).nos;
   const loadVisit = deps.loadVisit ?? loadOrderVisit;
   const traits = await (deps.loadTicketTypeTraits ?? loadTicketTypeTraits)();
 

@@ -86,7 +86,7 @@ function checkSenderModule(source) {
   if (HARDCODED_DOMAIN_PATTERN.test(source)) {
     failures.push('lib/vendor-payment-confirmation.ts contains a hardcoded domain literal instead of building the link from a siteUrl/resolveSiteUrl() variable');
   }
-  const resolvesSiteUrl = /resolveSiteUrl\s*\(\s*\)|deps\.siteUrl/.test(source);
+  const resolvesSiteUrl = /resolveSiteUrl\s*\(\s*\)|deps\.siteUrl|mailOriginsFor\s*\(/.test(source);
   if (!resolvesSiteUrl) {
     failures.push('lib/vendor-payment-confirmation.ts never resolves a siteUrl (expected a resolveSiteUrl() helper or deps.siteUrl, matching lib/confirmation-email.ts\'s own pattern)');
   }
