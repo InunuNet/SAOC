@@ -84,6 +84,13 @@ function newFake(now: string): Fake {
   return { tickets: new Map(), config: null, accesses: 0, doorKeyWrites: [], configCreates: [], clock: { now: new Date(now).getTime() }, audits: [], stampKey: null, stampKeyCreates: 0, auditRaw: [], ticketReads: 0, logs: [] };
 }
 
+/** A fake whose doorConfig already exists and was last changed an hour ago, so cursors issued now are newer than it. */
+function newPrimed(now: string): Fake {
+  const fake = newFake(now);
+  fake.config = { salt: '5'.repeat(32), iterations: 10_000, createdAt: ts('2027-09-24T07:00:00Z'), paramsChangedAt: ts('2027-09-24T07:00:00Z') };
+  return fake;
+}
+
 function fakeDb(fake: Fake): Json {
   /** serverTimestamp() sentinels become the fake clock at write time, like Firestore. */
   const resolveSentinels = (data: Json): Json => Object.fromEntries(
@@ -480,7 +487,7 @@ describe('F4 door list download (M1-M14)', () => {
   });
 
   test('M9: a delta from a full-list cursor holds exactly the ticket admitted online since, with its new day in c', async () => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     seed(fake);
     const full = await getManifest({ fake });
     const cursor = full.body['cursor'] as string;
@@ -502,7 +509,7 @@ describe('F4 door list download (M1-M14)', () => {
   });
 
   test('M10: a reservation that settles with purchasedAt 2 minutes before the cursor still reaches the delta', async () => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     seed(fake);
     const cursor = (await getManifest({ fake })).body['cursor'] as string;
     fake.clock.now += 60_000;
@@ -614,7 +621,7 @@ describe('F4 bounded derivation, key parameters, injected testing (M16, P1, M18)
   });
 
   test('M16b: a delta that defers keeps the caller cursor, and the next call with it still selects the deferred tickets', async () => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     const base = (await getManifest({ fake })).body['cursor'] as string;
     assert.equal(base, FRI_10_SAST);
     fake.clock.now += 60_000;
@@ -744,7 +751,7 @@ describe('F4 complete and pending (M19), expiry boundary (M13b)', () => {
   });
 
   test('M19d: a delta that omits nothing is complete true, pending 0; one that omits is complete false', async () => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     const base = (await getManifest({ fake })).body['cursor'] as string;
     fake.clock.now += 60_000;
     seedFresh(fake, 3, '2027-09-24T08:00:30Z');
@@ -753,7 +760,7 @@ describe('F4 complete and pending (M19), expiry boundary (M13b)', () => {
     assert.equal(entriesOf(small.body).length, 3);
     assert.equal(small.body['complete'], true);
     assert.equal(small.body['pending'], 0);
-    const big = newFake(FRI_10_SAST);
+    const big = newPrimed(FRI_10_SAST);
     const base2 = (await getManifest({ fake: big })).body['cursor'] as string;
     big.clock.now += 60_000;
     seedFresh(big, MAX + 1, '2027-09-24T08:00:30Z');
@@ -785,7 +792,7 @@ describe('F4 list stamp and doorUpdatedAt (M16c, M17)', () => {
   const stampApi = (fake: Fake): StampApi => makeLoader({ fake })('lib/door-offline/list-stamp.ts') as unknown as StampApi;
 
   test('M16c: every key written stamps doorUpdatedAt, and a phone with an older cursor receives tickets keyed later', async () => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     const phoneB = (await getManifest({ fake })).body['cursor'] as string; // complete list of an empty show
     assert.equal(phoneB, FRI_10_SAST);
     // 250 tickets bought long ago (an import): purchasedAt can never select them for a delta.
@@ -882,7 +889,7 @@ describe('F4 list stamp and doorUpdatedAt (M16c, M17)', () => {
 
 describe('F4 review round 2 (RA paramsChangedAt, RB revert to reserved, RC rate limits)', () => {
   const setup = async (): Promise<{ fake: Fake; first: Json; salt: string }> => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     seed(fake);
     const first = (await getManifest({ fake })).body;
     return { fake, first, salt: first['salt'] as string };
@@ -954,7 +961,7 @@ describe('F4 review round 2 (RA paramsChangedAt, RB revert to reserved, RC rate 
 
   const HOUR = 3_600_000;
   const rateSetup = (): { fake: Fake; uidRef: { uid: string }; get: (query?: string) => ReturnType<ReturnType<typeof makeRoute>> } => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     seed(fake);
     const uidRef = { uid: 'uid-a' };
     return { fake, uidRef, get: makeRoute({ fake, uidRef }) };
@@ -972,18 +979,25 @@ describe('F4 review round 2 (RA paramsChangedAt, RB revert to reserved, RC rate 
     const accesses = fake.accesses;
     const refused = await get();
     assert.equal(refused.response.status, 429);
-    assert.deepEqual(refused.body, { success: false, code: 'rate-limited', error: 'Too many requests.' });
+    assert.deepEqual(refused.body, { success: false, code: 'rate-limited', error: 'Too many attempts. Please try again later.' });
     const retry = Number(refused.response.headers.get('retry-after'));
     assert.ok(Number.isInteger(retry) && retry > 0 && retry <= 3600, `Retry-After ${retry}`);
     assert.match(refused.response.headers.get('cache-control') ?? '', /private/);
     assert.match(refused.response.headers.get('cache-control') ?? '', /no-store/);
     assert.equal(fake.ticketReads, reads, 'a refused request reads no ticket');
-    assert.equal(fake.accesses, accesses, 'and touches no Firestore collection at all');
+    assert.ok(fake.accesses >= accesses, 'a full-only refusal may read the window and config to plan, never a ticket');
     // Full and delta are separate buckets: a delta is still served, and the next full is still refused.
     const delta = await get(`?since=${encodeURIComponent(FRI_10_SAST)}`);
     assert.equal(delta.response.status, 200);
     assert.equal(delta.body['full'], false);
     assert.equal((await get()).response.status, 429);
+    // Once the delta bucket is empty too, the early guard refuses before any Firestore access.
+    const since = `?since=${encodeURIComponent(FRI_10_SAST)}`;
+    for (let i = 0; i < 59; i += 1) await get(since);
+    const before = fake.accesses;
+    assert.equal((await get(since)).response.status, 429);
+    assert.equal((await get()).response.status, 429);
+    assert.equal(fake.accesses, before, 'both buckets empty: refused with no Firestore access at all');
   });
 
   test('RC2: the 13th full list in a day is 429 even though each hour stayed under its cap', async () => {
@@ -1141,7 +1155,7 @@ describe('F4 entry order (RG)', () => {
   }
 
   test('RG1: a full list and a delta both list entries sorted by k, whatever order the tickets were bought or stored in', async () => {
-    const fake = newFake(FRI_10_SAST);
+    const fake = newPrimed(FRI_10_SAST);
     const base = (await getManifest({ fake })).body['cursor'] as string;
     fake.clock.now += 60_000;
     seedReversed(fake, fake.clock.now - 30_000); // all bought after the cursor
@@ -1157,5 +1171,50 @@ describe('F4 entry order (RG)', () => {
       assert.notDeepEqual(purchaseOrder, sorted(purchaseOrder), 'fixture is not accidentally sorted');
       assert.deepEqual(keys, sorted(purchaseOrder), `${label}: exactly the expected keys`);
     }
+  });
+});
+
+describe('F4 round 4 (same-millisecond change, served-kind billing, shipped error strings)', () => {
+  const q = (since: string): string => `?since=${encodeURIComponent(since)}`;
+  const CHANGED = '2027-09-24T07:30:00.000Z';
+
+  test('RH1: a cursor equal to paramsChangedAt gets a full list; one millisecond later stays a delta', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    assert.ok(fake.config);
+    fake.config['paramsChangedAt'] = ts(CHANGED);
+    assert.equal((await getManifest({ fake }, q(CHANGED))).body['full'], true, 'same instant');
+    assert.equal((await getManifest({ fake }, q('2027-09-24T07:29:59.999Z'))).body['full'], true, 'one ms before');
+    assert.equal((await getManifest({ fake }, q('2027-09-24T07:30:00.001Z'))).body['full'], false, 'one ms after');
+  });
+
+  test('RH2: 60 deltas, then a delta request forced full by a parameter change is served 200 and billed to the full bucket only', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    const get = makeRoute({ fake });
+    const since = q(FRI_10_SAST);
+    for (let i = 0; i < 60; i += 1) assert.equal((await get(since)).response.status, 200, `delta ${i + 1}`);
+    assert.equal((await get(since)).response.status, 429, 'control: the delta bucket is now empty');
+    assert.ok(fake.config);
+    fake.config['paramsChangedAt'] = ts(FRI_10_SAST); // the parameters changed at the cursor's instant
+    const forced = await get(since);
+    assert.equal(forced.response.status, 200, 'served although the delta bucket is empty: it is a full list');
+    assert.equal(forced.body['full'], true);
+    for (let i = 0; i < 5; i += 1) assert.equal((await get()).response.status, 200, `full ${i + 2} of 6`);
+    assert.equal((await get()).response.status, 429, 'exactly one full allowance was spent by the forced list');
+  });
+
+  test('RH3: the 429, 503 and 500 bodies carry the strings the existing door route ships', async () => {
+    const limited = makeRoute({ fake: newPrimed(FRI_10_SAST) });
+    for (let i = 0; i < 6; i += 1) await limited();
+    assert.deepEqual((await limited()).body, { success: false, code: 'rate-limited', error: 'Too many attempts. Please try again later.' });
+    const unavailable = await getManifest({ fake: newPrimed(FRI_10_SAST), windowFails: true });
+    assert.equal(unavailable.response.status, 503);
+    assert.deepEqual(unavailable.body, { success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' });
+    const broken = newPrimed(FRI_10_SAST);
+    broken.config = { salt: 'not-hex', iterations: 10_000 };
+    const failed = await getManifest({ fake: broken });
+    assert.equal(failed.response.status, 500);
+    assert.deepEqual(failed.body, { success: false, code: 'infra-error', error: 'Check-in failed. Please try again.' });
   });
 });
