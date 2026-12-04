@@ -146,11 +146,39 @@ test('the CSV has a row per plant and neutralises, quotes and escapes hostile va
   assert.ok(body.includes('"He said ""hello"""'));
   assert.ok(body.includes("'-5"));
   assert.ok(body.includes('"Line one\nline two"'));
-  // Every cell that starts a formula is prefixed: no raw leader begins a field.
-  for (const line of body.split('\n').slice(1)) {
-    assert.ok(!/(^|,)[=+\-@]/.test(line), line);
+  // Parse the CSV as a spreadsheet would: after unquoting, no cell of any column may begin with a
+  // formula leader, whatever line it sits on (a quoted cell can hold a newline).
+  const cells = parseCsvCells(body);
+  assert.ok(cells.length > REGISTER_COLUMNS.length, 'header plus at least one data row parsed');
+  for (const cell of cells) {
+    assert.ok(!/^[=+\-@\t\r]/.test(cell), `cell starts a formula: ${JSON.stringify(cell)}`);
   }
+  assert.ok(cells.includes("'=SUM(A1)") && cells.includes("'-5"));
+  assert.ok(cells.includes('Line one\nline two') && cells.includes('He said "hello"'));
 });
+
+/** RFC 4180 reader: quoted cells may hold commas, doubled quotes and newlines. */
+function parseCsvCells(text: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ',' || char === '\n') {
+      cells.push(cell);
+      cell = '';
+    } else cell += char;
+  }
+  cells.push(cell);
+  return cells;
+}
 
 test('a stored entry that is malformed fails fast naming only its id', () => {
   const good = entry({ name: 'Anna', surname: 'Smith', growerNumber: 1 });

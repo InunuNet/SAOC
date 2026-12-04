@@ -9,11 +9,23 @@ import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { PLANT_ENTRY_LABELS, PLANT_ENTRY_TERMS, PLANT_ENTRY_TERMS_HEADING } from '../../lib/plant-entry-copy';
+import {
+  PLANT_ENTRY_ERROR_FIELDS,
+  PLANT_ENTRY_ERROR_NETWORK,
+  PLANT_ENTRY_ERROR_RATE_LIMITED,
+  PLANT_ENTRY_ERROR_SUBMIT_FAILED,
+  PLANT_ENTRY_ERROR_TOO_LARGE,
+  PLANT_ENTRY_CLOSED_ERROR,
+} from '../../lib/plant-entry-messages';
 import { PlantEntryForm, PLANT_ENTRY_CLOSED_NOTICE } from './PlantEntryForm';
 import { PlantEntrySuccess } from './PlantEntrySuccess';
 
 // renderToStaticMarkup is the server snapshot: what the browser shows before React hydrates.
 const ROOT = join(__dirname, '..', '..');
+const GOLDEN = join(
+  ROOT,
+  '.agent/memory/project/specs/plant-entry-form/goldens/leeann-form-source.md',
+);
 
 function tagContaining(html: string, needle: string): string {
   const tags = html.match(/<(?:button|input|form)\b[^>]*>/g) ?? [];
@@ -67,67 +79,209 @@ test('the success view shows the grower code and each ID the server issued, in o
   assert.ok(html.includes(PLANT_ENTRY_TERMS[0].text.replace(/&/g, '&amp;')));
 });
 
-test('the Plant Entry page and the form both take their wording from the copy module', () => {
-  const page = readFileSync(join(ROOT, 'app/(nos)/national-show/plant-entry/page.tsx'), 'utf8');
-  assert.match(page, /from '@\/lib\/plant-entry-copy'/);
-  const terms = readFileSync(join(ROOT, 'components/plant-entry/PlantEntryTerms.tsx'), 'utf8');
-  assert.match(terms, /from '@\/lib\/plant-entry-copy'/);
-  const form = readFileSync(join(ROOT, 'app/(nos)/national-show/plant-entry/form/page.tsx'), 'utf8');
-  assert.match(form, /Plant entry form/);
-  assert.match(form, /closed=\{!isPlantEntryOpen\(new Date\(\)\)\}/);
+// ---------------------------------------------------------------------------------------------
+// R7: the terms, rendered, against her document character for character.
+
+const TICK_INSTRUCTION = /\s*\((?:Accept by tick box|Yes\/No choice|as per above|tick box)\)\s*$/;
+const BULLET = '• ';
+
+/** Her terms from the golden: heading, then each term's visible lines in order, instructions removed. */
+function goldenTermLines(): { heading: string; lines: string[] } {
+  let text: string;
+  try {
+    text = readFileSync(GOLDEN, 'utf8');
+  } catch {
+    throw new Error(`golden not found at ${GOLDEN}: refresh the spec copy before running this test`);
+  }
+  const all = text.split('\n').map((line) => line.replace(/\r$/, ''));
+  const start = all.findIndex((line) => line.startsWith('Terms and conditions of entry'));
+  const end = all.findIndex((line) => line.startsWith('I declare that the information'));
+  assert.ok(start >= 0 && end > start, 'golden terms block located');
+  const lines: string[] = [];
+  for (const raw of all.slice(start + 1, end)) {
+    if (raw.trim() === '') continue;
+    const numbered = /^(\d{1,2})\. (.*)$/.exec(raw);
+    const visible = (numbered ? numbered[2] : raw).replace(TICK_INSTRUCTION, '');
+    lines.push(visible.startsWith(BULLET) ? visible.slice(BULLET.length) : visible);
+  }
+  return { heading: all[start], lines };
+}
+
+/** The visible lines of the form's terms block, in order: each term's text, then its extras. */
+function renderedTermLines(html: string): { heading: string; lines: string[] } {
+  const dom = new JSDOM(`<!doctype html><body>${html}</body>`);
+  const list = dom.window.document.querySelector('ol.list-decimal');
+  assert.ok(list, 'terms list rendered');
+  const heading = list.previousElementSibling?.textContent ?? '';
+  const lines: string[] = [];
+  for (const term of Array.from(list.children)) {
+    for (const part of Array.from(term.children)) {
+      if (part.tagName === 'UL') {
+        for (const bullet of Array.from(part.children)) lines.push(bullet.textContent ?? '');
+      } else {
+        lines.push((part.querySelector('label') ?? part).textContent?.replace(/\s*\*$/, '') ?? '');
+      }
+    }
+  }
+  dom.window.close();
+  return { heading, lines };
+}
+
+test('R7: the form renders her terms heading and every term, term 10 in full, as her document has them', () => {
+  const golden = goldenTermLines();
+  const rendered = renderedTermLines(renderToStaticMarkup(createElement(PlantEntryForm, { closed: false })));
+  assert.equal(rendered.heading, golden.heading);
+  assert.deepEqual(rendered.lines, golden.lines);
+  assert.equal(golden.lines.length, 9 + 1 + 3 + 6 + 3, 'terms 1-9, then term 10 with all its lines');
 });
 
-const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'requestAnimationFrame'] as const;
+test('R7: the Plant Entry page section renders the same four term fields the form does, so term 10 cannot be dropped', () => {
+  const source = readFileSync(join(ROOT, 'app/(nos)/national-show/plant-entry/page.tsx'), 'utf8');
+  const section = source.slice(source.indexOf('data-plant-entry-section'));
+  for (const field of ['term.text', 'term.paragraphs', 'term.bullets', 'term.closing']) {
+    assert.ok(section.includes(field), `page section renders ${field}`);
+  }
+});
 
-test('add and remove lines, and an empty submit puts each error on its field and in the summary', async () => {
+// ---------------------------------------------------------------------------------------------
+// A real DOM render of the form, with a fake fetch. No network, no browser.
+
+const DOM_GLOBALS = [
+  'window',
+  'document',
+  'HTMLElement',
+  'HTMLInputElement',
+  'HTMLFieldSetElement',
+  'Node',
+  'Event',
+  'requestAnimationFrame',
+] as const;
+const SOCIETY = 'Walker Bay Orchid Society';
+const TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const HTTP_CREATED = 201;
+
+interface FetchCall {
+  url: string;
+  body: Record<string, unknown>;
+}
+
+type FetchImpl = (call: FetchCall) => Promise<Response>;
+
+interface Screen {
+  dom: JSDOM;
+  container: HTMLElement;
+  calls: FetchCall[];
+  setText(id: string, value: string): Promise<void>;
+  click(target: Element | string): Promise<void>;
+  submit(): Promise<void>;
+  fillRow(index: number, plantName: string): Promise<void>;
+  fillAll(): Promise<void>;
+  alerts(): string;
+  text(): string;
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status });
+}
+
+async function withScreen(
+  fetchImpl: FetchImpl,
+  run: (screen: Screen) => Promise<void>,
+  closed = false,
+): Promise<void> {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/' });
+  // jsdom does not lay anything out, so it has no scrollIntoView; the combobox calls it.
+  dom.window.Element.prototype.scrollIntoView = () => undefined;
   const domWindow = dom.window as unknown as Record<string, unknown>;
   for (const key of DOM_GLOBALS) {
-    Object.defineProperty(globalThis, key, { value: domWindow[key] ?? ((cb: () => void) => setTimeout(cb, 0)), configurable: true, writable: true });
+    Object.defineProperty(globalThis, key, {
+      value: domWindow[key] ?? ((cb: () => void) => setTimeout(cb, 0)),
+      configurable: true,
+      writable: true,
+    });
   }
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true, writable: true });
   const originalFetch = globalThis.fetch;
-  let fetchCalls = 0;
-  globalThis.fetch = async () => {
-    fetchCalls += 1;
-    return new Response('{}', { status: 500 });
+  const calls: FetchCall[] = [];
+  globalThis.fetch = async (input, init) => {
+    const call = { url: String(input), body: JSON.parse(String(init?.body)) as Record<string, unknown> };
+    calls.push(call);
+    return fetchImpl(call);
   };
 
   const { createRoot } = await import('react-dom/client');
   const container = dom.window.document.getElementById('root');
   assert.ok(container);
   const root = createRoot(container);
-  const groups = () => container.querySelectorAll('[role="group"]').length;
-  const click = (label: string) =>
+  const byId = (id: string) => {
+    const element = container.querySelector<HTMLInputElement>(`#${id}`);
+    assert.ok(element, `no element #${id}`);
+    return element;
+  };
+  const click = (target: Element | string) =>
     act(async () => {
-      const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label);
-      assert.ok(button, `no button ${label}`);
-      button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+      const element =
+        typeof target === 'string'
+          ? Array.from(container.querySelectorAll('button')).find((b) => b.textContent === target)
+          : target;
+      assert.ok(element, `nothing to click: ${String(target)}`);
+      element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
     });
+  const setText = (id: string, value: string) =>
+    act(async () => {
+      const input = byId(id);
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')?.set;
+      assert.ok(setter);
+      setter.call(input, value);
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+  const fillRow = async (index: number, plantName: string) => {
+    await setText(`vendor-register-plants-${index}-plantName`, plantName);
+    await setText(`vendor-register-plants-${index}-classNumber`, '12');
+    await click(byId(`vendor-register-plants-${index}-nationalShowJudging-true`));
+    await click(byId(`vendor-register-plants-${index}-saocJudging-false`));
+  };
+  const screen: Screen = {
+    dom,
+    container,
+    calls,
+    setText,
+    click,
+    fillRow,
+    submit: () =>
+      act(async () => {
+        const form = container.querySelector('form');
+        assert.ok(form);
+        form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      }),
+    fillAll: async () => {
+      await setText('vendor-register-name', 'Lena');
+      await setText('vendor-register-surname', 'Moreau');
+      await setText('vendor-register-societyName', SOCIETY);
+      await act(async () => {
+        byId('vendor-register-societyName').dispatchEvent(
+          new dom.window.Event('focusout', { bubbles: true }),
+        );
+      });
+      await setText('vendor-register-contactCell', '+27821234567');
+      await setText('vendor-register-email', 'lena.test@example.invalid');
+      await fillRow(0, 'Test Cattleya');
+      for (const key of ['diseaseRemoval', 'lateEntries', 'collection', 'declaration']) {
+        await click(byId(`vendor-register-${key}`));
+      }
+    },
+    alerts: () =>
+      Array.from(container.querySelectorAll('[role="alert"]'))
+        .map((node) => node.textContent ?? '')
+        .join(' | '),
+    text: () => container.textContent ?? '',
+  };
 
   try {
     await act(async () => {
-      root.render(createElement(PlantEntryForm, { closed: false }));
+      root.render(createElement(PlantEntryForm, { closed }));
     });
-    const startGroups = groups();
-    await click('Add plant row');
-    assert.equal(groups(), startGroups + 1);
-    await click('Remove row');
-    assert.equal(groups(), startGroups);
-
-    await act(async () => {
-      const form = container.querySelector('form');
-      assert.ok(form);
-      form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
-    });
-    assert.equal(fetchCalls, 0, 'an invalid form never reaches the server');
-    const summary = container.querySelector('[role="alert"] ul');
-    assert.ok(summary, 'error summary shown');
-    assert.ok(summary.querySelectorAll('li').length >= 5);
-    const invalid = container.querySelectorAll('[aria-invalid="true"]');
-    assert.ok(invalid.length >= 5, 'fields carry aria-invalid');
-    assert.doesNotMatch(container.textContent ?? '', /data-plant-id/);
-    assert.equal(container.querySelectorAll('[data-plant-id]').length, 0);
+    await run(screen);
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
@@ -135,4 +289,246 @@ test('add and remove lines, and an empty submit puts each error on its field and
     for (const key of DOM_GLOBALS) Reflect.deleteProperty(globalThis, key);
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
   }
+}
+
+const NEVER_CALLED: FetchImpl = async () => {
+  throw new Error('the form must not reach the server');
+};
+
+test('add and remove lines, and an empty submit puts each error on its field and in the summary', async () => {
+  await withScreen(NEVER_CALLED, async (screen) => {
+    const groups = () => screen.container.querySelectorAll('[role="group"]').length;
+    const startGroups = groups();
+    await screen.click('Add plant row');
+    assert.equal(groups(), startGroups + 1);
+    await screen.click('Remove row');
+    assert.equal(groups(), startGroups);
+
+    await screen.submit();
+    assert.equal(screen.calls.length, 0, 'an invalid form never reaches the server');
+    const summary = screen.container.querySelector('[role="alert"] ul');
+    assert.ok(summary, 'error summary shown');
+    assert.ok(summary.querySelectorAll('li').length >= 5);
+    assert.ok(screen.container.querySelectorAll('[aria-invalid="true"]').length >= 5);
+    assert.equal(screen.container.querySelectorAll('[data-plant-id]').length, 0);
+    assert.equal(screen.container.querySelectorAll('[data-grower-code]').length, 0);
+  });
+});
+
+test('a valid submit shows the code and ids the server issued, in order', async () => {
+  await withScreen(
+    async () => jsonResponse(HTTP_CREATED, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] }),
+    async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      assert.equal(screen.calls.length, 1);
+      assert.equal(screen.container.querySelector('[data-grower-code]')?.textContent, 'LM1-SS');
+      const ids = Array.from(screen.container.querySelectorAll('[data-plant-id]')).map((n) => n.textContent);
+      assert.equal(ids.length, 1);
+      assert.ok(ids[0]?.startsWith('LM1-SS-1'));
+      assert.equal(screen.container.querySelector('form'), null);
+    },
+  );
+});
+
+// R1 ------------------------------------------------------------------------------------------
+
+test('R1: what the form posts always carries _hp and a v4 submission token', async () => {
+  await withScreen(
+    async () => jsonResponse(HTTP_CREATED, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] }),
+    async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      const [call] = screen.calls;
+      assert.equal(call.url, '/api/plant-entries');
+      assert.equal(Object.hasOwn(call.body, '_hp'), true);
+      assert.equal(call.body._hp, '');
+      assert.match(String(call.body.submissionToken), TOKEN_PATTERN);
+    },
+  );
+});
+
+test('R1: a bot that fills the honeypot is stopped at the form and nothing is posted', async () => {
+  await withScreen(NEVER_CALLED, async (screen) => {
+    await screen.fillAll();
+    const honeypot = screen.container.querySelector<HTMLInputElement>('input[name="_hp"]');
+    assert.ok(honeypot);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(screen.dom.window.HTMLInputElement.prototype, 'value')?.set;
+      assert.ok(setter);
+      setter.call(honeypot, 'http://spam.example');
+      honeypot.dispatchEvent(new screen.dom.window.Event('input', { bubbles: true }));
+    });
+    await screen.submit();
+    assert.equal(screen.calls.length, 0);
+    assert.match(screen.alerts(), /Something went wrong\. Please try again\./);
+  });
+});
+
+// R2 ------------------------------------------------------------------------------------------
+
+test('R2: remove a row after a failed submit and the surviving blank row is marked, described and listed', async () => {
+  await withScreen(NEVER_CALLED, async (screen) => {
+    await screen.click('Add plant row');
+    await screen.click('Add plant row');
+    await screen.fillRow(0, 'First');
+    await screen.fillRow(1, 'Second');
+    // Row 3 is left blank. Submit, then remove row 2 (the filled one above the blank row).
+    await screen.submit();
+    const removeButtons = () =>
+      Array.from(screen.container.querySelectorAll('button')).filter((b) => b.textContent === 'Remove row');
+    assert.equal(removeButtons().length, 3);
+    await screen.click(removeButtons()[1]);
+
+    const field = (id: string) => screen.container.querySelector<HTMLInputElement>(`#vendor-register-${id}`);
+    // The blank row is now row 2.
+    for (const key of ['plantName', 'classNumber']) {
+      const input = field(`plants-1-${key}`);
+      assert.ok(input, key);
+      assert.equal(input.getAttribute('aria-invalid'), 'true', `${key} marked`);
+      const describedBy = input.getAttribute('aria-describedby');
+      assert.ok(describedBy, `${key} described`);
+      assert.match(screen.container.querySelector(`#${describedBy}`)?.textContent ?? '', /is required\./);
+    }
+    for (const key of ['nationalShowJudging', 'saocJudging']) {
+      assert.equal(field(`plants-1-${key}`)?.getAttribute('aria-invalid'), 'true', `${key} marked`);
+    }
+    // Row 1 is complete and carries no mark.
+    assert.equal(field('plants-0-plantName')?.getAttribute('aria-invalid'), null);
+    // The summary lists the blank row's fields, as its row 2, and nothing for a third row.
+    const links = Array.from(screen.container.querySelectorAll('[role="alert"] a')).map((a) => ({
+      href: a.getAttribute('href'),
+      text: a.textContent,
+    }));
+    const plantLinks = links.filter((link) => link.href?.includes('plants-'));
+    assert.deepEqual(
+      plantLinks.map((link) => link.href),
+      [
+        '#vendor-register-plants-1-plantName',
+        '#vendor-register-plants-1-classNumber',
+        '#vendor-register-plants-1-nationalShowJudging',
+        '#vendor-register-plants-1-saocJudging',
+      ],
+    );
+    assert.match(plantLinks[0].text ?? '', new RegExp(`${PLANT_ENTRY_LABELS.plantName} 2 is required\\.`));
+    assert.equal(field('plants-2-plantName'), null);
+  });
+});
+
+test('R2: fixing the field clears its mark at once, with no stored error left behind', async () => {
+  await withScreen(NEVER_CALLED, async (screen) => {
+    await screen.submit();
+    const name = () => screen.container.querySelector('#vendor-register-name');
+    assert.equal(name()?.getAttribute('aria-invalid'), 'true');
+    await screen.setText('vendor-register-name', 'Lena');
+    assert.equal(name()?.getAttribute('aria-invalid'), null);
+  });
+});
+
+// R3 ------------------------------------------------------------------------------------------
+
+const REFUSALS: Array<[label: string, respond: FetchImpl, expected: string]> = [
+  ['413', async () => jsonResponse(413, { error: 'Request body too large.' }), PLANT_ENTRY_ERROR_TOO_LARGE],
+  ['429', async () => jsonResponse(429, { error: 'x' }), PLANT_ENTRY_ERROR_RATE_LIMITED],
+  ['500', async () => jsonResponse(500, { error: 'x' }), PLANT_ENTRY_ERROR_SUBMIT_FAILED],
+  ['502 html from a proxy', async () => new Response('<html>Bad gateway</html>', { status: 502 }), PLANT_ENTRY_ERROR_SUBMIT_FAILED],
+  ['403 that is not the closed code', async () => jsonResponse(403, { error: 'forbidden' }), PLANT_ENTRY_ERROR_SUBMIT_FAILED],
+  ['network failure', async () => { throw new TypeError('Failed to fetch'); }, PLANT_ENTRY_ERROR_NETWORK],
+  ['400 the form could not see', async () => jsonResponse(400, { error: 'x', fieldErrors: ['societyName is invalid'] }), PLANT_ENTRY_ERROR_FIELDS],
+];
+
+test('R3: every refusal that is not a field error shows a visible message in the error region', async () => {
+  for (const [label, respond, expected] of REFUSALS) {
+    await withScreen(respond, async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      assert.equal(screen.calls.length, 1, label);
+      assert.equal(screen.alerts(), expected, label);
+      assert.ok(screen.container.querySelector('form'), `${label}: the form stays so the grower can retry`);
+      assert.equal(screen.container.querySelector('button[type="submit"]')?.hasAttribute('disabled'), false, label);
+    });
+  }
+});
+
+test('R3: the closing refusal shows the closed notice and removes the form', async () => {
+  await withScreen(async () => jsonResponse(403, { error: PLANT_ENTRY_CLOSED_ERROR }), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    assert.ok(screen.text().includes(PLANT_ENTRY_CLOSED_NOTICE));
+    assert.equal(screen.container.querySelector('form'), null);
+  });
+});
+
+// R4 ------------------------------------------------------------------------------------------
+
+test('R4: a double submit in one tick posts once', async () => {
+  let release: (response: Response) => void = () => undefined;
+  const pending = new Promise<Response>((resolve) => { release = resolve; });
+  await withScreen(async () => pending, async (screen) => {
+    await screen.fillAll();
+    await act(async () => {
+      const form = screen.container.querySelector('form');
+      assert.ok(form);
+      // Two submit events before React can re-render: only the synchronous guard can stop the second.
+      form.dispatchEvent(new screen.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new screen.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    });
+    assert.equal(screen.calls.length, 1);
+    await act(async () => {
+      release(jsonResponse(HTTP_CREATED, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] }));
+    });
+    assert.equal(screen.calls.length, 1);
+  });
+});
+
+test('R4: a retry in the same form session reuses the token, a new form gets a new one', async () => {
+  let first = '';
+  await withScreen(async () => jsonResponse(500, { error: 'x' }), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    await screen.submit();
+    assert.equal(screen.calls.length, 2);
+    first = String(screen.calls[0].body.submissionToken);
+    assert.match(first, TOKEN_PATTERN);
+    assert.equal(screen.calls[1].body.submissionToken, first);
+  });
+  await withScreen(async () => jsonResponse(500, { error: 'x' }), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    assert.notEqual(screen.calls[0].body.submissionToken, first);
+  });
+});
+
+test('R4: the token is made once, even when the page is not a secure context', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    await withScreen(async () => jsonResponse(500, { error: 'x' }), async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      assert.match(String(screen.calls[0].body.submissionToken), TOKEN_PATTERN);
+    });
+  } finally {
+    if (original) Object.defineProperty(globalThis.crypto, 'randomUUID', original);
+    else Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
+  }
+});
+
+// R6 ------------------------------------------------------------------------------------------
+
+test('R6: nothing the grower sees or hears calls a plant entry an application', async () => {
+  const strings = [
+    PLANT_ENTRY_ERROR_TOO_LARGE,
+    PLANT_ENTRY_ERROR_RATE_LIMITED,
+    PLANT_ENTRY_ERROR_SUBMIT_FAILED,
+    PLANT_ENTRY_ERROR_NETWORK,
+    PLANT_ENTRY_ERROR_FIELDS,
+    PLANT_ENTRY_CLOSED_NOTICE,
+    renderToStaticMarkup(createElement(PlantEntryForm, { closed: false })),
+  ];
+  await withScreen(NEVER_CALLED, async (screen) => {
+    await screen.submit();
+    strings.push(screen.container.innerHTML);
+  });
+  for (const text of strings) assert.doesNotMatch(text, /\bapplications?\b/i);
 });
