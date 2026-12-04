@@ -5,8 +5,13 @@ import test from 'node:test';
 
 import { isSameSiteAdminRequest, refuseCrossSiteAdminRequest } from './admin-request-guard';
 
-const SAOC = 'https://saoc.co.za';
-const NOS = 'https://nos.saoc.co.za';
+const SITE_HOST_BETA = 'beta.saoc.co.za';
+const SITE_HOST_LIVE = 'saoc.co.za';
+const SITE_HOST_NOS = 'nos.saoc.co.za';
+const SITE_HOST_WWW = 'www.saoc.co.za';
+
+const SAOC = `https://${SITE_HOST_LIVE}`;
+const NOS = `https://${SITE_HOST_NOS}`;
 const ADMIN_API_DIR = path.join(process.cwd(), 'app', 'api', 'admin');
 // Authenticated by a bearer secret and called by Cloud Scheduler: no browser headers.
 const SERVER_TO_SERVER_ROUTES = new Set(['reconcile-orders/route.ts']);
@@ -81,15 +86,15 @@ test('production: without Sec-Fetch-Site the configured origins pass, other orig
 });
 
 const HOST_ORIGINS: Record<string, [string, string]> = {
-  'saoc.co.za': ['https://saoc.co.za', 'https://nos.saoc.co.za'],
-  'nos.saoc.co.za': ['https://saoc.co.za', 'https://nos.saoc.co.za'],
-  'beta.saoc.co.za': ['https://beta.saoc.co.za', 'https://beta-nos.saoc.co.za'],
-  'beta-nos.saoc.co.za': ['https://beta.saoc.co.za', 'https://beta-nos.saoc.co.za'],
+  'saoc.co.za': [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`],
+  'nos.saoc.co.za': [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`],
+  'beta.saoc.co.za': [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'],
+  'beta-nos.saoc.co.za': [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'],
 };
 const ALL_ORIGINS = [
-  'https://saoc.co.za',
-  'https://nos.saoc.co.za',
-  'https://beta.saoc.co.za',
+  `https://${SITE_HOST_LIVE}`,
+  `https://${SITE_HOST_NOS}`,
+  `https://${SITE_HOST_BETA}`,
   'https://beta-nos.saoc.co.za',
 ];
 
@@ -110,11 +115,11 @@ test('production: each host allows exactly its own environment origins (4 hosts 
 test('production: a live-host write with a beta Origin and the reverse are refused', () => {
   withEnv(PROD, () => {
     assert.equal(
-      isSameSiteAdminRequest(post({ origin: 'https://beta.saoc.co.za', 'sec-fetch-site': 'same-site' })),
+      isSameSiteAdminRequest(post({ origin: `https://${SITE_HOST_BETA}`, 'sec-fetch-site': 'same-site' })),
       false,
     );
     assert.equal(
-      isSameSiteAdminRequest(post({ origin: 'https://saoc.co.za' }, 'POST', 'beta.saoc.co.za')),
+      isSameSiteAdminRequest(post({ origin: `https://${SITE_HOST_LIVE}` }, 'POST', 'beta.saoc.co.za')),
       false,
     );
   });
@@ -123,7 +128,7 @@ test('production: a live-host write with a beta Origin and the reverse are refus
 test('production: www, a sibling and plain http are refused on every host', () => {
   withEnv(PROD, () => {
     for (const host of Object.keys(HOST_ORIGINS)) {
-      for (const origin of ['https://www.saoc.co.za', 'https://old.saoc.co.za', 'http://saoc.co.za']) {
+      for (const origin of [`https://${SITE_HOST_WWW}`, 'https://old.saoc.co.za', `http://${SITE_HOST_LIVE}`]) {
         assert.equal(isSameSiteAdminRequest(post({ origin }, 'POST', host)), false, `${host} <- ${origin}`);
       }
     }
@@ -172,7 +177,7 @@ test('development: localhost and nos.localhost on any port pass; a foreign origi
     assert.equal(isSameSiteAdminRequest(local({ 'sec-fetch-site': 'same-origin' })), true);
     assert.equal(isSameSiteAdminRequest(local({ origin: 'http://evil.localhost.example' })), false);
     assert.equal(isSameSiteAdminRequest(local({ origin: 'https://evil.example' })), false);
-    assert.equal(isSameSiteAdminRequest(local({ origin: 'https://saoc.co.za' })), false);
+    assert.equal(isSameSiteAdminRequest(local({ origin: `https://${SITE_HOST_LIVE}` })), false);
   });
 });
 
@@ -221,7 +226,7 @@ test('every state-changing admin route calls the guard, except the server-to-ser
   assert.deepEqual(missing, []);
 });
 
-const SESSION_URL = 'https://saoc.co.za/api/admin/session';
+const SESSION_URL = `https://${SITE_HOST_LIVE}/api/admin/session`;
 const session = (headers: Record<string, string>, method: string): Request =>
   new Request(SESSION_URL, { method, headers });
 

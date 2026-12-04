@@ -17,6 +17,11 @@ import { NextRequest } from 'next/server';
 import { proxy } from '../../proxy';
 import type { SupporterRegistrationHandlerDeps } from '../supporter-registration-handler';
 
+const SITE_HOST_BETA = 'beta.saoc.co.za';
+const SITE_HOST_LIVE = 'saoc.co.za';
+const SITE_HOST_NOS = 'nos.saoc.co.za';
+const SITE_HOST_WWW = 'www.saoc.co.za';
+
 const PLATFORM_HOST = 'saoc-prod-1.europe-west4.run.app';
 const HOSTED_HOST = 'saoc-prod--saoc-webapp.europe-west4.hosted.app';
 const LIVE_HOSTS = ['saoc.co.za', 'nos.saoc.co.za'] as const;
@@ -109,10 +114,10 @@ test('admin guard via the real session route: unknown hosts accept no origin, ev
     }
     // A platform Host that carries a public forwarded host takes that host's environment only.
     assert.equal(await adminSessionPost(PLATFORM_HOST, { 'x-forwarded-host': 'beta.saoc.co.za', origin: 'https://beta-nos.saoc.co.za' }), GUARD_PASSED);
-    assert.equal(await adminSessionPost(PLATFORM_HOST, { 'x-forwarded-host': 'beta.saoc.co.za', origin: 'https://saoc.co.za' }), GUARD_REFUSED);
+    assert.equal(await adminSessionPost(PLATFORM_HOST, { 'x-forwarded-host': 'beta.saoc.co.za', origin: `https://${SITE_HOST_LIVE}` }), GUARD_REFUSED);
     // A forged forwarded host that disagrees with Host is unknown: nothing passes.
-    assert.equal(await adminSessionPost('saoc.co.za', { 'x-forwarded-host': 'beta.saoc.co.za', origin: 'https://saoc.co.za' }), GUARD_REFUSED);
-    assert.equal(await adminSessionPost('saoc.co.za', { 'x-forwarded-host': 'beta.saoc.co.za', origin: 'https://beta.saoc.co.za' }), GUARD_REFUSED);
+    assert.equal(await adminSessionPost('saoc.co.za', { 'x-forwarded-host': 'beta.saoc.co.za', origin: `https://${SITE_HOST_LIVE}` }), GUARD_REFUSED);
+    assert.equal(await adminSessionPost('saoc.co.za', { 'x-forwarded-host': 'beta.saoc.co.za', origin: `https://${SITE_HOST_BETA}` }), GUARD_REFUSED);
   });
 });
 
@@ -120,7 +125,7 @@ test('admin guard via the real session route: look-alike origins, null and Sec-F
   await withEnv({}, async () => {
     for (const host of TABLE_HOSTS) {
       const own = ORIGIN_OF(host);
-      for (const origin of [`${own}.evil.example`, `http://${host}`, `${own}:8443`, `${own}/`, 'null', 'https://evil.example', `https://x${host}`, 'https://www.saoc.co.za']) {
+      for (const origin of [`${own}.evil.example`, `http://${host}`, `${own}:8443`, `${own}/`, 'null', 'https://evil.example', `https://x${host}`, `https://${SITE_HOST_WWW}`]) {
         assert.equal(await adminSessionPost(host, { origin }), GUARD_REFUSED, `Host ${host} Origin ${origin}`);
       }
       // Sec-Fetch-Site wins when the browser sends it.
@@ -240,7 +245,7 @@ test('vendor registration confirmation: the photo link carries exactly the origi
   await withEnv({}, async () => {
     for (const [origin, host] of [
       ['https://beta-nos.saoc.co.za', 'beta-nos.saoc.co.za'],
-      ['https://nos.saoc.co.za', 'nos.saoc.co.za'],
+      [`https://${SITE_HOST_NOS}`, 'nos.saoc.co.za'],
     ] as const) {
       const link = await vendorConfirmationLink(origin);
       assert.ok(link, `no photo link for ${origin}`);
@@ -261,7 +266,7 @@ test('vendor registration confirmation: with no origin it never falls back to a 
     }
     if (!threw && link !== undefined) {
       for (const host of hostsIn(link)) assert.ok(!(LIVE_HOSTS as readonly string[]).includes(host), `fell back to live host ${host} in ${link}`);
-      assert.ok(!link.startsWith('https://nos.saoc.co.za') && !link.startsWith('https://saoc.co.za'), link);
+      assert.ok(!link.startsWith(`https://${SITE_HOST_NOS}`) && !link.startsWith(`https://${SITE_HOST_LIVE}`), link);
     }
   });
 });
@@ -308,7 +313,7 @@ test('supporter registration: the confirmation link carries exactly the origin p
   await withEnv({}, async () => {
     for (const [origin, host] of [
       ['https://beta-nos.saoc.co.za', 'beta-nos.saoc.co.za'],
-      ['https://nos.saoc.co.za', 'nos.saoc.co.za'],
+      [`https://${SITE_HOST_NOS}`, 'nos.saoc.co.za'],
     ] as const) {
       const outcome = await supporterRegistration(origin);
       assert.equal(outcome.status, 201);
@@ -333,7 +338,7 @@ test('supporter registration: with no origin no link is built, and never one on 
 // ------------------------------------------------------------------ (d) www: one effective public host
 
 const MEMBERS = '/members?x=1';
-const WWW_TARGET = 'https://saoc.co.za/members?x=1';
+const WWW_TARGET = `https://${SITE_HOST_LIVE}/members?x=1`;
 
 test('www redirect decides one effective public host: apex+www mixes are unknown (401, no Location)', async () => {
   await withEnv({}, async () => {

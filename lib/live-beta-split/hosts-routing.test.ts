@@ -17,6 +17,11 @@ import { opensInNewTab } from '../link-target';
 import { requestSiteUrl } from '../request-origins';
 import { proxy } from '../../proxy';
 
+const SITE_HOST_BETA = 'beta.saoc.co.za';
+const SITE_HOST_LIVE = 'saoc.co.za';
+const SITE_HOST_NOS = 'nos.saoc.co.za';
+const SITE_HOST_WWW = 'www.saoc.co.za';
+
 const USER = 'wall-user';
 const PASSWORD = 'wall-password';
 const CREDS = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
@@ -212,7 +217,7 @@ test('HR10 www answers 308 to the apex keeping path and query, before the wall',
     await withEnv(env, async () => {
       const response = await proxy(get('www.saoc.co.za', '/about?x=1'));
       assert.equal(response.status, 308);
-      assert.equal(response.headers.get('location'), 'https://saoc.co.za/about?x=1');
+      assert.equal(response.headers.get('location'), `https://${SITE_HOST_LIVE}/about?x=1`);
     });
   }
 });
@@ -232,12 +237,12 @@ test('HR27 www redirect decides one effective host: apex and www mixes are 401, 
       get('www.saoc.co.za', '/members?x=1', { 'x-forwarded-host': 'www.saoc.co.za' }),
     );
     assert.equal(both.status, 308);
-    assert.equal(both.headers.get('location'), 'https://saoc.co.za/members?x=1');
+    assert.equal(both.headers.get('location'), `https://${SITE_HOST_LIVE}/members?x=1`);
     const platformWww = await proxy(
       get(HOSTED_ONLY_HOST, '/members?x=1', { 'x-forwarded-host': 'www.saoc.co.za' }),
     );
     assert.equal(platformWww.status, 308);
-    assert.equal(platformWww.headers.get('location'), 'https://saoc.co.za/members?x=1');
+    assert.equal(platformWww.headers.get('location'), `https://${SITE_HOST_LIVE}/members?x=1`);
     const platformApex = await proxy(
       get(HOSTED_ONLY_HOST, '/members?x=1', { 'x-forwarded-host': 'saoc.co.za' }),
     );
@@ -260,7 +265,7 @@ test('HR12 a hop from live lands on the live show origin', async () => {
   await withEnv(LAUNCHED, async () => {
     const response = await proxy(get('saoc.co.za', '/go/nos/tickets'));
     assert.equal(response.status, 308);
-    assert.equal(response.headers.get('location'), 'https://nos.saoc.co.za/tickets');
+    assert.equal(response.headers.get('location'), `https://${SITE_HOST_NOS}/tickets`);
   });
 });
 
@@ -276,7 +281,7 @@ test('HR14 beta-nos non-show path goes to the SAME environment SAOC host', async
   await withEnv({}, async () => {
     const response = await proxy(get('beta-nos.saoc.co.za', '/societies', { authorization: CREDS }));
     assert.equal(response.status, 308);
-    assert.equal(response.headers.get('location'), 'https://beta.saoc.co.za/societies');
+    assert.equal(response.headers.get('location'), `https://${SITE_HOST_BETA}/societies`);
   });
 });
 
@@ -314,12 +319,12 @@ test('HR16-HR18 robots decision: beta and pre-launch live disallow, launched liv
   assert.equal(wallPolicy('live', 'true').noindex, false);
   assert.equal(wallPolicy('unknown', 'true').noindex, true);
   assert.equal(wallPolicy('local', 'true').noindex, true);
-  assert.equal(originsFor('live').nos, 'https://nos.saoc.co.za');
+  assert.equal(originsFor('live').nos, `https://${SITE_HOST_NOS}`);
 });
 
 test('HR19 sitemap decision: each environment lists its own origin, unknown lists none', () => {
-  assert.equal(originsFor('live').saoc, 'https://saoc.co.za');
-  assert.equal(originsFor('beta').saoc, 'https://beta.saoc.co.za');
+  assert.equal(originsFor('live').saoc, `https://${SITE_HOST_LIVE}`);
+  assert.equal(originsFor('beta').saoc, `https://${SITE_HOST_BETA}`);
   assert.equal(hostContext({ host: 'x.example', hostedRuntime: false }).env, 'unknown');
 });
 
@@ -347,8 +352,8 @@ function adminPost(origin: string, host = 'saoc.co.za', secFetchSite?: string): 
 
 test('HR20 admin POST origins: only the two origins of the request environment pass', async () => {
   await withEnv({}, async () => {
-    const liveOrigins = ['https://saoc.co.za', 'https://nos.saoc.co.za'];
-    const betaOrigins = ['https://beta.saoc.co.za', 'https://beta-nos.saoc.co.za'];
+    const liveOrigins = [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`];
+    const betaOrigins = [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'];
     const hosts: Array<[string, string[]]> = [
       ['saoc.co.za', liveOrigins],
       ['nos.saoc.co.za', liveOrigins],
@@ -363,11 +368,11 @@ test('HR20 admin POST origins: only the two origins of the request environment p
           `${host} <- ${origin}`,
         );
       }
-      for (const origin of ['https://old.saoc.co.za', 'https://www.saoc.co.za']) {
+      for (const origin of ['https://old.saoc.co.za', `https://${SITE_HOST_WWW}`]) {
         assert.equal(isSameSiteAdminRequest(adminPost(origin, host)), false, `${host} <- ${origin}`);
       }
     }
-    assert.equal(isSameSiteAdminRequest(adminPost('https://saoc.co.za', 'evil.example')), false);
+    assert.equal(isSameSiteAdminRequest(adminPost(`https://${SITE_HOST_LIVE}`, 'evil.example')), false);
   });
 });
 
@@ -410,7 +415,7 @@ test('HR22 mail links point at the sending environment', () => {
     requestSiteUrl(beta, 'nos', pay),
     'https://beta-nos.saoc.co.za/vendors/payment?token=t',
   );
-  assert.equal(requestSiteUrl(live, 'nos', pay), 'https://nos.saoc.co.za/vendors/payment?token=t');
+  assert.equal(requestSiteUrl(live, 'nos', pay), `https://${SITE_HOST_NOS}/vendors/payment?token=t`);
   // Admin hosts: the review links go to the same environment's NOS host.
   assert.equal(
     requestSiteUrl(beta, 'nos', '/admin/vendors'),
@@ -422,8 +427,8 @@ test('HR23 apphosting.yaml carries the live origins and no retired switch', () =
   const yaml = source('apphosting.yaml');
   const variables = [...yaml.matchAll(/^\s*- variable: (\S+)\n\s+value: "([^"]*)"/gm)];
   const values = new Map(variables.map((match) => [match[1], match[2]]));
-  assert.equal(values.get('NEXT_PUBLIC_SAOC_SITE_URL'), 'https://saoc.co.za');
-  assert.equal(values.get('NEXT_PUBLIC_NOS_SITE_URL'), 'https://nos.saoc.co.za');
+  assert.equal(values.get('NEXT_PUBLIC_SAOC_SITE_URL'), `https://${SITE_HOST_LIVE}`);
+  assert.equal(values.get('NEXT_PUBLIC_NOS_SITE_URL'), `https://${SITE_HOST_NOS}`);
   for (const retired of [
     'SITE_URL',
     'BETA_PASSWORD_WALL_OFF',

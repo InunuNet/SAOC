@@ -71,8 +71,8 @@ assertions:
       description: F2 ticket confirmation email links use nosUrl
       command: grep -q "nosUrl" lib/confirmation-email.ts
     - id: A14
-      description: F2 vendor registration confirmation links use nosUrl
-      command: grep -q "nosUrl" lib/vendor-registration-confirmation.ts
+      description: F2 vendor registration confirmation links use the request NOS origin (nosOrigin)
+      command: grep -q "nosOrigin" lib/vendor-registration-confirmation.ts
     - id: A15
       description: F2 safety, SITE_PUBLIC_LAUNCH still undeclared and both public site env vars declared in apphosting.yaml
       command: bash scripts/checks/nos-split-static.sh safety
@@ -83,8 +83,8 @@ assertions:
       description: F3 NOS footer credits SAOC with an SAOC-origin link
       command: grep -q "saocUrl" components/nos-chrome/NosFooter.tsx
     - id: A18
-      description: F3 SAOC nav-config show links go through nosUrl
-      command: grep -q "nosUrl" components/chrome/nav-config.ts
+      description: F3 SAOC nav-config show links go through crossSiteHref
+      command: grep -q "crossSiteHref" components/chrome/nav-config.ts
     - id: A19
       description: F3 ChromeFrame segment switch removed (chrome is per route group now)
       command: "! grep -rq \"NOS_SEGMENTS\" components app"
