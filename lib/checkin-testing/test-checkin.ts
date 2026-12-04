@@ -53,19 +53,6 @@ function toDate(value: unknown): Date | null {
   return null;
 }
 
-/** "Valid on <weekday> <date>": the wording today's Day Pass refusal already uses (W1/W7 gap: none new). */
-function validOnText(chosenDay: string): string {
-  const date = new Date(`${chosenDay}T00:00:00.000Z`);
-  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: 'UTC' }).format(date);
-  const calendarDate = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(date);
-  return `Valid on ${weekday} ${calendarDate}`;
-}
-
 function asStringOrNull(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
@@ -109,14 +96,7 @@ export async function checkInTestTicket(
       showWindow: context.window,
       requiresDaySelection: context.daySelectionTypes.includes(ticketType),
     });
-    if (!decision.ok) {
-      if (decision.code === 'wrong_day') {
-        const chosen = data['chosenDay'];
-        const text = typeof chosen === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(chosen) ? validOnText(chosen) : undefined;
-        return refuse('wrong_day', text);
-      }
-      return refuse(decision.code);
-    }
+    if (!decision.ok) return refuse(decision.code);
 
     const previous = data['checkIns'];
     const checkIns: Record<string, Timestamp> =

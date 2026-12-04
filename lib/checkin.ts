@@ -49,7 +49,7 @@ interface RefusalSpec {
  * Short, plain door-staff copy — deliberately not Sanity-sourced. These strings are
  * read off a scanner screen in a queue, not authored content.
  */
-const REFUSALS: Record<CheckinRefusalCode, RefusalSpec> = {
+export const REFUSALS: Record<CheckinRefusalCode, RefusalSpec> = {
   'bad-request': { httpStatus: 400, error: 'A booking reference is required.' },
   'not-found': { httpStatus: 404, error: 'Ticket not found' },
   'wrong-show': { httpStatus: 403, error: 'This ticket is not for this show.' },
