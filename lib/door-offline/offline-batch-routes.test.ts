@@ -523,8 +523,8 @@ function makeWorld(options: WorldOptions = {}): World {
     assert.ok(REAL.has(relative), `Unapproved module: ${relative}`);
     const hit = cache.get(relative);
     if (hit) return hit;
-    const module = { exports: {} as Rec };
-    cache.set(relative, module.exports);
+    const loaded = { exports: {} as Rec };
+    cache.set(relative, loaded.exports);
     const wrapper: unknown = vm.runInContext(`(function (exports, require, module) {${transpile(relative)}\n})`, context, { filename: relative, timeout: 5000 });
     assert.equal(typeof wrapper, 'function');
     const resolve = (name: string): unknown => {
@@ -534,9 +534,9 @@ function makeWorld(options: WorldOptions = {}): World {
       if (!/\.tsx?$/.test(target)) target += '.ts';
       return load(target);
     };
-    (wrapper as (e: Rec, r: typeof resolve, m: { exports: Rec }) => void)(module.exports, resolve, module); // typeof checked above
-    cache.set(relative, module.exports);
-    return module.exports;
+    (wrapper as (e: Rec, r: typeof resolve, m: { exports: Rec }) => void)(loaded.exports, resolve, loaded); // typeof checked above
+    cache.set(relative, loaded.exports);
+    return loaded.exports;
   }
 
   function postOf(relative: string): (request: Request) => Promise<Response> {
