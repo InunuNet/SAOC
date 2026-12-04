@@ -743,3 +743,39 @@ test('T1b: after a lost response, the closed refusal shows the closed state', as
     },
   );
 });
+
+test('R5: a 200 with a success body after a lost response is not a success: locked, failure message, no code', async () => {
+  const okButNot201 = async () =>
+    jsonResponse(200, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] });
+  await withScreen(respondInOrder([LOST, okButNot201]), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    await screen.submit();
+    assertLocked(screen, true, '200 with a success body');
+    assert.equal(screen.alerts(), PLANT_ENTRY_ERROR_SUBMIT_FAILED);
+    assert.equal(screen.container.querySelector('[data-grower-code]'), null);
+  });
+});
+
+test('R5: a 201 with a malformed body stays locked and shows no code', async () => {
+  const malformed: unknown[] = [
+    { success: true, plantIds: ['LM1-SS-1'] },
+    { success: true, growerCode: 'LM1-SS', plantIds: [] },
+    { success: true, growerCode: 'LM1-SS', plantIds: [1] },
+  ];
+  for (const body of malformed) {
+    await withScreen(respondInOrder([async () => jsonResponse(HTTP_CREATED, body)]), async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      assertLocked(screen, true, JSON.stringify(body));
+      assert.equal(screen.alerts(), PLANT_ENTRY_ERROR_SUBMIT_FAILED);
+      assert.equal(screen.container.querySelector('[data-grower-code]'), null);
+    });
+  }
+});
+
+test('R5: the form decides nothing itself: no .ok and no numeric status comparison in PlantEntryForm.tsx', () => {
+  const source = readFileSync(join(ROOT, 'components', 'plant-entry', 'PlantEntryForm.tsx'), 'utf8');
+  assert.equal(/\.ok\b/.test(source), false, 'response.ok');
+  assert.equal(/status\s*[!=]==?\s*\d|\d\s*[!=]==?\s*\w*status/i.test(source), false, 'numeric status compare');
+});
