@@ -79,6 +79,23 @@ admitted: online answers 400 `event-id-conflict` with the shipped sentence 'Inva
 the upload answers `duplicate-upload` and writes nothing. The binding survives a lost audit write, so an id that an
 online admission used can never admit another ticket by upload.
 
+An event id with any DECIDED outcome (admit or a refusal, not infra-error or malformed) is spent:
+the admitting transaction also reads `checkinAttempts/{eventId}` and `doorTestAttempts/{eventId}`
+when no binding exists (`readEventStateForAdmission`). A spent id with no binding for this ticket
+is refused with nothing admitted (online 400, upload `duplicate-upload`). The sequence online
+`not-found` with the answer lost, then an offline decision with the same id, then upload still
+answers `duplicate-upload`. The door-test path binds and audits its event id exactly as the real
+path does (same collection and rules; test attempts under `doorTestAttempts/{eventId}`).
+
+## Which day an admission counts for
+
+The day an admission counts for is never re-derived from `checkedInAt` when a `checkIns` map
+exists, because its real time can fall after the SAST midnight of the list day (ruling C2). The
+legacy backfill (`checkedInAt` recorded under its own SAST day) runs only for a ticket with
+`checkedInAt` and no `checkIns` map. For duplicate tests and the manifest `c` list, the
+`checkedInAt` day counts only when the map does not already hold that exact instant
+(`unmappedFirstDay` in `lib/checkin-day-policy.ts`).
+
 ## Time
 
 The phone's own time claim is never trusted. Each event carries the `listStamp` of the list it was
