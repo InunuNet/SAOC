@@ -53,7 +53,7 @@ export async function sendVendorPaymentConfirmationEmail(input, deps = {}) {
 // only the hardcoded-domain rule can reject them. Apex and protocol-relative forms were once missed.
 const cleanSenderWith = (literal) => `
 export async function send(input, deps = {}) {
-  const siteUrl = deps.siteUrl ?? resolveSiteUrl();
+  const siteUrl = mailOriginsFor(input.env).nos;
   return { siteUrl, fallback: '${literal}' };
 }
 `;
@@ -66,11 +66,8 @@ const KNOWN_BAD_LITERALS = [
 const KNOWN_GOOD_FIXTURE_EMAIL = cleanSenderWith('contact x@saoc.co.za or see saoc.co.za for details');
 
 const KNOWN_GOOD_FIXTURE_SENDER = `
-function resolveSiteUrl() {
-  return process.env.SITE_URL ?? '';
-}
 export async function sendVendorPaymentConfirmationEmail(input, deps = {}) {
-  const siteUrl = deps.siteUrl ?? resolveSiteUrl();
+  const siteUrl = mailOriginsFor(input.env).nos;
   const mailer = deps.mailer ?? { send: sendEmail };
   await mailer.send({
     to: input.contactEmail,
@@ -81,14 +78,22 @@ export async function sendVendorPaymentConfirmationEmail(input, deps = {}) {
 }
 `;
 
+// Split F5: the origin comes from the sending record's environment, never from a build-time
+// value. The sender must call mailOriginsFor(<something>.env) (the record's stamp) and must not
+// reach for any build-time or request-header origin source.
+const BUILD_TIME_ORIGIN = /resolveSiteUrl|DEFAULT_SITE_URL|process\.env|NEXT_PUBLIC_[A-Z_]*SITE_URL|\bSITE_URL\b|deps\.siteUrl|\bnosUrl\b|headers\(\)/;
+const ENV_FROM_RECORD = /mailOriginsFor\s*\(\s*[A-Za-z_$][\w$]*\.env\s*\)/;
+
 function checkSenderModule(source) {
   const failures = [];
   if (HARDCODED_DOMAIN_PATTERN.test(source)) {
-    failures.push('lib/vendor-payment-confirmation.ts contains a hardcoded domain literal instead of building the link from a siteUrl/resolveSiteUrl() variable');
+    failures.push('lib/vendor-payment-confirmation.ts contains a hardcoded domain literal instead of building the link from the record environment origins');
   }
-  const resolvesSiteUrl = /resolveSiteUrl\s*\(\s*\)|deps\.siteUrl|mailOriginsFor\s*\(/.test(source);
-  if (!resolvesSiteUrl) {
-    failures.push('lib/vendor-payment-confirmation.ts never resolves a siteUrl (expected a resolveSiteUrl() helper or deps.siteUrl, matching lib/confirmation-email.ts\'s own pattern)');
+  if (BUILD_TIME_ORIGIN.test(source)) {
+    failures.push('lib/vendor-payment-confirmation.ts reads a build-time or request origin source (resolveSiteUrl, process.env, SITE_URL, deps.siteUrl, headers()); the link must come from mailOriginsFor(record.env)');
+  }
+  if (!ENV_FROM_RECORD.test(source)) {
+    failures.push('lib/vendor-payment-confirmation.ts never builds its origin with mailOriginsFor(<record>.env)');
   }
   return { clean: failures.length === 0, failures };
 }
@@ -119,6 +124,22 @@ for (const literal of KNOWN_BAD_LITERALS) {
 if (!checkSenderModule(KNOWN_GOOD_FIXTURE_EMAIL).clean) {
   console.error('FAIL (self-test): an email address / bare domain mention was rejected -- false positive.');
   process.exit(1);
+}
+// Self-test: build-time origin sources and a mailOriginsFor that is not tied to the record must
+// still fail, even when mailOriginsFor( appears somewhere in the file (the loosened form passed these).
+const KNOWN_BAD_BUILD_TIME = [
+  "const a = mailOriginsFor(input.env).nos; const b = process.env.SITE_URL;",
+  "const a = mailOriginsFor(input.env).nos; const b = resolveSiteUrl();",
+  "const a = mailOriginsFor(input.env).nos; const b = deps.siteUrl;",
+  "const a = mailOriginsFor('live').nos;",
+  "const a = mailOriginsFor(headerEnv).nos;",
+  "const a = mailOriginsFor(input.env).nos; const b = nosUrl();",
+];
+for (const bad of KNOWN_BAD_BUILD_TIME) {
+  if (checkSenderModule(bad).clean) {
+    console.error(`FAIL (self-test): discriminator accepted a build-time or untied origin: ${bad}`);
+    process.exit(1);
+  }
 }
 const goodSelfTest = checkSenderModule(KNOWN_GOOD_FIXTURE_SENDER);
 if (!goodSelfTest.clean) {
@@ -151,7 +172,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'PASS: lib/vendor-payment-confirmation.ts resolves siteUrl via resolveSiteUrl()/deps.siteUrl ' +
+  'PASS: lib/vendor-payment-confirmation.ts builds its origin with mailOriginsFor(record.env) and no build-time source ' +
     'with no hardcoded domain literal; emails/VendorPaymentConfirmation.tsx receives its link ' +
     'as a prop with no hardcoded domain literal. NOTE: this proves the link is built FROM the ' +
     'variable -- it cannot prove SITE_URL itself holds the correct value at runtime.',
