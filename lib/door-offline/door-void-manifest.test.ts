@@ -35,6 +35,7 @@ function store(tickets: StoredTicket[], saved: DoorKeyUpdate[] = []): ManifestSt
     readAll: async () => ({ readTime: SERVER_NOW, tickets }),
     readDelta: async () => ({ readTime: SERVER_NOW, tickets }),
     saveDoorKeys: async (updates) => { saved.push(...updates); },
+    getOrCreateStampKey: async () => 'b'.repeat(64),
   };
 }
 
