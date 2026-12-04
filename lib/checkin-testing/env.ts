@@ -4,7 +4,7 @@
  * table is `unknown`. This module only names the door's two views of that result.
  */
 
-import { hostContext, type DeployEnv as AppDeployEnv } from '@/lib/deploy-env';
+import { checkinEnvFor, hostContext, type DeployEnv as AppDeployEnv } from '@/lib/deploy-env';
 import { isHostedRuntime } from '@/lib/fixture-route-guard';
 
 /** An environment a switch can be stored for. */
@@ -15,7 +15,8 @@ export type RequestEnv = AppDeployEnv;
 
 /** `host` is a forwarded-host value, as the golden vectors pass it (spec T2). */
 export function deployEnvForHost(host: string | null | undefined): RequestEnv {
-  return hostContext({ host: null, forwardedHost: host ?? null, hostedRuntime: isHostedRuntime() }).env;
+  const { env } = hostContext({ host: null, forwardedHost: host ?? null, hostedRuntime: isHostedRuntime() });
+  return checkinEnvFor(env);
 }
 
 /** Narrows a request environment to one a switch document can exist for. */

@@ -10,11 +10,12 @@ import { ROLE_TO_CAPABILITIES, type Capability } from '@/lib/admin-roles';
 import { isStoredEnv, type RequestEnv } from '@/lib/checkin-testing/env';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { isCheckinTestingOn } from '@/lib/checkin-testing/switch';
+import { checkinEnvFor } from '@/lib/deploy-env';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 
 /** Both headers go to the shared environment model, which needs them to agree. */
 export function deployEnvForHeaders(source: { get(name: string): string | null }): RequestEnv {
-  return hostContextOfHeaders(source).env;
+  return checkinEnvFor(hostContextOfHeaders(source).env);
 }
 
 /** The environment of the request being served now; unknown when it cannot be read. */
