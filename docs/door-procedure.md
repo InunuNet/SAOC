@@ -112,9 +112,9 @@ kill, with no network. No dependency, no env var, no header change.
 
 - Needs the F4/F5 manifest and batch routes: `complete`, `pending`, `listStamp`, `paramsChangedAt`,
   signed list stamp, `scanProof`, rate limits.
-- The online `/api/admin/checkin` route does not take the phone's event id. A scan whose online
-  answer was lost and which is then decided offline is recorded once offline; the server reports
-  it as already checked in when the queue syncs.
+- The online `/api/admin/checkin` route takes `eventId` and `deviceId`. The phone makes one event
+  id per scan and sends it online; if the answer is lost and the scan is then decided offline,
+  the queued event reuses the same id, so the server treats it as the same admission.
 
 ## Open gaps (no approved wording or visual, spec B9)
 

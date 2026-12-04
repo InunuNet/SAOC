@@ -51,6 +51,7 @@ function decisionInput(meta: StoredListMeta, entry: Parameters<typeof decideOffl
       : null,
     grantExpiresAt: toDate(meta.grantExpiresAt),
     listComplete: meta.complete,
+    listServerNow: toDate(meta.lastSyncServerAt),
   };
 }
 

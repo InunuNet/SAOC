@@ -2,7 +2,7 @@
 // no clock reads, no I/O, no mutation of its input. It runs the SAME day policy the server runs
 // (lib/checkin-day-policy.ts) and the door-test day rules (lib/checkin-testing/test-admission.ts);
 // it never keeps a copy of either. Imports only lib/ modules so it passes check-client-graph.mjs.
-import { decideDayAdmission } from '../checkin-day-policy';
+import { decideDayAdmission, sastDay } from '../checkin-day-policy';
 import { decideTestDay } from '../checkin-testing/test-admission';
 
 export interface OfflineEntry {
@@ -24,6 +24,7 @@ export interface OfflineDecisionInput {
   testing: { on: boolean; startedAt: Date; endsAt: Date } | null;
   grantExpiresAt: Date;
   listComplete: boolean; // `complete` of the newest stored manifest response (ruling A)
+  listServerNow: Date; // serverNow of the stored list the decision uses (ruling C2)
 }
 
 export type OfflineRefusalCode =
@@ -43,6 +44,8 @@ export type OfflineDecision =
 
 // Noon SAST (10:00 UTC) of an admitted day: only the SAST calendar day of this instant is read.
 const ADMITTED_DAY_TIME_UTC = 'T10:00:00.000Z';
+// 23:59:59.999 SAST of a day, as UTC: the last instant a list built that day may admit.
+const SAST_DAY_END_UTC = 'T21:59:59.999Z';
 
 function isInstant(value: Date): boolean {
   return value instanceof Date && Number.isFinite(value.getTime());
@@ -75,9 +78,13 @@ function decideEntry(input: OfflineDecisionInput, entry: OfflineEntry): OfflineD
       : { ok: false, code: test.code };
   }
   if (entry.x) return { ok: false, code: 'test_ticket' };
+  // An afternoon list cannot admit a next-day ticket after midnight (ruling C2; the server
+  // applies the same rule): the day rule never sees a time past the end of the list's own day.
+  const listDayEnd = new Date(`${sastDay(input.listServerNow)}${SAST_DAY_END_UTC}`);
+  const dayRuleNow = input.now.getTime() < listDayEnd.getTime() ? input.now : listDayEnd;
   const decision = decideDayAdmission({
     ticket,
-    now: input.now,
+    now: dayRuleNow,
     window: input.window,
     requiresDaySelection,
     excludedDays: Object.hasOwn(input.excludedDaysByType, entry.t)
@@ -91,7 +98,7 @@ function decideEntry(input: OfflineDecisionInput, entry: OfflineEntry): OfflineD
 
 export function decideOffline(input: OfflineDecisionInput): OfflineDecision {
   // An unreadable clock or grant is an unexpected state: cannot decide, never admit, never refuse.
-  if (!isInstant(input.now) || !isInstant(input.grantExpiresAt)) {
+  if (!isInstant(input.now) || !isInstant(input.grantExpiresAt) || !isInstant(input.listServerNow)) {
     return { ok: false, code: 'undecidable-offline' };
   }
   if (input.now.getTime() >= input.grantExpiresAt.getTime()) {
