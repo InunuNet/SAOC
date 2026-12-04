@@ -5,12 +5,9 @@ import { CircleAlert } from 'lucide-react';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { useHydrated } from '@/lib/hooks/useHydrated';
+import { newsletterEmailProblem } from '@/lib/newsletter-email-check';
 
 type Phase = 'form' | 'sending' | 'result';
-
-// Same shape the server enforces (normaliseNewsletterEmail); checked here so a typo never costs
-// a round trip or one of the hourly attempts.
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const INPUT_ID = 'unsubscribe-email';
 const ERROR_ID = 'unsubscribe-email-error';
@@ -38,8 +35,9 @@ export function UnsubscribeByEmailForm({ site }: { site: 'saoc' | 'nos' }) {
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (phase === 'sending') return;
-    if (!EMAIL_SHAPE.test(email.trim())) {
-      setError(NEWSLETTER_COPY.invalidEmail);
+    const problem = newsletterEmailProblem(email);
+    if (problem !== null) {
+      setError(problem === 'required' ? NEWSLETTER_COPY.emailRequired : NEWSLETTER_COPY.invalidEmail);
       inputRef.current?.focus();
       return;
     }

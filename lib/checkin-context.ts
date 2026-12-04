@@ -1,5 +1,6 @@
 import { client } from '@/sanity/lib/client';
 import { ticketTypeScheduleTraitsQuery } from '@/sanity/queries';
+import { ALWAYS_DAY_SELECTION_TYPES } from '@/lib/checkin-day-policy';
 import { resolveShowWindowLookupStrict, type ShowWindowCache } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -29,10 +30,7 @@ export async function getCheckinContext(
   // reaching decideDayAdmission as a null window and refusing a valid ticket.
   const lookup = await resolveShowWindowLookupStrict(NATIONAL_SHOW_ID, now, { cache: deps?.cache });
   const traits = await (deps?.fetchTraits ?? fetchTraits)();
-  // Keep in step with ALWAYS_DAY_SELECTION_TYPES in lib/checkin-day-policy.ts (the readiness
-  // report reads that copy); this module may not import the policy (compatibility.test.mjs
-  // allowlists its dependencies).
-  const required = new Set(['day-visitor', 'early-bird']);
+  const required = new Set(ALWAYS_DAY_SELECTION_TYPES);
   const excludedDaysByType: Record<string, string[]> = {};
   for (const trait of traits) {
     if (trait.requiresDaySelection === true && trait.slug) required.add(trait.slug);
