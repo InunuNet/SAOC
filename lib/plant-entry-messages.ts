@@ -14,6 +14,7 @@ export const PLANT_ENTRY_ERROR_NETWORK = 'Failed to reach the server. Please try
 // Machine code, not copy: the form words the closed state itself.
 export const PLANT_ENTRY_CLOSED_ERROR = 'plant-entry-closed';
 
+const HTTP_CREATED = 201;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
@@ -36,13 +37,33 @@ export function plantEntryRefusal(status: number, errorCode: string | undefined)
 }
 
 /**
- * True for the answers that PROVE nothing was stored for the submission token: 400 (validation or
- * a malformed body), 413, 429 and the closed refusal (403 with the closed code). The form unlocks
- * for editing on these and nothing else; any other answer, and any failure to get one, leaves the
- * outcome unknown, so the form stays locked on the content it sent and retries with that content.
+ * The ONE table for whether an answer ends the form's lock. Used by the lock and by the message.
+ *
+ * A refusal proves "nothing was stored for this token" only if nothing earlier could have stored
+ * it. `indeterminateSeen` is the form's per-token flag: some earlier attempt with this token
+ * ended without a definitive answer (network failure, 5xx, unreadable or unexpected response), so
+ * that attempt may have committed.
+ *
+ *   status / code                       flag unset   flag set
+ *   201                                 definitive   definitive (the stored code, read in the transaction)
+ *   403 + plant-entry-closed            definitive   definitive (new token only; see below)
+ *   400, 413, 429                       definitive   NOT definitive: the rate limit and body checks
+ *                                                    run before the token record is read
+ *   anything else (other 403, 5xx ...)  not           not
+ *
+ * Server side of the claim: `plant-entry-closed` is returned in exactly one place,
+ * lib/plant-entry-submit.ts, from a `closed` outcome of commitPlantEntry. The store returns it
+ * only inside the transaction, after reading the token record, and only for a token with no record.
+ * No route pre-check remains, so a closed answer proves this token stored nothing.
  */
-export function isDefinitiveRefusal(status: number, errorCode: string | undefined): boolean {
+export function isDefinitiveAnswer(
+  status: number,
+  errorCode: string | undefined,
+  indeterminateSeen: boolean,
+): boolean {
+  if (status === HTTP_CREATED) return true;
   if (status === HTTP_FORBIDDEN) return errorCode === PLANT_ENTRY_CLOSED_ERROR;
+  if (indeterminateSeen) return false;
   return (
     status === HTTP_BAD_REQUEST || status === HTTP_PAYLOAD_TOO_LARGE || status === HTTP_TOO_MANY_REQUESTS
   );

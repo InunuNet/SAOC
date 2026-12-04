@@ -20,7 +20,7 @@ import { PLANT_ENTRY_LABELS, PLANT_ENTRY_SOCIETY_NAMES } from '@/lib/plant-entry
 import {
   PLANT_ENTRY_ERROR_FIELDS,
   PLANT_ENTRY_ERROR_NETWORK,
-  isDefinitiveRefusal,
+  isDefinitiveAnswer,
   plantEntryRefusal,
 } from '@/lib/plant-entry-messages';
 import { useHydrated } from '@/lib/hooks/useHydrated';
@@ -111,11 +111,18 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
   const submitting = useRef(false);
   // One token per mounted form, made on first use: one form session is at most one entry, so a
   // retry after a lost response is the same entry on the server. Never shown or logged.
+  // Limitation (not fixed): a reload makes a new token and so can create a second entry.
   const submissionToken = useRef<string | null>(null);
   // The attempt with no definitive answer yet. The ref is read by the handler, the state drives
   // the lock (fields and row controls disabled, as while submitting).
   const sentRef = useRef<SentAttempt | null>(null);
   const [sent, setSent] = useState<SentAttempt | null>(null);
+  // Set when any attempt with this token ended without a definitive answer, so it may have been
+  // stored. Never cleared for this token: from then on only a 201 or the closed refusal (both
+  // read after the server looked the token up) end the lock. See isDefinitiveAnswer.
+  // Known limitation, not fixed: a page reload makes a new token, so a grower who reloads after a
+  // lost response and submits again can create a second entry; the manager's register shows both.
+  const indeterminateSeen = useRef(false);
 
   // Once a submit has been attempted the errors are exactly the check of the values now on screen,
   // recomputed on every render: no stored keys, so adding or removing a row can never leave a
@@ -177,6 +184,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
       handleResponse(attempt, res.ok, res.status, body);
     } catch {
       // No answer: the outcome is unknown, so the form stays locked on what was sent.
+      indeterminateSeen.current = true;
       setStatus('error');
       setErrorMessage(PLANT_ENTRY_ERROR_NETWORK);
     } finally {
@@ -207,8 +215,12 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
       return;
     }
     const refusal = plantEntryRefusal(httpStatus, body?.error);
-    if (!isDefinitiveRefusal(httpStatus, body?.error)) {
-      // Unknown outcome (a 5xx, an unexpected answer): stay locked, retry sends the same content.
+    // A 2xx whose body cannot be read proves nothing either.
+    const readable = !ok || (body?.success === true && typeof body.growerCode === 'string');
+    if (!readable || !isDefinitiveAnswer(httpStatus, body?.error, indeterminateSeen.current)) {
+      // Unknown outcome (5xx, unexpected or unreadable answer, or a refusal that could have come
+      // before the token lookup): stay locked, retry sends the same content, same token.
+      indeterminateSeen.current = true;
       setStatus('error');
       setErrorMessage(refusal.kind === 'message' ? refusal.message : PLANT_ENTRY_ERROR_NETWORK);
       return;
