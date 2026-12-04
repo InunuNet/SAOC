@@ -453,7 +453,7 @@ describe('durability', () => {
     assert.equal(await store.queueSize(), 0);
   });
 
-  it('D6 (expected red): one permanently rejected event must not block every later one', { todo: 'poison head-of-line blocking' }, async () => {
+  it('D6: one permanently rejected event must not block every later one', async () => {
     const store = new MemoryDoorStore();
     for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
     const { fetchImpl } = fakeFetch((_u, init) => {
@@ -472,7 +472,7 @@ describe('durability', () => {
     assert.deepEqual(order, ['zzzz-first', 'aaaa-second']);
   });
 
-  it('D5 (expected red): a list change between the read and the write is not overwritten by a stale entry', { todo: 'recordScan writes entryAfter from a stale read' }, async () => {
+  it('D5: a list change between the read and the write is not overwritten by a stale entry', async () => {
     let reached: () => void = () => undefined;
     const atWrite = new Promise<void>((resolve) => (reached = resolve));
     let release: () => void = () => undefined;
@@ -523,7 +523,7 @@ describe('sync', () => {
     }
   });
 
-  it('D1 (expected red): headers arrive, the body stalls (half-open): the pull still gives up', { todo: 'timeout cleared once headers arrive' }, async () => {
+  it('D1: headers arrive, the body stalls (half-open): the pull still gives up', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
       const stalled = { status: 200, headers: new Headers(), json: () => new Promise(() => undefined) } as unknown as Response; // minimal stand-in for a stalled body
@@ -577,7 +577,7 @@ describe('sync', () => {
     assert.equal(store.meta, null);
     const { fetchImpl: full } = fakeFetch(() => json(manifest(T0, { showId: 'show-2' })));
     assert.equal((await pullList(deps(store, full), UID)).kind, 'ok');
-    assert.equal(store.meta?.showId, 'show-2');
+    assert.equal((await store.readMeta())?.showId, 'show-2'); // re-read: the earlier null assertion narrowed the field
   });
 
   it('another account cannot read the previous list; its queue goes up under the new session with the old uid kept', async () => {
@@ -666,17 +666,17 @@ describe('request budget over a simulated hour', () => {
     assert.ok(deltas > 0);
   });
 
-  it('D3 (expected red): a persistently failing server, no list yet: at most 6 full lists an hour', { todo: 'back-off capped at the 20 s probe' }, async () => {
+  it('D3: a persistently failing server, no list yet: at most 6 full lists an hour', async () => {
     const { fulls } = await simulate(() => () => new Response('down', { status: 503 }), new MemoryDoorStore());
     assert.ok(fulls <= 6, `${fulls} full-list requests in one hour`);
   });
 
-  it('D3b (expected red): a persistently failing server with a list: at most 60 deltas an hour', { todo: 'back-off capped at the 20 s probe' }, async () => {
+  it('D3b: a persistently failing server with a list: at most 60 deltas an hour', async () => {
     const { deltas } = await simulate(() => () => new Response('down', { status: 503 }), await seeded([entry()]));
     assert.ok(deltas <= 60, `${deltas} deltas in one hour`);
   });
 
-  it('D2 (expected red): a 429 on the batch upload delays the next round by its Retry-After', { todo: 'upload retryAfter ignored when the pull succeeds' }, async () => {
+  it('D2: a 429 on the batch upload delays the next round by its Retry-After', async () => {
     const timers = new FakeTimers();
     const store = await seeded([entry()]);
     await store.recordScan(queued(1), null);
@@ -689,7 +689,7 @@ describe('request budget over a simulated hour', () => {
     assert.ok(next.every((ms) => ms >= 900_000) || next.length === 0, `next round in ${next.join(',')} ms`);
   });
 
-  it('D4 (expected red): a scan during a running sync round leaves exactly one timer chain', { todo: 'scheduleSoon vs tick timer overwrite' }, async () => {
+  it('D4: a scan during a running sync round leaves exactly one timer chain', async () => {
     const timers = new FakeTimers();
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
