@@ -27,7 +27,7 @@ export function isValidGatewayId(value: unknown): value is GatewayId {
  */
 /**
  * live-beta-split F4 (PR28). The stored gateway is a SANDBOX setting: live mode always uses Ozow
- * (PayFast has no live keys) and never reads the stored value, so a beta gateway change can
+ * (the other gateway has no live keys) and never reads the stored value, so a beta gateway change can
  * never break live sales. Sandbox mode keeps the fail-closed stored read.
  */
 export async function resolveGatewayForMode(
