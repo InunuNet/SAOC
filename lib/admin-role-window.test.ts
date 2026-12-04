@@ -302,3 +302,45 @@ test('role names that collide with Object.prototype members contribute nothing a
     assert.deepEqual(capsAt(name, now, true), [], name);
   }
 });
+
+test('an invalid clock yields no show-scoped capability for any role, with testing on or off', () => {
+  const badClocks: unknown[] = [new Date(Number.NaN), undefined, null, '2027-09-24', 1_800_000_000_000, {}];
+  for (const bad of badClocks) {
+    for (const flag of [undefined, false, true]) {
+      for (const role of ['door-staff', 'manager', 'owner']) {
+        for (const lk of [lookup, noShow]) {
+          const caps = resolveRoleCapabilitiesForShow({ [SHOW_ID]: [role] }, SHOW_ID, {
+            now: bad as Date, // test-only: deliberately invalid clock shapes
+            lookupShowWindow: lk,
+            ...(flag === undefined ? {} : { checkinTestingOn: flag }),
+          });
+          assert.deepEqual([...caps], [], `${String(bad)} ${role} ${String(flag)}`);
+        }
+      }
+    }
+  }
+  assert.equal(can(DOOR, 'scan-checkin', new Date(Number.NaN), noShow, true), false);
+});
+
+test('an invalid clock does not affect a "*" owner grant', () => {
+  assert.equal(can(OWNER, 'manage-payment-settings', new Date(Number.NaN)), true);
+});
+
+test('door staff with testing on gains nothing for a show id other than the granted one', () => {
+  const today = INSTANTS['granted today, before the show']!;
+  const caps = resolveRoleCapabilitiesForShow({ otherShow: ['door-staff'] }, SHOW_ID, {
+    now: today,
+    lookupShowWindow: lookup,
+    checkinTestingOn: true,
+  });
+  assert.deepEqual([...caps], []);
+  assert.equal(hasCapability(DOOR, 'otherShow', 'scan-checkin', { now: today, checkinTestingOn: true }), false);
+});
+
+test('manager with testing on gains nothing beyond its own rule or bundle', () => {
+  for (const now of Object.values(INSTANTS)) {
+    assert.deepEqual(capsAt('manager', now, true), MANAGER_CAPS);
+  }
+  assert.deepEqual(capsAt('manager', new Date('2027-10-04T10:00:00Z'), true), []);
+  assert.deepEqual(capsAt('manager', INSTANTS['during the show']!, true), capsAt('manager', INSTANTS['during the show']!, false));
+});

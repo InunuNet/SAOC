@@ -205,6 +205,11 @@ export function resolveRoleCapabilitiesForShow(
     for (const capability of resolve(orgWideRoleNames)) result.add(capability);
   }
 
+  // The clock is validated once, before any per-role rule: an invalid `now` yields no
+  // show-scoped capability for any role and any flag. Check-in testing may waive only the show
+  // window for door staff, never this check.
+  if (!isValidInstant(opts.now)) return result;
+
   const perShowRoleNames = roles[showId];
   if (Array.isArray(perShowRoleNames)) {
     const window = opts.lookupShowWindow(showId);
