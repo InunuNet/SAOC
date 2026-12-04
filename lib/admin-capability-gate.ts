@@ -2,6 +2,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import { hasCapability, isAdminToken } from '@/lib/admin-auth';
 import type { Capability } from '@/lib/admin-roles';
+import { checkinTestingOnForCapability } from '@/lib/checkin-testing/request';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -39,5 +40,10 @@ export async function adminHasCapability(
   if (hasLegacyAdminFallback(decodedToken)) return true;
   const now = new Date();
   const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
-  return hasCapability(decodedToken, NATIONAL_SHOW_ID, capability, { now, lookupShowWindow });
+  const checkinTestingOn = await checkinTestingOnForCapability(capability, now);
+  return hasCapability(decodedToken, NATIONAL_SHOW_ID, capability, {
+    now,
+    lookupShowWindow,
+    checkinTestingOn,
+  });
 }
