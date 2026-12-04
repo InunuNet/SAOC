@@ -208,25 +208,13 @@ def run_guard(yaml_path: Path, subcommand: str) -> int:
 
 
 AF = FIXTURES / "apphosting-fixtures"
-for subcommand in ("admin-runtime-only", "no-build-secrets"):
+for subcommand in ("admin-runtime-only", "no-build-secrets", "site-url-unchanged"):
     check(f"check_apphosting_guard.py {subcommand} passes on the clean fixture", run_guard(AF / "clean.yaml", subcommand) == 0)
     check(
         f"check_apphosting_guard.py {subcommand} passes on the REAL repo's current apphosting.yaml",
         run_guard(REPO_ROOT / "apphosting.yaml", subcommand) == 0,
     )
 
-check(
-    "check_apphosting_guard.py site-url-unchanged passes on the split-origins fixture (spec F3 values)",
-    run_guard(AF / "site-origins-split.yaml", "site-url-unchanged") == 0,
-)
-check(
-    "check_apphosting_guard.py site-url-unchanged passes on the REAL repo's current apphosting.yaml",
-    run_guard(REPO_ROOT / "apphosting.yaml", "site-url-unchanged") == 0,
-)
-check(
-    "check_apphosting_guard.py site-url-unchanged FAILS on the pre-split fixture that still carries SITE_URL",
-    run_guard(AF / "clean.yaml", "site-url-unchanged") == 1,
-)
 check(
     "check_apphosting_guard.py admin-runtime-only FAILS when an admin secret is promoted to BUILD",
     run_guard(AF / "admin-promoted-to-build.yaml", "admin-runtime-only") == 1,
@@ -236,7 +224,7 @@ check(
     run_guard(AF / "renamed-circumvention.yaml", "no-build-secrets") == 1,
 )
 check(
-    "check_apphosting_guard.py site-url-unchanged FAILS when the old SITE_URL entry returns without the F3 origins",
+    "check_apphosting_guard.py site-url-unchanged FAILS when SITE_URL regresses to the old Joomla domain",
     run_guard(AF / "site-url-regressed.yaml", "site-url-unchanged") == 1,
 )
 

@@ -1,5 +1,5 @@
 // Live/beta split F3 — host routing, wall, hops, admin origins, mail links, deploy config.
-// Row ids HR1..HR23 follow goldens/route-behaviour.md. Run: pnpm exec tsx --test <this file>.
+// Row ids HR1..HR25 follow goldens/route-behaviour.md. Run: pnpm exec tsx --test <this file>.
 // robots.ts and sitemap.ts read next/headers, which needs a request scope, so HR16-HR19 assert the
 // decision they make (wallPolicy and originsFor for the request's environment) rather than the
 // route handler itself.
@@ -263,6 +263,22 @@ test('HR19 sitemap decision: each environment lists its own origin, unknown list
   assert.equal(originsFor('live').saoc, 'https://saoc.co.za');
   assert.equal(originsFor('beta').saoc, 'https://beta.saoc.co.za');
   assert.equal(hostContext({ host: 'x.example', hostedRuntime: false }).env, 'unknown');
+});
+
+test('HR24 beta-nos /about is the show page: rewrite, x-site nos, no redirect', async () => {
+  await withEnv({}, async () => {
+    const response = await proxy(get('beta-nos.saoc.co.za', '/about', { authorization: CREDS }));
+    assert.equal(response.headers.get('location'), null);
+    assert.equal(response.headers.get('x-site'), 'nos');
+    assert.match(response.headers.get('x-middleware-rewrite') ?? '', /\/national-show\/about$/);
+  });
+});
+
+test('HR25 a host outside the table lists nothing and disallows everything', () => {
+  const context = hostContext({ host: HOSTED_ONLY_HOST, hostedRuntime: true });
+  assert.equal(context.env, 'unknown');
+  assert.equal(context.site, null);
+  assert.equal(wallPolicy(context.env, 'true').noindex, true);
 });
 
 function adminPost(origin: string, secFetchSite?: string): Request {
