@@ -5,13 +5,15 @@
 // a sibling host on saoc.co.za (the old Joomla site, old cPanel subdomains) is the same site and
 // its pages can send a credentialed text/plain POST with no preflight. This guard refuses such a
 // request: the browser-set `Sec-Fetch-Site` must be `same-origin`, or, when the browser sends no
-// such header, the `Origin` must be one of the two configured site origins.
+// such header, the `Origin` must be one of the four environment origins (live and beta, SAOC and
+// NOS: ENV_ORIGINS in lib/deploy-env.ts). /admin is host-neutral, so all four hosts may host it.
 //
 // A request with neither header is a non-browser client and passes (see isSameSiteAdminRequest).
 // reconcile-orders (bearer secret) does not call this guard.
 
 import { NextResponse } from 'next/server';
 
+import { ENV_ORIGINS } from '@/lib/deploy-env';
 import { nosOrigin, saocOrigin } from '@/lib/site-hosts';
 
 const GUARDED_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -19,13 +21,21 @@ const SAME_ORIGIN = 'same-origin';
 // Local dev origins on any port (dev servers move between ports): localhost and nos.localhost.
 const DEV_LOCAL_ORIGIN = /^http:\/\/(?:nos\.)?localhost(?::\d{1,5})?$/;
 
-function configuredOrigins(): string[] {
+const ENVIRONMENT_ORIGINS: readonly string[] = [
+  ENV_ORIGINS.live.saoc,
+  ENV_ORIGINS.live.nos,
+  ENV_ORIGINS.beta.saoc,
+  ENV_ORIGINS.beta.nos,
+].map((origin) => origin.toLowerCase());
+
+// Outside production the configured dev origins are allowed too (local `pnpm dev` hosts).
+function configuredDevOrigins(): string[] {
   const origins: string[] = [];
   for (const read of [saocOrigin, nosOrigin]) {
     try {
       origins.push(read().toLowerCase());
     } catch {
-      // Unset in production: that origin is simply not allowed; the other still works.
+      // Unset: that origin is simply not allowed.
     }
   }
   return origins;
@@ -38,8 +48,9 @@ function hostHeaderOf(request: Request): string {
 
 function isAllowedOrigin(origin: string, request: Request): boolean {
   const normalised = origin.toLowerCase();
-  if (configuredOrigins().includes(normalised)) return true;
+  if (ENVIRONMENT_ORIGINS.includes(normalised)) return true;
   if (process.env.NODE_ENV === 'production') return false;
+  if (configuredDevOrigins().includes(normalised)) return true;
   if (DEV_LOCAL_ORIGIN.test(normalised)) return true;
   // Dev and preview hosts that are not the configured origins (plain-HTTP preview hosts get no
   // Sec-Fetch-Site from the browser): the Origin must be the host this request arrived on.
