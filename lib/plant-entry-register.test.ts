@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { formatAdminDateTime } from './admin-format.ts';
 import { resolve } from './admin-roles.ts';
 import { visibleNavGroups } from './admin-nav-config.ts';
 import { PLANT_ENTRY_LABELS } from './plant-entry-copy.ts';
 import {
   REGISTER_COLUMNS,
+  acceptedTermsText,
   buildRegisterCsv,
   registerRows,
   sortEntriesBySurname,
@@ -189,4 +191,70 @@ test('a stored entry that is malformed fails fast naming only its id', () => {
   );
   assert.throws(() => parseStoredEntry('AS1SS', { ...good, plants: 'nope' }), /invalid plants/);
   assert.throws(() => parseStoredEntry('AS1SS', null), /not an object/);
+});
+
+const ALL_ACCEPTED = { diseaseRemoval: true, lateEntries: true, collection: true, declaration: true };
+
+test('the two register-only columns come last, headed as Brad worded them', () => {
+  const labels = REGISTER_COLUMNS.map((column) => column.label);
+  assert.deepEqual(labels.slice(-2), ['Accepted terms', 'Date submitted']);
+  assert.equal(labels.length, 13);
+  assert.ok(buildRegisterCsv([]).slice(1).endsWith(',Accepted terms,Date submitted'));
+});
+
+test('Accepted terms is Yes only when all four are true, No otherwise, Not recorded when absent', () => {
+  const termsFor = (accepted: Parameters<typeof acceptedTermsText>[0] | undefined) =>
+    registerRows([{ ...entry({ name: 'Anna', surname: 'Smith', growerNumber: 1 }), accepted }])[0]
+      .acceptedTerms;
+  assert.equal(termsFor(ALL_ACCEPTED), 'Yes');
+  assert.equal(termsFor({ ...ALL_ACCEPTED, collection: false }), 'No');
+  assert.equal(termsFor({ diseaseRemoval: false, lateEntries: false, collection: false, declaration: false }), 'No');
+  assert.equal(termsFor(null), 'Not recorded');
+  assert.equal(termsFor(undefined), 'Not recorded');
+});
+
+test('Date submitted is South African time: just before midnight UTC is the next day', () => {
+  const rows = registerRows([
+    {
+      ...entry({ name: 'Anna', surname: 'Smith', growerNumber: 1 }),
+      accepted: ALL_ACCEPTED,
+      submittedAt: new Date('2026-12-03T23:30:00Z'),
+    },
+  ]);
+  assert.equal(rows[0].dateSubmitted, formatAdminDateTime(new Date('2026-12-03T23:30:00Z')));
+  assert.match(rows[0].dateSubmitted, /^04 Dec 2026,? 01:30$/);
+});
+
+test('a record with no stored submission time shows the shared empty marker', () => {
+  const rows = registerRows([entry({ name: 'Anna', surname: 'Smith', growerNumber: 1 })]);
+  assert.equal(rows[0].dateSubmitted, '—');
+});
+
+test('the CSV carries the same two values as the list', () => {
+  const rows = registerRows([
+    {
+      ...entry({ name: 'Anna', surname: 'Smith', growerNumber: 1 }),
+      accepted: ALL_ACCEPTED,
+      submittedAt: new Date('2026-12-03T23:30:00Z'),
+    },
+    entry({ name: 'Bea', surname: 'Tan', growerNumber: 2 }),
+  ]);
+  const cells = parseCsvCells(buildRegisterCsv(rows).slice(1));
+  const width = REGISTER_COLUMNS.length;
+  assert.equal(cells.length, width * 3);
+  assert.deepEqual(cells.slice(width * 1 + 11, width * 2), [rows[0].acceptedTerms, rows[0].dateSubmitted]);
+  assert.deepEqual(cells.slice(width * 2 + 11, width * 3), ['Not recorded', '—']);
+});
+
+test('parseStoredEntry reads the stored acceptance map and a Firestore Timestamp', () => {
+  const good = entry({ name: 'Anna', surname: 'Smith', growerNumber: 1 });
+  const stamp = { toDate: () => new Date('2026-12-03T23:30:00Z') };
+  const parsed = parseStoredEntry('AS1SS', { ...good, accepted: ALL_ACCEPTED, submittedAt: stamp });
+  assert.deepEqual(parsed.accepted, ALL_ACCEPTED);
+  assert.equal(parsed.submittedAt?.toISOString(), '2026-12-03T23:30:00.000Z');
+  const partial = parseStoredEntry('AS1SS', { ...good, accepted: { diseaseRemoval: true } });
+  assert.equal(acceptedTermsText(partial.accepted), 'No');
+  const absent = parseStoredEntry('AS1SS', good);
+  assert.equal(absent.accepted, null);
+  assert.equal(absent.submittedAt, null);
 });

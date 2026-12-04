@@ -7,8 +7,12 @@ import { BUTTON_SECONDARY } from '@/components/admin/tokens';
 import { requireAdminPage } from '@/lib/admin-page-guard';
 import { initAdmin } from '@/lib/firebase-admin';
 import { PLANT_ENTRY_LABELS } from '@/lib/plant-entry-copy';
+import {
+  ACCEPTED_TERMS_LABEL,
+  DATE_SUBMITTED_LABEL,
+  type RegisterRow,
+} from '@/lib/plant-entry-register';
 import { fetchRegisterRows } from '@/lib/plant-entry-register-store';
-import type { RegisterRow } from '@/lib/plant-entry-register';
 
 // /admin/plant-entries -- the plant entry register (spec F5): every plant entry, one row per plant,
 // ordered by grower surname, with a download. Personal data, so it is a server component that
@@ -39,6 +43,10 @@ function renderCell(columnId: string, row: RegisterRow): React.ReactNode {
       return row.saocJudging;
     case 'plantId':
       return row.plantId;
+    case 'acceptedTerms':
+      return row.acceptedTerms;
+    case 'dateSubmitted':
+      return row.dateSubmitted;
     default:
       return null;
   }
@@ -50,6 +58,8 @@ function cellTitle(columnId: string, row: RegisterRow): string | undefined {
       return row.societyName;
     case 'plantName':
       return row.plantName;
+    case 'dateSubmitted':
+      return row.dateSubmitted;
     default:
       return undefined;
   }
@@ -85,6 +95,8 @@ export default async function PlantEntriesAdminPage() {
             { label: PLANT_ENTRY_LABELS.classNumber, value: row.classNumber },
             { label: PLANT_ENTRY_LABELS.nationalShowJudging, value: row.nationalShowJudging },
             { label: PLANT_ENTRY_LABELS.saocJudging, value: row.saocJudging },
+            { label: ACCEPTED_TERMS_LABEL, value: row.acceptedTerms },
+            { label: DATE_SUBMITTED_LABEL, value: row.dateSubmitted },
           ],
         })}
       />

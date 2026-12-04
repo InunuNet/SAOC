@@ -17,6 +17,8 @@ const ROW: RegisterRow = {
   nationalShowJudging: 'Yes',
   saocJudging: 'No',
   plantId: 'AS1SS-1',
+  acceptedTerms: 'Yes',
+  dateSubmitted: '04 Dec 2026, 01:30',
 };
 
 interface Calls {
@@ -78,6 +80,9 @@ test('an allowed admin gets the CSV attachment, uncached, with the byte order ma
   // Response.text() strips a leading BOM, so check the raw bytes (EF BB BF).
   const bytes = new Uint8Array(await result.arrayBuffer());
   assert.deepEqual(Array.from(bytes.slice(0, 3)), [0xef, 0xbb, 0xbf]);
-  assert.ok(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes).includes('AS1SS-1'));
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  assert.ok(text.includes('AS1SS-1'));
+  assert.ok(text.includes(',Accepted terms,Date submitted\n'));
+  assert.ok(text.endsWith(',Yes,"04 Dec 2026, 01:30"'));
   assert.deepEqual(calls, { capability: 1, load: 1 });
 });

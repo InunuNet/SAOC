@@ -77,7 +77,7 @@ export function isValidSubmissionToken(value: unknown): value is string {
 const SOCIETY_CODE_PATTERN = /^[A-Z]{2}$/;
 const INITIALS_PATTERN = /^[A-Z]{2}$/;
 const COMBINING_MARKS = /[̀-ͯ]/g;
-const ACCEPTED_KEYS = ['diseaseRemoval', 'lateEntries', 'collection', 'declaration'] as const;
+export const ACCEPTED_KEYS = ['diseaseRemoval', 'lateEntries', 'collection', 'declaration'] as const;
 
 // Latin letters that NFD does not decompose into base letter plus mark.
 const FOLD_EXCEPTIONS: Readonly<Record<string, string>> = {

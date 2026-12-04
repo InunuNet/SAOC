@@ -1,6 +1,7 @@
+import { formatAdminDateTime } from './admin-format.ts';
 import { CSV_BYTE_ORDER_MARK, csvField } from './csv-field.ts';
 import { PLANT_ENTRY_LABELS } from './plant-entry-copy.ts';
-import type { PlantEntryDoc } from './plant-entry.ts';
+import { ACCEPTED_KEYS, type PlantEntryDoc } from './plant-entry.ts';
 
 /**
  * The admin register (spec F5): every plant entry, one row per plant, each row carrying its
@@ -10,6 +11,10 @@ import type { PlantEntryDoc } from './plant-entry.ts';
 
 export const PLANT_ENTRY_YES = 'Yes';
 export const PLANT_ENTRY_NO = 'No';
+export const PLANT_ENTRY_NOT_RECORDED = 'Not recorded';
+// Brad's headings (4 Dec 2026) for the two register-only columns; not part of Lee-Ann's form.
+export const ACCEPTED_TERMS_LABEL = 'Accepted terms';
+export const DATE_SUBMITTED_LABEL = 'Date submitted';
 
 export interface RegisterRow {
   rowId: string;
@@ -24,6 +29,8 @@ export interface RegisterRow {
   nationalShowJudging: string;
   saocJudging: string;
   plantId: string;
+  acceptedTerms: string;
+  dateSubmitted: string;
 }
 
 export interface RegisterColumn {
@@ -45,12 +52,26 @@ export const REGISTER_COLUMNS: readonly RegisterColumn[] = [
   { id: 'nationalShowJudging', label: PLANT_ENTRY_LABELS.nationalShowJudging },
   { id: 'saocJudging', label: PLANT_ENTRY_LABELS.saocJudging },
   { id: 'plantId', label: PLANT_ENTRY_LABELS.plantId },
+  { id: 'acceptedTerms', label: ACCEPTED_TERMS_LABEL },
+  { id: 'dateSubmitted', label: DATE_SUBMITTED_LABEL },
 ];
+
+/** The stored acceptance map; null when the record carries none (an older or malformed record). */
+export type StoredAcceptance = Readonly<Record<(typeof ACCEPTED_KEYS)[number], boolean>> | null;
 
 type RegisterEntry = Pick<
   PlantEntryDoc,
   'name' | 'surname' | 'societyName' | 'contactCell' | 'email' | 'growerCode' | 'growerNumber' | 'plants'
->;
+> & {
+  accepted?: StoredAcceptance;
+  submittedAt?: Date | null;
+};
+
+/** Yes only when all four stored tick boxes are true; No otherwise; Not recorded when absent. */
+export function acceptedTermsText(accepted: StoredAcceptance | undefined): string {
+  if (accepted === null || accepted === undefined) return PLANT_ENTRY_NOT_RECORDED;
+  return ACCEPTED_KEYS.every((key) => accepted[key] === true) ? PLANT_ENTRY_YES : PLANT_ENTRY_NO;
+}
 
 function compareText(left: string, right: string): number {
   return left.localeCompare(right, 'en', { sensitivity: 'base' });
@@ -85,6 +106,8 @@ export function registerRows(entries: readonly RegisterEntry[]): RegisterRow[] {
       nationalShowJudging: plant.nationalShowJudging ? PLANT_ENTRY_YES : PLANT_ENTRY_NO,
       saocJudging: plant.saocJudging ? PLANT_ENTRY_YES : PLANT_ENTRY_NO,
       plantId: plant.plantId,
+      acceptedTerms: acceptedTermsText(entry.accepted),
+      dateSubmitted: formatAdminDateTime(entry.submittedAt),
     })),
   );
 }

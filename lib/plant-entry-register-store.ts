@@ -1,7 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore';
 
-import { PLANT_ENTRIES_COLLECTION, type PlantEntryDoc } from './plant-entry.ts';
-import { registerRows, type RegisterRow } from './plant-entry-register.ts';
+import { ACCEPTED_KEYS, PLANT_ENTRIES_COLLECTION, type PlantEntryDoc } from './plant-entry.ts';
+import { registerRows, type RegisterRow, type StoredAcceptance } from './plant-entry-register.ts';
 
 /**
  * Admin SDK read of the plant entries for the register page and the download. Personal data: the
@@ -11,7 +11,7 @@ import { registerRows, type RegisterRow } from './plant-entry-register.ts';
 type StoredEntry = Pick<
   PlantEntryDoc,
   'name' | 'surname' | 'societyName' | 'contactCell' | 'email' | 'growerCode' | 'growerNumber' | 'plants'
->;
+> & { accepted: StoredAcceptance; submittedAt: Date | null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -21,6 +21,27 @@ function text(record: Record<string, unknown>, field: string, where: string): st
   const value = record[field];
   if (typeof value !== 'string') throw new Error(`${where} has an invalid ${field}`);
   return value;
+}
+
+/** The four stored tick boxes as booleans; null when the field is absent or not a map. */
+function parseAcceptance(value: unknown): StoredAcceptance {
+  if (!isRecord(value)) return null;
+  return {
+    diseaseRemoval: value[ACCEPTED_KEYS[0]] === true,
+    lateEntries: value[ACCEPTED_KEYS[1]] === true,
+    collection: value[ACCEPTED_KEYS[2]] === true,
+    declaration: value[ACCEPTED_KEYS[3]] === true,
+  };
+}
+
+/** A Firestore Timestamp (read by the Admin SDK) or a Date; null when absent or unreadable. */
+function parseSubmittedAt(value: unknown): Date | null {
+  if (value instanceof Date) return value;
+  if (isRecord(value) && typeof value.toDate === 'function') {
+    const date: unknown = value.toDate();
+    return date instanceof Date ? date : null;
+  }
+  return null;
 }
 
 /** Fail fast on a malformed document: a row that silently vanished from the register is worse. */
@@ -52,6 +73,8 @@ export function parseStoredEntry(id: string, data: unknown): StoredEntry {
     growerCode: text(data, 'growerCode', where),
     growerNumber,
     plants,
+    accepted: parseAcceptance(data.accepted),
+    submittedAt: parseSubmittedAt(data.submittedAt),
   };
 }
 
