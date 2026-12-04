@@ -453,7 +453,7 @@ describe('durability', () => {
     assert.equal(await store.queueSize(), 0);
   });
 
-  it('D6 (expected red): one permanently rejected event must not block every later one', { todo: 'poison head-of-line blocking' }, async () => {
+  it('D6: one permanently rejected event must not block every later one', async () => {
     const store = new MemoryDoorStore();
     for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
     const { fetchImpl } = fakeFetch((_u, init) => {
@@ -472,7 +472,7 @@ describe('durability', () => {
     assert.deepEqual(order, ['zzzz-first', 'aaaa-second']);
   });
 
-  it('D5 (expected red): a list change between the read and the write is not overwritten by a stale entry', { todo: 'recordScan writes entryAfter from a stale read' }, async () => {
+  it('D5: a list change between the read and the write is not overwritten by a stale entry', async () => {
     let reached: () => void = () => undefined;
     const atWrite = new Promise<void>((resolve) => (reached = resolve));
     let release: () => void = () => undefined;
@@ -523,7 +523,7 @@ describe('sync', () => {
     }
   });
 
-  it('D1 (expected red): headers arrive, the body stalls (half-open): the pull still gives up', { todo: 'timeout cleared once headers arrive' }, async () => {
+  it('D1: headers arrive, the body stalls (half-open): the pull still gives up', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
       const stalled = { status: 200, headers: new Headers(), json: () => new Promise(() => undefined) } as unknown as Response; // minimal stand-in for a stalled body
@@ -577,7 +577,7 @@ describe('sync', () => {
     assert.equal(store.meta, null);
     const { fetchImpl: full } = fakeFetch(() => json(manifest(T0, { showId: 'show-2' })));
     assert.equal((await pullList(deps(store, full), UID)).kind, 'ok');
-    assert.equal(store.meta?.showId, 'show-2');
+    assert.equal((await store.readMeta())?.showId, 'show-2'); // re-read: the earlier null assertion narrowed the field
   });
 
   it('another account cannot read the previous list; its queue goes up under the new session with the old uid kept', async () => {
@@ -666,17 +666,17 @@ describe('request budget over a simulated hour', () => {
     assert.ok(deltas > 0);
   });
 
-  it('D3 (expected red): a persistently failing server, no list yet: at most 6 full lists an hour', { todo: 'back-off capped at the 20 s probe' }, async () => {
+  it('D3: a persistently failing server, no list yet: at most 6 full lists an hour', async () => {
     const { fulls } = await simulate(() => () => new Response('down', { status: 503 }), new MemoryDoorStore());
     assert.ok(fulls <= 6, `${fulls} full-list requests in one hour`);
   });
 
-  it('D3b (expected red): a persistently failing server with a list: at most 60 deltas an hour', { todo: 'back-off capped at the 20 s probe' }, async () => {
+  it('D3b: a persistently failing server with a list: at most 60 deltas an hour', async () => {
     const { deltas } = await simulate(() => () => new Response('down', { status: 503 }), await seeded([entry()]));
     assert.ok(deltas <= 60, `${deltas} deltas in one hour`);
   });
 
-  it('D2 (expected red): a 429 on the batch upload delays the next round by its Retry-After', { todo: 'upload retryAfter ignored when the pull succeeds' }, async () => {
+  it('D2: a 429 on the batch upload delays the next round by its Retry-After', async () => {
     const timers = new FakeTimers();
     const store = await seeded([entry()]);
     await store.recordScan(queued(1), null);
@@ -689,7 +689,7 @@ describe('request budget over a simulated hour', () => {
     assert.ok(next.every((ms) => ms >= 900_000) || next.length === 0, `next round in ${next.join(',')} ms`);
   });
 
-  it('D4 (expected red): a scan during a running sync round leaves exactly one timer chain', { todo: 'scheduleSoon vs tick timer overwrite' }, async () => {
+  it('D4: a scan during a running sync round leaves exactly one timer chain', async () => {
     const timers = new FakeTimers();
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -707,5 +707,168 @@ describe('request budget over a simulated hour', () => {
     await started;
     assert.equal(timers.live.size, 1, `${timers.live.size} live timers: a second chain was leaked`);
     controller.stop();
+  });
+});
+
+// =====================================================================================
+// Scanner controller rules (interfaces.md, 5 Dec rulings b, c, d). Rows the production code does not
+// yet satisfy are expected red (`todo`); drop the flag when the ruling is implemented.
+const html = (status: number): Response => new Response('<html><body>gateway</body></html>', { status, headers: { 'content-type': 'text/html' } });
+
+describe('controller rule (b): what each online answer does', () => {
+  async function scanWith(answer: (init: RequestInit) => Promise<Response> | Response, advanceMs = 0) {
+    const timers = new FakeTimers();
+    const store = await seeded([entry()]);
+    await store.recordScan(queued(1, { k: 'e'.repeat(64) }), null); // a queued scan that must survive
+    const { fetchImpl, seen } = fakeFetch((url, init) => (url === '/api/admin/checkin' ? answer(init) : json({})));
+    const controller = controllerFor(store, timers, fetchImpl);
+    const pending = controller.scan(REF);
+    await settle();
+    if (advanceMs > 0) await timers.advance(advanceMs);
+    const outcome = await pending;
+    const sentId = (JSON.parse(seen[0].body) as { eventId: string }).eventId;
+    return { outcome, store, controller, sentId };
+  }
+
+  const fallbacks: [string, () => Promise<Response> | Response, number][] = [
+    ['a 5 s timeout', () => new Promise<Response>(() => undefined), 5_000],
+    ['a 503 with an HTML body', () => html(503), 0],
+    ['a 500 with a JSON body', () => json({ error: 'x' }, 500), 0],
+    ['a 200 with an HTML body', () => html(200), 0],
+    ['a JSON infra-error', () => json({ code: 'infra-error' }, 200), 0],
+  ];
+  for (const [name, answer, advanceMs] of fallbacks) {
+    it(`${name} decides offline with the same eventId`, async (t) => {
+      if (name === 'a JSON infra-error') t.todo('infra-error body is not recognised as a fallback');
+      const { outcome, store, sentId } = await scanWith(async (init) => (advanceMs > 0 ? abortable(init) : answer()), advanceMs);
+      assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+      assert.ok(store.queue.has(sentId), 'the offline event carries the id the online request sent');
+    });
+  }
+
+  for (const [name, response] of [
+    ['401 JSON', () => json({ error: 'no' }, 401)],
+    ['403 HTML', () => html(403)],
+  ] as const) {
+    it(`${name}: no offline admission, list wiped, queue kept, sign-in asked`, { todo: 'ruling b: 401/403 on the scan path' }, async () => {
+      const { outcome, store, controller, sentId } = await scanWith(() => response());
+      assert.notEqual(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+      assert.equal(store.queue.has(sentId), false);
+      assert.equal(store.entries.size, 0, 'the list is wiped');
+      assert.ok(store.queue.has('q-0001'), 'the earlier queued scan stays');
+      assert.equal(controller.getState().signInNeeded, true);
+    });
+  }
+
+  it('429: no offline decision, nothing queued, stays online', { todo: 'ruling b: 429 on the scan path' }, async () => {
+    const { outcome, store, controller, sentId } = await scanWith(() => json({ error: 'slow' }, 429, { 'Retry-After': '30' }));
+    assert.notEqual(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+    assert.equal(store.queue.has(sentId), false);
+    assert.equal(controller.getState().mode, 'online');
+  });
+
+  it('a 409 JSON refusal is the decision, shown as is', async () => {
+    const { outcome, store, sentId } = await scanWith(() => json({ success: false, code: 'already-checked-in' }, 409));
+    assert.ok(outcome.via === 'online' && outcome.status === 409);
+    assert.equal(store.queue.has(sentId), false);
+  });
+});
+
+describe('controller rule (c): an online admission is remembered for the offline path', () => {
+  function adminThenDown() {
+    let down = false;
+    const { fetchImpl } = fakeFetch((url) => {
+      if (url !== '/api/admin/checkin') return json({});
+      if (down) throw new TypeError('network down');
+      return json({ success: true, firstAdmission: true, serverNow: new Date(T0).toISOString(), ticket: { day: '2027-09-23' } });
+    });
+    return { fetchImpl, goDown: () => (down = true) };
+  }
+
+  it('online admit, then offline rescan before any delta, is already-checked-in', { todo: 'ruling c: local admitted marks' }, async () => {
+    const store = await seeded([entry()]);
+    const { fetchImpl, goDown } = adminThenDown();
+    const controller = controllerFor(store, new FakeTimers(), fetchImpl);
+    const first = await controller.scan(REF);
+    assert.equal(first.via, 'online');
+    goDown();
+    const second = await controller.scan(REF);
+    assert.deepEqual(second.via === 'offline' && second.result, { kind: 'refused', code: 'already-checked-in' });
+  });
+
+  it('the mark survives a reload (a new controller on the same store)', { todo: 'ruling c: marks persisted with the list' }, async () => {
+    const store = await seeded([entry()]);
+    const { fetchImpl, goDown } = adminThenDown();
+    await controllerFor(store, new FakeTimers(), fetchImpl).scan(REF);
+    goDown();
+    const reloaded = controllerFor(store, new FakeTimers(), fetchImpl);
+    const again = await reloaded.scan(REF);
+    assert.deepEqual(again.via === 'offline' && again.result, { kind: 'refused', code: 'already-checked-in' });
+  });
+
+  it('a delta whose entry already carries the day drops the mark, the list then decides alone', { todo: 'ruling c: mark dropped by a delta' }, async () => {
+    const store = await seeded([entry()]);
+    const { fetchImpl, goDown } = adminThenDown();
+    await controllerFor(store, new FakeTimers(), fetchImpl).scan(REF);
+    goDown();
+    // The server's delta names the day: the list is the truth, the mark is redundant. Scanning
+    // still refuses (the list says used), and nothing keeps a separate record that outlives it.
+    await store.applyList(meta(T0, { cursor: 'c3' }), [entry({ s: 'checked-in', c: ['2027-09-23'] })], false);
+    const again = await controllerFor(store, new FakeTimers(), fetchImpl).scan(REF);
+    assert.deepEqual(again.via === 'offline' && again.result, { kind: 'refused', code: 'already-checked-in' });
+    const dump = JSON.stringify([...store.entries.values()]);
+    assert.ok(!dump.includes('"marks"'), 'no leftover mark record in the entries');
+  });
+});
+
+describe('controller rule (d): the clock never goes backwards', () => {
+  const GRANT_MS = 6 * HOUR;
+  async function offlineAfterGrantEnd() {
+    const timers = new FakeTimers();
+    const store = new MemoryDoorStore();
+    let serverUp = true;
+    const base = healthyServer(timers);
+    const { fetchImpl } = fakeFetch((url, init, seen) => {
+      if (!serverUp) throw new TypeError('network down');
+      return base(url, init, seen);
+    });
+    const first = controllerFor(store, timers, fetchImpl);
+    await first.start();
+    serverUp = false;
+    await timers.advance(GRANT_MS + HOUR); // the grant ended an hour ago
+    first.stop();
+    const reloaded = controllerFor(store, timers, fetchImpl);
+    await reloaded.start();
+    return { timers, store, reloaded, fetchImpl, setServer: (up: boolean) => (serverUp = up) };
+  }
+
+  it('wall clock set back 3 h after a reload: the grant still counts as expired', { todo: 'ruling d: persisted high-water time' }, async () => {
+    const { timers, reloaded } = await offlineAfterGrantEnd();
+    timers.now -= 3 * HOUR; // back inside the grant by the wall clock alone
+    const outcome = await reloaded.scan(REF);
+    reloaded.stop();
+    assert.notEqual(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+    assert.equal(outcome.via === 'offline' && outcome.result.kind === 'refused' && outcome.result.code, 'offline-expired');
+  });
+
+  it('the clock warning shows when a scan sees the clock behind the high-water time', { todo: 'ruling d: warning on every scan' }, async () => {
+    const { timers, reloaded } = await offlineAfterGrantEnd();
+    timers.now -= 3 * HOUR;
+    await reloaded.scan(REF);
+    assert.equal(reloaded.getState().clockWarning, true);
+    reloaded.stop();
+  });
+
+  it('a successful sync resets the high-water time: scanning is allowed again, no warning', async () => {
+    const { timers, reloaded, setServer } = await offlineAfterGrantEnd();
+    timers.now -= 3 * HOUR;
+    setServer(true);
+    await reloaded.tick(); // a probe that syncs: the server clock is the new truth
+    assert.equal(reloaded.getState().mode, 'online');
+    setServer(false);
+    const outcome = await reloaded.scan(REF);
+    reloaded.stop();
+    assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+    assert.equal(reloaded.getState().clockWarning, false);
   });
 });

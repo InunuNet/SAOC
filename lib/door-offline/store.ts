@@ -70,10 +70,13 @@ export interface DoorLocalStore {
    */
   applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean): Promise<void>;
   /**
-   * One transaction: queue the scan and (for an admission) update the entry. Resolves only after
+   * One transaction: queue the scan and, for an admission, mark the CURRENT entry as admitted on
+   * `scan.day`. `decided` is the entry as the decision saw it: only its key is used. The store
+   * re-reads the current entry inside the transaction and never writes `decided` (or any whole
+   * stale entry) back, so a void that arrived since the decision always wins. Resolves only after
    * the transaction completed; a rejection means NOTHING was written.
    */
-  recordScan(scan: QueuedScan, entryAfter: OfflineEntry | null): Promise<void>;
+  recordScan(scan: QueuedScan, decided: OfflineEntry | null): Promise<void>;
   /** Oldest first. */
   queuedScans(limit: number): Promise<QueuedScan[]>;
   queueSize(): Promise<number>;

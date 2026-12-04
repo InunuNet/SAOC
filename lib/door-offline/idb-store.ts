@@ -3,7 +3,8 @@
 // has COMPLETED, so "durably written" means the browser confirmed it. Failures become StoreError
 // (quota, unavailable, failed) and never carry scan data.
 import type { OfflineEntry } from './decide';
-import { mergeEntry, pendingAdmissionDays } from './entry-merge';
+import { entryAfterAdmission, mergeEntry, pendingAdmissionDays } from './entry-merge';
+import { isEntry, isStoredMeta } from './stored-validate';
 import {
   StoreError,
   type DoorLocalStore,
@@ -142,10 +143,14 @@ class IndexedDbDoorStore implements DoorLocalStore {
     });
   }
 
-  recordScan(scan: QueuedScan, entryAfter: OfflineEntry | null): Promise<void> {
+  recordScan(scan: QueuedScan, decided: OfflineEntry | null): Promise<void> {
     return this.run([ENTRY_STORE, QUEUE_STORE], 'readwrite', async (tx) => {
       tx.objectStore(QUEUE_STORE).put(scan);
-      if (entryAfter !== null) tx.objectStore(ENTRY_STORE).put(entryAfter);
+      if (decided === null) return;
+      // Re-read inside this transaction: the entry a sync wrote since the decision is the truth.
+      const found: unknown = await request(tx.objectStore(ENTRY_STORE).get(decided.k));
+      const next = entryAfterAdmission(isEntry(found) ? found : null, scan);
+      if (next !== null) tx.objectStore(ENTRY_STORE).put(next);
     });
   }
 
@@ -185,39 +190,6 @@ class IndexedDbDoorStore implements DoorLocalStore {
       tx.objectStore(META_STORE).put(deviceId, DEVICE_KEY);
     });
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isStoredMeta(value: unknown): value is StoredListMeta {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value['showId'] === 'string' &&
-    typeof value['salt'] === 'string' &&
-    typeof value['iterations'] === 'number' &&
-    typeof value['grantExpiresAt'] === 'string' &&
-    typeof value['uid'] === 'string' &&
-    typeof value['cursor'] === 'string' &&
-    typeof value['listStamp'] === 'string' &&
-    typeof value['complete'] === 'boolean' &&
-    typeof value['listDay'] === 'string' &&
-    typeof value['clockOffsetMs'] === 'number' &&
-    Array.isArray(value['daySelectionTypes']) &&
-    isRecord(value['excludedDaysByType'])
-  );
-}
-
-function isEntry(value: unknown): value is OfflineEntry {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value['k'] === 'string' &&
-    typeof value['t'] === 'string' &&
-    (value['s'] === 'paid' || value['s'] === 'checked-in' || value['s'] === 'void') &&
-    Array.isArray(value['c']) &&
-    typeof value['x'] === 'boolean'
-  );
 }
 
 /** The phone's store, or an `unavailable` StoreError when the browser has no IndexedDB. */

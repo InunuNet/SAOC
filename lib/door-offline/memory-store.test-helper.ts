@@ -3,7 +3,7 @@
 // covered by the headless browser runs). `failWrites` makes every write reject like a full disk,
 // leaving the state untouched, which is what an aborted transaction does.
 import type { OfflineEntry } from './decide';
-import { mergeEntry, pendingAdmissionDays } from './entry-merge';
+import { entryAfterAdmission, mergeEntry, pendingAdmissionDays } from './entry-merge';
 import {
   StoreError,
   type DoorLocalStore,
@@ -55,10 +55,12 @@ export class MemoryDoorStore implements DoorLocalStore {
     this.meta = structuredClone(meta);
   }
 
-  async recordScan(scan: QueuedScan, entryAfter: OfflineEntry | null): Promise<void> {
+  async recordScan(scan: QueuedScan, decided: OfflineEntry | null): Promise<void> {
     this.guardWrite();
     this.queue.set(scan.eventId, structuredClone(scan));
-    if (entryAfter !== null) this.entries.set(entryAfter.k, structuredClone(entryAfter));
+    if (decided === null) return;
+    const next = entryAfterAdmission(this.entries.get(decided.k) ?? null, scan);
+    if (next !== null) this.entries.set(next.k, structuredClone(next));
   }
 
   async queuedScans(limit: number): Promise<QueuedScan[]> {

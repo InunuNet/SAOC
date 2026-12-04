@@ -27,8 +27,14 @@ const DEFAULT_RETRY_AFTER_MS = 60_000;
 const MS_PER_SECOND = 1000;
 const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
 const ISO_DAY_LENGTH = 10;
-const BACKOFF_BASE_MS = 5_000;
-const BACKOFF_CAP_MS = 5 * 60_000;
+/** After a failure the server answered or timed out on: first retry waits one normal interval. */
+const BACKOFF_BASE_MS = ONLINE_DELTA_MS;
+/** With a list the failing request is a delta (60 an hour allowed): the normal interval is the cap. */
+const BACKOFF_CAP_WITH_LIST_MS = ONLINE_DELTA_MS;
+/** Without a list it is a full list (6 an hour allowed): the doubling runs on to half an hour. */
+const BACKOFF_CAP_NO_LIST_MS = 30 * 60_000;
+const MAX_BACKOFF_DOUBLINGS = 10;
+const BATCH_REJECTED_STATUSES: readonly number[] = [400, 413];
 
 export interface SyncDeps {
   store: DoorLocalStore;
@@ -51,10 +57,17 @@ export type UploadResult =
   | { kind: 'forbidden'; sent: number }
   | { kind: 'rate-limited'; sent: number; retryAfterMs: number };
 
-/** Exponential back-off with a cap, for repeated failures of the same step. */
-export function backoffDelayMs(consecutiveFailures: number): number {
-  const exponent = Math.max(0, Math.min(consecutiveFailures - 1, 10));
-  return Math.min(BACKOFF_BASE_MS * 2 ** exponent, BACKOFF_CAP_MS);
+/**
+ * Wait after `consecutiveFailures` failed pulls. With a list the first failure is probed again
+ * quickly (a blip at the venue); from the second on it is the normal interval, doubling up to the
+ * cap of what the failing request is allowed per hour (deltas 60, full lists 6). Never below the
+ * 20 s offline probe, and a 429 is handled elsewhere: it always waits its Retry-After.
+ */
+export function backoffDelayMs(consecutiveFailures: number, hasList: boolean): number {
+  if (hasList && consecutiveFailures <= 1) return OFFLINE_PROBE_MS;
+  const doublings = Math.max(0, Math.min(consecutiveFailures - (hasList ? 2 : 1), MAX_BACKOFF_DOUBLINGS));
+  const cap = hasList ? BACKOFF_CAP_WITH_LIST_MS : BACKOFF_CAP_NO_LIST_MS;
+  return Math.min(BACKOFF_BASE_MS * 2 ** doublings, cap);
 }
 
 export function sastDay(ms: number): string {
@@ -66,17 +79,37 @@ function retryAfterMs(response: Response): number {
   return Number.isFinite(seconds) && seconds > 0 ? seconds * MS_PER_SECOND : DEFAULT_RETRY_AFTER_MS;
 }
 
-/** fetch with a hard timeout; a network failure or timeout is `null`, never a throw. */
-async function timedFetch(
+interface TimedAnswer {
+  response: Response;
+  /** The parsed JSON body, or undefined when it was not read or not JSON. */
+  body: unknown;
+}
+
+/**
+ * fetch AND body read under one deadline. A stalled body (headers arrived, bytes never do) is the
+ * same as no answer: null. A network failure is null too, never a throw. `readBody` says for
+ * which statuses the body is needed, so a stalled body on a 429 cannot hide the 429.
+ */
+async function timedRequest(
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit,
-  timeoutMs: number
-): Promise<Response | null> {
+  timeoutMs: number,
+  readBody: (status: number) => boolean
+): Promise<TimedAnswer | null> {
   const controller = new AbortController();
+  const expired = new Promise<never>((_resolve, reject) => {
+    controller.signal.addEventListener('abort', () => reject(new Error('door sync timeout')));
+  });
+  expired.catch(() => undefined); // observed here; the race below is what acts on it
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetchImpl(url, { ...init, signal: controller.signal, credentials: 'same-origin' });
+    const response = await Promise.race([
+      fetchImpl(url, { ...init, signal: controller.signal, credentials: 'same-origin' }),
+      expired,
+    ]);
+    const body = readBody(response.status) ? await Promise.race([readJson(response), expired]) : undefined;
+    return { response, body };
   } catch {
     return null;
   } finally {
@@ -133,16 +166,23 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
   const wantDelta = prior !== null && prior.uid === sessionUid;
   const url = wantDelta ? `${MANIFEST_PATH}?since=${encodeURIComponent(prior.cursor)}` : MANIFEST_PATH;
   const startedAt = deps.now();
-  const response = await timedFetch(deps.fetchImpl, url, { method: 'GET', cache: 'no-store' }, wantDelta ? DELTA_TIMEOUT_MS : FULL_TIMEOUT_MS);
+  const answer = await timedRequest(
+    deps.fetchImpl,
+    url,
+    { method: 'GET', cache: 'no-store' },
+    wantDelta ? DELTA_TIMEOUT_MS : FULL_TIMEOUT_MS,
+    (status) => status === 200
+  );
   const endedAt = deps.now();
-  if (response === null) return { kind: 'offline' };
+  if (answer === null) return { kind: 'offline' };
+  const { response } = answer;
   if (response.status === 401 || response.status === 403) {
     await deps.store.wipeList(); // spec B8: the list goes, the queue stays
     return { kind: 'unauthorized', status: response.status };
   }
   if (response.status === 429) return { kind: 'rate-limited', retryAfterMs: retryAfterMs(response) };
   if (response.status !== 200) return { kind: 'offline' };
-  const manifest = parseManifest(await readJson(response));
+  const manifest = parseManifest(answer.body);
   if (manifest === null) return { kind: 'offline' };
   const offset = measureClockOffsetMs(manifest.serverNowMs, startedAt, endedAt);
   if (!offsetIsUsable(offset)) return { kind: 'clock-unusable' };
@@ -181,37 +221,83 @@ function acknowledgedIds(body: unknown, sent: Set<string>): string[] {
   return ids;
 }
 
+interface UploadTally {
+  sent: number;
+}
+
+type UploadStop = Exclude<UploadResult, { kind: 'done' }>;
+
+/**
+ * One request for `chunk`. Returns the reason to stop the whole upload, or null to carry on. A
+ * batch the server rejects as a whole (400, 413) is halved until the bad event stands alone: the
+ * good events are acknowledged and removed, the bad one is put in `quarantine` and stays on the
+ * phone (it is never deleted without an acknowledgement, and still counts as unsent).
+ */
+async function uploadChunk(
+  deps: SyncDeps,
+  deviceId: string,
+  chunk: QueuedScan[],
+  quarantine: Set<string>,
+  tally: UploadTally
+): Promise<UploadStop | null> {
+  const answer = await timedRequest(
+    deps.fetchImpl,
+    BATCH_PATH,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId, events: chunk.map(wireEvent) }),
+    },
+    UPLOAD_TIMEOUT_MS,
+    (status) => status !== 429 && status !== 401 && status !== 403
+  );
+  if (answer === null) return { kind: 'offline', sent: tally.sent };
+  const { response, body } = answer;
+  if (response.status === 401) return { kind: 'sign-in-needed', sent: tally.sent };
+  if (response.status === 403) return { kind: 'forbidden', sent: tally.sent };
+  if (response.status === 429) {
+    return { kind: 'rate-limited', sent: tally.sent, retryAfterMs: retryAfterMs(response) };
+  }
+  if (BATCH_REJECTED_STATUSES.includes(response.status)) {
+    if (chunk.length === 1) {
+      quarantine.add(chunk[0].eventId);
+      return null;
+    }
+    const middle = Math.ceil(chunk.length / 2);
+    for (const half of [chunk.slice(0, middle), chunk.slice(middle)]) {
+      const stop = await uploadChunk(deps, deviceId, half, quarantine, tally);
+      if (stop !== null) return stop;
+    }
+    return null;
+  }
+  const acknowledged = acknowledgedIds(body, new Set(chunk.map((scan) => scan.eventId)));
+  if (acknowledged.length > 0) {
+    await deps.store.removeScans(acknowledged);
+    tally.sent += acknowledged.length;
+  }
+  // A 5xx may still carry the results of the events processed before the fault (kept above).
+  if (response.status !== 200 || acknowledged.length < chunk.length) return { kind: 'offline', sent: tally.sent };
+  return null;
+}
+
 /**
  * Uploads the queue oldest first in batches. A queued scan is removed only when the server named
  * its eventId in `results`; every other outcome leaves it queued for the next try (spec B8).
+ * `quarantine` holds events the server rejected on their own; the caller keeps it between rounds
+ * so one bad event is not re-sent every round and never blocks the good events behind it.
  */
-export async function uploadQueue(deps: SyncDeps, deviceId: string): Promise<UploadResult> {
-  let sent = 0;
+export async function uploadQueue(
+  deps: SyncDeps,
+  deviceId: string,
+  quarantine: Set<string> = new Set()
+): Promise<UploadResult> {
+  const tally: UploadTally = { sent: 0 };
   for (let round = 0; round < MAX_UPLOAD_ROUNDS; round += 1) {
-    const batch = await deps.store.queuedScans(UPLOAD_BATCH_SIZE);
-    if (batch.length === 0) return { kind: 'done', sent };
-    const ids = new Set(batch.map((scan) => scan.eventId));
-    const response = await timedFetch(
-      deps.fetchImpl,
-      BATCH_PATH,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId, events: batch.map(wireEvent) }),
-      },
-      UPLOAD_TIMEOUT_MS
-    );
-    if (response === null) return { kind: 'offline', sent };
-    if (response.status === 401) return { kind: 'sign-in-needed', sent };
-    if (response.status === 403) return { kind: 'forbidden', sent };
-    if (response.status === 429) return { kind: 'rate-limited', sent, retryAfterMs: retryAfterMs(response) };
-    const acknowledged = acknowledgedIds(await readJson(response), ids);
-    if (acknowledged.length > 0) {
-      await deps.store.removeScans(acknowledged);
-      sent += acknowledged.length;
-    }
-    // A 5xx may still carry the results of the events processed before the fault (kept above).
-    if (response.status !== 200 || acknowledged.length < batch.length) return { kind: 'offline', sent };
+    const waiting = await deps.store.queuedScans(UPLOAD_BATCH_SIZE + quarantine.size);
+    const batch = waiting.filter((scan) => !quarantine.has(scan.eventId)).slice(0, UPLOAD_BATCH_SIZE);
+    if (batch.length === 0) return { kind: 'done', sent: tally.sent };
+    const stop = await uploadChunk(deps, deviceId, batch, quarantine, tally);
+    if (stop !== null) return stop;
   }
-  return { kind: 'done', sent };
+  return { kind: 'done', sent: tally.sent };
 }

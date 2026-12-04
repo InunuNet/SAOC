@@ -24,3 +24,13 @@ export function mergeEntry(incoming: OfflineEntry, pendingDays: string[] | undef
 export function withAdmission(entry: OfflineEntry, day: string): OfflineEntry {
   return { ...entry, s: 'checked-in', c: Array.from(new Set([...entry.c, day])).sort() };
 }
+
+/**
+ * The entry to write after this phone admitted `scan.day`, computed from the CURRENT entry the
+ * store just re-read inside its transaction. Null means write nothing: a missing entry has nothing
+ * to mark, and a void from the server always wins over a local admission mark.
+ */
+export function entryAfterAdmission(current: OfflineEntry | null, scan: QueuedScan): OfflineEntry | null {
+  if (current === null || scan.outcome !== 'admit' || scan.day === null || current.s === 'void') return null;
+  return withAdmission(current, scan.day);
+}

@@ -72,6 +72,9 @@ export class DoorController {
   private lastWall = 0;
   private lastMono = 0;
   private busy = false;
+  private probeSoon = false;
+  /** Events the server rejected on their own: kept on the phone, not re-sent every round. */
+  private readonly quarantine = new Set<string>();
 
   constructor(private readonly deps: ControllerDeps) {}
 
@@ -147,6 +150,7 @@ export class DoorController {
   async tick(): Promise<void> {
     if (this.busy || this.stopped) return;
     this.busy = true;
+    this.probeSoon = false;
     let delay = this.state.mode === 'online' ? ONLINE_DELTA_MS : OFFLINE_PROBE_MS;
     try {
       this.checkClockJump();
@@ -154,40 +158,44 @@ export class DoorController {
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
       this.failures += 1;
-      delay = backoffDelayMs(this.failures);
+      delay = backoffDelayMs(this.failures, this.state.listReady);
     } finally {
+      // Whatever happened above, the round is over: release the lock, then schedule exactly once.
       this.busy = false;
-      await this.refreshFromStore();
-      if (!this.stopped) this.timer = this.deps.setTimer(() => void this.tick(), delay);
+      try {
+        await this.refreshFromStore();
+      } finally {
+        this.schedule(this.probeSoon ? Math.min(delay, OFFLINE_PROBE_MS) : delay);
+      }
     }
   }
 
   private async syncRound(defaultDelay: number): Promise<number> {
     const deviceId = await this.ensureDeviceId();
-    let delay = defaultDelay;
+    let uploadWaitMs = 0;
     if (deviceId !== null) {
-      const upload = await uploadQueue(this.deps, deviceId);
+      const upload = await uploadQueue(this.deps, deviceId, this.quarantine);
       this.update({ signInNeeded: upload.kind === 'sign-in-needed' });
-      if (upload.kind === 'rate-limited') delay = upload.retryAfterMs;
+      if (upload.kind === 'rate-limited') uploadWaitMs = upload.retryAfterMs;
     }
     const pull = await pullList(this.deps, this.deps.sessionUid);
     switch (pull.kind) {
       case 'ok':
         this.failures = 0;
         this.update({ mode: 'online', clockWarning: false, storageFailure: null });
-        return ONLINE_DELTA_MS;
+        return Math.max(ONLINE_DELTA_MS, uploadWaitMs);
       case 'rate-limited':
-        return Math.max(delay, pull.retryAfterMs);
+        return Math.max(defaultDelay, uploadWaitMs, pull.retryAfterMs);
       case 'unauthorized':
         this.update({ signInNeeded: true, mode: 'offline' });
-        return OFFLINE_PROBE_MS;
+        return Math.max(OFFLINE_PROBE_MS, uploadWaitMs);
       case 'clock-unusable':
         this.update({ clockWarning: true, mode: 'offline' });
-        return OFFLINE_PROBE_MS;
+        return Math.max(OFFLINE_PROBE_MS, uploadWaitMs);
       case 'offline':
-        this.failures += 1;
         this.update({ mode: 'offline' });
-        return Math.min(OFFLINE_PROBE_MS, backoffDelayMs(this.failures));
+        this.failures += 1;
+        return Math.max(backoffDelayMs(this.failures, this.state.listReady), uploadWaitMs);
     }
   }
 
@@ -243,10 +251,22 @@ export class DoorController {
     }
   }
 
+  /** The one scheduler: one pending timer at most; a new schedule always replaces the old one. */
+  private schedule(delayMs: number): void {
+    if (this.timer !== null) this.deps.clearTimer(this.timer);
+    this.timer = null;
+    if (this.stopped) return;
+    this.timer = this.deps.setTimer(() => {
+      this.timer = null;
+      void this.tick();
+    }, delayMs);
+  }
+
   /** After going offline, probe soon instead of waiting out a long online interval. */
   private scheduleSoon(): void {
     if (this.stopped) return;
-    if (this.timer !== null) this.deps.clearTimer(this.timer);
-    this.timer = this.deps.setTimer(() => void this.tick(), OFFLINE_PROBE_MS);
+    // A round in flight schedules its own successor when it ends; it only needs to know.
+    if (this.busy) this.probeSoon = true;
+    else this.schedule(OFFLINE_PROBE_MS);
   }
 }
