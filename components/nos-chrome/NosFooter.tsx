@@ -32,7 +32,7 @@ import { NewsletterSignup } from '@/components/newsletter/NewsletterSignup';
 import { SiteLink } from '@/components/ui/SiteLink';
 import { NOS_CONTACT_PATH, nosPath } from '@/lib/nos-paths';
 import { SHOW_TITLE_EXPANDED } from '@/lib/show-title';
-import { saocUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 
 import { nosChromeFontClass } from './fonts';
 import { NOS_FOOTER_EXPLORE, NOS_FOOTER_LEGAL, NOS_FOOTER_MEDIA_KIT } from './nos-footer-data';
@@ -102,7 +102,7 @@ export function NosFooter() {
               orientation="vertical"
               tone="dark"
               variant="official-colour"
-              href={saocUrl('/')}
+              href={crossSiteHref('saoc', '/')}
               testId="nf-saoc-lockup"
               className="print:hidden"
             />
@@ -168,7 +168,7 @@ export function NosFooter() {
             ))}
             <MediaKitFooterLink href={nosPath(NOS_FOOTER_MEDIA_KIT.href)} label={NOS_FOOTER_MEDIA_KIT.label} />
             {/* The Memorandum of Incorporation is the Council's: an anchor to the SAOC site, in a new tab. */}
-            <SiteLink href={saocUrl('/memorandum-of-incorporation')} own="nos">
+            <SiteLink href={crossSiteHref('saoc', '/memorandum-of-incorporation')} own="nos">
               Memorandum of Incorporation
             </SiteLink>
           </div>

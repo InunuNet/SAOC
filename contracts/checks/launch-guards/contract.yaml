@@ -1,6 +1,6 @@
 schema: athanor.contract/v1
 slug: launch-guards
-goal: Static CI guards for the WOSA ticket anchor, pending email subjects and the test-mode subject prefix.
+goal: Static CI guards for the WOSA ticket anchor and pending email subjects.
 created_at: '2026-12-03'
 autonomy: high
 
@@ -23,6 +23,3 @@ assertions:
     - id: LG2
       description: no ticket email entry has a pending or null subject (allowlist after PR 289)
       command: node contracts/checks/launch-guards/check-launch-guards.mjs lg2
-    - id: LG3
-      description: the Testing only subject prefix is applied only in test mode
-      command: node contracts/checks/launch-guards/check-launch-guards.mjs lg3

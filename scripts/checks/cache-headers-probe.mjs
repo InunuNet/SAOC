@@ -52,7 +52,7 @@ function plannedRoutes(mode) {
   ];
 }
 
-// The payments mode is read from the same constant that renders the "[Testing only]" title prefix,
+// The payments mode is read from the build constant TICKETING_PAYMENTS_LIVE,
 // so the title check can never disagree with the build. Zero or several matches is a setup error.
 function readPaymentsMode(source = readFileSync(TEST_MODE_PATH, 'utf8')) {
   const matches = [...source.matchAll(PAYMENTS_CONSTANT)];
@@ -62,8 +62,8 @@ function readPaymentsMode(source = readFileSync(TEST_MODE_PATH, 'utf8')) {
   return matches[0][1] === 'true' ? 'live' : 'testing';
 }
 
-// 'skip' while payments are in testing mode (the prefix is deliberately on); in live mode the
-// title must exist and must not carry the prefix. A missing title never passes.
+// The test title prefix no longer exists anywhere in the source. 'skip' while payments are in
+// testing mode (frozen golden vectors); in live mode the title must exist and must not carry it. A missing title never passes.
 function titleVerdict(payments, html) {
   if (payments === 'testing') return 'skip';
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];

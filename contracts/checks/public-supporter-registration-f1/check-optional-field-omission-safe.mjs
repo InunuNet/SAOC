@@ -48,6 +48,7 @@ function makeDeps() {
       return { id: 'new-registration-id' };
     },
     refreshConsent: async () => {},
+    nosOrigin: 'https://nos.saoc.co.za',
     mintConfirmToken: () => ({ token: 'tok', expiresAt: NOW }),
     sendConfirmationEmail: async (input) => {
       emailCalls.push(input);

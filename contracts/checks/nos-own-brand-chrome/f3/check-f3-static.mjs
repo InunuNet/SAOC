@@ -1,9 +1,8 @@
-// F3 static guards (no browser):  node contracts/checks/nos-own-brand-chrome/f3/check-f3-static.mjs <og-source|announced-soon|photo-map|ozow-banner|no-section-nav|sales-gate>
+// F3 static guards (no browser):  node contracts/checks/nos-own-brand-chrome/f3/check-f3-static.mjs <og-source|announced-soon|photo-map|no-section-nav|sales-gate>
 //  og-source      : the NOS og generator (the one file under app/(marketing)/national-show that uses ImageResponse) draws the card from the NOS
 //                   assets: royal #211A57 ground, the reversed NOS horizontal lockup, "saoc.co.za/national-show", Fraunces at weight 300 for the title and
 //                   Karla at 12px for the url; no SAOC logo, no green, no gradient. Pixel facts are measured by F3-J3; fonts are only provable here.
 //  announced-soon : no NOS-rendered source says "announced soon" and the vendors page no longer renders the SAOC VendorEmptyState that does.
-//  ozow-banner    : the Ozow TEST MODE banner is gated on payment mode only (status API), never on NODE_ENV or hostname (the runtime proof is check-f3-tickets.mjs, which mocks the status route).
 //  photo-map      : goldens/f3/hero-photo-map.json is well formed: 5 routes, 5 distinct existing files, each one of the five rights-cleared photographs.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,19 +39,10 @@ const modes = {
     const page = readFileSync(`${NOS_APP}/vendors/page.tsx`, 'utf8');
     need(!/VendorEmptyState/.test(strip(page)), `${NOS_APP}/vendors/page.tsx: still renders the SAOC VendorEmptyState ("Nurseries will be announced soon")`);
   },
-  'ozow-banner'() {
-    const f = 'components/tickets/OzowSandboxTestModeBanner.tsx';
-    const t = strip(readFileSync(f, 'utf8'));
-    need(!/NODE_ENV|hostname|location\.host|window\.location|VERCEL|APP_ENV/.test(t), `${f}: the banner must not be gated on NODE_ENV or hostname; payment mode (the status API) is the only gate`);
-    need(/ozow-sandbox-test-mode/.test(t), `${f}: the banner is not driven by /api/tickets/ozow-sandbox-test-mode`);
-    need(/enabled\s*===\s*true/.test(t), `${f}: the banner must render only when the status API reports enabled === true (fail closed)`);
-  },
   'no-section-nav'() {
     for (const f of walk(NOS_APP).filter((x) => /\.(tsx?|css)$/.test(x))) need(!/ShowSectionNav/.test(strip(readFileSync(f, 'utf8'))), `${f}: still references ShowSectionNav (removed from every NOS route)`);
   },
   'sales-gate'() {
-    const form = readFileSync('components/tickets/TicketPurchaseForm.tsx', 'utf8');
-    need(/OzowSandboxTestModeBanner/.test(strip(form)), 'components/tickets/TicketPurchaseForm.tsx: the banner must live inside the purchase form (so closed sales render no banner)');
     for (const f of [`${NOS_APP}/tickets/page.tsx`, 'components/tickets/CategoryTicketsPage.tsx', 'app/(marketing)/tickets/page.tsx']) {
       const t = strip(readFileSync(f, 'utf8'));
       need(/salesOpen\s*===\s*true/.test(t), `${f}: salesOpen is not read fail-closed (=== true)`);

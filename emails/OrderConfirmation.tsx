@@ -11,7 +11,6 @@ import EmailShell, {
   ShellSubheading,
   ShellText,
 } from './_shared/EmailShell';
-import { TestingNotice } from './_shared/TestingNotice';
 
 /**
  * F11 (ticketing-foundation) — multi-position confirmation email (spec §6). Separate from the
@@ -57,8 +56,6 @@ export interface OrderConfirmationProps {
   positions: OrderConfirmationPosition[];
   recoveryUrl: string | null;
   visit?: OrderConfirmationVisit | null;
-  /** Defaults to isTicketingTestMode(); explicit so the live (off) rendering is testable. */
-  testMode?: boolean;
 }
 
 const QR_SIZE = 200;
@@ -104,11 +101,9 @@ export default function OrderConfirmation({
   positions,
   recoveryUrl,
   visit,
-  testMode,
 }: OrderConfirmationProps) {
   return (
     <EmailShell family="A" preview="Your National Orchid Show order is confirmed">
-      <TestingNotice testMode={testMode} />
       <ShellHeading>Order confirmation</ShellHeading>
       <ShellText>Dear {buyerName},</ShellText>
       <ShellText>
@@ -120,7 +115,6 @@ export default function OrderConfirmation({
           <ShellDetailRow label="Attendee:">{position.attendeeName}</ShellDetailRow>
           <ShellDetailRow label="Ticket type:">{position.ticketTypeTitle}</ShellDetailRow>
           <ShellDetailRow label="Booking reference:">{position.bookingRef}</ShellDetailRow>
-          <TestingNotice testMode={testMode} />
           <ShellQrTile>
             <Img
               src={`cid:${position.qrContentId}`}

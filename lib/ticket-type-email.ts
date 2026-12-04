@@ -8,7 +8,6 @@ import {
   type TicketEmailKey,
   type TicketEmailValues,
 } from '@/lib/ticket-email-copy';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
  * ticket-email-samples (F1) — the one pure builder of a per-ticket-type confirmation email
@@ -21,7 +20,6 @@ export interface TicketTypeEmailInput {
   values: TicketEmailValues;
   positions: OrderConfirmationPosition[];
   recoveryUrl: string | null;
-  testMode?: boolean;
 }
 
 export interface TicketTypeEmail {
@@ -31,7 +29,7 @@ export interface TicketTypeEmail {
 
 export function buildTicketTypeEmail(input: TicketTypeEmailInput): TicketTypeEmail {
   const copy = TICKET_EMAIL_COPY[input.key];
-  const subject = withTestSubjectPrefix(copy.subject ?? PENDING_MARKER, input.testMode);
+  const subject = copy.subject ?? PENDING_MARKER;
   return {
     subject,
     react: TicketTypeConfirmation({
@@ -40,7 +38,6 @@ export function buildTicketTypeEmail(input: TicketTypeEmailInput): TicketTypeEma
       values: input.values,
       positions: input.positions,
       recoveryUrl: input.recoveryUrl,
-      testMode: input.testMode,
     }),
   };
 }

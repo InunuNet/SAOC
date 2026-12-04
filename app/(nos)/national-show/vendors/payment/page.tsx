@@ -24,7 +24,6 @@ import {
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { buildPageMetadata } from '@/lib/seo';
-import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 import { saocUrl } from '@/lib/site-hosts';
 import { SiteLink } from '@/components/ui/SiteLink';
@@ -43,15 +42,13 @@ import { SiteLink } from '@/components/ui/SiteLink';
 // noIndex: token-gated, not public content, and excluded from the sitemap. No Event or Offer
 // markup here either — the stand fee is a gated B2B transaction, not a public ticket sale
 // (M6/B8c).
-export const metadata: Metadata = withTicketingTestTitle(
-  buildPageMetadata({
-    title: 'Vendor stand payment',
-    image: nosOgImage('Vendor stand payment — National Orchid Show'),
-    description: 'Select your stand size and complete payment for the 2027 National Orchid Show.',
-    path: '/national-show/vendors/payment',
-    noIndex: true,
-  })
-);
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Vendor stand payment',
+  image: nosOgImage('Vendor stand payment — National Orchid Show'),
+  description: 'Select your stand size and complete payment for the 2027 National Orchid Show.',
+  path: '/national-show/vendors/payment',
+  noIndex: true,
+});
 
 // Reads Firestore at request time -- must never be prerendered at build time (FIREBASE_ADMIN_*
 // secrets are runtime-only), same rationale as the gated vendor registration page's own

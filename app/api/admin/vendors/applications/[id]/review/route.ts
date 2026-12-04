@@ -22,6 +22,7 @@ import {
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import type { VendorApplicationStatus } from '@/types/index';
+import { requestOrigins } from '@/lib/request-origins';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { commitReviewTransition } from '@/lib/admin-review-transaction';

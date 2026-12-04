@@ -9,7 +9,6 @@ import { TicketBuyCrumbs } from '@/components/tickets/TicketBuyCrumbs';
 import { TicketCard } from '@/components/tickets/keepsake';
 import { isDayClosed } from '@/components/tickets/keepsake/days';
 import type { KeepsakeDay } from '@/components/tickets/keepsake/types';
-import { viewerIsVerifiedAdmin } from '@/lib/admin-viewer';
 import { parseOrderItems, type OrderItem } from '@/lib/cart';
 import { resolveEffectivePrice } from '@/lib/checkout-reservation';
 import {
@@ -248,7 +247,6 @@ export default async function TicketOrderPage({ searchParams }: Props) {
                 initialLines={initialLines}
                 dayCountsBySlug={dayCountsBySlug}
                 showProvisional={showProvisional}
-                showTestModeBanner={await viewerIsVerifiedAdmin()}
               />
             </>
           )}

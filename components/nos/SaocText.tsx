@@ -9,12 +9,12 @@ import { PortableText, type PortableTextComponents } from '@portabletext/react';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { NEW_TAB_CUE, SAOC_MENTION_MARK, linkSaocInBlocks, splitSaocMentions } from '@/lib/saoc-mentions';
-import { saocUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 import { portableLinkMarks } from '@/components/ui/SiteLink';
 
 function SaocAnchor({ children }: { children: ReactNode }) {
   return (
-    <a href={saocUrl('/')} target="_blank" rel="noopener noreferrer">
+    <a href={crossSiteHref('saoc', '/')} target="_blank" rel="noopener noreferrer">
       {children}
       <span className="sr-only"> {NEW_TAB_CUE}</span>
     </a>

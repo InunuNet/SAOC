@@ -1,5 +1,4 @@
 import { secretsEnv } from '@/lib/secrets';
-import { viewerIsVerifiedAdmin } from '@/lib/admin-viewer';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -129,7 +128,6 @@ export default async function SpeakersPartnerPage() {
               showDays={[]}
               initialQuantity={SPEAKERS_PARTNER_FIXED_QUANTITY}
               fixedQuantity
-              showTestModeBanner={await viewerIsVerifiedAdmin()}
             />
           ) : (
             <SalesClosedNotice message={UNAVAILABLE_MESSAGE} />

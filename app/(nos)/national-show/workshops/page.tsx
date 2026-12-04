@@ -11,7 +11,6 @@ import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { withholdPlaceholderProse } from '@/lib/data/show-pages';
 import { buildPageMetadata } from '@/lib/seo';
-import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import type { ShowFaq } from '@/types';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
@@ -41,14 +40,12 @@ const WORKSHOP_FAQ_QUERY = defineQuery(`
   }
 `);
 
-export const metadata: Metadata = withTicketingTestTitle(
-  buildPageMetadata({
-    title: NOS_ROUTE_HEROES.workshops.title,
-    image: nosOgImage('Workshops — National Orchid Show'),
-    description: STANDFIRST,
-    path: '/national-show/workshops',
-  })
-);
+export const metadata: Metadata = buildPageMetadata({
+  title: NOS_ROUTE_HEROES.workshops.title,
+  image: nosOgImage('Workshops — National Orchid Show'),
+  description: STANDFIRST,
+  path: '/national-show/workshops',
+});
 
 export default async function WorkshopsPage() {
   // A Sanity or Firebase failure must never turn this public page into a 500.

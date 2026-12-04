@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react';
 
 import { formatShowShortMonthYear, showLabelWithEdition, showYearOf } from '@/lib/show-identity';
 import { PlaceholderMarker } from '@/components/ui/PlaceholderMarker';
-import { nosUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 import { SiteLink } from '@/components/ui/SiteLink';
 import type { ShowIdentity } from '@/types';
 
@@ -39,7 +39,7 @@ const NAV_CARDS: NavCardData[] = [
     unsourced: true,
   },
   {
-    href: nosUrl('/'),
+    href: crossSiteHref('nos', '/'),
     crossSite: true,
     badge: 'National Orchid Show',
     // Overwritten from the nationalShow singleton in buildNavCards().

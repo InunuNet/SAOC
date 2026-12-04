@@ -1476,10 +1476,6 @@
   {
    "contract": "contracts/checks/launch-guards/contract.yaml",
    "id": "LG1"
-  },
-  {
-   "contract": "contracts/checks/launch-guards/contract.yaml",
-   "id": "LG3"
   }
  ]
 }

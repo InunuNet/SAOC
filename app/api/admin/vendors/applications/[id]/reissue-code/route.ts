@@ -12,6 +12,7 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
+import { requestOrigins } from '@/lib/request-origins';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 import {
   generateVendorRegistrationCodeId,
