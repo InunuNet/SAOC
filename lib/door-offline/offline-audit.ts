@@ -86,3 +86,12 @@ export function buildOfflineAttemptRecord(input: OfflineAttemptInput): OfflineAt
     uploadedByUid: input.uploadedByUid,
   };
 }
+
+// An event id counts as processed only when a DECIDED outcome was recorded under it (see
+// decided-outcome.ts). Lives here because the online check-in route already imports this module.
+const UNDECIDED_OUTCOMES: ReadonlySet<string> = new Set(['infra-error', 'malformed', 'not-authorized']);
+
+/** True when an attempt with this outcome settled the question for its event id. */
+export function isDecidedOutcome(outcome: unknown): boolean {
+  return typeof outcome === 'string' && !UNDECIDED_OUTCOMES.has(outcome);
+}

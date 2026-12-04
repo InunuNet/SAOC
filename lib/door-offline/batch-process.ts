@@ -1,6 +1,6 @@
 // Firestore side of POST /api/admin/door/offline-batch: one transaction per queued event
 // (offline-door-checkin B3 to B9). Inside it the audit document `checkinAttempts/{eventId}` is read
-// first (a repeat upload writes nothing), then the ticket by its door key, then the pure reconcile
+// first (a repeat upload of a decided event writes nothing; an undecided record does not count), then the ticket by its door key, then the pure reconcile
 // decides, then the ticket update and the audit create commit together. A concurrent online admit
 // between read and write makes Firestore retry the body against committed state. Server only.
 import {
@@ -17,6 +17,7 @@ import type { DeployEnv } from '../checkin-testing/env';
 import { DOOR_TEST_ATTEMPTS_COLLECTION, DOOR_TEST_TICKETS_COLLECTION } from '../checkin-testing/purge-select';
 import { initAdmin } from '../firebase-admin';
 
+import { auditSpendsEventId } from './decided-outcome';
 import { buildAdmitFields, readEventIds, storedInstant } from './admit-write';
 import { buildOfflineAttemptRecord, type AuditTicketFacts } from './offline-audit';
 import {
@@ -163,7 +164,14 @@ function baseInput(event: QueuedEvent, ctx: BatchContext) {
   };
 }
 
-function writeOutcome(transaction: Transaction, db: Firestore, event: QueuedEvent, ctx: BatchContext, decided: Decided): void {
+function writeOutcome(
+  transaction: Transaction,
+  db: Firestore,
+  event: QueuedEvent,
+  ctx: BatchContext,
+  decided: Decided,
+  supersedeUndecided: boolean
+): void {
   const { result } = decided;
   if (result.apply && decided.ticketRef && decided.ticketData) {
     const fields = buildAdmitFields(decided.ticketData, result.apply.day, result.apply.at, event.eventId);
@@ -180,7 +188,10 @@ function writeOutcome(transaction: Transaction, db: Firestore, event: QueuedEven
   });
   const collection = decided.isTest ? DOOR_TEST_ATTEMPTS_COLLECTION : CHECKIN_ATTEMPTS_COLLECTION;
   const document = decided.isTest ? { ...record, env: ctx.env } : record;
-  transaction.create(db.collection(collection).doc(event.eventId), document);
+  const target = db.collection(collection).doc(event.eventId);
+  // An undecided record (an old infra-error written under this id) is replaced, not kept.
+  if (supersedeUndecided) transaction.set(target, document);
+  else transaction.create(target, document);
 }
 
 /** Reconciles one queued event in its own transaction. Never rejects an upload for a conflict. */
@@ -188,11 +199,12 @@ export async function processQueuedEvent(event: QueuedEvent, ctx: BatchContext, 
   return db.runTransaction(async (transaction): Promise<EventResult> => {
     const realAudit = await transaction.get(db.collection(CHECKIN_ATTEMPTS_COLLECTION).doc(event.eventId));
     const testAudit = await transaction.get(db.collection(DOOR_TEST_ATTEMPTS_COLLECTION).doc(event.eventId));
-    const decided = await decide(db, transaction, event, ctx, realAudit.exists || testAudit.exists);
+    const spent = auditSpendsEventId(realAudit.exists, realAudit.data()) || auditSpendsEventId(testAudit.exists, testAudit.data());
+    const decided = await decide(db, transaction, event, ctx, spent);
     if (decided.result.conflict === 'duplicate-upload') {
       return { eventId: event.eventId, recorded: false, conflict: 'duplicate-upload' };
     }
-    writeOutcome(transaction, db, event, ctx, decided);
+    writeOutcome(transaction, db, event, ctx, decided, realAudit.exists || testAudit.exists);
     return { eventId: event.eventId, recorded: true, conflict: decided.result.conflict };
   });
 }

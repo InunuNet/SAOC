@@ -18,7 +18,7 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { readAdminJsonObject } from '@/lib/admin-json-body';
 import { createAttemptWithId } from '@/lib/door-offline/attempt-store';
-import { parseDeviceId, parseEventId } from '@/lib/door-offline/offline-audit';
+import { isDecidedOutcome, parseDeviceId, parseEventId } from '@/lib/door-offline/offline-audit';
 import type { AppendOnlyCheckinAttemptsStore } from '@/lib/checkin-audit';
 
 /**
@@ -112,8 +112,10 @@ export async function POST(request: Request) {
     };
     // A scan that carries an event id is audited under that id, so the phone's later upload of the
     // same event finds it and records nothing twice (offline-door-checkin B3).
+    // Only a DECIDED outcome takes the id: an infra-error or malformed attempt decided nothing and
+    // must leave the id free for the phone's queued upload (D1).
     const auditResult = await recordCheckinAttempt(
-      eventId === null ? store : createEventIdStore(eventId),
+      eventId === null || !isDecidedOutcome(outcome) ? store : createEventIdStore(eventId),
       input
     );
     if (!auditResult.recorded) {

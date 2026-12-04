@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
-import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
+import { invalidAdminBodyResponse } from '@/lib/admin-json-body';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
@@ -11,6 +11,9 @@ import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { parseOfflineBatch } from '@/lib/door-offline/batch-parse';
 import { processQueuedEvent, type BatchContext, type EventResult } from '@/lib/door-offline/batch-process';
+import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
+import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
+import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 
@@ -41,9 +44,39 @@ async function refuseNotAuthorized(request: Request, status: 401 | 403): Promise
   return json({ success: false, code: 'not-authorized', error }, status);
 }
 
-function tooLarge(request: Request): boolean {
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  return Number.isFinite(declared) && declared > MAX_BODY_BYTES;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Per signed-in account, not per IP (a venue's phones share one address). A phone syncing a day's
+ * queue sends at most one request per 200 events: even 2,000 admissions is 10 requests, and a
+ * flaky link retrying with backoff stays well under 30 in 10 minutes (one every 20 s). A looping
+ * account hits the cap after 30 requests. Same per-instance in-memory limiter as the other
+ * routes (lib/public-form-rate-limit.ts states its known limit).
+ */
+export const OFFLINE_BATCH_RATE_LIMIT_MAX_REQUESTS = 30;
+export const OFFLINE_BATCH_RATE_LIMIT_WINDOW_MS = 600_000;
+// Above the cap, so trimming never lowers an account's in-window count below it.
+const RATE_STORE_MAX_ATTEMPTS_PER_KEY = OFFLINE_BATCH_RATE_LIMIT_MAX_REQUESTS * 2;
+const rateAttempts = createAttemptStore(
+  OFFLINE_BATCH_RATE_LIMIT_WINDOW_MS,
+  undefined,
+  RATE_STORE_MAX_ATTEMPTS_PER_KEY
+);
+
+function rateLimited(uid: string, now: Date): NextResponse | null {
+  const limit = consumeRateLimit(
+    { now, ...scopeAttemptsToRequest(rateAttempts) },
+    `door-offline-batch:${uid}`,
+    OFFLINE_BATCH_RATE_LIMIT_MAX_REQUESTS,
+    OFFLINE_BATCH_RATE_LIMIT_WINDOW_MS
+  );
+  if (limit.allowed) return null;
+  return NextResponse.json(
+    { success: false, code: 'rate-limited', error: 'Too many uploads. Try again shortly.' },
+    { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(limit.retryAfterSeconds) } }
+  );
 }
 
 export async function POST(request: Request) {
@@ -61,10 +94,13 @@ export async function POST(request: Request) {
     return refuseNotAuthorized(request, 403);
   }
 
-  if (tooLarge(request)) return invalidAdminBodyResponse();
-  const parsedBody = await readAdminJsonObject(request);
-  if (!parsedBody.ok) return invalidAdminBodyResponse();
-  const batch = parseOfflineBatch(parsedBody.body);
+  const limited = rateLimited(session.decodedToken.uid, new Date());
+  if (limited) return limited;
+
+  // Streamed and counted as it arrives, so a chunked body is bounded as well as a declared one.
+  const parsedBody = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
+  if (!parsedBody.ok || !isPlainObject(parsedBody.value)) return invalidAdminBodyResponse();
+  const batch = parseOfflineBatch(parsedBody.value);
   if (!batch.ok) return invalidAdminBodyResponse();
 
   const uploadServerNow = new Date();

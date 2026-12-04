@@ -19,13 +19,19 @@ read before both pass. A failure is audited as `not-authorized`.
   "scannedByUid": "<uid>", "manifestServerNow": "<ISO Z>" } ] }
 ```
 
-- At most 200 events and 256 KB. Any malformed event refuses the whole batch with 400 and writes
+- At most 200 events and 256 KB, counted as the body streams in, so a chunked body is bounded as
+  well as a declared one (`readJsonBodyWithinLimit`). Any malformed event refuses the whole batch with 400 and writes
   nothing. Unknown fields on an event are dropped.
 - `outcome` is `admit` or a refusal code the phone decided (`offline-expired`, `not-on-device`,
   `void`, `test_ticket`, `not_show_day`, `wrong_day`, `already-checked-in`, `unpaid`).
 - Answer `200 {success, serverNow, results: [{eventId, recorded, conflict}]}` in request order. A
   fault stops the batch with 500 and the `results` so far; the phone retries the rest, and a repeat
   is a no-op.
+- Rate limit: 30 requests per 10 minutes per signed-in account, then `429` with `Retry-After`. A
+  phone sends one request per 200 events, so even 2,000 queued admissions is 10 requests, and a
+  retry loop on a poor link (one try every 20 s) stays under the cap. The limiter is the project's
+  per-instance in-memory one (`lib/newsletter-rate-limit.ts`): each server instance counts alone and
+  a restart clears it.
 
 ## What happens to each event
 
@@ -40,7 +46,7 @@ already applied, voided, test ticket in live mode, day rules, apply.
 
 | Conflict | Meaning |
 |---|---|
-| `duplicate-upload` | this event id was already recorded; nothing written |
+| `duplicate-upload` | a DECIDED outcome (an admit or a final refusal) was already recorded under this event id; nothing written |
 | `unknown-at-sync` | no ticket has that key |
 | `wrong-show-at-sync` | the ticket belongs to another show |
 | `already-applied` | the ticket already carries this event id (an online admit committed) |
@@ -48,6 +54,12 @@ already applied, voided, test ticket in live mode, day rules, apply.
 | `test-at-sync` | a test ticket the server would refuse now |
 | `duplicate-admit` | already admitted that day; the first timestamp is kept |
 | `not_show_day-at-sync`, `wrong_day-at-sync`, `unpaid-at-sync` | the day rules refuse |
+
+An event id counts as processed only when a decided outcome was recorded under it
+(`lib/door-offline/decided-outcome.ts`). An online attempt that ended in `infra-error` or `malformed`
+is audited under an ordinary auto id, not the event id, so the phone's queued upload still admits
+the ticket. A leftover `infra-error` document under an event id is replaced by the upload. Whether a
+ticket is already admitted is answered by its own `checkinEventIds`, never by an audit line.
 
 ## Time
 
@@ -65,11 +77,38 @@ uid. `refusalReason` holds a code, never prose. A phone `not-on-device` refusal 
 `not-found`; `void` and `offline-expired` are two added outcomes. Test tickets audit to
 `doorTestAttempts` only.
 
+## What a dishonest door-staff account can do
+
+Two design points trust the phone. Both are deliberate; this is what each allows and what it leaves.
+
+- **An upload is bound to a ticket by its door key only.** The server does not check that the
+  account or device ever held that ticket in its list. An account that has any valid key (the key
+  of a ticket it scanned, or one it copied from a list) can upload an `admit` for it, and the
+  ticket is marked admitted if the day rules and the void, test and show checks pass. It cannot
+  admit a void, refunded, unpaid, other-show or wrong-day ticket, and cannot make up a key it does
+  not hold (a key is a one-way derivation of a booking reference). Record left: a
+  `checkinAttempts/{eventId}` document with `source: offline-queued`, `uploadedByUid` (the session
+  uid, set by the server), the claimed `scannedByUid` and `deviceId`, `deviceScannedAt`,
+  `effectiveScannedAt`, `syncedAt`, and the ticket's booking reference and order id. The ticket
+  carries `checkinEventIds[day]` and `doorUpdatedAt`. Effect: a person who never entered can be
+  recorded as admitted, which only uses up that day for that ticket.
+- **`manifestServerNow` is a phone claim, floored at upload time minus 48 hours.** It sets the
+  lower bound of the scan-time clamp, so a dishonest account can back-date an admission by up to 48
+  hours (never into the future, never past the upload time) by claiming an old list. If the
+  claimed scan time also sits inside that window the clamp moves nothing, so `clockSuspect` stays
+  false. The admission day, and so
+  the day rules, follow the clamped time, so a back-dated upload can be admitted for yesterday's
+  show day. Record left: `deviceScannedAt`, the clamped `effectiveScannedAt`, the real `syncedAt`
+  and `uploadedByUid`, so back-dating shows as a gap between `effectiveScannedAt` and `syncedAt`
+  of up to 48 hours under one account. `scripts/ops/door-conflict-report.mts` lists these.
+
+Neither lets an account change money, tickets sold, capacity, or any ticket's payment state.
+
 ## Online check-in changes
 
 `POST /api/admin/checkin` accepts optional `eventId` and `deviceId` (a malformed value is a 400). With
-an `eventId` the admission writes `checkinEventIds[day]` in the same transaction, and the audit uses
-the event id as its document id. Every admit now also writes `doorUpdatedAt`. The success body is
+an `eventId` the admission writes `checkinEventIds[day]` in the same transaction, and the audit of a decided
+outcome (admit or a final refusal) uses the event id as its document id. Every admit now also writes `doorUpdatedAt`. The success body is
 trimmed to `{success, firstAdmission, serverNow, ticket: {attendeeName, ticketType, bookingRef,
 day, checkInDays}}`; refusals add `serverNow`.
 
