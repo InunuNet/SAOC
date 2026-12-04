@@ -29,6 +29,26 @@ export interface StoredListMeta {
   lastSyncServerAt: string;
   /** Server time minus phone time, from the last good answer. */
   clockOffsetMs: number;
+  /**
+   * Latest effective time this phone has acted on (ms). Effective time never goes below it, so a
+   * clock set back by hand or lost on a reload cannot reopen a day or a grant. Absent = no floor.
+   */
+  highWaterMs?: number;
+}
+
+/** What a recorded scan found when its transaction re-read the list. */
+export type RecordOutcome = 'recorded' | 'already-admitted' | 'stale';
+
+/** The list the decision was made on, and the time it was made at. */
+export interface RecordGuard {
+  /** `listVersion(meta)` as read before deciding; a different list now means `stale`. */
+  version: string;
+  effectiveMs: number;
+}
+
+/** Changes whenever the list is replaced, merged into or wiped; never when only bookkeeping moves. */
+export function listVersion(meta: StoredListMeta): string {
+  return [meta.salt, meta.iterations, meta.cursor, meta.listStamp, meta.lastSyncServerAt].join('|');
 }
 
 /** One decided scan waiting for upload. `k` is a key, never a reference. */
@@ -70,13 +90,24 @@ export interface DoorLocalStore {
    */
   applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean): Promise<void>;
   /**
-   * One transaction: queue the scan and, for an admission, mark the CURRENT entry as admitted on
-   * `scan.day`. `decided` is the entry as the decision saw it: only its key is used. The store
-   * re-reads the current entry inside the transaction and never writes `decided` (or any whole
-   * stale entry) back, so a void that arrived since the decision always wins. Resolves only after
-   * the transaction completed; a rejection means NOTHING was written.
+   * ONE readwrite transaction that decides whether the scan may be written. It re-reads the list
+   * header and the CURRENT entry (`decided` gives only its key), and writes nothing unless:
+   * the list is still the one decided on (`guard.version`), the entry is not void or gone, and
+   * for an admission the day is not already on the entry. Otherwise it answers `stale` (decide
+   * again) or `already-admitted`. A whole stale entry is never written back, so a void that
+   * arrived since the decision always wins. Resolves only after the transaction completed; a
+   * rejection means NOTHING was written.
    */
-  recordScan(scan: QueuedScan, decided: OfflineEntry | null): Promise<void>;
+  recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome>;
+  /** An admission the server itself recorded (online): the same local mark, no queue row. */
+  markAdmitted(k: string, day: string): Promise<void>;
+  /** Raises the stored high-water mark to `ms` (never lowers it). */
+  raiseHighWater(ms: number): Promise<void>;
+  /**
+   * Sign-out marker. While set, the list reads as absent and applyList writes nothing, so a pull
+   * that was in flight at sign-out cannot refill the phone. The queue is never touched.
+   */
+  setSignedOut(signedOut: boolean): Promise<void>;
   /** Oldest first. */
   queuedScans(limit: number): Promise<QueuedScan[]>;
   queueSize(): Promise<number>;

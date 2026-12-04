@@ -18,7 +18,8 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { readAdminJsonObject } from '@/lib/admin-json-body';
 import { createAttemptWithId } from '@/lib/door-offline/attempt-store';
-import { isDecidedOutcome, parseDeviceId, parseEventId } from '@/lib/door-offline/offline-audit';
+import { EVENT_ID_CONFLICT } from '@/lib/door-offline/admit-write';
+import { isDecidedOutcome,parseDeviceId, parseEventId } from '@/lib/door-offline/offline-audit';
 import type { AppendOnlyCheckinAttemptsStore } from '@/lib/checkin-audit';
 
 /**
@@ -46,6 +47,8 @@ const REFUSAL_CODE_TO_OUTCOME: Record<CheckinRefusalCode, CheckinAttemptOutcome>
   'already-checked-in': 'already-checked-in',
   not_show_day: 'not_show_day',
   wrong_day: 'wrong_day',
+  // Decided nothing: audited as malformed under a fresh id, so the event id stays bound to its ticket.
+  [EVENT_ID_CONFLICT]: 'malformed',
 };
 
 /** An append-only store that writes under the phone's event id; a repeat is a no-op, not an error. */
@@ -145,7 +148,7 @@ export async function POST(request: Request) {
   // audited in doorTestAttempts only (offline-door-checkin T3). Any other value, including a
   // malformed TEST-looking one, goes to the real path, which never reads the test collections.
   if (bookingRef !== null && isTestBookingRef(bookingRef.toUpperCase())) {
-    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid);
+    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid, eventId);
   }
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
@@ -212,12 +215,13 @@ export async function POST(request: Request) {
 async function handleTestScan(
   request: Request,
   bookingRef: string,
-  scannedByUid: string
+  scannedByUid: string,
+  eventId: string | null
 ): Promise<NextResponse> {
   const env = deployEnvForHeaders(request.headers);
   const now = new Date();
   try {
-    const result = await checkInTestTicket(bookingRef, env, now);
+    const result = await checkInTestTicket(bookingRef, env, now, { eventId });
     await recordDoorTestAttempt({
       env,
       bookingRef,
@@ -225,6 +229,7 @@ async function handleTestScan(
       refusalReason: result.ok ? null : result.error,
       scannedByUid,
       now,
+      eventId,
     });
     if (!result.ok) {
       return NextResponse.json(

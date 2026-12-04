@@ -3,7 +3,8 @@
 // route verifies it, so the phone's own clock claim is never trusted. Server only (node:crypto).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const STAMP_PATTERN = /^v1\.(\d{1,15})\.([0-9a-f]{64})$/;
+// Canonical decimal only: no leading zeros, so one time has exactly one valid stamp string.
+const STAMP_PATTERN = /^v1\.(0|[1-9]\d{0,14})\.([0-9a-f]{64})$/;
 const STAMP_MESSAGE_PREFIX = 'door-list/v1|';
 
 function macHex(keyHex: string, showId: string, ms: number): string {

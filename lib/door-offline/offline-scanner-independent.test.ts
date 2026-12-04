@@ -17,7 +17,9 @@ import { DoorController, type ControllerDeps } from './controller';
 import type { OfflineEntry } from './decide';
 import { MemoryDoorStore } from './memory-store.test-helper';
 import { scanOffline } from './offline-scan';
-import { StoreError, type QueuedScan, type StoredListMeta } from './store';
+import { scanDigest } from './scan-digest';
+import { wipeDoorPhoneOnSignOut } from './sign-out';
+import { listVersion, StoreError, type QueuedScan, type StoredListMeta } from './store';
 import { BATCH_PATH, MANIFEST_PATH, pullList, uploadQueue } from './sync';
 
 const REF = 'SAOC-2027-ABCDEFGHJKMN';
@@ -711,8 +713,7 @@ describe('request budget over a simulated hour', () => {
 });
 
 // =====================================================================================
-// Scanner controller rules (interfaces.md, 5 Dec rulings b, c, d). Rows the production code does not
-// yet satisfy are expected red (`todo`); drop the flag when the ruling is implemented.
+// Scanner controller rules (interfaces.md, 5 Dec rulings b, c, d).
 const html = (status: number): Response => new Response('<html><body>gateway</body></html>', { status, headers: { 'content-type': 'text/html' } });
 
 describe('controller rule (b): what each online answer does', () => {
@@ -738,8 +739,7 @@ describe('controller rule (b): what each online answer does', () => {
     ['a JSON infra-error', () => json({ code: 'infra-error' }, 200), 0],
   ];
   for (const [name, answer, advanceMs] of fallbacks) {
-    it(`${name} decides offline with the same eventId`, async (t) => {
-      if (name === 'a JSON infra-error') t.todo('infra-error body is not recognised as a fallback');
+    it(`${name} decides offline with the same eventId`, async () => {
       const { outcome, store, sentId } = await scanWith(async (init) => (advanceMs > 0 ? abortable(init) : answer()), advanceMs);
       assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
       assert.ok(store.queue.has(sentId), 'the offline event carries the id the online request sent');
@@ -750,9 +750,9 @@ describe('controller rule (b): what each online answer does', () => {
     ['401 JSON', () => json({ error: 'no' }, 401)],
     ['403 HTML', () => html(403)],
   ] as const) {
-    it(`${name}: no offline admission, list wiped, queue kept, sign-in asked`, { todo: 'ruling b: 401/403 on the scan path' }, async () => {
+    it(`${name}: no offline admission, list wiped, queue kept, sign-in asked`, async () => {
       const { outcome, store, controller, sentId } = await scanWith(() => response());
-      assert.notEqual(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+      assert.deepEqual(outcome, { via: 'none', reason: 'sign-in' });
       assert.equal(store.queue.has(sentId), false);
       assert.equal(store.entries.size, 0, 'the list is wiped');
       assert.ok(store.queue.has('q-0001'), 'the earlier queued scan stays');
@@ -760,9 +760,9 @@ describe('controller rule (b): what each online answer does', () => {
     });
   }
 
-  it('429: no offline decision, nothing queued, stays online', { todo: 'ruling b: 429 on the scan path' }, async () => {
+  it('429: no offline decision, nothing queued, stays online', async () => {
     const { outcome, store, controller, sentId } = await scanWith(() => json({ error: 'slow' }, 429, { 'Retry-After': '30' }));
-    assert.notEqual(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+    assert.deepEqual(outcome, { via: 'none', reason: 'busy' });
     assert.equal(store.queue.has(sentId), false);
     assert.equal(controller.getState().mode, 'online');
   });
@@ -785,7 +785,7 @@ describe('controller rule (c): an online admission is remembered for the offline
     return { fetchImpl, goDown: () => (down = true) };
   }
 
-  it('online admit, then offline rescan before any delta, is already-checked-in', { todo: 'ruling c: local admitted marks' }, async () => {
+  it('online admit, then offline rescan before any delta, is already-checked-in', async () => {
     const store = await seeded([entry()]);
     const { fetchImpl, goDown } = adminThenDown();
     const controller = controllerFor(store, new FakeTimers(), fetchImpl);
@@ -796,7 +796,7 @@ describe('controller rule (c): an online admission is remembered for the offline
     assert.deepEqual(second.via === 'offline' && second.result, { kind: 'refused', code: 'already-checked-in' });
   });
 
-  it('the mark survives a reload (a new controller on the same store)', { todo: 'ruling c: marks persisted with the list' }, async () => {
+  it('the mark survives a reload (a new controller on the same store)', async () => {
     const store = await seeded([entry()]);
     const { fetchImpl, goDown } = adminThenDown();
     await controllerFor(store, new FakeTimers(), fetchImpl).scan(REF);
@@ -806,7 +806,7 @@ describe('controller rule (c): an online admission is remembered for the offline
     assert.deepEqual(again.via === 'offline' && again.result, { kind: 'refused', code: 'already-checked-in' });
   });
 
-  it('a delta whose entry already carries the day drops the mark, the list then decides alone', { todo: 'ruling c: mark dropped by a delta' }, async () => {
+  it('a delta whose entry already carries the day drops the mark, the list then decides alone', async () => {
     const store = await seeded([entry()]);
     const { fetchImpl, goDown } = adminThenDown();
     await controllerFor(store, new FakeTimers(), fetchImpl).scan(REF);
@@ -842,7 +842,7 @@ describe('controller rule (d): the clock never goes backwards', () => {
     return { timers, store, reloaded, fetchImpl, setServer: (up: boolean) => (serverUp = up) };
   }
 
-  it('wall clock set back 3 h after a reload: the grant still counts as expired', { todo: 'ruling d: persisted high-water time' }, async () => {
+  it('wall clock set back 3 h after a reload: the grant still counts as expired', async () => {
     const { timers, reloaded } = await offlineAfterGrantEnd();
     timers.now -= 3 * HOUR; // back inside the grant by the wall clock alone
     const outcome = await reloaded.scan(REF);
@@ -851,7 +851,7 @@ describe('controller rule (d): the clock never goes backwards', () => {
     assert.equal(outcome.via === 'offline' && outcome.result.kind === 'refused' && outcome.result.code, 'offline-expired');
   });
 
-  it('the clock warning shows when a scan sees the clock behind the high-water time', { todo: 'ruling d: warning on every scan' }, async () => {
+  it('the clock warning shows when a scan sees the clock behind the high-water time', async () => {
     const { timers, reloaded } = await offlineAfterGrantEnd();
     timers.now -= 3 * HOUR;
     await reloaded.scan(REF);
@@ -870,5 +870,185 @@ describe('controller rule (d): the clock never goes backwards', () => {
     reloaded.stop();
     assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
     assert.equal(reloaded.getState().clockWarning, false);
+  });
+});
+
+// =====================================================================================
+describe('review rows R1 to R3: races, stale writes, a bad clock reading', () => {
+  it('R1: two concurrent offline scans of one ticket admit once, refuse once, queue one admission', async () => {
+    const store = await seeded([entry()]);
+    const [a, b] = await Promise.all([scan(store, T0, REF, 'r1-a'), scan(store, T0, REF, 'r1-b')]);
+    assert.deepEqual([a.kind, b.kind].sort(), ['admitted', 'refused']);
+    const refused = a.kind === 'refused' ? a : b;
+    assert.deepEqual(refused, { kind: 'refused', code: 'already-checked-in' });
+    assert.equal([...store.queue.values()].filter((row) => row.outcome === 'admit').length, 1);
+    assert.deepEqual(store.entries.get(KEY)?.c, ['2027-09-23']);
+  });
+
+  it('R2: a write decided on a stale entry after a void arrived is refused as stale and leaves nothing', async () => {
+    const store = await seeded([entry()]);
+    const stale = entry();
+    const stored = await store.readMeta();
+    assert.ok(stored);
+    store.entries.set(KEY, entry({ s: 'void' })); // the void arrived between the read and the write
+    const outcome = await store.recordScan(queued(1), stale, { version: listVersion(stored), effectiveMs: T0 });
+    assert.equal(outcome, 'stale');
+    assert.equal(store.entries.get(KEY)?.s, 'void');
+    assert.equal(store.queue.size, 0);
+  });
+
+  it('R2b: a write decided on a list that was replaced meanwhile is stale', async () => {
+    const store = await seeded([entry()]);
+    const stored = await store.readMeta();
+    assert.ok(stored);
+    await store.applyList(meta(T0 + 1000, { cursor: 'c9', lastSyncServerAt: new Date(T0 + 1000).toISOString() }), [entry()], false);
+    assert.equal(await store.recordScan(queued(1), entry(), { version: listVersion(stored), effectiveMs: T0 }), 'stale');
+    assert.equal(store.queue.size, 0);
+  });
+
+  it('R3: an unusable clock reading warns but the phone stays online and scans still ask the server first', async () => {
+    const timers = new FakeTimers();
+    const store = new MemoryDoorStore();
+    const { fetchImpl, seen } = fakeFetch((url) => {
+      if (url.startsWith(MANIFEST_PATH)) return json(manifest(timers.now + 2 * 24 * HOUR));
+      return json({ success: true });
+    });
+    const controller = controllerFor(store, timers, fetchImpl);
+    await controller.start();
+    assert.equal(controller.getState().clockWarning, true);
+    assert.equal(controller.getState().mode, 'online');
+    const outcome = await controller.scan(REF);
+    controller.stop();
+    assert.equal(outcome.via, 'online');
+    assert.ok(seen.some((request) => request.url === '/api/admin/checkin'));
+  });
+});
+
+describe('review row R5: the page keeps a digest, never the reference', () => {
+  it('equal normalised references give one digest; it is 64 hex and holds no reference', async () => {
+    const one = await scanDigest(REF);
+    assert.equal(one, await scanDigest(REF.toLowerCase()));
+    assert.equal(one, await scanDigest(`  ${REF}  `));
+    assert.notEqual(one, await scanDigest('SAOC-2027-ZZZZZZZZZZZZ'));
+    assert.match(one, /^[0-9a-f]{64}$/);
+    assert.ok(!one.toUpperCase().includes(REF_TAIL));
+  });
+});
+
+describe('review row R6: sign-out leaves the queue and removes the list', () => {
+  class SpyStore extends MemoryDoorStore {
+    calls: string[] = [];
+    wipeFailures = 0;
+    override async setSignedOut(value: boolean): Promise<void> {
+      this.calls.push(`signedOut:${value}`);
+      await super.setSignedOut(value);
+    }
+    override async wipeList(): Promise<void> {
+      this.calls.push('wipe');
+      if (this.wipeFailures > 0) {
+        this.wipeFailures -= 1;
+        throw new StoreError('failed');
+      }
+      await super.wipeList();
+    }
+  }
+  async function spy(withQueue: boolean) {
+    const store = new SpyStore();
+    await store.applyList(meta(T0), [entry()], true);
+    if (withQueue) await store.recordScan(queued(1), null);
+    return store;
+  }
+  const quiet = () => mock.method(console, 'error', () => undefined);
+
+  it('signed-out marker: the list reads as absent, a late pull writes nothing, the queue is untouched', async () => {
+    const store = await spy(true);
+    await store.setSignedOut(true);
+    assert.equal(await store.readMeta(), null);
+    await store.applyList(meta(T0 + 5000, { cursor: 'late' }), [entry({ k: 'd'.repeat(64) })], true);
+    assert.equal(store.entries.has('d'.repeat(64)), false, 'the late list was not written');
+    assert.equal(store.queue.size, 1);
+  });
+
+  it('marks first, then wipes; the list goes, the queue stays, the database is not deleted', async () => {
+    const store = await spy(true);
+    let deleted = 0;
+    const result = await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => void (deleted += 1) });
+    assert.equal(result, 'wiped');
+    assert.deepEqual(store.calls, ['signedOut:true', 'wipe']);
+    assert.equal(store.entries.size, 0);
+    assert.equal(store.queue.size, 1);
+    assert.equal(deleted, 0);
+  });
+
+  it('a wipe that fails once is retried', async () => {
+    const store = await spy(true);
+    store.wipeFailures = 1;
+    assert.equal(await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => undefined }), 'wiped');
+    assert.equal(store.calls.filter((call) => call === 'wipe').length, 2);
+  });
+
+  it('wipes that keep failing with a queued scan: failed, nothing deleted, queue kept', async () => {
+    const log = quiet();
+    try {
+      const store = await spy(true);
+      store.wipeFailures = 5;
+      let deleted = 0;
+      assert.equal(await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => void (deleted += 1) }), 'failed');
+      assert.equal(deleted, 0);
+      assert.equal(store.queue.size, 1);
+    } finally {
+      log.mock.restore();
+    }
+  });
+
+  it('wipes that keep failing with an empty queue: the database is deleted', async () => {
+    const store = await spy(false);
+    store.wipeFailures = 5;
+    let deleted = 0;
+    assert.equal(await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => void (deleted += 1) }), 'database-deleted');
+    assert.equal(deleted, 1);
+  });
+});
+
+describe('review row R7 and the rulings on marks and clock floors', () => {
+  it('a void wins over a local admitted mark', async () => {
+    const store = await seeded([entry({ s: 'void' })]);
+    await store.markAdmitted(KEY, '2027-09-23');
+    assert.equal(store.entries.get(KEY)?.s, 'void');
+    assert.deepEqual(store.entries.get(KEY)?.c, []);
+  });
+
+  it('a mark for a key the list does not hold creates nothing', async () => {
+    const store = await seeded([]);
+    await store.markAdmitted(KEY, '2027-09-23');
+    assert.equal(store.entries.size, 0);
+  });
+
+  it('highWaterMs floor: a phone clock set back still decides with the floor (grant already over)', async () => {
+    const store = await seeded([entry()], T0, { highWaterMs: T0 + 7 * HOUR });
+    assert.deepEqual(await scan(store, T0 + 4 * HOUR), { kind: 'refused', code: 'offline-expired' });
+  });
+
+  it('without a floor the same set-back clock would admit (the floor is what refuses above)', async () => {
+    const store = await seeded([entry()]);
+    assert.equal((await scan(store, T0 + 4 * HOUR)).kind, 'admitted');
+  });
+
+  it('a delta with another salt or iterations: the list goes, the queue stays, one full list is fetched', async () => {
+    const store = await seeded([entry()]);
+    await store.recordScan(queued(1), null);
+    const { fetchImpl, seen } = fakeFetch((url) =>
+      url.includes('since=')
+        ? json(manifest(T0, { full: false, entries: [], salt: 'aa11aa11', iterations: 2 }))
+        : json(manifest(T0, { salt: 'aa11aa11', iterations: 2, entries: [entry({ k: 'c'.repeat(64) })] }))
+    );
+    const result = await pullList({ store, fetchImpl, now: () => T0 }, UID);
+    assert.equal(result.kind, 'ok');
+    assert.equal(result.kind === 'ok' && result.full, true);
+    assert.equal(seen.length, 2);
+    assert.ok(seen[0].url.includes('since=') && !seen[1].url.includes('since='));
+    assert.equal(store.queue.size, 1);
+    assert.equal(store.meta?.salt, 'aa11aa11');
+    assert.deepEqual([...store.entries.keys()], ['c'.repeat(64)]);
   });
 });

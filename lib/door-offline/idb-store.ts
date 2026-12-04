@@ -3,12 +3,14 @@
 // has COMPLETED, so "durably written" means the browser confirmed it. Failures become StoreError
 // (quota, unavailable, failed) and never carry scan data.
 import type { OfflineEntry } from './decide';
-import { entryAfterAdmission, mergeEntry, pendingAdmissionDays } from './entry-merge';
+import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './entry-merge';
 import { isEntry, isStoredMeta } from './stored-validate';
 import {
   StoreError,
   type DoorLocalStore,
   type QueuedScan,
+  type RecordGuard,
+  type RecordOutcome,
   type StoredListMeta,
   type StoreFailureKind,
 } from './store';
@@ -20,6 +22,7 @@ const ENTRY_STORE = 'entries';
 const QUEUE_STORE = 'queue';
 const LIST_META_KEY = 'list';
 const DEVICE_KEY = 'device';
+const SIGNED_OUT_KEY = 'signedOut';
 
 function failureKind(error: unknown): StoreFailureKind {
   const name = error instanceof DOMException || error instanceof Error ? error.name : '';
@@ -59,7 +62,12 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
       db.createObjectStore(ENTRY_STORE, { keyPath: 'k' });
       db.createObjectStore(QUEUE_STORE, { keyPath: 'eventId' });
     };
-    opening.onsuccess = () => resolve(opening.result);
+    opening.onsuccess = () => {
+      const db = opening.result;
+      // A sign-out that deletes the database must never wait on this page's open connection.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     opening.onerror = () => reject(opening.error);
     opening.onblocked = () => reject(new DOMException('blocked', 'InvalidStateError'));
   });
@@ -113,9 +121,13 @@ class IndexedDbDoorStore implements DoorLocalStore {
 
   readMeta(): Promise<StoredListMeta | null> {
     return this.run([META_STORE], 'readonly', async (tx) => {
-      const found: unknown = await request(tx.objectStore(META_STORE).get(LIST_META_KEY));
+      const store = tx.objectStore(META_STORE);
+      const [found, signedOut]: [unknown, unknown] = await Promise.all([
+        request(store.get(LIST_META_KEY)),
+        request(store.get(SIGNED_OUT_KEY)),
+      ]);
       // Boundary: stored bytes are untrusted after eviction or a version change.
-      return isStoredMeta(found) ? found : null;
+      return signedOut !== true && isStoredMeta(found) ? found : null;
     });
   }
 
@@ -134,6 +146,8 @@ class IndexedDbDoorStore implements DoorLocalStore {
 
   applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean): Promise<void> {
     return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE], 'readwrite', async (tx) => {
+      const signedOut: unknown = await request(tx.objectStore(META_STORE).get(SIGNED_OUT_KEY));
+      if (signedOut === true) return; // signed out while this pull was in flight: write nothing
       const queue = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by recordScan
       const pending = pendingAdmissionDays(queue);
       const entryStore = tx.objectStore(ENTRY_STORE);
@@ -143,14 +157,53 @@ class IndexedDbDoorStore implements DoorLocalStore {
     });
   }
 
-  recordScan(scan: QueuedScan, decided: OfflineEntry | null): Promise<void> {
-    return this.run([ENTRY_STORE, QUEUE_STORE], 'readwrite', async (tx) => {
+  recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome> {
+    return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE], 'readwrite', async (tx) => {
+      // Everything is read INSIDE this transaction: the check and the write cannot be split by
+      // another scan, another tab or a sync (IndexedDB serialises overlapping readwrite scopes).
+      const metaStore = tx.objectStore(META_STORE);
+      const [rawMeta, signedOut]: [unknown, unknown] = await Promise.all([
+        request(metaStore.get(LIST_META_KEY)),
+        request(metaStore.get(SIGNED_OUT_KEY)),
+      ]);
+      const rawEntry: unknown = decided === null ? null : await request(tx.objectStore(ENTRY_STORE).get(decided.k));
+      const plan = planRecord({
+        scan,
+        current: isEntry(rawEntry) ? rawEntry : null,
+        meta: isStoredMeta(rawMeta) ? rawMeta : null,
+        signedOut: signedOut === true,
+        guard,
+      });
+      if (plan.outcome !== 'recorded') return plan.outcome;
       tx.objectStore(QUEUE_STORE).put(scan);
-      if (decided === null) return;
-      // Re-read inside this transaction: the entry a sync wrote since the decision is the truth.
-      const found: unknown = await request(tx.objectStore(ENTRY_STORE).get(decided.k));
-      const next = entryAfterAdmission(isEntry(found) ? found : null, scan);
+      if (plan.entry !== null) tx.objectStore(ENTRY_STORE).put(plan.entry);
+      if (plan.meta !== null) metaStore.put(plan.meta, LIST_META_KEY);
+      return plan.outcome;
+    });
+  }
+
+  markAdmitted(k: string, day: string): Promise<void> {
+    return this.run([ENTRY_STORE], 'readwrite', async (tx) => {
+      const found: unknown = await request(tx.objectStore(ENTRY_STORE).get(k));
+      const next = markedEntry(isEntry(found) ? found : null, day);
       if (next !== null) tx.objectStore(ENTRY_STORE).put(next);
+    });
+  }
+
+  raiseHighWater(ms: number): Promise<void> {
+    return this.run([META_STORE], 'readwrite', async (tx) => {
+      const metaStore = tx.objectStore(META_STORE);
+      const found: unknown = await request(metaStore.get(LIST_META_KEY));
+      if (!isStoredMeta(found)) return;
+      metaStore.put({ ...found, highWaterMs: Math.max(found.highWaterMs ?? 0, ms) }, LIST_META_KEY);
+    });
+  }
+
+  setSignedOut(signedOut: boolean): Promise<void> {
+    return this.run([META_STORE], 'readwrite', async (tx) => {
+      const metaStore = tx.objectStore(META_STORE);
+      if (signedOut) metaStore.put(true, SIGNED_OUT_KEY);
+      else metaStore.delete(SIGNED_OUT_KEY);
     });
   }
 
@@ -196,4 +249,21 @@ class IndexedDbDoorStore implements DoorLocalStore {
 export function openIndexedDbStore(factory: IDBFactory | undefined = globalThis.indexedDB): DoorLocalStore {
   if (!factory) throw new StoreError('unavailable');
   return new IndexedDbDoorStore(factory);
+}
+
+/**
+ * Last resort of a sign-out whose wipe keeps failing: delete the whole database. This takes the
+ * unsent queue with it, so the caller does it only when the queue is empty.
+ */
+export function deleteDoorDatabase(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!factory) {
+      reject(new StoreError('unavailable'));
+      return;
+    }
+    const deleting = factory.deleteDatabase(DB_NAME);
+    deleting.onsuccess = () => resolve();
+    deleting.onerror = () => reject(toStoreError(deleting.error));
+    deleting.onblocked = () => reject(new StoreError('failed'));
+  });
 }

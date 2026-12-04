@@ -14,10 +14,21 @@ import { useRouter } from 'next/navigation';
  */
 async function wipeDoorListBestEffort(): Promise<void> {
   try {
-    const { openIndexedDbStore } = await import('@/lib/door-offline/idb-store');
-    await openIndexedDbStore().wipeList();
-  } catch {
-    // No IndexedDB or a failed wipe: the list is useless to another account anyway (uid check).
+    const [{ openIndexedDbStore, deleteDoorDatabase }, { wipeDoorPhoneOnSignOut }] = await Promise.all([
+      import('@/lib/door-offline/idb-store'),
+      import('@/lib/door-offline/sign-out'),
+    ]);
+    // G14: no approved wording for a failed wipe; it is logged (no data) and signing out goes on.
+    await wipeDoorPhoneOnSignOut({
+      store: openIndexedDbStore(),
+      deleteDatabase: () => deleteDoorDatabase(),
+    });
+  } catch (error) {
+    // No IndexedDB at all: there is nothing on this phone to wipe.
+    console.error('Door sign-out: wipe skipped', {
+      operation: 'door sign-out wipe',
+      exceptionType: error instanceof Error ? error.name : typeof error,
+    });
   }
 }
 

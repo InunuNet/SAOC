@@ -4,7 +4,13 @@ import { normalizeManualBookingRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
 import { decideTestTicketAdmission } from '@/lib/checkin-test-ticket-guard';
 import { decideDayAdmission } from '@/lib/checkin-day-policy';
-import { buildAdmitFields } from '@/lib/door-offline/admit-write';
+import {
+  buildAdmitFields,
+  EVENT_ID_CONFLICT,
+  readEventStateForAdmission,
+  writeEventBinding,
+  type EventBinding,
+} from '@/lib/door-offline/admit-write';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -35,7 +41,8 @@ export type CheckinRefusalCode =
   | 'unpaid'
   | 'already-checked-in'
   | 'not_show_day'
-  | 'wrong_day';
+  | 'wrong_day'
+  | typeof EVENT_ID_CONFLICT;
 
 export type CheckinResult =
   | { ok: true; ticket: Ticket; firstAdmission: boolean; day: string }
@@ -59,6 +66,8 @@ export const REFUSALS: Record<CheckinRefusalCode, RefusalSpec> = {
   'already-checked-in': { httpStatus: 409, error: 'Already checked in' },
   not_show_day: { httpStatus: 403, error: 'The show is not open today.' },
   wrong_day: { httpStatus: 403, error: 'This ticket has no valid selected day. Please contact the ticket desk.' },
+  // An event id that already admitted another ticket: the same refusal as a malformed request, no new sentence.
+  [EVENT_ID_CONFLICT]: { httpStatus: 400, error: 'Invalid request body.' },
 };
 
 function refuse(code: CheckinRefusalCode): CheckinResult {
@@ -85,6 +94,11 @@ function toTicket(id: string, data: FirebaseFirestore.DocumentData): Ticket {
   };
 }
 
+/** The answer the first admission of this event gave, with no write. */
+function replayResult(id: string, data: FirebaseFirestore.DocumentData, binding: EventBinding): CheckinResult {
+  return { ok: true, firstAdmission: binding.firstAdmission, day: binding.day, ticket: toTicket(id, data) };
+}
+
 async function admit(
   transaction: Transaction,
   bookingRef: string,
@@ -101,6 +115,12 @@ async function admit(
 
   const doc = snapshot.docs[0];
   const data = doc.data();
+
+  // The event id is bound to ONE ticket inside this transaction (door-offline/event-binding.ts): the
+  // same ticket is an idempotent replay with its first answer, any other ticket is refused.
+  const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
+  if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
+  if (binding?.kind === 'replay') return replayResult(doc.id, data, binding.binding);
 
   if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
 
@@ -131,6 +151,11 @@ async function admit(
   const fields = buildAdmitFields(data, decision.day, now, eventId);
   // doorUpdatedAt is the delta cursor for door phones: server time, never the app clock.
   transaction.update(doc.ref, { ...fields, doorUpdatedAt: FieldValue.serverTimestamp() });
+  if (eventId !== null) {
+    writeEventBinding(transaction, db, eventId, {
+      ticketPath: doc.ref.path, day: decision.day, firstAdmission: decision.firstAdmission,
+    });
+  }
 
   return { ok: true, firstAdmission: decision.firstAdmission, day: decision.day,
     ticket: { ...toTicket(doc.id, data), status: 'checked-in', checkedInAt: fields.checkedInAt, checkIns: fields.checkIns } };

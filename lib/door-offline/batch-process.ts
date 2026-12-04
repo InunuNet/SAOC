@@ -21,7 +21,13 @@ import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import { initAdmin } from '../firebase-admin';
 
 import { auditSpendsEventId } from './decided-outcome';
-import { buildAdmitFields, readEventIds, storedInstant } from './admit-write';
+import {
+  buildAdmitFields,
+  readEventBinding,
+  readEventIds,
+  storedInstant,
+  writeEventBinding,
+} from './admit-write';
 import { deriveDoorKeys, doorScanProof } from './door-key';
 import { verifyDoorListStamp } from './list-stamp';
 import { buildOfflineAttemptRecord, type AuditTicketFacts } from './offline-audit';
@@ -241,6 +247,9 @@ function writeOutcome(
   if (result.apply && decided.ticketRef && decided.ticketData) {
     const fields = buildAdmitFields(decided.ticketData, result.apply.day, result.apply.at, event.eventId);
     transaction.update(decided.ticketRef, { ...fields, doorUpdatedAt: FieldValue.serverTimestamp() });
+    writeEventBinding(transaction, db, event.eventId, {
+      ticketPath: decided.ticketRef.path, day: result.apply.day, firstAdmission: result.apply.firstAdmission,
+    });
   }
   const record = buildOfflineAttemptRecord({
     event,
@@ -259,6 +268,32 @@ function writeOutcome(
   else transaction.create(target, document);
 }
 
+/**
+ * Binds the event id to the ticket it was decided against (admit-write.ts), the same record the
+ * online scan writes. An id that admitted another ticket is a duplicate-upload, nothing applied
+ * or written; an id this ticket already
+ * holds is a replay. Reads only here: the binding itself is created in writeOutcome.
+ */
+async function bindEvent(db: Firestore, transaction: Transaction, event: QueuedEvent, decided: Decided): Promise<Decided> {
+  if (!decided.ticketRef || decided.result.conflict === 'duplicate-upload') return decided;
+  const state = await readEventBinding(transaction, db, event.eventId, decided.ticketRef.path);
+  if (state.kind === 'free') return decided;
+  const conflict = state.kind === 'conflict' ? 'duplicate-upload' : 'already-applied';
+  return { ...decided, result: { ...decided.result, apply: null, conflict } };
+}
+
+/**
+ * A repeat of an admit whose event id is bound to the very real ticket its key finds: an idempotent replay
+ * that answers already-applied and writes nothing, so the first audit is never rewritten. Any other
+ * repeat (a refusal, another ticket, no binding, an unreadable one) stays a duplicate-upload.
+ */
+async function isSameTicketReplay(db: Firestore, transaction: Transaction, event: QueuedEvent): Promise<boolean> {
+  // Real tickets only: a replayed door-test event stays a duplicate-upload (author row, test audit collection).
+  const found = await findByDoorKey(db, transaction, TICKETS_COLLECTION, event.k);
+  if (found === null) return false;
+  return (await readEventBinding(transaction, db, event.eventId, found.ref.path)).kind === 'replay';
+}
+
 /** Reconciles one queued event in its own transaction. Never rejects an upload for a conflict. */
 export async function processQueuedEvent(rawEvent: QueuedEvent, ctx: BatchContext, db: Firestore = getFirestore(initAdmin())): Promise<EventResult> {
   const event = withVerifiedTime(rawEvent, ctx);
@@ -266,7 +301,10 @@ export async function processQueuedEvent(rawEvent: QueuedEvent, ctx: BatchContex
     const realAudit = await transaction.get(db.collection(CHECKIN_ATTEMPTS_COLLECTION).doc(event.eventId));
     const testAudit = await transaction.get(db.collection(DOOR_TEST_ATTEMPTS_COLLECTION).doc(event.eventId));
     const spent = auditSpendsEventId(realAudit.exists, realAudit.data()) || auditSpendsEventId(testAudit.exists, testAudit.data());
-    const decided = await decide(db, transaction, event, ctx, spent);
+    if (spent && event.outcome === 'admit' && (await isSameTicketReplay(db, transaction, event))) {
+      return { eventId: event.eventId, recorded: false, conflict: 'already-applied' };
+    }
+    const decided = await bindEvent(db, transaction, event, await decide(db, transaction, event, ctx, spent));
     if (decided.result.conflict === 'duplicate-upload') {
       return { eventId: event.eventId, recorded: false, conflict: 'duplicate-upload' };
     }

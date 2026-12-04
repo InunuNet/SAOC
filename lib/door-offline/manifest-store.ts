@@ -91,20 +91,28 @@ export function createFirestoreManifestStore(): ManifestStore {
             salt: randomBytes(SALT_BYTES).toString('hex'),
             iterations: DEFAULT_KEY_ITERATIONS,
             createdAt: FieldValue.serverTimestamp(),
+            // Anything that later changes salt or iterations must set this in the same write.
+            paramsChangedAt: FieldValue.serverTimestamp(),
           });
         } catch (error) {
           // A concurrent first call created it: reuse theirs, never overwrite.
           if ((error as { code?: unknown }).code !== FIRESTORE_ALREADY_EXISTS) throw error; // Firestore errors carry a numeric code
         }
       }
-      const data = (await ref.get()).data();
+      const snapshot = await ref.get();
+      const data = snapshot.data();
       const salt = data?.['salt'];
       const iterations = data?.['iterations'];
       if (typeof salt !== 'string' || !SALT_HEX.test(salt)) throw new Error('doorConfig: salt is malformed');
       if (typeof iterations !== 'number' || !Number.isInteger(iterations) || iterations < 1) {
         throw new Error('doorConfig: iterations is malformed');
       }
-      return { salt, iterations };
+      return {
+        salt,
+        iterations,
+        paramsChangedAt: toDate(data?.['paramsChangedAt']) ?? toDate(data?.['createdAt']),
+        readTime: toDate(snapshot.readTime) ?? undefined,
+      };
     },
 
     async getOrCreateStampKey(showId: string): Promise<string> {

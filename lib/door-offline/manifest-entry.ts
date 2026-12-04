@@ -3,7 +3,7 @@
 // reach a phone. Pure: the Firestore adapter converts Timestamps to Date before calling.
 import { BOOKING_REF_PREFIX } from '../booking-ref-normalize';
 import { decideTestTicketAdmission } from '../checkin-test-ticket-guard';
-import { sastDay } from '../checkin-day-policy';
+import { unmappedFirstDay } from '../checkin-day-policy';
 
 export interface OfflineEntry {
   k: string;
@@ -48,7 +48,12 @@ function admittedDays(source: ManifestSourceTicket): string[] {
   for (const [key, value] of Object.entries(source.checkIns ?? {})) {
     if (DAY_KEY_SHAPE.test(key) && isValidDate(value)) days.add(key);
   }
-  if (isValidDate(source.checkedInAt)) days.add(sastDay(source.checkedInAt));
+  // checkedInAt dates a day only when the day map does not already hold that very instant: a
+  // day-aware admission's real time can fall after the SAST midnight of the day it counted for.
+  if (isValidDate(source.checkedInAt)) {
+    const firstDay = unmappedFirstDay(source.checkedInAt, source.checkIns);
+    if (firstDay !== null) days.add(firstDay);
+  }
   return [...days].sort();
 }
 
@@ -60,12 +65,15 @@ function admittedDays(source: ManifestSourceTicket): string[] {
 export function toManifestEntry(
   source: ManifestSourceTicket,
   doorKey: string,
-  opts: { showId: string; liveMode: boolean }
+  opts: { showId: string; liveMode: boolean; keyed?: boolean }
 ): OfflineEntry | null {
   if (source.showId !== opts.showId) return null;
   if (typeof source.bookingRef !== 'string' || !REFERENCE_SHAPE.test(source.bookingRef)) return null;
   if (typeof source.ticketType !== 'string' || source.ticketType === '') return null;
-  const s = entryStatus(source);
+  // A ticket that already has a key may be on a phone as valid: when it stops being admittable
+  // (back to reserved, unknown status) it is sent as 'void' so the phone overwrites its entry
+  // instead of keeping the old one. Only a ticket that never had a key is left out.
+  const s = entryStatus(source) ?? (opts.keyed === true ? 'void' : null);
   if (s === null) return null;
   return {
     k: doorKey,
