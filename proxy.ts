@@ -347,18 +347,43 @@ function hostContextOfRequest(request: NextRequest): HostContext {
   });
 }
 
-// The apex origin when any host the request names is www.saoc.co.za (a fixed value from
+// The one public host a request names, normalised, or null when the names disagree or none is
+// public. A platform name (*.run.app, *.hosted.app) abstains, so a forwarded host is then the
+// public one; otherwise Host and every forwarded entry must be the SAME name. lib/deploy-env.ts
+// lets an apex and www mix agree (one environment and site); the proxy is stricter: that mix is
+// a disagreement, so the redirect target can never be the URL the request already named.
+function effectivePublicHost(request: NextRequest): string | null {
+  const raw: string[] = [];
+  const host = request.headers.get('host');
+  if (host !== null) raw.push(host);
+  const forwarded = request.headers.get('x-forwarded-host');
+  if (forwarded !== null) raw.push(...forwarded.split(','));
+  const names = new Set<string>();
+  for (const name of raw) {
+    const normalised = normaliseHostname(name);
+    if (normalised === null) return null;
+    if (isPlatformHostname(name)) continue;
+    names.add(normalised);
+  }
+  if (names.size !== 1) return null;
+  const [only] = names;
+  return only;
+}
+
+// A known environment whose public names disagree (apex mixed with www) is unknown: 401.
+function strictHostContext(request: NextRequest): HostContext {
+  const context = hostContextOfRequest(request);
+  if (context.env !== 'unknown' && effectivePublicHost(request) === null) {
+    return { env: 'unknown', site: null };
+  }
+  return context;
+}
+
+// The apex origin when the single effective public host is www.saoc.co.za (a fixed value from
 // `canonicalRedirectOrigin`, never built from the request), else null.
 function wwwRedirectOrigin(request: NextRequest): string | null {
-  const names = [
-    request.headers.get('host') ?? '',
-    ...(request.headers.get('x-forwarded-host') ?? '').split(','),
-  ];
-  for (const name of names) {
-    const origin = canonicalRedirectOrigin(name);
-    if (origin !== null) return origin;
-  }
-  return null;
+  const host = effectivePublicHost(request);
+  return host === null ? null : canonicalRedirectOrigin(host);
 }
 
 function withEnvironmentHeaders(
@@ -416,7 +441,7 @@ function exemptHostAllowed(request: NextRequest): boolean {
 export async function proxy(request: NextRequest): Promise<Response> {
   const { pathname, search } = request.nextUrl;
   const isProduction = process.env.NODE_ENV === 'production';
-  const context = hostContextOfRequest(request);
+  const context = strictHostContext(request);
   const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);
 
   if (isExemptPath(pathname) && exemptHostAllowed(request)) {

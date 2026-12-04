@@ -217,6 +217,35 @@ test('HR10 www answers 308 to the apex keeping path and query, before the wall',
   }
 });
 
+test('HR27 www redirect decides one effective host: apex and www mixes are 401, never a self-redirect', async () => {
+  await withEnv({}, async () => {
+    const mixes: Array<[string, Record<string, string>]> = [
+      ['apex host + forwarded www', { host: 'saoc.co.za', 'x-forwarded-host': 'www.saoc.co.za' }],
+      ['www host + forwarded apex', { host: 'www.saoc.co.za', 'x-forwarded-host': 'saoc.co.za' }],
+    ];
+    for (const [label, headers] of mixes) {
+      const response = await proxy(get('saoc.co.za', '/members?x=1', headers));
+      assert.equal(response.status, 401, label);
+      assert.equal(response.headers.get('location'), null, label);
+    }
+    const both = await proxy(
+      get('www.saoc.co.za', '/members?x=1', { 'x-forwarded-host': 'www.saoc.co.za' }),
+    );
+    assert.equal(both.status, 308);
+    assert.equal(both.headers.get('location'), 'https://saoc.co.za/members?x=1');
+    const platformWww = await proxy(
+      get(HOSTED_ONLY_HOST, '/members?x=1', { 'x-forwarded-host': 'www.saoc.co.za' }),
+    );
+    assert.equal(platformWww.status, 308);
+    assert.equal(platformWww.headers.get('location'), 'https://saoc.co.za/members?x=1');
+    const platformApex = await proxy(
+      get(HOSTED_ONLY_HOST, '/members?x=1', { 'x-forwarded-host': 'saoc.co.za' }),
+    );
+    assert.notEqual(platformApex.status, 308);
+    assert.equal(platformApex.headers.get('location'), null);
+  });
+});
+
 test('HR11 a hop from beta lands on the beta show origin', async () => {
   await withEnv({}, async () => {
     const response = await proxy(
