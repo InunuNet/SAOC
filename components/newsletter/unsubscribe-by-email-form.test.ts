@@ -6,6 +6,7 @@ import { act, createElement } from 'react';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 
+import { expectDescribedBy, expectVisibleError } from './expect-visible-error';
 import { UnsubscribeByEmailForm } from './UnsubscribeByEmailForm';
 
 // Brad, 4 Dec 2026: Unsubscribe shows the same clean email messages as Subscribe, sending nothing.
@@ -58,13 +59,23 @@ async function submitWith(container: Element, dom: JSDOM, value: string): Promis
   return field;
 }
 
+const ERROR_CLASS = 'border-[var(--status-error)]';
+
+function expectUnsubscribeError(container: Element, dom: JSDOM, field: HTMLInputElement, text: string): void {
+  const form = container.querySelector('form');
+  assert.ok(form, 'no form');
+  assert.equal(field.getAttribute('aria-invalid'), 'true');
+  const target = expectDescribedBy(field, text, form);
+  assert.equal(target.getAttribute('role'), 'alert');
+  expectVisibleError(target, text, form, ERROR_CLASS);
+  assert.equal(dom.window.document.activeElement, field, 'focus is on the email field');
+}
+
 test('unsubscribe form: an empty email shows "Please insert your email." and sends nothing', async () => {
   await withForm(async (container, dom, sent) => {
     const field = await submitWith(container, dom, '');
-    const alert = container.querySelector('[role="alert"]');
-    assert.equal(alert?.textContent, NEWSLETTER_COPY.emailRequired);
-    assert.equal(field.getAttribute('aria-describedby'), alert?.id);
-    assert.equal(dom.window.document.activeElement, field);
+    assert.equal(NEWSLETTER_COPY.emailRequired, 'Please insert your email.');
+    expectUnsubscribeError(container, dom, field, NEWSLETTER_COPY.emailRequired);
     assert.equal(sent.length, 0);
   });
 });
@@ -72,7 +83,7 @@ test('unsubscribe form: an empty email shows "Please insert your email." and sen
 test('unsubscribe form: a malformed email shows the valid-address message and keeps the text', async () => {
   await withForm(async (container, dom, sent) => {
     const field = await submitWith(container, dom, 'nope');
-    assert.equal(container.querySelector('[role="alert"]')?.textContent, NEWSLETTER_COPY.invalidEmail);
+    expectUnsubscribeError(container, dom, field, NEWSLETTER_COPY.invalidEmail);
     assert.equal(field.value, 'nope');
     assert.equal(sent.length, 0);
   });
@@ -82,17 +93,26 @@ test('unsubscribe form: a server 500 shows the generic message visibly and keeps
   await withForm(async (container, dom) => {
     globalThis.fetch = async () => new Response('Internal Server Error', { status: 500 });
     const field = await submitWith(container, dom, 'visitor@example.com');
-    const alert = container.querySelector('[role="alert"]');
-    assert.equal(alert?.textContent, NEWSLETTER_COPY.genericError);
+    expectUnsubscribeError(container, dom, field, NEWSLETTER_COPY.genericError);
     assert.equal(field.value, 'visitor@example.com');
-    assert.equal((alert?.textContent ?? '').includes('visitor@example.com'), false);
+    assert.equal((container.textContent ?? '').includes('visitor@example.com'), false);
+  });
+});
+
+test('unsubscribe form: a network failure shows the generic message visibly', async () => {
+  await withForm(async (container, dom) => {
+    globalThis.fetch = async () => {
+      throw new Error('offline');
+    };
+    const field = await submitWith(container, dom, 'visitor@example.com');
+    expectUnsubscribeError(container, dom, field, NEWSLETTER_COPY.genericError);
   });
 });
 
 test('unsubscribe form: "+tag@example.com" shows the invalid-address message and sends nothing', async () => {
   await withForm(async (container, dom, sent) => {
-    await submitWith(container, dom, '+tag@example.com');
-    assert.equal(container.querySelector('[role="alert"]')?.textContent, NEWSLETTER_COPY.invalidEmail);
+    const field = await submitWith(container, dom, '+tag@example.com');
+    expectUnsubscribeError(container, dom, field, NEWSLETTER_COPY.invalidEmail);
     assert.equal(sent.length, 0);
   });
 });
