@@ -71,6 +71,15 @@ export interface ManifestStore {
 export interface ManifestResponse {
   schema: typeof MANIFEST_SCHEMA;
   full: boolean;
+  /**
+   * false when eligible tickets were left out of this response (key derivation cap). The phone
+   * must upsert the entries, sync again at once, and keep its previous grant and "not on device"
+   * decisions off until a response with `complete: true` is stored: an unknown key on an
+   * incomplete list is "cannot decide offline", never "not a ticket".
+   */
+  complete: boolean;
+  /** Eligible tickets still without a key (0 when `complete`). */
+  pending: number;
   showId: string;
   serverNow: string;
   cursor: string;
@@ -194,6 +203,8 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   return {
     schema: MANIFEST_SCHEMA,
     full: cursorIn === null,
+    complete: deferred === 0,
+    pending: deferred,
     showId,
     serverNow: serverNow.toISOString(),
     cursor: cursor.toISOString(),

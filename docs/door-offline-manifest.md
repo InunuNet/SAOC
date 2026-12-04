@@ -24,7 +24,9 @@ every stored `doorKey`.
 (settlement writes `purchasedAt` from the app clock). An absent, invalid, future or
 before-today-SAST cursor gives a full list. The cursor is the Firestore read time.
 
-`grantExpiresAt` = min(serverNow + 12 h, the first 02:00 Africa/Johannesburg after serverNow).
+Spec: B8 and interfaces.md say 12 hours after the last sync and never past 02:00 SAST the next
+day; route row M13 says min(serverNow + 12 h, next 02:00 SAST). Both keep the 12-hour cap; we
+implement M13. `grantExpiresAt` = min(serverNow + 12 h, the first 02:00 Africa/Johannesburg after serverNow).
 The spec's M13 ("next 02:00 SAST") and B8 ("02:00 next day") disagree for a sync made between
 00:00 and 02:00; we keep the M13 reading, so a phone synced at 01:00 holds a grant until 02:00,
 not until 02:00 the next day. A grant that is too short only forces an earlier sync.
@@ -63,7 +65,10 @@ and slows every phone's first sync, so it is a deliberate change.
 ## Key derivation per request
 
 A key costs about 10 ms, so a request derives at most `MAX_KEYS_PER_REQUEST` (200). Tickets still
-unkeyed are left out of that response and the returned `cursor` is the caller's own (or the epoch
+unkeyed are left out of that response, which then carries `complete: false` and `pending: N`. The
+phone must upsert the entries, sync again at once, and not decide "not a ticket" from the list
+(an unknown key means "cannot decide offline, use online") until it stores a response with
+`complete: true`. The returned `cursor` is the caller's own (or the epoch
 for a full list), so the phone's next sync selects them again. Keys are not written at settlement:
 that is payment code, and the spec writes `doorKey` lazily (B1). Run the backfill script before
 doors open so no phone ever sees a partial list. Each stored key carries `doorKeyParams`
