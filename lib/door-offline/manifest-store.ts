@@ -16,6 +16,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import {
   DEFAULT_KEY_ITERATIONS,
   type DoorConfig,
+  type DoorKeyUpdate,
   type ManifestStore,
   type StoredTicket,
   type StoreRead,
@@ -59,6 +60,7 @@ function toStoredTicket(id: string, data: DocumentData): StoredTicket {
       voidedAt: toDate(data['voidedAt']),
       issuedInTestMode: data['issuedInTestMode'],
       doorKey: data['doorKey'],
+      doorKeyParams: data['doorKeyParams'],
     },
   };
 }
@@ -115,11 +117,14 @@ export function createFirestoreManifestStore(): ManifestStore {
       return toRead([updated, purchased]);
     },
 
-    async saveDoorKeys(updates: { id: string; doorKey: string }[]): Promise<void> {
+    async saveDoorKeys(updates: DoorKeyUpdate[]): Promise<void> {
       for (let i = 0; i < updates.length; i += BACKFILL_BATCH_SIZE) {
         const batch = db.batch();
         for (const update of updates.slice(i, i + BACKFILL_BATCH_SIZE)) {
-          batch.update(db.collection(TICKETS_COLLECTION).doc(update.id), { doorKey: update.doorKey });
+          batch.update(db.collection(TICKETS_COLLECTION).doc(update.id), {
+            doorKey: update.doorKey,
+            doorKeyParams: update.doorKeyParams,
+          });
         }
         await batch.commit();
       }

@@ -60,6 +60,21 @@ What a recovered reference is worth: one admission for that ticket, the same as 
 QR code. Raising `iterations` makes guessing slower but needs every stored `doorKey` re-derived,
 and slows every phone's first sync, so it is a deliberate change.
 
+## Key derivation per request
+
+A key costs about 10 ms, so a request derives at most `MAX_KEYS_PER_REQUEST` (200). Tickets still
+unkeyed are left out of that response and the returned `cursor` is the caller's own (or the epoch
+for a full list), so the phone's next sync selects them again. Keys are not written at settlement:
+that is payment code, and the spec writes `doorKey` lazily (B1). Run the backfill script before
+doors open so no phone ever sees a partial list. Each stored key carries `doorKeyParams`
+(`<iterations>:<salt>`) written in the same update; a key whose parameters differ from
+`doorConfig` is treated as missing and re-derived.
+
+## Testing header
+
+`buildManifest` takes an optional `testing` source and defaults to "off" (`testing: null`, no
+`z` entries). F2 wiring: pass `testing` from the route.
+
 ## Writes
 
 The route writes `doorKey` on tickets that lack one and creates `doorConfig/{showId}` on first

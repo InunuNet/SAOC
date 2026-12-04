@@ -12,6 +12,13 @@ export const DEFAULT_KEY_ITERATIONS = 10_000;
 /** Settlement writes purchasedAt from the app clock, so the delta looks this far behind. */
 export const PURCHASED_AT_OVERLAP_MS = 5 * 60 * 1000;
 export const GRANT_MAX_MS = 12 * 60 * 60 * 1000;
+/**
+ * Door keys derived in one request (about 10 ms each). Tickets beyond it are left for the next
+ * call or for scripts/ops/backfill-door-keys.mts, so a request never runs for tens of seconds.
+ */
+export const MAX_KEYS_PER_REQUEST = 200;
+/** Cursor that makes the next call a full list (it is older than any SAST day). */
+const RESTART_CURSOR = new Date(0);
 
 const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -25,7 +32,27 @@ export interface DoorConfig {
 
 export interface StoredTicket {
   id: string;
-  data: ManifestSourceTicket & { doorKey?: unknown };
+  data: ManifestSourceTicket & { doorKey?: unknown; doorKeyParams?: unknown };
+}
+
+export interface DoorKeyUpdate {
+  id: string;
+  doorKey: string;
+  /** Which salt and iteration count produced `doorKey`; see doorKeyParamsOf. */
+  doorKeyParams: string;
+}
+
+/** Testing header carried to the phone while the check-in testing switch is on (F2). */
+export interface ManifestTesting {
+  startedAt: string;
+  endsAt: string;
+}
+/** Supplies the testing header for `serverNow`; null means testing is off (the safe default). */
+export type TestingSource = (serverNow: Date) => Promise<ManifestTesting | null>;
+
+/** Identity of the parameters a key was derived with: a key stored under another one is stale. */
+export function doorKeyParamsOf(config: DoorConfig): string {
+  return `${config.iterations}:${config.salt}`;
 }
 
 export interface StoreRead {
@@ -38,7 +65,7 @@ export interface ManifestStore {
   getOrCreateConfig(showId: string): Promise<DoorConfig>;
   readAll(showId: string): Promise<StoreRead>;
   readDelta(showId: string, cursor: Date, purchasedAfter: Date): Promise<StoreRead>;
-  saveDoorKeys(updates: { id: string; doorKey: string }[]): Promise<void>;
+  saveDoorKeys(updates: DoorKeyUpdate[]): Promise<void>;
 }
 
 export interface ManifestResponse {
@@ -52,7 +79,7 @@ export interface ManifestResponse {
   window: { startDate: string; endDate: string } | null;
   daySelectionTypes: string[];
   excludedDaysByType: Record<string, string[]>;
-  testing: null;
+  testing: ManifestTesting | null;
   liveMode: boolean;
   grantExpiresAt: string;
   uid: string;
@@ -90,34 +117,42 @@ export function parseSinceCursor(since: string | null, serverNow: Date): Date | 
   return parsed;
 }
 
-function storedKey(ticket: StoredTicket): string | null {
+function storedKey(ticket: StoredTicket, config: DoorConfig): string | null {
   const key = ticket.data.doorKey;
-  return typeof key === 'string' && HEX64.test(key) ? key : null;
+  if (typeof key !== 'string' || !HEX64.test(key)) return null;
+  // A key without matching parameters (older salt or iteration count) counts as missing.
+  return ticket.data.doorKeyParams === doorKeyParamsOf(config) ? key : null;
 }
 
 export async function entriesWithKeys(
   tickets: StoredTicket[],
   config: DoorConfig,
   showId: string,
-  liveMode: boolean
-): Promise<{ entries: OfflineEntry[]; backfill: { id: string; doorKey: string }[] }> {
+  liveMode: boolean,
+  maxDerivations: number = Number.POSITIVE_INFINITY
+): Promise<{ entries: OfflineEntry[]; backfill: DoorKeyUpdate[]; deferred: number }> {
   const byKey = new Map<string, OfflineEntry>();
-  const backfill: { id: string; doorKey: string }[] = [];
+  const backfill: DoorKeyUpdate[] = [];
+  let deferred = 0;
   for (const ticket of tickets) {
     const ref = ticket.data.bookingRef;
     // Cheap pre-check so a non-storable ticket (other show, reserved, legacy ref) never costs a
     // PBKDF2 run; toManifestEntry stays the single authority on what a phone may hold.
     if (typeof ref !== 'string') continue;
-    let key = storedKey(ticket);
+    let key = storedKey(ticket, config);
     if (key === null) {
       if (toManifestEntry(ticket.data, '0'.repeat(64), { showId, liveMode }) === null) continue;
+      if (backfill.length >= maxDerivations) {
+        deferred += 1;
+        continue;
+      }
       key = await deriveDoorKey(normalizeManualBookingRef(ref), config.salt, config.iterations);
-      backfill.push({ id: ticket.id, doorKey: key });
+      backfill.push({ id: ticket.id, doorKey: key, doorKeyParams: doorKeyParamsOf(config) });
     }
     const entry = toManifestEntry(ticket.data, key, { showId, liveMode });
     if (entry !== null) byKey.set(entry.k, entry);
   }
-  return { entries: [...byKey.values()], backfill };
+  return { entries: [...byKey.values()], backfill, deferred };
 }
 
 export interface BuildManifestInput {
@@ -128,6 +163,8 @@ export interface BuildManifestInput {
   since: string | null;
   liveMode: boolean;
   uid: string;
+  /** Defaults to "testing off". The F2 wiring passes the resolved testing period here. */
+  testing?: TestingSource;
 }
 
 export async function buildManifest(input: BuildManifestInput): Promise<ManifestResponse> {
@@ -142,14 +179,24 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
           cursorIn,
           new Date(cursorIn.getTime() - PURCHASED_AT_OVERLAP_MS)
         );
-  const { entries, backfill } = await entriesWithKeys(read.tickets, config, showId, liveMode);
+  const { entries, backfill, deferred } = await entriesWithKeys(
+    read.tickets,
+    config,
+    showId,
+    liveMode,
+    MAX_KEYS_PER_REQUEST
+  );
   if (backfill.length > 0) await store.saveDoorKeys(backfill);
+  const testing = input.testing ? await input.testing(serverNow) : null;
+  // Tickets still waiting for a key must come back on the next call: hand out a cursor that
+  // re-selects them (the caller's own cursor, or one that forces a full list).
+  const cursor = deferred === 0 ? read.readTime : (cursorIn ?? RESTART_CURSOR);
   return {
     schema: MANIFEST_SCHEMA,
     full: cursorIn === null,
     showId,
     serverNow: serverNow.toISOString(),
-    cursor: read.readTime.toISOString(),
+    cursor: cursor.toISOString(),
     salt: config.salt,
     iterations: config.iterations,
     window: context.window
@@ -160,9 +207,9 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
       : null,
     daySelectionTypes: context.daySelectionTypes,
     excludedDaysByType: context.excludedDaysByType,
-    // F2 (check-in testing switch) fills this and the `z` door-test entries (row M15). Until it
-    // lands the list never carries test entries, which is the fail-closed answer.
-    testing: null,
+    // F2 supplies this and the `z` door-test entries (row M15); without a source the list never
+    // carries test entries, which is the fail-closed answer.
+    testing,
     liveMode,
     grantExpiresAt: grantExpiresAt(serverNow).toISOString(),
     uid,
