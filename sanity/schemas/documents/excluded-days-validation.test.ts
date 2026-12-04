@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { validateExcludedDays } from './excluded-days-validation';
+import { showDayRange, validateExcludedDays } from './excluded-days-validation';
 
 const SHOW_DAYS = ['2027-09-23', '2027-09-24', '2027-09-25', '2027-09-26'];
 const readDays = async (): Promise<string[] | null> => SHOW_DAYS;
@@ -27,6 +27,20 @@ test('malformed values are refused without reading the show window', async () =>
   assert.equal(await validateExcludedDays(['Thursday'], unreachable), message('Thursday'));
   assert.equal(await validateExcludedDays(['2027-02-31'], unreachable), message('2027-02-31'));
   assert.equal(await validateExcludedDays([2027], unreachable), message('2027'));
+});
+
+test('a reversed, unparsable or absurd show window yields no day list', () => {
+  assert.equal(showDayRange('2027-09-26T00:00:00Z', '2027-09-23T23:59:59Z'), null);
+  assert.equal(showDayRange('not a date', '2027-09-23T23:59:59Z'), null);
+  assert.equal(showDayRange(undefined, undefined), null);
+  assert.equal(showDayRange('2027-01-01T00:00:00Z', '2027-12-31T00:00:00Z'), null);
+  assert.deepEqual(showDayRange('2027-09-22T22:00:00Z', '2027-09-26T21:59:59Z'), SHOW_DAYS);
+});
+
+test('a reversed window read as null leaves only the format check', async () => {
+  const days = showDayRange('2027-09-26T00:00:00Z', '2027-09-23T23:59:59Z');
+  assert.equal(await validateExcludedDays(['2027-09-24'], async () => days), true);
+  assert.equal(await validateExcludedDays(['Thursday'], async () => days), '"Thursday" is not a YYYY-MM-DD date');
 });
 
 test('an unreadable show window fails open for membership only', async () => {

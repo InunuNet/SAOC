@@ -1,6 +1,7 @@
 const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const MAX_SHOW_DAYS = 31;
 
 export const SHOW_QUERY_API_VERSION = '2025-01-01';
 export const ACTIVE_SHOW_WINDOW_QUERY =
@@ -19,8 +20,12 @@ export function showDayRange(start: unknown, end: unknown): string[] | null {
   const endMs = typeof end === 'string' ? Date.parse(end) : NaN;
   if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
   const toDay = (ms: number): string => new Date(ms + SAST_OFFSET_MS).toISOString().slice(0, 10);
+  const first = Date.parse(toDay(startMs));
+  const last = Date.parse(toDay(endMs));
+  // A reversed or absurdly long window is a malformed show document: no usable day list.
+  if (last < first || (last - first) / MS_PER_DAY >= MAX_SHOW_DAYS) return null;
   const days: string[] = [];
-  for (let cursor = Date.parse(toDay(startMs)); cursor <= Date.parse(toDay(endMs)); cursor += MS_PER_DAY) {
+  for (let cursor = first; cursor <= last; cursor += MS_PER_DAY) {
     days.push(new Date(cursor).toISOString().slice(0, 10));
   }
   return days;
@@ -47,7 +52,7 @@ export async function validateExcludedDays(
   } catch {
     return true;
   }
-  if (!days) return true;
+  if (!days || days.length === 0) return true;
   const outside = value.find((entry) => !days.includes(entry as string));
   return outside === undefined ? true : `"${String(outside)}" is not a show day`;
 }
