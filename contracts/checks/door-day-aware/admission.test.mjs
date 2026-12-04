@@ -12,7 +12,12 @@ const require = createRequire(import.meta.url);
 const cases = JSON.parse(readFileSync(path.join(root, 'contracts/golden/door-day-aware/truth-table.json'), 'utf8'));
 const provenanceCases = JSON.parse(readFileSync(path.join(root, 'contracts/golden/door-reject-test-tickets/truth-table.json'), 'utf8'));
 const windowFields = { startDate: '2027-09-23T07:00:00Z', endDate: '2027-09-26T13:00:00Z' };
-const context = { window: { startDate: new Date(windowFields.startDate), endDate: new Date(windowFields.endDate) }, daySelectionTypes: ['day-visitor', 'early-bird', 'future-day-product'] };
+// F1: the door derives valid days from the type's Sanity excludedDays. This truth table predates
+// F1 and pins weekend-pass as admitted once on EVERY show day, which in data terms is a configured
+// type excluding nothing ([]). Every other type is unset (once, on any show day), as before.
+const excludedDaysByType = { 'weekend-pass': [], 'weekend-pass-early-bird': [] };
+const excludedFor = (ticketType) => (Object.hasOwn(excludedDaysByType, ticketType) ? excludedDaysByType[ticketType] : undefined);
+const context = { window: { startDate: new Date(windowFields.startDate), endDate: new Date(windowFields.endDate) }, daySelectionTypes: ['day-visitor', 'early-bird', 'future-day-product'], excludedDaysByType };
 const nowDefault = '2027-09-24T10:00:00Z';
 function timestamp(value) { return { seconds: Math.floor(new Date(value).getTime() / 1000), nanoseconds: 0, toDate: () => new Date(value) }; }
 const stamp = { seconds: 1, nanoseconds: 0 };
@@ -26,16 +31,21 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
-    '@/lib/admin-auth': { getAdminSession: async () => session },
+    '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record) => { audits.push(record); if (auditFails) throw Error('audit unavailable'); return { id: 'audit' }; } }) },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
+    'node:crypto': require('node:crypto'),
+    '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async ({ error }) => { audits.push({ outcome: 'not-authorized', refusalReason: error }); return true; } },
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     '@/lib/checkin-context': { getCheckinContext: async () => { if (contextValue instanceof Error) throw contextValue; return contextValue; } },
     '../sanity/lib/client': { client: null },
     '../sanity/queries': {},
     'react/jsx-runtime': require('react/jsx-runtime'),
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  // lib/admin-capability-gate.ts: imported by the route since #227; its two collaborators are the
+  // admin-auth stub above. lib/phone.ts and its two data tables: imported by lib/registration.ts since
+  // #280; pure, no I/O. Neither can reach the door decision or any network, which is what this list guards.
+  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -76,6 +86,7 @@ function hasMarker(doc, expected) {
 
 function pureInput(row) {
   const input = structuredClone(row.input);
+  input.excludedDays = excludedFor(input.ticket.ticketType);
   input.now = new Date(input.now);
   if (input.window) input.window = { startDate: new Date(input.window.startDate), endDate: new Date(input.window.endDate) };
   if (input.ticket.checkedInAt) input.ticket.checkedInAt = new Date(input.ticket.checkedInAt);
@@ -145,7 +156,7 @@ function refusal(result, status, code, error, outcome = code) {
 test('route: entire golden table through real POST and real service', async () => {
   for (const row of cases) {
     const input = pureInput(row);
-    const result = await scan({ ticket: row.input.ticket, now: row.input.now, contextValue: { window: input.window, daySelectionTypes: input.requiresDaySelection ? [input.ticket.ticketType] : [] } });
+    const result = await scan({ ticket: row.input.ticket, now: row.input.now, contextValue: { window: input.window, daySelectionTypes: input.requiresDaySelection ? [input.ticket.ticketType] : [], excludedDaysByType } });
     if (!row.expected.ok) {
       refusal(result, row.expected.httpStatus, row.expected.code, row.expected.error);
     } else {
