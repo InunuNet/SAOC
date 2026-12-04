@@ -648,3 +648,98 @@ test('T4: when the response has more IDs than rows were sent, code and IDs show 
     },
   );
 });
+
+// T1b: once an attempt was indeterminate, only 201 and the closed refusal end the lock ---------
+
+function respondInOrder(answers: Array<() => Promise<Response>>): FetchImpl {
+  let index = 0;
+  return async () => answers[Math.min(index++, answers.length - 1)]();
+}
+const LOST = async (): Promise<Response> => { throw new TypeError('Failed to fetch'); };
+const STORED = async () =>
+  jsonResponse(HTTP_CREATED, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] });
+
+function assertLocked(screen: Screen, locked: boolean, label: string) {
+  for (const control of editableControls(screen.container)) {
+    assert.equal(control.disabled, locked, `${label}: ${control.id}`);
+  }
+  for (const button of rowButtons(screen.container)) assert.equal(button.disabled, locked, label);
+}
+
+test('T1b: a lost response, then a 429: still locked, the 429 message shows, the third send is identical and shows the stored code', async () => {
+  const limited = async () => jsonResponse(429, { error: 'x' });
+  await withScreen(respondInOrder([LOST, limited, STORED]), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    await screen.submit();
+    assert.equal(screen.alerts(), PLANT_ENTRY_ERROR_RATE_LIMITED);
+    assertLocked(screen, true, '429 after a lost response');
+    await screen.submit();
+    assert.equal(screen.calls.length, 3);
+    assert.equal(screen.calls[1].raw, screen.calls[0].raw);
+    assert.equal(screen.calls[2].raw, screen.calls[0].raw);
+    assert.equal(screen.container.querySelector('[data-grower-code]')?.textContent, 'LM1-SS');
+  });
+});
+
+test('T1b: a lost response, then a 400 or a 413, keeps the form locked with that message', async () => {
+  const cases: Array<[number, string]> = [[400, PLANT_ENTRY_ERROR_SUBMIT_FAILED], [413, PLANT_ENTRY_ERROR_TOO_LARGE]];
+  for (const [status, message] of cases) {
+    const refusal = async () => jsonResponse(status, { error: 'x' });
+    await withScreen(respondInOrder([LOST, refusal, STORED]), async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      await screen.submit();
+      assertLocked(screen, true, String(status));
+      assert.equal(screen.alerts(), message, String(status));
+      await screen.submit();
+      assert.equal(screen.calls[2].raw, screen.calls[0].raw);
+      assert.ok(screen.container.querySelector('[data-grower-code]'));
+    });
+  }
+});
+
+test('T1b: a 5xx also sets the flag, and an unreadable answer does too', async () => {
+  const limited = async () => jsonResponse(429, { error: 'x' });
+  for (const first of [async () => jsonResponse(502, { error: 'x' }), async () => new Response('<html>', { status: 200 })]) {
+    await withScreen(respondInOrder([first, limited]), async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      await screen.submit();
+      assertLocked(screen, true, 'after an indeterminate first answer');
+    });
+  }
+});
+
+test('T1b: with no indeterminate attempt, a first-attempt 429 still unlocks', async () => {
+  await withScreen(respondInOrder([async () => jsonResponse(429, { error: 'x' })]), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    assertLocked(screen, false, 'first-attempt 429');
+    assert.equal(screen.alerts(), PLANT_ENTRY_ERROR_RATE_LIMITED);
+  });
+});
+
+test('T1b: the flag is never cleared; a later 429 after a definitive-looking history stays locked', async () => {
+  const limited = async () => jsonResponse(429, { error: 'x' });
+  await withScreen(respondInOrder([LOST, limited, limited]), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    await screen.submit();
+    await screen.submit();
+    assertLocked(screen, true, 'second 429');
+  });
+});
+
+test('T1b: after a lost response, the closed refusal shows the closed state', async () => {
+  await withScreen(
+    respondInOrder([LOST, async () => jsonResponse(403, { error: PLANT_ENTRY_CLOSED_ERROR })]),
+    async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      await screen.submit();
+      assert.ok(screen.text().includes(PLANT_ENTRY_CLOSED_NOTICE));
+      assert.equal(screen.container.querySelector('form'), null);
+    },
+  );
+});
