@@ -1,9 +1,12 @@
 # Ozow account swap (test mode)
 
 SAOC has its own Ozow merchant account. This runbook moves the app from the old test credentials
-to the SAOC account's three values while staying in Ozow test mode (`IsTest=true`). It does not
-go live. The three values keep their existing names: `OZOW_SANDBOX_SITE_CODE`,
-`OZOW_SANDBOX_PRIVATE_KEY`, `OZOW_SANDBOX_API_KEY`.
+to the SAOC account's three values. Each environment reads its own set, chosen by the request
+host (live-beta-split F4): the beta host reads `OZOW_SANDBOX_SITE_CODE`, `OZOW_SANDBOX_PRIVATE_KEY`,
+`OZOW_SANDBOX_API_KEY` and talks to Ozow with `IsTest=true`; the live host reads `OZOW_SITE_CODE`,
+`OZOW_PRIVATE_KEY`, `OZOW_API_KEY` and sends `IsTest=false`. Neither host ever reads the other
+set. The probe and push script in these steps handle the live set (`OZOW_*`). The "Live keys per
+environment" section at the end covers how the live set is added.
 
 A pasted credential that carries a trailing newline, quotes or spaces fails to authenticate (see
 `docs/secret-corruption-incidents.md`). Every step below that writes a value is followed by a
@@ -91,9 +94,42 @@ step that proves it.
    key (hash on the notification) and the API key (status confirmation) end to end. If the order
    stays unpaid, check the application logs for `[payments/ozow]` lines.
 
-## What remains for go-live
+## Live keys per environment
 
-Not part of this swap. `docs/launch-checklist.md` item 6 governs it: flip `TICKETING_PAYMENTS_LIVE`
-and both adapter constants in `lib/payments/sandbox-mode.ts` in one reviewed commit, turn off the
-`adminSettings/ozowSandboxTestMode` admin toggle at the same deploy, purge test orders, and make
-one real-money minimum purchase. The live Ozow keys are then pushed to the same bundle.
+There is no code flip any more: payment mode follows the request host, and live checkout stays
+refused until `LIVE_PAYMENTS_ENABLED` is set by the launch decision (it is never set in
+`apphosting.yaml` by a feature branch). Adding the live keys is therefore safe at any time.
+
+1. **Key names in the bundle.** No Secret Manager secret is renamed and `apphosting.yaml` binds the
+   same single secret. Add three JSON keys inside the `SAOC_PAYMENT_SECRETS` bundle; the sandbox
+   keys stay exactly as they are because the beta host keeps reading them:
+
+   | Host | Keys it reads |
+   |---|---|
+   | beta (sandbox mode) | `OZOW_SANDBOX_SITE_CODE`, `OZOW_SANDBOX_PRIVATE_KEY`, `OZOW_SANDBOX_API_KEY` |
+   | live (live mode) | `OZOW_SITE_CODE`, `OZOW_PRIVATE_KEY`, `OZOW_API_KEY` |
+
+   Put the live values in an env file under the `OZOW_*` names, then prove and push them with steps
+   1 to 3 above:
+
+   ```bash
+   scripts/ops/push-ozow-keys-to-bundle.sh --dry-run .env.local
+   scripts/ops/push-ozow-keys-to-bundle.sh .env.local
+   ```
+
+   The push replaces only the three `OZOW_*` keys and leaves the `OZOW_SANDBOX_*` keys in place.
+   Live code with the live keys missing fails closed: `readiness('initiate')` reports not
+   configured and checkout refuses before reserving seats.
+
+2. **Rollout.** Values resolve when a revision is created:
+
+   ```bash
+   firebase apphosting:rollouts:create saoc-prod --project saoc-webapp --git-branch main --force
+   ```
+
+3. **Mode isolation.** An order is stamped with the mode it was created in. A payment notification
+   verified in the other mode never settles it: the order stays unsettled and gets a
+   `paymentModeMismatch` field (`lib/payment-mode-mismatch.ts`) so the reconcile job and the admin
+   can see why. The R0.01 amount override applies only in sandbox mode.
+
+4. **Refunds** stay manual from the Ozow merchant admin; the adapter declares refunds unsupported.

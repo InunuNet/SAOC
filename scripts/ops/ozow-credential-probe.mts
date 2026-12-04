@@ -1,5 +1,5 @@
 /**
- * Ozow credential probe (operator tool). Proves the three OZOW_SANDBOX_* values authenticate.
+ * Ozow credential probe (operator tool). Proves the three OZOW_* values authenticate.
  *
  * Usage (run from the repo root):
  *   pnpm exec tsx --env-file=<path-to-env-file> scripts/ops/ozow-credential-probe.mts
@@ -7,7 +7,7 @@
  * Network: real calls to Ozow only (api.ozow.com status API, pay.ozow.com hosted page). No
  * Firebase, no Sanity, no Firestore, no email. Nothing is written anywhere.
  *
- * Reads OZOW_SANDBOX_SITE_CODE, OZOW_SANDBOX_PRIVATE_KEY and OZOW_SANDBOX_API_KEY from process.env
+ * Reads OZOW_SITE_CODE, OZOW_PRIVATE_KEY and OZOW_API_KEY from process.env
  * only. It never prints a value, a prefix of a value, a hash, a request URL or a request body: it
  * prints lengths, booleans, HTTP statuses and Ozow's response text with every secret value
  * redacted first. All output goes through say(), which redacts.
@@ -30,8 +30,9 @@
  *      a control call with a deliberately invalid API key. PASS only when the real call is HTTP
  *      404 (or 200) AND the control is HTTP 401. Real 401/403 is FAIL. Anything else is
  *      INCONCLUSIVE, with both statuses printed.
- *   3. Private key: the adapter's own initiate() builds the signed IsTest=true minimum-amount form
- *      and it is POSTed as a browser would, never paid. A control with a wrong HashCheck is posted
+ *   3. Private key: the adapter's own initiate() builds the signed minimum-amount form (built in live mode,
+ *      so IsTest is false and the live key names are read) and it is POSTed as a
+ *      browser would, never paid. A control with a wrong HashCheck is posted
  *      too. PASS only when the correct hash does NOT land on /request-error and the wrong hash
  *      DOES. A probe transaction may appear as abandoned in the Ozow merchant admin; it is never
  *      completed.
@@ -51,9 +52,9 @@ const EXIT_FAIL = 1;
 const EXIT_INCONCLUSIVE = 3;
 
 const KEY_NAMES = [
-  'OZOW_SANDBOX_SITE_CODE',
-  'OZOW_SANDBOX_PRIVATE_KEY',
-  'OZOW_SANDBOX_API_KEY',
+  'OZOW_SITE_CODE',
+  'OZOW_PRIVATE_KEY',
+  'OZOW_API_KEY',
 ] as const;
 
 const PROBE_AMOUNT = '0.01'; // same minimum the adminSettings/ozowSandboxTestMode override uses
@@ -148,7 +149,7 @@ async function statusCall(
   reference: string
 ): Promise<Recorded> {
   const record: Recorded = { status: null, text: '' };
-  const provider = createOzowProvider({ env, fetch: recordingFetch(record) });
+  const provider = createOzowProvider({ mode: 'live', env, fetch: recordingFetch(record) });
   const notification: ProviderNotification = {
     reference,
     rawStatus: null,
@@ -157,7 +158,9 @@ async function statusCall(
     gatewayPaymentId: null,
     sourceIp: null,
     sourceIpTrusted: null,
-    raw: { IsTest: 'true' },
+    // 'false': once live the adapter refuses an IsTest=true notification before any network call, which
+    // would leave this probe step with nothing to record. An unknown reference 404s either way.
+    raw: { IsTest: 'false' },
   };
   await provider.confirmNotification(notification);
   return record;
@@ -166,7 +169,7 @@ async function statusCall(
 async function stepApiKey(env: Record<string, string | undefined>): Promise<Outcome> {
   const reference = `PROBE-NOREF-${Date.now()}`;
   const real = await statusCall(env, reference);
-  const control = await statusCall({ ...env, OZOW_SANDBOX_API_KEY: BOGUS_API_KEY }, reference);
+  const control = await statusCall({ ...env, OZOW_API_KEY: BOGUS_API_KEY }, reference);
   say(`  real key:    HTTP ${real.status} body: ${JSON.stringify(real.text)}`);
   say(`  invalid key: HTTP ${control.status} body: ${JSON.stringify(control.text)}`);
   if (real.status === null || control.status === null) {
@@ -218,7 +221,7 @@ async function postForm(url: string, fields: Record<string, string>): Promise<Po
 async function stepPrivateKey(env: Record<string, string | undefined>): Promise<Outcome> {
   const origin = readNosOrigin();
   const reference = `PROBE-${Date.now()}`;
-  const provider = createOzowProvider({ env });
+  const provider = createOzowProvider({ mode: 'live', env });
   const built = await provider.initiate({
     reference,
     amountFormatted: PROBE_AMOUNT,
