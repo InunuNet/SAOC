@@ -273,7 +273,7 @@ const DECIDED_CONFLICTS: ReadonlySet<string> = new Set([
 const APPLIED_STATUSES: ReadonlySet<string> = new Set(['applied', 'recorded']);
 
 function isDecidedResult(item: { recorded?: unknown; conflict?: unknown; status?: unknown }): boolean {
-  if (item.recorded !== undefined && typeof item.recorded !== 'boolean') return false;
+  if (typeof item.recorded !== 'boolean') return false; // interfaces.md: only {recorded, conflict} is a decision
   const { conflict, status } = item;
   if (conflict !== undefined && conflict !== null && !(typeof conflict === 'string' && DECIDED_CONFLICTS.has(conflict))) {
     return false;

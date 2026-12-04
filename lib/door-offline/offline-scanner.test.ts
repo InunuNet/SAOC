@@ -197,7 +197,7 @@ test('the queue leaves the phone only for event ids the server acknowledged', as
   assert.equal(down.kind, 'offline');
   assert.equal(await store.queueSize(), 2);
   const partial = await uploadQueue(
-    depsWith(store, async () => jsonResponse({ success: false, results: [{ eventId: EVENT_A }] }, 500)),
+    depsWith(store, async () => jsonResponse({ success: false, results: [{ eventId: EVENT_A, recorded: true, conflict: null }] }, 500)),
     'door-1'
   );
   assert.equal(partial.kind, 'offline');
@@ -206,7 +206,7 @@ test('the queue leaves the phone only for event ids the server acknowledged', as
   assert.equal(signedOut.kind, 'sign-in-needed');
   assert.equal(await store.queueSize(), 1);
   const ok = await uploadQueue(
-    depsWith(store, async () => jsonResponse({ success: true, results: [{ eventId: EVENT_B }] })),
+    depsWith(store, async () => jsonResponse({ success: true, results: [{ eventId: EVENT_B, recorded: true, conflict: null }] })),
     'door-1'
   );
   assert.deepEqual(ok, { kind: 'done', sent: 1 });
