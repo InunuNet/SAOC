@@ -1035,10 +1035,9 @@ describe('F4 review round 2 (RA paramsChangedAt, RB revert to reserved, RC rate 
     assert.ok((await statuses(denied, 20)).every((s) => s === 401), 'a signed-out caller always gets 401, never 429');
   });
 
-  // Defect D1 (reported to the lead): the limiter classifies a request by the raw `since`, but the
-  // list builder answers a cursor older than paramsChangedAt with a FULL list. Such a request is
-  // billed as a cheap delta (60/hour) and returns every ticket. todo: stays visible, never fails the run.
-  test('D1: a request answered with full:true is counted against the full-list budget', { todo: 'defect D1: limiter bills a params-change full list as a delta' }, async () => {
+  // D1 (fixed in 649abb8d): the limiter used to classify by the raw `since`, while a cursor older
+  // than paramsChangedAt is answered with a FULL list, so such a request was billed as a delta.
+  test('D1: a request answered with full:true is counted against the full-list budget', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
     const get = makeRoute({ fake });
@@ -1051,5 +1050,81 @@ describe('F4 review round 2 (RA paramsChangedAt, RB revert to reserved, RC rate 
     const results: number[] = [];
     for (let i = 0; i < 12; i += 1) results.push((await get(since)).response.status);
     assert.ok(results.includes(429), 'twelve full-list reads in one hour must hit the full-list cap of six');
+  });
+});
+
+describe('F4 review round 3 (config fallbacks, limiter bookkeeping, stamp canonical form)', () => {
+  const PARAMS = { salt: '1'.repeat(32), iterations: 10_000 };
+  const q = (since: string): string => `?since=${encodeURIComponent(since)}`;
+
+  test('RD1: a doorConfig with only createdAt uses it as the change time: older cursor full, newer cursor delta', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    fake.config = { ...PARAMS, createdAt: ts('2027-09-24T07:00:00Z') };
+    assert.equal((await getManifest({ fake }, q('2027-09-24T06:00:00.000Z'))).body['full'], true, 'cursor before createdAt');
+    assert.equal((await getManifest({ fake }, q('2027-09-24T07:30:00.000Z'))).body['full'], false, 'cursor after createdAt');
+  });
+
+  test('RD2: a doorConfig with neither field has an unknown change time: every cursor gets a full list', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    fake.config = { ...PARAMS };
+    for (const since of ['2027-09-24T06:00:00.000Z', '2027-09-24T07:30:00.000Z', '2027-09-24T07:59:59.000Z']) {
+      assert.equal((await getManifest({ fake }, q(since))).body['full'], true, since);
+    }
+  });
+
+  test('RD3: paramsChangedAt wins over createdAt when both exist', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    fake.config = { ...PARAMS, createdAt: ts('2027-09-01T00:00:00Z'), paramsChangedAt: ts('2027-09-24T07:00:00Z') };
+    assert.equal((await getManifest({ fake }, q('2027-09-24T06:00:00.000Z'))).body['full'], true);
+    assert.equal((await getManifest({ fake }, q('2027-09-24T07:30:00.000Z'))).body['full'], false);
+  });
+
+  test('RE1: a daily-refused full request counts nowhere: Retry-After does not grow, and the hourly allowance is intact when the day frees', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const get = makeRoute({ fake });
+    const MIN = 60_000;
+    for (let i = 0; i < 6; i += 1) assert.equal((await get()).response.status, 200);
+    fake.clock.now += 61 * MIN;
+    for (let i = 0; i < 6; i += 1) assert.equal((await get()).response.status, 200);
+    fake.clock.now += (1435 - 61) * MIN; // 23 h 55 min after the first batch: the day is still full
+    const waits: string[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const refused = await get();
+      assert.equal(refused.response.status, 429, `daily refusal ${i}`);
+      waits.push(refused.response.headers.get('retry-after') ?? '');
+    }
+    assert.equal(new Set(waits).size, 1, `a refused request does not extend the wait: ${waits.join(',')}`);
+    fake.clock.now += 6 * MIN; // the first batch has left the day; the refusals are inside the hour
+    const results: number[] = [];
+    for (let i = 0; i < 6; i += 1) results.push((await get()).response.status);
+    assert.deepEqual(results, [200, 200, 200, 200, 200, 200], 'the refusals did not spend the hourly allowance');
+  });
+
+  test('RE2: an hourly-refused request does not extend its own Retry-After either', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const get = makeRoute({ fake });
+    for (let i = 0; i < 6; i += 1) await get();
+    const waits: string[] = [];
+    for (let i = 0; i < 8; i += 1) waits.push((await get()).response.headers.get('retry-after') ?? '');
+    assert.equal(new Set(waits).size, 1, waits.join(','));
+    fake.clock.now += 3_600_001;
+    assert.equal((await get()).response.status, 200, 'the hour passes: refusals did not keep the window full');
+  });
+
+  test('RF1: a stamp with leading zeros in the milliseconds is rejected, though its MAC is genuine', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const stamp = (await getManifest({ fake })).body['listStamp'] as string;
+    const { verifyDoorListStamp } = makeLoader({ fake })('lib/door-offline/list-stamp.ts') as unknown as {
+      verifyDoorListStamp: (key: string, showId: string, stamp: unknown) => Date | null;
+    };
+    const key = fake.stampKey ?? '';
+    assert.ok(verifyDoorListStamp(key, SHOW_ID, stamp), 'control: the canonical stamp verifies');
+    assert.equal(verifyDoorListStamp(key, SHOW_ID, stamp.replace('v1.', 'v1.0')), null, 'v1.0<ms>.<mac>');
+    assert.equal(verifyDoorListStamp(key, SHOW_ID, stamp.replace('v1.', 'v1.0001')), null, 'v1.0001<ms>.<mac>');
   });
 });
