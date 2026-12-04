@@ -580,6 +580,11 @@
    ],
    "target": "Sanity ticketType docs; without SANITY_API_TOKEN it is a dry run"
   },
+  "scripts/ops/patch-ticket-valid-days.mts": {
+   "class": "REAL_SANITY",
+   "note": "writes only with --apply and SANITY_API_TOKEN (a bare run is a read-only dry run); the lead applies it after review, never a contract",
+   "target": "Sanity 26yfbug4/production ticketType docs: set excludedDays, guarded by ifRevisionID"
+  },
   "scripts/seed-sanity.ts": {
    "class": "REAL_SANITY",
    "note": "writes only with --apply (a bare run is a dry run since #235); contract-dotenv-supply-chain-f1 A6 is manual_only and runs it bare under timeout 15, so a dry run; class stays REAL_SANITY because --apply writes live",

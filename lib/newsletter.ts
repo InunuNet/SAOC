@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { csvField } from './csv-field';
-import { SINGLE_EMAIL_PATTERN } from './single-email-address';
+import { NEWSLETTER_EMAIL_MAX_LENGTH, normaliseNewsletterEmail } from './newsletter-email-check';
 import {
   NEWSLETTER_REMOVAL_VIAS,
   NEWSLETTER_TOPICS,
@@ -21,7 +21,8 @@ export type { NewsletterRemovalVia, NewsletterStatus, NewsletterTopic, Newslette
  * immediately. See docs/newsletter-subscribe.md.
  */
 
-export const NEWSLETTER_EMAIL_MAX_LENGTH = 254;
+// The email decision lives in newsletter-email-check.ts so the browser forms share it.
+export { NEWSLETTER_EMAIL_MAX_LENGTH, normaliseNewsletterEmail };
 
 export const NEWSLETTER_SOURCES = ['saoc-footer', 'nos-footer'] as const;
 
@@ -49,21 +50,9 @@ export interface NewsletterCsvRow {
   unsubscribeToken: string;
 }
 
-const EMAIL_SHAPE = SINGLE_EMAIL_PATTERN;
 const UNSUBSCRIBE_TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const TOKEN_BYTES = 32;
 const CSV_HEADER = 'email,source,subscribedAt,unsubscribeUrl,topics,listUnsubscribeHeader';
-// A cell starting with any of these is evaluated as a formula by spreadsheet software.
-const EMAIL_FORMULA_LEADERS = ['=', '+', '-', '@'];
-
-export function normaliseNewsletterEmail(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const email = raw.trim().toLowerCase();
-  if (email === '' || email.length > NEWSLETTER_EMAIL_MAX_LENGTH) return null;
-  if (!EMAIL_SHAPE.test(email)) return null;
-  if (EMAIL_FORMULA_LEADERS.includes(email.charAt(0))) return null;
-  return email;
-}
 
 export function isNewsletterSource(value: unknown): value is NewsletterSource {
   return typeof value === 'string' && (NEWSLETTER_SOURCES as readonly string[]).includes(value);
@@ -73,9 +62,12 @@ export function topicsFromSource(source: NewsletterSource): NewsletterTopic[] {
   return [source === 'nos-footer' ? 'nos' : 'saoc'];
 }
 
-/** Undefined preserves the original request shape; malformed supplied values are rejected. */
-export function parseNewsletterTopics(value: unknown, source: NewsletterSource): NewsletterTopic[] | null {
-  if (value === undefined) return topicsFromSource(source);
+/**
+ * The one decision on whether the visitor made a topic choice (Brad, 4 Dec 2026: it must be their
+ * choice). Absent, null, non-array, empty and unknown-only all give null; no topic is ever derived
+ * from `source` or anything else. Duplicates collapse.
+ */
+export function parseNewsletterTopics(value: unknown): NewsletterTopic[] | null {
   if (!Array.isArray(value) || value.length === 0 ||
       value.some((topic) => !NEWSLETTER_TOPICS.includes(topic))) return null;
   const topics = NEWSLETTER_TOPICS.filter((topic) => value.includes(topic));

@@ -143,6 +143,9 @@
 .nf-col > div.nf-head { margin-bottom: 16px; }
 .nf-form { display: flex; flex-wrap: wrap; gap: 8px; max-width: 360px; }
 .nf-form input[type="email"] { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border: 1px solid rgba(210, 203, 232, 0.55); border-radius: 10px; background: rgba(11, 10, 20, 0.22); color: var(--nc-ground); font: var(--body-md) var(--nc-sans); }
+.nf-form input[type="email"][aria-invalid="true"] { border-color: var(--color-error); }
+/* The show forms' warning sign (TicketFieldAlert, components/tickets/TicketFormField.tsx), as generated content so the message text stays exact; the second declaration keeps it out of the accessible name where supported. */
+.nf-field-error::before { content: "\26A0\FE0E"; content: "\26A0\FE0E" / ""; }
 .nf-form input[type="email"]::placeholder { color: rgba(210, 203, 232, 0.72); }
 .nf-form input[type="email"]:focus-visible { outline: 2px solid var(--nc-ground); outline-offset: 2px; }
 .nf-form input[type="checkbox"] { accent-color: var(--nc-gold); }

@@ -63,6 +63,7 @@ Thumbs.db
 
 # ---- Claude Code worktrees (agent artifacts) ----
 .claude/worktrees/
+/worktrees/
 !.agent/memory/scratch/improvement_loop/.gitkeep
 .agent/memory/scratch/improvement_loop/*
 !.agent/memory/scratch/improvement_loop/.gitkeep

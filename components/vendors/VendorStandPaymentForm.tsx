@@ -1,22 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 
 import { PayfastRedirectForm } from '@/components/tickets/PayfastRedirectForm';
+import { formatRand } from '@/components/nos/cheapest-admission';
+import { ArrowIcon } from '@/components/tickets/keepsake/parts';
 import {
   VENDOR_STAND_BOOTH_SIZES,
   VENDOR_STAND_BOOTH_SIZE_LABELS,
-  VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT,
-  VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS,
   type VendorStandBoothSizeValue,
 } from '@/lib/vendor-stand-pricing';
+import {
+  VENDOR_STAND_PRICE_CHANGED_CODE,
+  type VendorStandPriceQuote,
+} from '@/lib/vendor-stand-price-quote';
 import { VENDOR_STAND_FORFEITURE_NOTICE } from '@/lib/vendor-stand-forfeiture-notice';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 interface VendorStandPaymentFormProps {
   token: string;
   businessName: string;
+  /** Stand size the vendor registered for, decided server-side; the vendor can still change it. */
+  initialBoothSize?: VendorStandBoothSizeValue;
+  /** Per-size prices resolved on the server by the charge's own pricing function; null = none. */
+  prices?: VendorStandPriceQuote[] | null;
 }
 
 interface InitiateResponse {
@@ -24,61 +32,93 @@ interface InitiateResponse {
   fields?: Record<string, string>;
   amount?: string;
   error?: string;
+  /** Set (with `quotes`) when the displayed price is no longer the server's current price. */
+  code?: string;
+  quotes?: VendorStandPriceQuote[] | null;
 }
 
 /**
- * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
- * control. This selection is INDEPENDENT of whatever VendorSubmission.boothSize may hold (F17
- * is unbuilt and this page does not read it) -- see the golden README "Relationship to
- * M2/F17". The displayed price is read directly from lib/vendor-stand-pricing.ts's pure
- * constant, the SAME source of truth POST /api/vendors/stand-payment/initiate re-derives from
- * server-side -- never trusted for the actual charge, purely a UX preview.
+ * Sentence telling the vendor the price changed after the page loaded. WORDING GAP: no approved
+ * sentence exists yet, so this stays null and nothing is rendered; the refreshed row prices and
+ * the aria-live total carry the change. Set it only to text Brad has approved. It renders in a
+ * role="status" paragraph directly above the Total / Pay Now block.
  */
-export function VendorStandPaymentForm({ token, businessName }: VendorStandPaymentFormProps) {
+const PRICE_CHANGED_NOTICE: string | null = null;
+
+/**
+ * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
+ * control. The selection OPENS on the stand size the vendor registered for (passed in by the
+ * server page from the stored submission; Single Booth when it does not map), and the vendor
+ * can change it. The charge follows the submitted selection only. */
+export function VendorStandPaymentForm({
+  token,
+  businessName,
+  initialBoothSize = 1,
+  prices = null,
+}: VendorStandPaymentFormProps) {
   const hydrated = useHydrated();
-  const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(1);
+  const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(initialBoothSize);
+  const [quotes, setQuotes] = useState<VendorStandPriceQuote[] | null>(prices);
+  const [priceChanged, setPriceChanged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Set synchronously before the first await so two submit events in the same tick cannot both
+  // POST (state alone is a stale closure until the next render). Cleared on any non-redirect end.
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [redirect, setRedirect] = useState<{ processUrl: string; fields: Record<string, string> } | null>(
     null,
   );
 
-  // Both prices shown here, standard AND early-bird -- which one actually applies depends on
-  // the active show's real cutoff date, which this client component has no access to (it's
-  // resolved server-side from Sanity). This is purely a UX preview, computed from the two
-  // confirmed pure constants; never trusted for the actual charge -- POST
-  // /api/vendors/stand-payment/initiate re-derives amount + tier server-side independently,
-  // including the "no active show configured" refusal, surfaced via `error` on submit.
-  const standardCents = VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS * boothSize;
-  const earlyBirdCents = Math.round(
-    (standardCents * (100 - VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT)) / 100,
-  );
+  // Prices arrive already resolved on the server by the same function the charge uses; nothing
+  // is computed here. POST /api/vendors/stand-payment/initiate still re-derives the amount from
+  // the submitted size, including the "no active show configured" refusal shown via `error`.
+  const quoteFor = (size: VendorStandBoothSizeValue) =>
+    quotes?.find((quote) => quote.size === size) ?? null;
+  const selectedQuote = quoteFor(boothSize);
 
   async function handlePay() {
     setSubmitting(true);
     setError(null);
+    setPriceChanged(false);
+    let redirected = false;
     try {
+      // expectedAmountCents is the amount on screen, as the server gave it. The server compares
+      // it with its own current price and refuses (no payment attempt) when they differ.
       const res = await fetch('/api/vendors/stand-payment/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, boothSize }),
+        body: JSON.stringify({
+          token,
+          boothSize,
+          ...(selectedQuote ? { expectedAmountCents: selectedQuote.amountCents } : {}),
+        }),
       });
       const body = (await res.json()) as InitiateResponse;
+      if (res.status === 409 && body.code === VENDOR_STAND_PRICE_CHANGED_CODE) {
+        // Never redirect on a price change: show the current amounts and let the vendor press
+        // Pay Now again deliberately. Quotes the server could not price leave the page as is.
+        if (body.quotes) setQuotes(body.quotes);
+        setPriceChanged(true);
+        return;
+      }
       if (!res.ok || !body.processUrl || !body.fields) {
         setError(body.error ?? 'Failed to start payment. Please try again.');
         return;
       }
+      redirected = true;
       setRedirect({ processUrl: body.processUrl, fields: body.fields });
     } catch {
       setError('Failed to reach the server. Please try again.');
     } finally {
+      if (!redirected) inFlight.current = false;
       setSubmitting(false);
     }
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     void handlePay();
   }
 
@@ -97,7 +137,9 @@ export function VendorStandPaymentForm({ token, businessName }: VendorStandPayme
         <legend className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
           Stand size
         </legend>
-        {VENDOR_STAND_BOOTH_SIZES.map((size) => (
+        {VENDOR_STAND_BOOTH_SIZES.map((size) => {
+          const quote = quoteFor(size);
+          return (
           <label
             key={size}
             className="flex items-center gap-3 border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink"
@@ -112,13 +154,22 @@ export function VendorStandPaymentForm({ token, businessName }: VendorStandPayme
               className="outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
             />
             <span>{VENDOR_STAND_BOOTH_SIZE_LABELS[size]}</span>
+            {quote ? (
+              <span className="ml-auto text-right">
+                <strong data-stand-price="" className="font-semibold tabular-nums">
+                  {formatRand(quote.amount)}
+                </strong>
+                {quote.regularAmount !== null ? (
+                  <span className="block font-sans text-[12px] text-muted">
+                    {`Early-bird ${formatRand(quote.amount)}, then ${formatRand(quote.regularAmount)}`}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
           </label>
-        ))}
+          );
+        })}
       </fieldset>
-
-      <p className="font-sans text-[14px] text-ink">
-        {`Price: R${(standardCents / 100).toFixed(2)} (R${(earlyBirdCents / 100).toFixed(2)} early-bird) — exact rate confirmed at payment.`}
-      </p>
 
       <div className="border border-rule bg-bone px-4 py-3 font-sans text-[13px] text-ink" role="note">
         {VENDOR_STAND_FORFEITURE_NOTICE}
@@ -134,13 +185,33 @@ export function VendorStandPaymentForm({ token, businessName }: VendorStandPayme
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={submitting || !hydrated}
-        className="rounded-sm border border-rule bg-ivory px-4 py-2 font-sans text-[14px] font-medium text-ink transition-colors hover:bg-parchment disabled:cursor-not-allowed disabled:opacity-50 outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
-      >
-        {submitting ? 'Starting payment…' : 'Pay Now'}
-      </button>
+      {priceChanged && PRICE_CHANGED_NOTICE ? (
+        <p role="status" className="font-sans text-[14px] text-ink">
+          {PRICE_CHANGED_NOTICE}
+        </p>
+      ) : null}
+
+      <div data-catalogue-total="" className="nk-checkout-total">
+        {selectedQuote ? (
+          <p aria-live="polite" aria-atomic="true">
+            Total <strong>{formatRand(selectedQuote.amount)}</strong>
+          </p>
+        ) : null}
+        <button
+          type="submit"
+          className="nk-btn nk-cta"
+          disabled={submitting || !hydrated}
+        >
+          {submitting ? (
+            'Starting payment…'
+          ) : (
+            <>
+              Pay Now
+              <ArrowIcon />
+            </>
+          )}
+        </button>
+      </div>
     </form>
   );
 }

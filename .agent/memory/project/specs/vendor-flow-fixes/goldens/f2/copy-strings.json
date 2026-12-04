@@ -1,10 +1,6 @@
 {
-  "_comment": "Every NEW user-facing string F2 introduces, for Brad's review. Whitespace is collapsed before matching, so JSX line-wraps do not matter. Wording mirrors existing vendor-flow copy: the 'not complete until ... all 3 required product photos' sentence is VendorRegisterSuccess.tsx's; the 'no longer valid ... contact SAOC if you believe this is an error' sentence is the stand-payment page's; 'Product photo N' labels and the 'N/3 photos' count are the success page and admin table's. No apostrophes in any string, so no entity-escaping variants. Amendment (beta c11b51bd live-count defect): the upload-state strings moved into the client component components/vendors/VendorPhotoResumeUploads.tsx so the count and completion update after each upload; the page keeps the invalid, server-side complete, hero and metadata strings. NO new wording was introduced by the amendment: the completion sentence is the page's existing server-complete sentence, now also shown by the component the moment the third upload succeeds. (VendorRegisterSuccess's 'Your registration is complete.' tail is NOT adopted, to avoid new copy on this page.)",
+  "_comment": "4 Dec 2026 (Brad: product photos optional, like the logo): the two not-complete sentences were removed and the word required dropped from the completion sentence. Every NEW user-facing string F2 introduces, for Brad's review. Whitespace is collapsed before matching, so JSX line-wraps do not matter. Wording mirrors existing vendor-flow copy: the 'not complete until ... all 3 required product photos' sentence is VendorRegisterSuccess.tsx's; the 'no longer valid ... contact SAOC if you believe this is an error' sentence is the stand-payment page's; 'Product photo N' labels and the 'N/3 photos' count are the success page and admin table's. No apostrophes in any string, so no entity-escaping variants. Amendment (beta c11b51bd live-count defect): the upload-state strings moved into the client component components/vendors/VendorPhotoResumeUploads.tsx so the count and completion update after each upload; the page keeps the invalid, server-side complete, hero and metadata strings. NO new wording was introduced by the amendment: the completion sentence is the page's existing server-complete sentence, now also shown by the component the moment the third upload succeeds. (VendorRegisterSuccess's 'Your registration is complete.' tail is NOT adopted, to avoid new copy on this page.)",
   "strings": [
-    {
-      "file": "emails/VendorRegistrationConfirmation.tsx",
-      "text": "Your registration is not complete until you have uploaded all 3 required product photos. You can do this at any time using the link below."
-    },
     {
       "file": "emails/VendorRegistrationConfirmation.tsx",
       "text": "Upload your product photos"
@@ -27,15 +23,11 @@
     },
     {
       "file": "components/vendors/VendorPhotoResumeUploads.tsx",
-      "text": "Your registration is not complete until you have uploaded all 3 required product photos."
-    },
-    {
-      "file": "components/vendors/VendorPhotoResumeUploads.tsx",
       "text": "of 3 product photos uploaded."
     },
     {
       "file": "app/(marketing)/national-show/vendors/photos/page.tsx",
-      "text": "All 3 required product photos have been uploaded."
+      "text": "All 3 product photos have been uploaded."
     },
     {
       "file": "components/vendors/VendorPhotoResumeUploads.tsx",
@@ -87,7 +79,7 @@
     },
     {
       "file": "components/vendors/VendorPhotoResumeUploads.tsx",
-      "text": "All 3 required product photos have been uploaded."
+      "text": "All 3 product photos have been uploaded."
     }
   ]
 }

@@ -142,35 +142,83 @@ export interface ShowWindow {
  */
 export type ShowWindowLookup = (showId: string) => ShowWindow | null;
 
-function isWithinWindow(now: Date, window: ShowWindow): boolean {
-  return now >= window.startDate && now <= window.endDate;
+/**
+ * How long a show-scoped manager (or show-scoped owner) keeps working after the show's end
+ * instant: exactly 7 x 24 hours, measured from `ShowWindow.endDate` (a UTC instant, not a
+ * calendar day). Brad's ruling, 4 Dec 2026; see .agent/memory/project/specs/admin-role-tiers/.
+ */
+export const SHOW_ROLE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The only show-scoped role that is closed outside the show days (see `doorStaffOpen`). */
+const DOOR_STAFF_ROLE = 'door-staff';
+
+function isValidInstant(value: unknown): value is Date {
+  return value instanceof Date && Number.isFinite(value.getTime());
+}
+
+/** A window is usable only when `now` and both dates are real instants and start <= end. */
+function isUsableWindow(now: Date, window: ShowWindow | null): window is ShowWindow {
+  if (!window || !isValidInstant(now)) return false;
+  if (!isValidInstant(window.startDate) || !isValidInstant(window.endDate)) return false;
+  return window.startDate.getTime() <= window.endDate.getTime();
 }
 
 /**
- * Unions `roles['*']` (never date-limited) with `roles[showId]` (honoured only while `now`
- * falls within `showId`'s date window, as returned by `lookupShowWindow`). A `null` lookup
- * result means the per-show grant is not honoured, not defaulted open. Unknown role names
- * inside either array resolve via `resolve()` — they contribute nothing, exactly as F3 already
- * proved for that function in isolation.
+ * Manager (and show-scoped owner): honoured from the moment of the grant (no opening bound)
+ * until `endDate + SHOW_ROLE_GRACE_MS`, inclusive of that exact instant.
+ */
+function withinGrace(now: Date, window: ShowWindow | null): boolean {
+  if (!isUsableWindow(now, window)) return false;
+  return now.getTime() <= window.endDate.getTime() + SHOW_ROLE_GRACE_MS;
+}
+
+/**
+ * Door staff: only while `now` is inside the show window (both ends inclusive), or while an admin
+ * has check-in testing switched on. Only the literal `true` counts as on; the caller resolves it
+ * on the server per request and it is never read from the token or the request.
+ */
+function doorStaffOpen(now: Date, window: ShowWindow | null, checkinTestingOn: unknown): boolean {
+  if (checkinTestingOn === true) return true;
+  return (
+    isUsableWindow(now, window) &&
+    now.getTime() >= window.startDate.getTime() &&
+    now.getTime() <= window.endDate.getTime()
+  );
+}
+
+/**
+ * Unions `roles['*']` (never date-limited) with `roles[showId]`, each show-scoped role name judged
+ * by its own rule: `door-staff` by `doorStaffOpen`, every other name (manager, owner; unknown
+ * names contribute nothing in `resolve()`) by `withinGrace`. A `null` lookup result closes both
+ * rules except door staff with testing on. `checkinTestingOn` defaults to off.
  */
 export function resolveRoleCapabilitiesForShow(
   roles: RolesClaim | null | undefined,
   showId: string,
-  opts: { now: Date; lookupShowWindow: ShowWindowLookup },
+  opts: { now: Date; lookupShowWindow: ShowWindowLookup; checkinTestingOn?: boolean },
 ): Set<Capability> {
   const result = new Set<Capability>();
   if (!roles) return result;
 
   const orgWideRoleNames = roles['*'];
-  if (orgWideRoleNames) {
+  if (Array.isArray(orgWideRoleNames)) {
     for (const capability of resolve(orgWideRoleNames)) result.add(capability);
   }
 
+  // The clock is validated once, before any per-role rule: an invalid `now` yields no
+  // show-scoped capability for any role and any flag. Check-in testing may waive only the show
+  // window for door staff, never this check.
+  if (!isValidInstant(opts.now)) return result;
+
   const perShowRoleNames = roles[showId];
-  if (perShowRoleNames) {
+  if (Array.isArray(perShowRoleNames)) {
     const window = opts.lookupShowWindow(showId);
-    if (window && isWithinWindow(opts.now, window)) {
-      for (const capability of resolve(perShowRoleNames)) result.add(capability);
+    const doorOpen = doorStaffOpen(opts.now, window, opts.checkinTestingOn);
+    const graceOpen = withinGrace(opts.now, window);
+    for (const name of perShowRoleNames) {
+      const open = name === DOOR_STAFF_ROLE ? doorOpen : graceOpen;
+      if (!open) continue;
+      for (const capability of resolve([name])) result.add(capability);
     }
   }
 
@@ -189,7 +237,7 @@ export function hasCapability(
   decoded: DecodedIdToken | null | undefined,
   showId: string,
   capability: Capability,
-  opts?: { now?: Date; lookupShowWindow?: ShowWindowLookup },
+  opts?: { now?: Date; lookupShowWindow?: ShowWindowLookup; checkinTestingOn?: boolean },
 ): boolean {
   // The explicit `!decoded` check (redundant with isAdminToken's own null check) is what lets
   // TypeScript narrow `decoded` to non-null below — isAdminToken() returns a plain boolean, not
@@ -203,5 +251,9 @@ export function hasCapability(
   // `.roles` is accessible without a cast beyond narrowing its type to RolesClaim.
   const roles = decoded.roles as RolesClaim | undefined;
 
-  return resolveRoleCapabilitiesForShow(roles, showId, { now, lookupShowWindow }).has(capability);
+  return resolveRoleCapabilitiesForShow(roles, showId, {
+    now,
+    lookupShowWindow,
+    checkinTestingOn: opts?.checkinTestingOn,
+  }).has(capability);
 }
