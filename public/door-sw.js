@@ -1,0 +1,485 @@
+/* Door service worker (offline door plan F8, spec B11). Hand written, no library.
+ *
+ * Registered by the door page with scope /admin/door. It keeps the door page itself and the
+ * hashed /_next/static/ files that page needs, so the page opens again after a reload or a killed
+ * tab with no network. It never handles anything else: every other request returns from
+ * decideFetch() as 'pass' and the handler does not call respondWith, so the browser sends it
+ * straight to the network exactly as if no worker existed. That covers the public site, tickets,
+ * checkout, payment returns, every other admin page and everything under /api/.
+ *
+ * The pure functions below are exported for contracts/checks/door-service-worker/ (node --test).
+ */
+'use strict';
+
+const DOOR_PATH = '/admin/door';
+const LOGIN_PATH = '/admin/login';
+const STATIC_PREFIX = '/_next/static/';
+// Keep in step with lib/door-offline/door-shell.ts (a contract check compares them).
+const CACHE_PREFIX = 'door-shell-';
+const CACHE_FORMAT = 'v1-';
+const PURGE_MARKER_CACHE = 'door-purge-marker';
+const MARKER_KEY = '/door-purge-marker';
+const MANIFEST_KEY = '/door-shell-manifest';
+const MANIFEST_VERSION = 1;
+// One generation older than the newest stays so a page still running on the previous build keeps
+// finding its files; everything older goes.
+const GENERATIONS_KEPT = 2;
+// With a cached page in hand the network gets this long before the cached page is served.
+const NAV_TIMEOUT_MS = 3000;
+const FETCH_BATCH = 6;
+
+const PASS = 'pass';
+const DOOR_DOCUMENT = 'door-document';
+const STATIC_ASSET = 'static-asset';
+
+// ---------------------------------------------------------------------------------------------
+// Decision: which requests the worker touches at all.
+// ---------------------------------------------------------------------------------------------
+
+/** @param {{url: string, method: string, mode: string, hasRange: boolean, hasRsc: boolean}} req */
+function decideFetch(req, origin) {
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return PASS;
+  }
+  if (url.origin !== origin) return PASS;
+  if (req.method !== 'GET') return PASS;
+  if (req.hasRange || req.hasRsc) return PASS;
+  const path = url.pathname;
+  if (path.startsWith('/api/')) return PASS;
+  if (req.mode === 'navigate') {
+    const isDoor = path === DOOR_PATH || path === `${DOOR_PATH}/`;
+    return isDoor && url.search === '' ? DOOR_DOCUMENT : PASS;
+  }
+  if (path.startsWith(STATIC_PREFIX) && path.length > STATIC_PREFIX.length) return STATIC_ASSET;
+  return PASS;
+}
+
+function describeRequest(request) {
+  return {
+    url: request.url,
+    method: request.method,
+    mode: request.mode,
+    hasRange: request.headers.has('range'),
+    hasRsc: request.headers.has('rsc'),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading the page: which static files does it need.
+// ---------------------------------------------------------------------------------------------
+
+const ABSOLUTE_REF = /\/_next\/static\/[A-Za-z0-9_\-.\/%~@+]+/g;
+// The flight payload lists chunks relative to /_next/, inside an escaped string.
+const RELATIVE_REF = /\\?["'](static\/(?:chunks|css|media)\/[A-Za-z0-9_\-.\/%~@+]+)/g;
+const CSS_URL_REF = /url\(\s*['"]?([^'")\s]+)['"]?\s*\)/g;
+
+function cleanRef(ref) {
+  const trimmed = ref.replace(/[.,]+$/, '');
+  const last = trimmed.slice(trimmed.lastIndexOf('/') + 1);
+  return last.includes('.') ? trimmed : null;
+}
+
+function extractAssetUrls(text) {
+  const found = new Set();
+  const flat = text.replace(/\\\//g, '/');
+  for (const match of flat.matchAll(ABSOLUTE_REF)) {
+    const ref = cleanRef(match[0]);
+    if (ref !== null) found.add(ref);
+  }
+  for (const match of flat.matchAll(RELATIVE_REF)) {
+    const ref = cleanRef(`/_next/${match[1]}`);
+    if (ref !== null) found.add(ref);
+  }
+  return [...found].sort();
+}
+
+function extractCssAssetUrls(css, cssPath, origin) {
+  const found = new Set();
+  for (const match of css.matchAll(CSS_URL_REF)) {
+    try {
+      const resolved = new URL(match[1], new URL(cssPath, origin));
+      if (resolved.origin === origin && resolved.pathname.startsWith(STATIC_PREFIX)) {
+        found.add(resolved.pathname);
+      }
+    } catch {
+      // A reference that does not parse is not a file the page can load.
+    }
+  }
+  return [...found].sort();
+}
+
+function looksLikeDoorPage(assetUrls) {
+  return assetUrls.some((ref) => ref.startsWith(`${STATIC_PREFIX}chunks/`));
+}
+
+function fnv1a(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/** Same files, same name; any new deployment hashes to a new name. */
+function cacheNameFor(assetUrls) {
+  return `${CACHE_PREFIX}${CACHE_FORMAT}${fnv1a([...assetUrls].sort().join('\n'))}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Response rules: what may be stored.
+// ---------------------------------------------------------------------------------------------
+
+function contentType(response) {
+  return (response.headers.get('content-type') || '').toLowerCase();
+}
+
+// The Fetch spec hides Set-Cookie from scripts, so this can only catch a header an engine leaks.
+// The real guarantee is structural: only the two request kinds above are ever stored, and the
+// Cache API never replays a cookie.
+function carriesCookie(response) {
+  return response.headers.has('set-cookie') || response.headers.has('set-cookie2');
+}
+
+function isStorableDocument(response) {
+  return (
+    response.status === 200 &&
+    response.type === 'basic' &&
+    !response.redirected &&
+    contentType(response).includes('text/html') &&
+    !carriesCookie(response)
+  );
+}
+
+function isStorableAsset(response) {
+  const type = contentType(response);
+  return (
+    response.status === 200 &&
+    response.type === 'basic' &&
+    !response.redirected &&
+    !type.includes('text/html') &&
+    !type.includes('application/json') &&
+    !carriesCookie(response)
+  );
+}
+
+/**
+ * What the network said to a navigation to the door page, from headers alone:
+ * 'candidate' (a 200 page to check further), 'signed-out' (the server refused or sent the
+ * browser to the login page), 'unavailable' (a failure or something that is not the server),
+ * 'other' (the server answered with something else; hand it to the browser untouched).
+ */
+function classifyDocumentResponse(response, origin) {
+  if (response.type === 'opaque' || response.type === 'error') return 'unavailable';
+  if (response.status === 401 || response.status === 403) return 'signed-out';
+  if (response.status >= 500) return 'unavailable';
+  if (response.redirected) {
+    const target = new URL(response.url);
+    if (target.origin !== origin) return 'unavailable';
+    return target.pathname === LOGIN_PATH ? 'signed-out' : 'other';
+  }
+  if (isStorableDocument(response)) return 'candidate';
+  return response.status === 200 ? 'unavailable' : 'other';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cache lifecycle.
+// ---------------------------------------------------------------------------------------------
+
+async function shellCacheNames(cacheStorage) {
+  const names = await cacheStorage.keys();
+  return names.filter((name) => name.startsWith(CACHE_PREFIX));
+}
+
+async function readManifest(cache) {
+  const response = await cache.match(MANIFEST_KEY);
+  if (!response) return null;
+  try {
+    const manifest = await response.json();
+    const valid =
+      manifest !== null &&
+      manifest.version === MANIFEST_VERSION &&
+      typeof manifest.builtAt === 'number' &&
+      Array.isArray(manifest.assets);
+    return valid ? manifest : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Complete shell caches, newest first. A cache without a manifest is a half-build. */
+async function completeShells(cacheStorage) {
+  const shells = [];
+  for (const name of await shellCacheNames(cacheStorage)) {
+    const cache = await cacheStorage.open(name);
+    const manifest = await readManifest(cache);
+    if (manifest !== null) shells.push({ name, cache, manifest });
+  }
+  return shells.sort((a, b) => b.manifest.builtAt - a.manifest.builtAt);
+}
+
+async function pruneCaches(cacheStorage) {
+  const keep = new Set((await completeShells(cacheStorage)).slice(0, GENERATIONS_KEPT).map((s) => s.name));
+  for (const name of await shellCacheNames(cacheStorage)) {
+    if (!keep.has(name)) await cacheStorage.delete(name);
+  }
+}
+
+/** Sign-out: nothing of the shell stays, and any build in flight is told to throw itself away. */
+async function purgeShell(cacheStorage, nowMs) {
+  for (const name of await shellCacheNames(cacheStorage)) await cacheStorage.delete(name);
+  const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
+  await marker.put(MARKER_KEY, new Response(String(nowMs)));
+}
+
+async function purgedSince(cacheStorage, startedAtMs) {
+  if (!(await cacheStorage.has(PURGE_MARKER_CACHE))) return false;
+  const marker = await (await cacheStorage.open(PURGE_MARKER_CACHE)).match(MARKER_KEY);
+  if (!marker) return false;
+  return Number(await marker.text()) >= startedAtMs;
+}
+
+async function fetchStatic(deps, path) {
+  const response = await deps.fetchFn(path, { credentials: 'same-origin', cache: 'reload' });
+  if (!isStorableAsset(response)) throw new Error(`door-sw: ${path} is not a cacheable file`);
+  return response;
+}
+
+async function fetchStaticBatches(deps, paths, into) {
+  for (let i = 0; i < paths.length; i += FETCH_BATCH) {
+    const batch = paths.slice(i, i + FETCH_BATCH);
+    const responses = await Promise.all(batch.map((path) => fetchStatic(deps, path)));
+    batch.forEach((path, index) => into.set(path, responses[index]));
+  }
+}
+
+async function cssReferences(assets, origin) {
+  const found = new Set();
+  for (const [path, response] of assets) {
+    if (!contentType(response).includes('text/css')) continue;
+    const css = await response.clone().text();
+    for (const ref of extractCssAssetUrls(css, path, origin)) {
+      if (!assets.has(ref)) found.add(ref);
+    }
+  }
+  return [...found].sort();
+}
+
+async function openDocument(deps) {
+  if (deps.initialDocument) return deps.initialDocument;
+  return deps.fetchFn(DOOR_PATH, { redirect: 'manual', credentials: 'same-origin', cache: 'reload' });
+}
+
+/**
+ * Stores the door page and every file it needs, all or nothing. A failure at any step deletes
+ * what was written and throws, so a half cache never becomes the one that boots the page. The
+ * manifest is written last: a cache without one is never used and is pruned.
+ */
+async function buildShell(deps) {
+  const startedAt = deps.now();
+  const document = await openDocument(deps);
+  if (!isStorableDocument(document)) throw new Error('door-sw: the door page was not served');
+  const html = await document.clone().text();
+  const refs = extractAssetUrls(html);
+  if (!looksLikeDoorPage(refs)) throw new Error('door-sw: the response is not the door page');
+
+  const assets = new Map();
+  await fetchStaticBatches(deps, refs, assets);
+  await fetchStaticBatches(deps, await cssReferences(assets, deps.origin), assets);
+
+  const paths = [...assets.keys()].sort();
+  const name = cacheNameFor(paths);
+  const cs = deps.cacheStorage;
+  let created = false;
+  try {
+    if (await purgedSince(cs, startedAt)) throw new Error('door-sw: signed out during the build');
+    const complete = (await cs.has(name)) && (await readManifest(await cs.open(name))) !== null;
+    if (complete) {
+      await (await cs.open(name)).put(DOOR_PATH, document.clone());
+    } else {
+      await cs.delete(name); // a half-build under this name is never reused
+      created = true;
+      const fresh = await cs.open(name);
+      for (const [path, response] of assets) await fresh.put(path, response.clone());
+      await fresh.put(DOOR_PATH, document.clone());
+      const manifest = { version: MANIFEST_VERSION, builtAt: deps.now(), assets: paths };
+      await fresh.put(MANIFEST_KEY, new Response(JSON.stringify(manifest)));
+    }
+    if (await purgedSince(cs, startedAt)) throw new Error('door-sw: signed out during the build');
+  } catch (error) {
+    if (created) await cs.delete(name);
+    throw error;
+  }
+  await pruneCaches(cs);
+  return { name, files: paths.length };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Serving.
+// ---------------------------------------------------------------------------------------------
+
+async function cachedDocument(cacheStorage) {
+  for (const shell of await completeShells(cacheStorage)) {
+    const hit = await shell.cache.match(DOOR_PATH, { ignoreVary: true });
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Asks the network for the page. Never throws: a failure is 'unavailable'. */
+async function askNetworkForDocument(deps) {
+  let response;
+  try {
+    response = await deps.fetchFn(deps.request);
+  } catch {
+    return { kind: 'unavailable', response: null };
+  }
+  let kind = classifyDocumentResponse(response, deps.origin);
+  if (response.type === 'opaqueredirect') kind = await classifyRedirect(deps);
+  if (kind !== 'candidate') return { kind, response };
+  const forShell = response.clone();
+  try {
+    const html = await response.clone().text();
+    if (!looksLikeDoorPage(extractAssetUrls(html))) return { kind: 'unavailable', response };
+  } catch {
+    return { kind: 'unavailable', response };
+  }
+  return { kind: 'door', response, forShell };
+}
+
+// A navigation is fetched with redirect "manual", so a redirect cannot be read. Ask again with
+// redirects followed, only to learn whether the server sent the browser to the login page.
+async function classifyRedirect(deps) {
+  try {
+    const probe = await deps.fetchFn(DOOR_PATH, { credentials: 'same-origin', cache: 'no-store' });
+    return classifyDocumentResponse(probe, deps.origin) === 'signed-out' ? 'signed-out' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+function afterTimeout(ms) {
+  return new Promise((resolve) => setTimeout(() => resolve({ kind: 'unavailable', response: null }), ms));
+}
+
+async function respondToDocument(deps) {
+  const cached = await cachedDocument(deps.cacheStorage).catch(() => null);
+  const asking = askNetworkForDocument(deps);
+  const outcome = cached === null ? await asking : await Promise.race([asking, afterTimeout(NAV_TIMEOUT_MS)]);
+  if (outcome.kind === 'door') {
+    deps.waitUntil(refreshShell(deps, outcome.forShell));
+    return outcome.response;
+  }
+  if (outcome.kind === 'signed-out') {
+    deps.waitUntil(purgeShell(deps.cacheStorage, deps.now()).catch(() => undefined));
+    return outcome.response;
+  }
+  if (outcome.kind === 'other') return outcome.response;
+  if (cached !== null) return cached;
+  return outcome.response || Response.error();
+}
+
+let building = null;
+
+/** Background: the page just loaded online, so make the stored copy match it. */
+function refreshShell(deps, document) {
+  if (building !== null) return building;
+  building = buildShell({ ...deps, initialDocument: document })
+    .catch(() => undefined) // the previous complete cache keeps serving
+    .finally(() => {
+      building = null;
+    });
+  return building;
+}
+
+async function respondToAsset(deps) {
+  for (const shell of await completeShells(deps.cacheStorage)) {
+    const hit = await shell.cache.match(deps.request, { ignoreSearch: true, ignoreVary: true });
+    if (hit) return hit;
+  }
+  let response;
+  try {
+    response = await deps.fetchFn(deps.request);
+  } catch {
+    return Response.error();
+  }
+  if (isStorableAsset(response)) deps.waitUntil(storeAsset(deps, response.clone()));
+  return response;
+}
+
+async function storeAsset(deps, response) {
+  try {
+    const [newest] = await completeShells(deps.cacheStorage);
+    if (newest) await newest.cache.put(new URL(deps.request.url).pathname, response);
+  } catch {
+    // Storage full or cleared: the file simply stays uncached.
+  }
+}
+
+function handleFetchEvent(event, deps) {
+  const decision = decideFetch(describeRequest(event.request), deps.origin);
+  if (decision === PASS) return PASS;
+  const full = { ...deps, request: event.request, waitUntil: (p) => event.waitUntil(p) };
+  event.respondWith(decision === DOOR_DOCUMENT ? respondToDocument(full) : respondToAsset(full));
+  return decision;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Wiring (only inside a real worker).
+// ---------------------------------------------------------------------------------------------
+
+function workerDeps() {
+  return {
+    fetchFn: (input, init) => fetch(input, init),
+    cacheStorage: caches,
+    now: () => Date.now(),
+    origin: self.location.origin,
+  };
+}
+
+if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope) {
+  // A failed build rejects here, which fails the install: the previous worker keeps serving.
+  // skipWaiting only swaps which worker answers requests; it never reloads or navigates a page.
+  self.addEventListener('install', (event) => {
+    event.waitUntil(buildShell(workerDeps()).then(() => self.skipWaiting()));
+  });
+  // No clients.claim(): an open page keeps the worker it started with until it is reloaded.
+  self.addEventListener('activate', (event) => {
+    event.waitUntil(pruneCaches(caches));
+  });
+  self.addEventListener('fetch', (event) => {
+    handleFetchEvent(event, workerDeps());
+  });
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    CACHE_FORMAT,
+    CACHE_PREFIX,
+    DOOR_DOCUMENT,
+    DOOR_PATH,
+    GENERATIONS_KEPT,
+    MANIFEST_KEY,
+    MARKER_KEY,
+    PASS,
+    PURGE_MARKER_CACHE,
+    STATIC_ASSET,
+    buildShell,
+    cacheNameFor,
+    classifyDocumentResponse,
+    completeShells,
+    decideFetch,
+    extractAssetUrls,
+    extractCssAssetUrls,
+    handleFetchEvent,
+    isStorableAsset,
+    isStorableDocument,
+    pruneCaches,
+    purgeShell,
+    respondToAsset,
+    respondToDocument,
+  };
+}
