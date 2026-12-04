@@ -98,14 +98,3 @@ test('confirmation list: without titles supplied it renders the stored value as 
   );
   assert.ok(html.includes('>vip · R950.00'));
 });
-
-test('confirmation list: a ticket-reference view hides the download and never prints an order ref', () => {
-  const html = renderToStaticMarkup(
-    createElement(ConfirmedTicketList, {
-      confirmedOrder: { ...orderOf('vip'), reference: '', viaTicketRef: true },
-      downloadTicketButtonLabel: 'Download ticket',
-    })
-  );
-  assert.ok(html.includes('BK-0'));
-  assert.ok(!html.includes('Download ticket'));
-});

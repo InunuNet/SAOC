@@ -40,16 +40,14 @@ export function ConfirmedTicketList({
             </p>
           </div>
 
-          {confirmedOrder.viaTicketRef ? null : (
-            <div className="mt-6">
-              <DownloadTicketButton
-                orderReference={confirmedOrder.reference}
-                bookingRef={position.bookingRef}
-                attendeeName={position.attendeeName}
-                label={downloadTicketButtonLabel}
-              />
-            </div>
-          )}
+          <div className="mt-6">
+            <DownloadTicketButton
+              orderReference={confirmedOrder.reference}
+              bookingRef={position.bookingRef}
+              attendeeName={position.attendeeName}
+              label={downloadTicketButtonLabel}
+            />
+          </div>
         </div>
       ))}
     </div>

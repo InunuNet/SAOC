@@ -10,7 +10,7 @@ import { client } from '@/sanity/lib/client';
 import { ticketsPageQuery } from '@/sanity/queries';
 import { normalizeBookingRefParam } from '@/lib/booking-ref';
 import {
-  getConfirmedBookingForDisplay as getConfirmedOrderUncached,
+  getConfirmedOrderForDisplay as getConfirmedOrderUncached,
   type ConfirmedOrderDisplay,
 } from '@/lib/orders';
 import { resolveMissingOrder, type MissingOrderOutcome } from '@/lib/booking-not-found';
