@@ -71,17 +71,17 @@ function decideEntry(input: OfflineDecisionInput, entry: OfflineEntry): OfflineD
     checkedInAt,
   };
   const requiresDaySelection = input.daySelectionTypes.includes(entry.t);
+  // An afternoon list cannot admit a next-day ticket after midnight (ruling C2; the server
+  // applies the same rule): the day rule never sees a time past the end of the list's own day.
+  const listDayEnd = new Date(`${sastDay(input.listServerNow)}${SAST_DAY_END_UTC}`);
+  const dayRuleNow = input.now.getTime() < listDayEnd.getTime() ? input.now : listDayEnd;
   if (entry.z === true) {
-    const test = decideTestDay({ ticket, now: input.now, testing: input.testing, requiresDaySelection });
+    const test = decideTestDay({ ticket, now: dayRuleNow, testing: input.testing, requiresDaySelection });
     return test.ok
       ? { ok: true, day: test.day, firstAdmission: test.firstAdmission }
       : { ok: false, code: test.code };
   }
   if (entry.x) return { ok: false, code: 'test_ticket' };
-  // An afternoon list cannot admit a next-day ticket after midnight (ruling C2; the server
-  // applies the same rule): the day rule never sees a time past the end of the list's own day.
-  const listDayEnd = new Date(`${sastDay(input.listServerNow)}${SAST_DAY_END_UTC}`);
-  const dayRuleNow = input.now.getTime() < listDayEnd.getTime() ? input.now : listDayEnd;
   const decision = decideDayAdmission({
     ticket,
     now: dayRuleNow,
