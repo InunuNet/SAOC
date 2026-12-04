@@ -44,9 +44,16 @@ export interface DoorConfig {
   readTime?: Date;
 }
 
+/** An opaque document version (a Firestore Timestamp in production); only compared and echoed. */
+export interface StoreVersion {
+  toMillis(): number;
+}
+
 export interface StoredTicket {
   id: string;
   data: ManifestSourceTicket & { doorKey?: unknown; doorKeyParams?: unknown };
+  /** The document's Firestore updateTime as read: freshness for merging, and the write precondition. */
+  updateTime?: StoreVersion;
 }
 
 export interface DoorKeyUpdate {
@@ -54,6 +61,8 @@ export interface DoorKeyUpdate {
   doorKey: string;
   /** Which salt and iteration count produced `doorKey`; see doorKeyParamsOf. */
   doorKeyParams: string;
+  /** Written only if the document still has this updateTime (never overwrite a newer write). */
+  updateTime?: StoreVersion;
 }
 
 /** Testing header carried to the phone while the check-in testing switch is on (F2). */
@@ -75,13 +84,23 @@ export interface StoreRead {
   tickets: StoredTicket[];
 }
 
+export interface SaveDoorKeysOptions {
+  showId?: string;
+  report?: { skipped: number };
+}
+
 export interface ManifestStore {
   getOrCreateConfig(showId: string): Promise<DoorConfig>;
   /** HMAC key (hex) for the list stamp, created once per show. Never put in a response or log. */
   getOrCreateStampKey(showId: string): Promise<string>;
   readAll(showId: string): Promise<StoreRead>;
   readDelta(showId: string, cursor: Date, purchasedAfter: Date): Promise<StoreRead>;
-  saveDoorKeys(updates: DoorKeyUpdate[]): Promise<void>;
+  /**
+   * Writes keys with a precondition. A ticket whose document changed since it was read, or whose
+   * key parameters no longer match the current config, is skipped, never overwritten; the count
+   * is added to `options.report.skipped`. `options.showId` names the config to re-read before each batch.
+   */
+  saveDoorKeys(updates: DoorKeyUpdate[], options?: SaveDoorKeysOptions): Promise<void>;
 }
 
 export interface ManifestResponse {
@@ -174,7 +193,12 @@ export async function entriesWithKeys(
         continue;
       }
       key = await deriveDoorKey(normalizeManualBookingRef(ref), config.salt, config.iterations);
-      backfill.push({ id: ticket.id, doorKey: key, doorKeyParams: doorKeyParamsOf(config) });
+      backfill.push({
+        id: ticket.id,
+        doorKey: key,
+        doorKeyParams: doorKeyParamsOf(config),
+        ...(ticket.updateTime ? { updateTime: ticket.updateTime } : {}),
+      });
     }
     const entry = toManifestEntry(ticket.data, key, {
       showId,
@@ -253,7 +277,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
     liveMode,
     MAX_KEYS_PER_REQUEST
   );
-  if (backfill.length > 0) await store.saveDoorKeys(backfill);
+  if (backfill.length > 0) await store.saveDoorKeys(backfill, { showId });
   const testing = input.testing ? await input.testing(serverNow) : null;
   // Tickets still waiting for a key must come back on the next call: hand out a cursor that
   // re-selects them (the caller's own cursor, or one that forces a full list).
