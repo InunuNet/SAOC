@@ -43,6 +43,12 @@ mock.module(new URL('../../../sanity/lib/client.ts', import.meta.url).href, {
   },
 });
 
+// The route reads the request host through next/headers (live-beta-split F4); outside a request
+// scope that throws, so the test serves the beta host the same way the runtime would.
+mock.module('next/headers', {
+  exports: { headers: async () => new Headers({ host: 'beta.saoc.co.za' }) },
+});
+
 const { POST } = await import('../../../app/api/tickets/checkout/route.ts');
 const { CURRENT_TERMS_VERSIONS, checkTermsAcceptance } = await import('../../../lib/checkout-terms.ts');
 const { buildMultiReservationDocs } = await import('../../../lib/checkout-reservation.ts');
@@ -123,7 +129,7 @@ const baseInput = {
   recoveryTokenExpiresAt: realFirestore.Timestamp.fromMillis(3),
   now: realFirestore.Timestamp.fromMillis(1),
   gateway: 'ozow',
-  ozowSandboxTestMode: true,
+  issuedInTestMode: true,
   expectedGatewayAmount: 0.01,
 };
 

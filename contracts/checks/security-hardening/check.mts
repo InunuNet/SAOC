@@ -185,17 +185,30 @@ const modes: Record<string, () => Promise<void> | void> = {
     mustNotMatch('draft plain compare', code('app/api/draft/route.ts'), /secret\s*!==\s*expected/);
   },
   // L1: payment diff is comparison-only; payments stay off
-  paymentsdiff() {
-    const base = execFileSync('git', ['-C', ROOT, 'merge-base', 'HEAD', 'origin/main'], { encoding: 'utf8' }).trim();
+  // REPAIRED (live-beta-split F4): the original property was "the SEC diff to the provider files is
+  // comparison-only" (a diff-size scope check that cannot hold once the provider files take the
+  // per-environment mode) plus "payments stay off" read from the deleted TICKETING_PAYMENTS_LIVE
+  // constant. What it protected survives as two observed properties: (1) the providers still compare
+  // signatures in constant time and never with a plain compare; (2) payments stay off unless the
+  // request environment is live AND LIVE_PAYMENTS_ENABLED is exactly 'true', observed by calling the
+  // real paymentModeFor, with the deleted constant gone and no source or config enabling the flag.
+  async paymentsdiff() {
     for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts']) {
-      const diff = execFileSync('git', ['-C', ROOT, 'diff', '-U0', base, '--', file], { encoding: 'utf8' }).split('\n');
-      const removed = diff.filter((line) => line.startsWith('-') && !line.startsWith('---'));
-      if (removed.length > 2) fail(`${file}: ${removed.length} removed lines, expected only the compare line`);
-      for (const line of removed) {
-        if (!/receivedHash|receivedSignature/.test(line)) fail(`${file}: unrelated removal: ${line.trim()}`);
-      }
+      mustMatch(`${file} compares in constant time`, code(file), /constantTimeStringEqual\(/);
     }
-    mustMatch('payments stay off', read('lib/ticketing-test-mode.ts'), /const TICKETING_PAYMENTS_LIVE = false;/);
+    mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
+    mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
+    const { paymentModeFor } = await import('../../../lib/deploy-env.ts');
+    for (const flag of [undefined, '', 'false', 'TRUE', '1', 'yes']) {
+      same(`live host, flag ${JSON.stringify(flag)} is not live`, paymentModeFor('live', flag) === 'live', false);
+    }
+    same('live host, flag true', paymentModeFor('live', 'true'), 'live');
+    same('beta host never live', paymentModeFor('beta', 'true'), 'sandbox');
+    same('unknown host is off', paymentModeFor('unknown', 'true'), 'off');
+    let constantExists = true;
+    try { read('lib/ticketing-test-mode.ts'); } catch { constantExists = false; }
+    same('the retired TICKETING_PAYMENTS_LIVE module is gone', constantExists, false);
+    mustNotMatch('apphosting enables the live flag', read('apphosting.yaml'), /LIVE_PAYMENTS_ENABLED/);
   },
   // L2
   async redirect() {

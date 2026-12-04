@@ -58,7 +58,7 @@ function runModule(file, stubs, extraGlobals = {}) {
 function loadPricing(globals) {
   const checkout = runModule(
     'lib/checkout-reservation.ts',
-    { '@/lib/registration': {}, '@/lib/ticket-issuance-mode': {} },
+    { '@/lib/registration': {} },
     globals,
   );
   const pricing = runModule(
@@ -424,7 +424,9 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       '@/lib/client-ip': { rateLimitKeyFromHeaders: () => 'ip' },
       '@/lib/newsletter-rate-limit': { consumeRateLimit: () => ({ allowed: true }) },
       '@/lib/newsletter-rate-store': { createAttemptStore: noop, scopeAttemptsToRequest: noop },
-      '@/lib/ticket-issuance-mode': { isIssuanceTestMode: ({ ozowSandboxTestMode }) => ozowSandboxTestMode },
+      // live-beta-split F4: the real (pure, import-free) mode rules; the request is served from the beta host.
+      '@/lib/deploy-env': runModule('lib/deploy-env.ts', {}),
+      '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'beta' }) },
       'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => 'ts' } },
       '@/lib/firebase-admin': { initAdmin: noop },
       '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
@@ -441,7 +443,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       },
       '@/lib/payments/gateway-field-limits': limits,
       '@/lib/vendor-stand-return': returns,
-      '@/lib/payments/active-gateway': { resolveActiveGateway: async () => 'ozow' },
+      '@/lib/payments/active-gateway': { resolveGatewayForMode: async () => 'ozow' },
       '@/lib/ozow-sandbox-test-mode': {
         ...sandbox,
         isOzowSandboxTestModeEnabled: async () => testMode,
@@ -455,7 +457,8 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       },
       '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
     },
-    { Date: FixedDate },
+    // The route reads only LIVE_PAYMENTS_ENABLED (unset here: the beta host is sandbox regardless).
+    { Date: FixedDate, process: { env: {} } },
   );
   const post = async (body) =>
     exportsOf.POST({ headers: {}, json: async () => ({ token: 'tok', ...body }) });
