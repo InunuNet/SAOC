@@ -271,15 +271,34 @@ test('unknown hosts: 401 on every path, never a redirect, never a pass-through, 
   }
 });
 
-test('unknown host on the six exempt paths: passes (spec HR9, signature-checked routes pass on every host), no x-site, noindex', async () => {
+// After the review fix the exempt paths are host-narrowed (proxy.ts exemptHostAllowed): every host
+// name presented (Host plus each forwarded entry) must be well formed and a table host or platform
+// name. Only the "unknown" rows whose names are ALL well-formed table hosts (a Host/forwarded
+// disagreement between table hosts) still pass; they stay unknown for routing (no x-site, noindex).
+// Every other unknown row is 401. Detailed 401/200 matrices live in review-fixes.test.ts.
+const EXEMPT_STILL_PASSES_WHEN_UNKNOWN = new Set([
+  'Host and forwarded disagree (beta vs live)',
+  'Host and forwarded disagree (live vs nos)',
+  'forwarded list mixes environments',
+  // Platform names (*.run.app, *.hosted.app) are what providers' proxies and Cloud Scheduler present.
+  'platform host alone',
+  'hosted.app host alone',
+  'platform + two environments',
+]);
+
+test('unknown host on the six exempt paths: 401 unless every name is a table host (then pass, no x-site, noindex)', async () => {
   await withEnv(LAUNCH, async () => {
     for (const [label, base] of UNKNOWN) {
       for (const path of EXEMPT) {
         const r = await proxy(req(path, { ...base, method: 'POST' }));
-        assert.equal(r.status, 200, `${label} ${path}`);
-        assert.equal(isRedirect(r), false);
-        assert.equal(r.headers.get('x-site'), null);
-        assert.equal(noindex(r), true, `${label} ${path} unknown policy is noindex`);
+        if (EXEMPT_STILL_PASSES_WHEN_UNKNOWN.has(label)) {
+          assert.equal(r.status, 200, `${label} ${path}`);
+          assert.equal(isRedirect(r), false);
+          assert.equal(r.headers.get('x-site'), null);
+          assert.equal(noindex(r), true, `${label} ${path} unknown policy is noindex`);
+        } else {
+          assert.equal(r.status, 401, `${label} ${path}`);
+        }
       }
     }
   });

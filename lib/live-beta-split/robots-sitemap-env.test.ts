@@ -87,13 +87,14 @@ test('robots: live is disallow-all until the exact flag, then allows and lists i
 test('robots and sitemap: an unknown host lists nothing', async () => {
   const { default: sitemap } = await import('../../app/sitemap');
   await withEnv({ SITE_PUBLIC_LAUNCH: 'true' }, async () => {
-    for (const headers of [
+    const unknownHostRequests: Array<Record<string, string>> = [
       { host: 'evil.example' },
       { host: PLATFORM_HOST },
       { host: PLATFORM_HOST, 'x-forwarded-host': 'evil.example' },
       { host: 'beta.saoc.co.za', 'x-forwarded-host': 'saoc.co.za' },
       { host: 'saoc.co.za', 'x-forwarded-host': 'saoc.co.za, beta.saoc.co.za' },
-    ]) {
+    ];
+    for (const headers of unknownHostRequests) {
       const r = await robotsFor(headers);
       assert.deepEqual(rulesOf(r), DISALLOW_ALL, JSON.stringify(headers));
       assert.equal(r.sitemap, undefined);
