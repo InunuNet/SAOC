@@ -55,7 +55,8 @@ export const PLANT_ENTRY_SOCIETIES: readonly PlantEntrySociety[] = [
   { name: 'Non-Affiliated (SAOC Member)', code: 'WW' },
 ];
 
-const FIELD_MAX_LENGTHS = {
+/** Longest accepted value of each text field, in UTF-16 code units (String.length). */
+export const PLANT_ENTRY_FIELD_MAX_LENGTHS = {
   name: 100,
   surname: 100,
   societyName: 100,
@@ -64,6 +65,14 @@ const FIELD_MAX_LENGTHS = {
   email: 254,
   contactCell: 30,
 } as const;
+
+// A random version 4 UUID, as crypto.randomUUID() writes it. One per mounted form.
+const SUBMISSION_TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/** True for a well-formed submission token; anything else (missing, wrong type, wrong shape) is not. */
+export function isValidSubmissionToken(value: unknown): value is string {
+  return typeof value === 'string' && SUBMISSION_TOKEN_PATTERN.test(value);
+}
 
 const SOCIETY_CODE_PATTERN = /^[A-Z]{2}$/;
 const INITIALS_PATTERN = /^[A-Z]{2}$/;
@@ -185,13 +194,13 @@ export function validatePlantEntryInput(input: unknown): { valid: boolean; error
   const record = input as Record<string, unknown>;
   const errors: string[] = [];
 
-  requireNonEmptyString(record, 'name', FIELD_MAX_LENGTHS.name, errors);
-  requireNonEmptyString(record, 'surname', FIELD_MAX_LENGTHS.surname, errors);
+  requireNonEmptyString(record, 'name', PLANT_ENTRY_FIELD_MAX_LENGTHS.name, errors);
+  requireNonEmptyString(record, 'surname', PLANT_ENTRY_FIELD_MAX_LENGTHS.surname, errors);
   requireInitialLetter(record, 'name', errors);
   requireInitialLetter(record, 'surname', errors);
-  requireNonEmptyString(record, 'societyName', FIELD_MAX_LENGTHS.societyName, errors);
-  requireNonEmptyString(record, 'contactCell', FIELD_MAX_LENGTHS.contactCell, errors);
-  requireNonEmptyString(record, 'email', FIELD_MAX_LENGTHS.email, errors);
+  requireNonEmptyString(record, 'societyName', PLANT_ENTRY_FIELD_MAX_LENGTHS.societyName, errors);
+  requireNonEmptyString(record, 'contactCell', PLANT_ENTRY_FIELD_MAX_LENGTHS.contactCell, errors);
+  requireNonEmptyString(record, 'email', PLANT_ENTRY_FIELD_MAX_LENGTHS.email, errors);
 
   const society = record.societyName;
   if (
@@ -251,8 +260,8 @@ function validatePlants(value: unknown, errors: string[]): void {
       return;
     }
     const plant = row as Record<string, unknown>;
-    requireNonEmptyString(plant, 'plantName', FIELD_MAX_LENGTHS.plantName, errors, `plants[${index}].`);
-    requireNonEmptyString(plant, 'classNumber', FIELD_MAX_LENGTHS.classNumber, errors, `plants[${index}].`);
+    requireNonEmptyString(plant, 'plantName', PLANT_ENTRY_FIELD_MAX_LENGTHS.plantName, errors, `plants[${index}].`);
+    requireNonEmptyString(plant, 'classNumber', PLANT_ENTRY_FIELD_MAX_LENGTHS.classNumber, errors, `plants[${index}].`);
     requireBoolean(plant, 'nationalShowJudging', errors, `plants[${index}].`);
     requireBoolean(plant, 'saocJudging', errors, `plants[${index}].`);
   });

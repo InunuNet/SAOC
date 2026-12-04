@@ -113,6 +113,20 @@ export function buildPlantEntryPayload(values: PlantEntryFormValues) {
   };
 }
 
+/**
+ * THE request body: the one function that builds what the form POSTs. It is the grower payload
+ * plus the honeypot field's current value (`_hp`, which the server reads to drop a bot) and the
+ * submission token this form session was given (one session, at most one entry). Nothing else
+ * may be added by the caller, so the honeypot can never be left out.
+ */
+export function buildPlantEntryRequestBody(
+  values: PlantEntryFormValues,
+  honeypot: string,
+  submissionToken: string,
+) {
+  return { ...buildPlantEntryPayload(values), _hp: honeypot, submissionToken };
+}
+
 /** Raw validator messages for the payload the form would send; empty when it can be submitted. */
 export function validatePlantEntryFormClientSide(values: PlantEntryFormValues): string[] {
   return validatePlantEntryInput(buildPlantEntryPayload(values)).errors;

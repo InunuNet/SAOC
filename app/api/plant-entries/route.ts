@@ -32,9 +32,9 @@ export async function POST(request: NextRequest): Promise<Response> {
     isHoneypotHit,
     consumeRateLimit,
     isPlantEntryOpen,
-    commitPlantEntry: (input, now) => {
+    commitPlantEntry: (input, now, submissionToken) => {
       initAdmin();
-      return commitPlantEntry(getFirestore(), input, now);
+      return commitPlantEntry(getFirestore(), input, now, submissionToken);
     },
     deliverConfirmationEmailAfterCommit,
     sendConfirmation: sendPlantEntryConfirmationEmail,

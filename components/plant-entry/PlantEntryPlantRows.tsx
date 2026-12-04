@@ -5,7 +5,7 @@ import {
   removePlantRow,
   type PlantEntryFormPlant,
 } from '@/lib/plant-entry-form-validation';
-import { PLANT_ENTRY_MAX_PLANTS } from '@/lib/plant-entry';
+import { PLANT_ENTRY_FIELD_MAX_LENGTHS, PLANT_ENTRY_MAX_PLANTS } from '@/lib/plant-entry';
 import { PLANT_ENTRY_LABELS } from '@/lib/plant-entry-copy';
 
 // Repeating plant lines, built on the vendor equipment table's row pattern
@@ -60,7 +60,7 @@ export function PlantEntryPlantRows({ rows, onChange, disabled, errorFor }: Plan
                 onChange={(value) => updateRow(index, { plantName: value })}
                 disabled={disabled}
                 required
-                maxLength={200}
+                maxLength={PLANT_ENTRY_FIELD_MAX_LENGTHS.plantName}
                 showRequirement
                 error={errorFor(key('plantName'))}
               />
@@ -72,7 +72,7 @@ export function PlantEntryPlantRows({ rows, onChange, disabled, errorFor }: Plan
                 onChange={(value) => updateRow(index, { classNumber: value })}
                 disabled={disabled}
                 required
-                maxLength={50}
+                maxLength={PLANT_ENTRY_FIELD_MAX_LENGTHS.classNumber}
                 showRequirement
                 error={errorFor(key('classNumber'))}
               />

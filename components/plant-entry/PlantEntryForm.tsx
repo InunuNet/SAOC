@@ -9,14 +9,18 @@ import { VendorFormField, vendorFieldInputClass } from '@/components/vendors/Ven
 import { normaliseCountrySearch } from '@/lib/countries';
 import {
   INITIAL_PLANT_ENTRY_VALUES,
-  buildPlantEntryPayload,
+  buildPlantEntryRequestBody,
   plantEntryErrorsByField,
   plantEntryFieldId,
   validatePlantEntryFormClientSide,
-  type PlantEntryFieldError,
   type PlantEntryFormValues,
 } from '@/lib/plant-entry-form-validation';
 import { PLANT_ENTRY_LABELS, PLANT_ENTRY_SOCIETY_NAMES } from '@/lib/plant-entry-copy';
+import {
+  PLANT_ENTRY_ERROR_FIELDS,
+  PLANT_ENTRY_ERROR_NETWORK,
+  plantEntryRefusal,
+} from '@/lib/plant-entry-messages';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 import { PlantEntryPlantRows } from './PlantEntryPlantRows';
@@ -31,13 +35,9 @@ import { PlantEntryTerms } from './PlantEntryTerms';
  */
 const SUMMARY_ID = 'plant-entry-error-summary';
 const RESULT_ID = 'plant-entry-result';
-// Machine code of the submit route's closed refusal (lib/plant-entry-submit.ts).
-const CLOSED_ERROR_CODE = 'plant-entry-closed';
 // Existing vendor house lines (components/vendors/VendorApplyForm.tsx).
 const REQUIRED_SENTENCE = 'All fields are required unless marked optional.';
-const SUMMARY_HEADING = 'Please check the highlighted fields.';
-const NETWORK_ERROR = 'Failed to reach the server. Please try again.';
-const SUBMIT_ERROR = 'Failed to submit your application. Please try again.';
+const SUMMARY_HEADING = PLANT_ENTRY_ERROR_FIELDS;
 const BOT_ERROR = 'Something went wrong. Please try again.';
 // GAP (no approved wording): the Submit button label and the closed notice. "Submit" and
 // "Submitting…" follow the vendor buttons; the closed notice is a placeholder for Brad's wording.
@@ -64,6 +64,7 @@ interface SubmitBody {
   fieldErrors?: string[];
 }
 
+
 function filterSocieties(query: string): string[] {
   const needle = normaliseCountrySearch(query);
   return PLANT_ENTRY_SOCIETY_NAMES.filter((name) => normaliseCountrySearch(name).includes(needle));
@@ -87,34 +88,30 @@ interface PlantEntryFormProps {
 export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
   const hydrated = useHydrated();
   const [values, setValues] = useState<PlantEntryFormValues>(INITIAL_PLANT_ENTRY_VALUES);
-  const [hp, setHp] = useState(''); // honeypot -- never sent to the API
+  const [hp, setHp] = useState(''); // honeypot: sent to the API as `_hp`, where a bot is dropped
   const [status, setStatus] = useState<Status>(closed ? 'closed' : 'idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [errors, setErrors] = useState<PlantEntryFieldError[]>([]);
+  const [attempted, setAttempted] = useState(false);
   const [issued, setIssued] = useState<PlantEntryIssued | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  // Set synchronously, before React re-renders, so a double click cannot send twice.
+  const submitting = useRef(false);
+  // One token per mounted form, made on first use: one form session is at most one entry, so a
+  // retry after a lost response is the same entry on the server. Never shown or logged.
+  const submissionToken = useRef<string | null>(null);
+
+  // Once a submit has been attempted the errors are exactly the check of the values now on screen,
+  // recomputed on every render: no stored keys, so adding or removing a row can never leave a
+  // mark on the wrong line or lose one. The summary and the fields read this one list.
+  const errors = attempted ? plantEntryErrorsByField(validatePlantEntryFormClientSide(values)) : [];
 
   useEffect(() => {
     if (status === 'success') resultRef.current?.focus();
   }, [status]);
 
-  function update(next: PlantEntryFormValues) {
-    setValues(next);
-    // After an invalid submit, re-validate as the grower corrects: a field that is now valid
-    // drops its inline error, aria-invalid and summary entry. Fields not flagged never gain one.
-    if (errors.length > 0) {
-      const flagged = new Set(errors.map((entry) => entry.key));
-      setErrors(
-        plantEntryErrorsByField(validatePlantEntryFormClientSide(next)).filter((entry) =>
-          flagged.has(entry.key),
-        ),
-      );
-    }
-  }
-
-  function showErrors(list: PlantEntryFieldError[]) {
-    setErrors(list);
+  function showErrors() {
+    setAttempted(true);
     setStatus('idle');
     setErrorMessage(null);
     // The summary mounts on this render; focus it once it is in the DOM.
@@ -123,38 +120,41 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (status === 'submitting' || status === 'closed') return;
+    if (submitting.current || status === 'submitting' || status === 'closed') return;
 
     if (hp.trim() !== '') {
       setStatus('error');
       setErrorMessage(BOT_ERROR);
       return;
     }
-    const invalid = plantEntryErrorsByField(validatePlantEntryFormClientSide(values));
-    if (invalid.length > 0) {
-      showErrors(invalid);
+    if (validatePlantEntryFormClientSide(values).length > 0) {
+      showErrors();
       return;
     }
 
+    submitting.current = true;
+    setAttempted(false);
     setStatus('submitting');
     setErrorMessage(null);
-    setErrors([]);
     try {
+      submissionToken.current ??= crypto.randomUUID();
       const res = await fetch('/api/plant-entries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPlantEntryPayload(values)),
+        body: JSON.stringify(buildPlantEntryRequestBody(values, hp, submissionToken.current)),
       });
       // The shape is the submit route's own response; every read below is checked.
       const body = (await res.json().catch(() => undefined)) as SubmitBody | undefined;
-      handleResponse(res.ok, body);
+      handleResponse(res.ok, res.status, body);
     } catch {
       setStatus('error');
-      setErrorMessage(NETWORK_ERROR);
+      setErrorMessage(PLANT_ENTRY_ERROR_NETWORK);
+    } finally {
+      submitting.current = false;
     }
   }
 
-  function handleResponse(ok: boolean, body: SubmitBody | undefined) {
+  function handleResponse(ok: boolean, httpStatus: number, body: SubmitBody | undefined) {
     const ids = body?.plantIds;
     if (ok && body?.success && typeof body.growerCode === 'string' && Array.isArray(ids)) {
       setIssued({
@@ -167,16 +167,22 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
       setStatus('success');
       return;
     }
-    if (body?.error === CLOSED_ERROR_CODE) {
+    if (body?.fieldErrors && body.fieldErrors.length > 0) {
+      // The server found what the form's own check did not: show its line, not an empty list.
+      if (validatePlantEntryFormClientSide(values).length > 0) showErrors();
+      else {
+        setStatus('error');
+        setErrorMessage(PLANT_ENTRY_ERROR_FIELDS);
+      }
+      return;
+    }
+    const refusal = plantEntryRefusal(httpStatus, body?.error);
+    if (refusal.kind === 'closed') {
       setStatus('closed');
       return;
     }
-    if (body?.fieldErrors && body.fieldErrors.length > 0) {
-      showErrors(plantEntryErrorsByField(body.fieldErrors));
-      return;
-    }
     setStatus('error');
-    setErrorMessage(body?.error ?? SUBMIT_ERROR);
+    setErrorMessage(refusal.message);
   }
 
   const disabled = status === 'submitting';
@@ -248,7 +254,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 label={PLANT_ENTRY_LABELS.name}
                 htmlType="text"
                 value={values.name}
-                onChange={(value) => update({ ...values, name: value })}
+                onChange={(value) => setValues({ ...values, name: value })}
                 disabled={disabled}
                 required
                 maxLength={100}
@@ -261,7 +267,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 label={PLANT_ENTRY_LABELS.surname}
                 htmlType="text"
                 value={values.surname}
-                onChange={(value) => update({ ...values, surname: value })}
+                onChange={(value) => setValues({ ...values, surname: value })}
                 disabled={disabled}
                 required
                 maxLength={100}
@@ -279,7 +285,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                   options={PLANT_ENTRY_SOCIETY_NAMES}
                   filter={filterSocieties}
                   value={values.societyName}
-                  onChange={(value) => update({ ...values, societyName: value })}
+                  onChange={(value) => setValues({ ...values, societyName: value })}
                   disabled={disabled}
                   nouns={SOCIETY_NOUNS}
                   invalid={Boolean(societyError)}
@@ -296,7 +302,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 label={PLANT_ENTRY_LABELS.contactCell}
                 htmlType="tel"
                 value={values.contactCell}
-                onChange={(value) => update({ ...values, contactCell: value })}
+                onChange={(value) => setValues({ ...values, contactCell: value })}
                 disabled={disabled}
                 required
                 maxLength={30}
@@ -309,7 +315,7 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 label={PLANT_ENTRY_LABELS.email}
                 htmlType="email"
                 value={values.email}
-                onChange={(value) => update({ ...values, email: value })}
+                onChange={(value) => setValues({ ...values, email: value })}
                 disabled={disabled}
                 required
                 maxLength={254}
@@ -322,14 +328,14 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
 
           <PlantEntryPlantRows
             rows={values.plants}
-            onChange={(plants) => update({ ...values, plants })}
+            onChange={(plants) => setValues({ ...values, plants })}
             disabled={disabled}
             errorFor={errorFor}
           />
 
           <PlantEntryTerms
             values={values}
-            onChange={(key, value) => update({ ...values, [key]: value })}
+            onChange={(key, value) => setValues({ ...values, [key]: value })}
             disabled={disabled}
             errorFor={errorFor}
           />

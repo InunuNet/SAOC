@@ -30,7 +30,7 @@ export const revalidate = 60;
 // stay in place. The card beside the text is the Vendors card; its links are nav labels only.
 const PAGE_TITLE = 'Plant Entry';
 const FACTS_LABELS = ['Dates', 'Venue'] as const;
-const GATEWAY_LABEL = 'More on Plant Entry';
+const CARD_TITLE_ID = 'plant-entry-card-title';
 // PENDING BRAD (B1): the card title. Interim value is the panel's existing hidden label.
 const CARD_TITLE = 'More on Plant Entry';
 const ENTRY_FORM_HEADING = 'Plant Entry Form';
@@ -125,17 +125,21 @@ export default async function ExhibitorEntryGuidePage() {
 
       <DocumentLayout
         aside={
-          <div data-plant-entry-card="" className="nos-sp-card">
-            <h2 className="nos-sp-card-title">{CARD_TITLE}</h2>
-            <nav aria-label={GATEWAY_LABEL}>
-              <ul className="nos-sx-cats">
-                {GATEWAY.map((leaf) => (
-                  <li key={leaf.id}>
-                    <Link href={nosPath(leaf.href)}>{leaf.label}</Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
+          <nav
+            data-plant-entry-card=""
+            className="nos-sp-card"
+            aria-labelledby={CARD_TITLE_ID}
+          >
+            <h2 id={CARD_TITLE_ID} className="nos-sp-card-title">
+              {CARD_TITLE}
+            </h2>
+            <ul className="nos-sx-cats">
+              {GATEWAY.map((leaf) => (
+                <li key={leaf.id}>
+                  <Link href={nosPath(leaf.href)}>{leaf.label}</Link>
+                </li>
+              ))}
+            </ul>
             <Button<typeof Link>
               as={Link}
               href={ENTRY_FORM_HREF}
@@ -145,7 +149,7 @@ export default async function ExhibitorEntryGuidePage() {
               {ENTRY_FORM_LABEL}
               <Arrow />
             </Button>
-          </div>
+          </nav>
         }
       >
         {STANDFIRST.map((paragraph) => (

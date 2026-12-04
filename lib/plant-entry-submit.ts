@@ -1,7 +1,14 @@
 import { rateLimitKeyFromHeaders } from './client-ip.ts';
 import type { RateLimitDeps } from './newsletter-rate-limit.ts';
 import { scopeAttemptsToRequest, type AttemptStore } from './newsletter-rate-store.ts';
-import { validatePlantEntryInput, type PlantEntryDraft } from './plant-entry.ts';
+import {
+  PLANT_ENTRY_FIELD_MAX_LENGTHS,
+  PLANT_ENTRY_MAX_PLANTS,
+  PLANT_ENTRY_SOCIETIES,
+  isValidSubmissionToken,
+  validatePlantEntryInput,
+  type PlantEntryDraft,
+} from './plant-entry.ts';
 import {
   isDeclaredLengthWithinLimit,
   readJsonBodyWithinLimit,
@@ -9,6 +16,14 @@ import {
 } from './request-guards.ts';
 import { VENDOR_APPLY_MAX_ATTEMPTS, VENDOR_APPLY_WINDOW_MS } from './vendor-lockout-limits.ts';
 import type { PlantEntryConfirmationInput } from './plant-entry-confirmation.ts';
+import {
+  PLANT_ENTRY_CLOSED_ERROR,
+  PLANT_ENTRY_ERROR_FIELDS,
+  PLANT_ENTRY_ERROR_MALFORMED_JSON,
+  PLANT_ENTRY_ERROR_RATE_LIMITED,
+  PLANT_ENTRY_ERROR_SUBMIT_FAILED,
+  PLANT_ENTRY_ERROR_TOO_LARGE,
+} from './plant-entry-messages.ts';
 
 /**
  * POST /api/plant-entries, the public submit route (spec section 2). The same guards in the same
@@ -21,11 +36,45 @@ import type { PlantEntryConfirmationInput } from './plant-entry-confirmation.ts'
  * Logs carry the entry id only, never a name, phone number or email address.
  */
 
-export const PLANT_ENTRY_MAX_BODY_BYTES = 16384;
+// The body cap is DERIVED from the validation limits, never typed: it is the byte size of the
+// largest payload validation can accept. Every text field is filled to its limit with a character
+// that JSON writes as a six-byte \uXXXX escape, the worst case for any character a sender may
+// choose (a three-byte UTF-8 character is smaller, and so is a surrogate pair per code unit), and
+// the plant list is at its row cap. Compact JSON, as JSON.stringify and the form write it.
+const WORST_CASE_CHAR = '\u0001';
+const LONGEST_SOCIETY_LENGTH = Math.max(...PLANT_ENTRY_SOCIETIES.map((society) => society.name.length));
+const WORST_CASE_TOKEN = '00000000-0000-4000-8000-000000000000';
+
+function worstText(length: number): string {
+  return WORST_CASE_CHAR.repeat(length);
+}
+
+function worstCaseBodyBytes(): number {
+  const limits = PLANT_ENTRY_FIELD_MAX_LENGTHS;
+  const plant = {
+    plantName: worstText(limits.plantName),
+    classNumber: worstText(limits.classNumber),
+    nationalShowJudging: false,
+    saocJudging: false,
+  };
+  const body = {
+    name: worstText(limits.name),
+    surname: worstText(limits.surname),
+    societyName: worstText(LONGEST_SOCIETY_LENGTH),
+    contactCell: worstText(limits.contactCell),
+    email: worstText(limits.email),
+    plants: Array.from({ length: PLANT_ENTRY_MAX_PLANTS }, () => plant),
+    accepted: { diseaseRemoval: true, lateEntries: true, collection: true, declaration: true },
+    submissionToken: WORST_CASE_TOKEN,
+    _hp: '',
+  };
+  return new TextEncoder().encode(JSON.stringify(body)).byteLength;
+}
+
+export const PLANT_ENTRY_MAX_BODY_BYTES = worstCaseBodyBytes();
 export const PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS = VENDOR_APPLY_MAX_ATTEMPTS;
 export const PLANT_ENTRY_RATE_LIMIT_WINDOW_MS = VENDOR_APPLY_WINDOW_MS;
-// Machine code, not copy: the form page words the closed state itself from the same constant.
-export const PLANT_ENTRY_CLOSED_ERROR = 'plant-entry-closed';
+export { PLANT_ENTRY_CLOSED_ERROR };
 
 const HTTP_CREATED = 201;
 const HTTP_BAD_REQUEST = 400;
@@ -34,12 +83,11 @@ const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const HTTP_SERVER_ERROR = 500;
 
-// Every house line below already exists: the vendor apply route and the sponsor enquiry handler.
-const ERROR_TOO_LARGE = 'Request body too large.';
-const ERROR_RATE_LIMITED = 'Too many attempts. Please try again later.';
-const ERROR_MALFORMED_JSON = 'Malformed JSON body.';
-const ERROR_FIELDS = 'Please check the highlighted fields.';
-const ERROR_WRITE_FAILED = 'Failed to submit. Please try again.';
+const ERROR_TOO_LARGE = PLANT_ENTRY_ERROR_TOO_LARGE;
+const ERROR_RATE_LIMITED = PLANT_ENTRY_ERROR_RATE_LIMITED;
+const ERROR_MALFORMED_JSON = PLANT_ENTRY_ERROR_MALFORMED_JSON;
+const ERROR_FIELDS = PLANT_ENTRY_ERROR_FIELDS;
+const ERROR_WRITE_FAILED = PLANT_ENTRY_ERROR_SUBMIT_FAILED;
 
 export interface PlantEntrySubmitDeps {
   now(): Date;
@@ -53,10 +101,12 @@ export interface PlantEntrySubmitDeps {
     windowMs: number,
   ): { allowed: true } | { allowed: false; retryAfterSeconds: number };
   isPlantEntryOpen(now: Date): boolean;
+  /** `replayed` is true when this submission token already issued an entry: nothing was written. */
   commitPlantEntry(
     input: PlantEntryDraft,
     now: Date,
-  ): Promise<{ growerCode: string; plantIds: string[] }>;
+    submissionToken: string,
+  ): Promise<{ growerCode: string; plantIds: string[]; replayed: boolean }>;
   deliverConfirmationEmailAfterCommit(
     send: () => Promise<void>,
     onError: (error: unknown) => void,
@@ -64,6 +114,13 @@ export interface PlantEntrySubmitDeps {
   sendConfirmation(input: PlantEntryConfirmationInput): Promise<void>;
   sendAdminNotice(input: { growerCode: string }): Promise<void>;
   logFailure(message: string, error: unknown): void;
+}
+
+const ERROR_TOKEN = 'submissionToken is invalid';
+
+function submissionTokenOf(input: unknown): string | undefined {
+  const value = (input as Record<string, unknown>).submissionToken;
+  return isValidSubmissionToken(value) ? value : undefined;
 }
 
 function json(body: Record<string, unknown>, status: number, headers?: HeadersInit): Response {
@@ -138,8 +195,10 @@ export async function handlePlantEntrySubmit(
   if (deps.isHoneypotHit(rawInput)) return json({ success: true }, HTTP_CREATED);
 
   const validation = validatePlantEntryInput(rawInput);
-  if (!validation.valid) {
-    return json({ error: ERROR_FIELDS, fieldErrors: validation.errors }, HTTP_BAD_REQUEST);
+  const token = submissionTokenOf(rawInput);
+  const errors = token === undefined ? [...validation.errors, ERROR_TOKEN] : validation.errors;
+  if (errors.length > 0 || token === undefined) {
+    return json({ error: ERROR_FIELDS, fieldErrors: errors }, HTTP_BAD_REQUEST);
   }
 
   // One reading of the clock decides both the closing check and the stored submission time.
@@ -148,15 +207,19 @@ export async function handlePlantEntrySubmit(
 
   // validatePlantEntryInput accepted this exact value, so it has the PlantEntryDraft shape.
   const draft = rawInput as PlantEntryDraft;
-  let committed: { growerCode: string; plantIds: string[] };
+  let committed: { growerCode: string; plantIds: string[]; replayed: boolean };
   try {
-    committed = await deps.commitPlantEntry(draft, now);
+    // One token, one entry. A repeat of a token that already issued an entry (a retry after a lost
+    // response, or a double submit) gets that entry's code and ids back, whatever else the repeat
+    // carries: the first write wins. The token is used for nothing else and never logged.
+    committed = await deps.commitPlantEntry(draft, now, token);
   } catch (error) {
     deps.logFailure('[plant-entries] failed to save plant entry', error);
     return json({ error: ERROR_WRITE_FAILED }, HTTP_SERVER_ERROR);
   }
 
-  await notifyAfterCommit(deps, draft, committed);
+  // Emails go once per entry, not once per attempt.
+  if (!committed.replayed) await notifyAfterCommit(deps, draft, committed);
   // Rule: nothing the client submitted is copied into an error, a response body or a log line.
   // The only values derived from a submission that leave the server are the issued grower code
   // (initials + number + society code) and plant ids, which the grower must be shown and emailed

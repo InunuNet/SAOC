@@ -26,17 +26,53 @@ function nextGrowerNumber(snapshot: { exists: boolean; data(): unknown }): numbe
   return last + 1;
 }
 
+export const PLANT_ENTRY_SUBMISSIONS_COLLECTION = 'plantEntrySubmissions';
+
+interface IssuedEntry {
+  growerCode: string;
+  plantIds: string[];
+}
+
+function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry | undefined {
+  if (!snapshot.exists) return undefined;
+  const data = snapshot.data();
+  const record = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+  const { growerCode, plantIds } = record;
+  if (typeof growerCode !== 'string' || !Array.isArray(plantIds)) {
+    throw new Error('plant entry submission record is malformed');
+  }
+  if (!plantIds.every((id): id is string => typeof id === 'string')) {
+    throw new Error('plant entry submission record is malformed');
+  }
+  return { growerCode, plantIds };
+}
+
+/**
+ * One form session is at most one entry. `submissionToken` (already validated as a random UUID)
+ * names a record at `plantEntrySubmissions/{token}` that is read INSIDE the same transaction that
+ * takes the counter: if it exists the entry already issued is returned and nothing is written,
+ * whatever else this call carries (the first write wins); if not, the entry, the counter step and
+ * the token record are committed together. Two concurrent calls with one token read the same
+ * missing record, so Firestore retries the loser, which then finds it. The token is used for
+ * nothing else.
+ */
 export async function commitPlantEntry(
   db: Firestore,
   input: PlantEntryDraft,
   now: Date,
-): Promise<{ growerCode: string; plantIds: string[] }> {
+  submissionToken: string,
+): Promise<{ growerCode: string; plantIds: string[]; replayed: boolean }> {
   return db.runTransaction(async (tx) => {
+    const tokenRef = db.collection(PLANT_ENTRY_SUBMISSIONS_COLLECTION).doc(submissionToken);
     const counterRef = db.doc(PLANT_ENTRY_COUNTER_PATH);
+    const earlier = issuedFrom(await tx.get(tokenRef));
+    if (earlier !== undefined) return { ...earlier, replayed: true };
     const growerNumber = nextGrowerNumber(await tx.get(counterRef));
     const entry = buildPlantEntry(input, { growerNumber, now });
+    const plantIds = entry.plants.map((plant) => plant.plantId);
     tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(entry.growerCode), entry);
+    tx.create(tokenRef, { growerCode: entry.growerCode, plantIds });
     tx.set(counterRef, { last: growerNumber });
-    return { growerCode: entry.growerCode, plantIds: entry.plants.map((plant) => plant.plantId) };
+    return { growerCode: entry.growerCode, plantIds, replayed: false };
   });
 }
