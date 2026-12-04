@@ -70,6 +70,12 @@ async function main(): Promise<void> {
     `show ${showId}: ${read.tickets.length} tickets read, ${missing.length} need a doorKey, ` +
       `doorConfig ${configDoc.exists ? 'present' : 'absent (--apply creates it)'}\n`
   );
+  if (configDoc.exists && existing?.['paramsChangedAt'] === undefined) {
+    process.stdout.write(
+      'WARNING: doorConfig has no paramsChangedAt. The route falls back to createdAt; any manual ' +
+        'change of salt or iterations must set paramsChangedAt in the same write, or phones keep stale keys.\n'
+    );
+  }
   if (!values.apply) {
     process.stdout.write('dry run: nothing written. Re-run with --apply to write.\n');
     return;

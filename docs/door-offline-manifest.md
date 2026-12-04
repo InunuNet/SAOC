@@ -94,7 +94,13 @@ Deploy the two new `tickets` indexes (`showId` + `doorUpdatedAt`, `showId` + `pu
 (written at creation; any change to either must set it in the same write). When the caller's
 `since` cursor is older than it, the answer is a full list with `full: true` whatever was asked,
 so the phone replaces its list (never merges) and uses the `salt` and `iterations` in that
-response. Documents created before the field existed carry no value and never force a full list.
+response. A document without the field is treated as changed at its `createdAt`; one with
+neither field has an unknown change time and always gets a full list. `getOrCreateConfig` is the
+only code that writes salt or iterations and it sets `paramsChangedAt` in the same write. A
+manual edit of either field MUST set `paramsChangedAt` in the same write; the backfill dry run
+prints a warning when the field is missing. The limiter counts what is served: a delta request
+answered as a full list is billed against the full-list allowance. Refused requests are not
+counted and never lengthen the wait; the full-list check covers hourly and daily together.
 
 ## A keyed ticket is never dropped
 

@@ -99,14 +99,20 @@ export function createFirestoreManifestStore(): ManifestStore {
           if ((error as { code?: unknown }).code !== FIRESTORE_ALREADY_EXISTS) throw error; // Firestore errors carry a numeric code
         }
       }
-      const data = (await ref.get()).data();
+      const snapshot = await ref.get();
+      const data = snapshot.data();
       const salt = data?.['salt'];
       const iterations = data?.['iterations'];
       if (typeof salt !== 'string' || !SALT_HEX.test(salt)) throw new Error('doorConfig: salt is malformed');
       if (typeof iterations !== 'number' || !Number.isInteger(iterations) || iterations < 1) {
         throw new Error('doorConfig: iterations is malformed');
       }
-      return { salt, iterations, paramsChangedAt: toDate(data?.['paramsChangedAt']) };
+      return {
+        salt,
+        iterations,
+        paramsChangedAt: toDate(data?.['paramsChangedAt']) ?? toDate(data?.['createdAt']),
+        readTime: toDate(snapshot.readTime) ?? undefined,
+      };
     },
 
     async getOrCreateStampKey(showId: string): Promise<string> {
