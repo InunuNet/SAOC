@@ -1,4 +1,4 @@
-import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 
 import { normalizeManualBookingRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -127,7 +127,10 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
     if (!Object.prototype.hasOwnProperty.call(checkIns, firstDay)) checkIns[firstDay] = checkedInAt;
   }
   checkIns[decision.day] = Timestamp.fromDate(now);
-  transaction.update(doc.ref, { status: 'checked-in', checkedInAt, checkIns });
+  // doorUpdatedAt is the delta cursor for door phones: server time, never the app clock.
+  transaction.update(doc.ref, {
+    status: 'checked-in', checkedInAt, checkIns, doorUpdatedAt: FieldValue.serverTimestamp(),
+  });
 
   return { ok: true, firstAdmission: decision.firstAdmission,
     ticket: { ...toTicket(doc.id, data), status: 'checked-in', checkedInAt, checkIns } };
