@@ -9,7 +9,7 @@ import {
   type CheckinAttemptOutcome,
 } from '@/lib/checkin-audit';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
-import { isTestBookingRef } from '@/lib/booking-ref-normalize';
+import { testScanReference } from '@/lib/booking-ref-normalize';
 import { recordDoorTestAttempt } from '@/lib/checkin-testing/test-audit';
 import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
 import { isStoredEnv } from '@/lib/checkin-testing/env';
@@ -112,9 +112,10 @@ export async function POST(request: Request) {
   // A TEST reference never reaches the real path: it is decided against doorTestTickets only and
   // audited in doorTestAttempts only (offline-door-checkin T3). Any other value, including a
   // malformed TEST-looking one, goes to the real path, which never reads the test collections.
-  if (bookingRef !== null && isTestBookingRef(bookingRef.toUpperCase())) {
-    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid);
-  }
+  // The branch uses the SAME normalisation as the real lookup (case, O to 0, I and L to 1), so the
+  // two paths are mutually exclusive: what normalises to the test form is only ever a test scan.
+  const testRef = bookingRef === null ? null : testScanReference(bookingRef);
+  if (testRef !== null) return handleTestScan(request, testRef, scannedByUid);
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
