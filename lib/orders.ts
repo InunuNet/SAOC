@@ -744,6 +744,10 @@ export interface ConfirmedOrderDisplay {
   /** Every PAID (or checked-in) position belonging to the order, reusing the existing
    *  per-position ConfirmedTicketDisplay shape unchanged. */
   positions: ConfirmedTicketDisplay[];
+  /** True when the buyer arrived with one ticket's reference: `positions` holds only that
+   *  ticket and `reference` is empty, because the order reference is the capability for the
+   *  whole order and the PDF download, so it must not reach this view. */
+  viaTicketRef?: true;
 }
 
 /**
@@ -816,6 +820,70 @@ export async function getConfirmedOrderForDisplay(
   }
 
   return { reference, positions: confirmedPositions };
+}
+
+/**
+ * The booking reference a buyer is given (buyer mail and PDF print each ticket's own reference,
+ * the same one the door QR carries) finds its booking. An order reference resolves exactly as
+ * `getConfirmedOrderForDisplay` does. Otherwise the reference may be one ticket's: that ticket's
+ * document is read by id, its own order must be `paid`, and ONLY that ticket is returned, never
+ * its siblings, so a ticket reference reveals no more than the same ticket already shows on its
+ * QR and PDF. Every miss (unknown, unpaid, unconfirmed ticket, order gone) is `null`, the same
+ * result an unknown reference gets.
+ */
+export async function getConfirmedBookingForDisplay(
+  reference: string,
+  deps: {
+    db?: OrdersFirestoreRwLike;
+    generateQrDataUri?: (bookingRef: string) => Promise<string>;
+  } = {}
+): Promise<ConfirmedOrderDisplay | null> {
+  const order = await getConfirmedOrderForDisplay(reference, deps);
+  if (order) return order;
+  if (reference.trim().length === 0 || !isLookupableRef(reference)) return null;
+
+  const db: OrdersFirestoreRwLike = deps.db ?? (getFirestore(initAdmin()) as unknown as OrdersFirestoreRwLike);
+  const generateQrDataUri = deps.generateQrDataUri ?? generateBookingRefQrDataUri;
+
+  const ticketRef = db.collection(TICKETS_COLLECTION).doc(reference);
+  if (!ticketRef.get) {
+    throw new Error('tickets doc reference does not support get()');
+  }
+  const ticketDoc = await ticketRef.get();
+  if (!ticketDoc.exists) return null;
+  const position = ticketDoc.data() as Partial<Ticket> | undefined;
+
+  const status = position?.status;
+  const orderId = position?.orderId;
+  const attendeeName = position?.attendeeName;
+  const ticketType = position?.ticketType;
+  const amount = position?.amount;
+  if (!status || !CONFIRMED_TICKET_STATUSES.has(status)) return null;
+  if (!orderId || !attendeeName || !ticketType || typeof amount !== 'number') return null;
+
+  const orderRef = db.collection(ORDERS_COLLECTION).doc(orderId);
+  if (!orderRef.get) {
+    throw new Error('orders doc reference does not support get()');
+  }
+  const orderDoc = await orderRef.get();
+  if (!orderDoc.exists) return null;
+  const parent = orderDoc.data() as Partial<Order> | undefined;
+  if (parent?.status !== 'paid') return null;
+
+  return {
+    reference: '',
+    viaTicketRef: true,
+    positions: [
+      {
+        bookingRef: reference,
+        attendeeName,
+        ticketType,
+        amount,
+        qrDataUri: await generateQrDataUri(reference),
+        chosenDay: position?.chosenDay ?? null,
+      },
+    ],
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

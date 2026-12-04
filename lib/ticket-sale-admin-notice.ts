@@ -3,6 +3,8 @@ import React from 'react';
 import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import TicketSaleAdminNotice from '@/emails/TicketSaleAdminNotice';
+import { loadConfirmedTicketTitles } from '@/lib/ticket-pdf-data';
+import type { TicketTypeTraits } from '@/lib/ticket-pdf-schedule';
 import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
@@ -53,14 +55,23 @@ export interface TicketSaleAdminNoticeMailer {
 
 export interface SendTicketSaleAdminNoticeDeps {
   mailer?: TicketSaleAdminNoticeMailer;
+  /** Injectable for tests; the default reads the ticket type names from Sanity. */
+  loadTraits?: () => Promise<ReadonlyMap<string, TicketTypeTraits>>;
 }
 
-/** One line per product, in first-seen order, with its quantity and the distinct chosen days. */
-export function buildTicketSaleLines(positions: TicketSalePosition[]): TicketSaleLine[] {
+/**
+ * One line per product, in first-seen order, with its quantity and the distinct chosen days.
+ * `titles` (the confirmation page's resolver output) names each product; a type it left out keeps
+ * its stored value.
+ */
+export function buildTicketSaleLines(
+  positions: TicketSalePosition[],
+  titles: Readonly<Record<string, string>> = {},
+): TicketSaleLine[] {
   const lines = new Map<string, TicketSaleLine>();
   for (const position of positions) {
     const line = lines.get(position.ticketType) ?? {
-      product: position.ticketType,
+      product: titles[position.ticketType] ?? position.ticketType,
       quantity: 0,
       days: [],
     };
@@ -91,7 +102,10 @@ export async function sendTicketSaleAdminNotice(
     orderReference: input.orderReference,
     buyerName: input.buyerName,
     buyerEmail: input.buyerEmail,
-    lines: buildTicketSaleLines(input.positions),
+    lines: buildTicketSaleLines(
+      input.positions,
+      await loadConfirmedTicketTitles(input.positions, { loadTraits: deps.loadTraits }),
+    ),
     total: input.total,
     adminUrl: input.adminUrl,
     ...(input.receiptFailed === true ? { receiptFailed: true } : {}),
