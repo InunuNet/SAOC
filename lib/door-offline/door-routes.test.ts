@@ -65,6 +65,9 @@ const ts = (iso: string): FakeTimestamp => new FakeTimestamp(new Date(iso).getTi
 const SERVER_TIMESTAMP = Object.freeze({ sentinel: 'serverTimestamp' });
 
 interface Fake {
+  /** Runs once, just before the next ticket query reads (so after the config read: a change landing in between). */
+  beforeTicketRead?: () => void;
+  noConfigReadTime?: boolean;
   tickets: Map<string, Json>;
   config: Json | null;
   /** Every Firestore access (a collection() call) the request made. */
@@ -110,6 +113,9 @@ function fakeDb(fake: Fake): Json {
       return query([...filters, test]);
     },
     get: async () => {
+      const hook = fake.beforeTicketRead;
+      fake.beforeTicketRead = undefined;
+      hook?.();
       const docs = [...fake.tickets.entries()].filter(([, data]) => filters.every((f) => f(data))).map(([id, data]) => ({ id, data: () => data }));
       fake.ticketReads += docs.length;
       return { docs, readTime: new FakeTimestamp(fake.clock.now) };
@@ -123,7 +129,11 @@ function fakeDb(fake: Fake): Json {
       assert.equal(name, 'doorConfig', `unexpected collection ${name}`);
       return {
         doc: () => ({
-          get: async () => ({ exists: fake.config !== null, data: () => fake.config ?? undefined }),
+          get: async () => {
+            const read = fake.config === null ? undefined : { ...fake.config }; // what the read saw, whatever changes after it
+            const snapshot = { exists: fake.config !== null, data: () => read, readTime: fake.noConfigReadTime ? undefined : new FakeTimestamp(fake.clock.now) };
+            return snapshot;
+          },
           create: async (data: Json) => {
             if (fake.config !== null) throw Object.assign(new Error('exists'), { code: 6 });
             fake.config = resolveSentinels(data);
@@ -1253,5 +1263,87 @@ describe('F4 round 4 cursor precision', () => {
     const t1 = entries.find((e) => e['k'] === key);
     assert.ok(t1, 'the ticket updated after the read, in the same millisecond, is in the delta');
     assert.equal(t1['s'], 'checked-in');
+  });
+});
+
+describe('F4 round 5 (config read time, params in every body, all-requests bucket)', () => {
+  const q = (since: string): string => `?since=${encodeURIComponent(since)}`;
+
+  test('RI1: a salt change between the config read and the ticket read leaves the cursor at or before paramsChangedAt, so the next request is full', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    const first = await getManifest({ fake }, q('2027-09-24T07:30:00.000Z'));
+    const cursor0 = first.body['cursor'] as string;
+    fake.clock.now += 60_000;
+    const readAt = fake.clock.now;
+    fake.beforeTicketRead = () => { // the parameters change after the config was read, before the tickets are
+      fake.clock.now += 5;
+      assert.ok(fake.config);
+      fake.config['salt'] = 'a'.repeat(32);
+      fake.config['paramsChangedAt'] = new FakeTimestamp(fake.clock.now);
+    };
+    const racing = await getManifest({ fake }, q(cursor0));
+    assert.equal(racing.body['full'], false, 'served under the old salt it read');
+    const cursor = new Date(racing.body['cursor'] as string).getTime();
+    assert.equal(cursor, readAt, 'the cursor is the config read time, not the later ticket read time');
+    assert.ok(cursor <= (fake.config?.['paramsChangedAt'] as FakeTimestamp).ms, 'at or before the change');
+    const next = await getManifest({ fake }, q(racing.body['cursor'] as string));
+    assert.equal(next.body['full'], true, 'the next request replaces the list under the new salt');
+    assert.equal(next.body['salt'], 'a'.repeat(32));
+  });
+
+  test('RI1b: with no config read time at all, a salt change during the read still leads to a full list next time', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    fake.noConfigReadTime = true;
+    const first = await getManifest({ fake }, q('2027-09-24T07:30:00.000Z'));
+    fake.clock.now += 60_000;
+    fake.beforeTicketRead = () => {
+      fake.clock.now += 5;
+      assert.ok(fake.config);
+      fake.config['salt'] = 'a'.repeat(32);
+      fake.config['paramsChangedAt'] = new FakeTimestamp(fake.clock.now);
+      fake.clock.now += 5; // the tickets are read a little after the change
+    };
+    const racing = await getManifest({ fake }, q(first.body['cursor'] as string));
+    const next = await getManifest({ fake }, q(racing.body['cursor'] as string));
+    assert.equal(next.body['full'], true, 'cursor must not be later than the change when the config read time is unknown');
+  });
+
+  test('RI2: every full and delta body carries salt and iterations', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    const full = await getManifest({ fake });
+    fake.clock.now += 60_000;
+    const delta = await getManifest({ fake }, q(full.body['cursor'] as string));
+    assert.equal(delta.body['full'], false);
+    for (const body of [full.body, delta.body]) {
+      assert.match(String(body['salt']), /^[0-9a-f]{32}$/);
+      assert.equal(body['iterations'], 10_000);
+    }
+  });
+
+  test('RI3: the 121st list request in an hour is 429 before any Firestore access, and a refusal by that bucket is not counted again', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    const get = makeRoute({ fake });
+    const since = q(FRI_10_SAST);
+    for (let i = 0; i < 60; i += 1) assert.equal((await get(since)).response.status, 200, `delta ${i + 1}`);
+    // The delta bucket is empty but the full bucket is not, so the early guard cannot refuse: each of
+    // these reads the config before the delta bucket refuses it. Only the all-requests bucket bounds them.
+    for (let i = 60; i < 120; i += 1) {
+      const before = fake.accesses;
+      assert.equal((await get(since)).response.status, 429, `request ${i + 1}`);
+      assert.ok(fake.accesses > before, `request ${i + 1} was refused only after reading`);
+    }
+    const before = fake.accesses;
+    const refused = await get(since);
+    assert.equal(refused.response.status, 429, 'the 121st request');
+    assert.equal(fake.accesses, before, 'refused before any Firestore access');
+    const retry = Number(refused.response.headers.get('retry-after'));
+    fake.clock.now += 1_000;
+    const again = await get(since);
+    assert.equal(again.response.status, 429);
+    assert.ok(Number(again.response.headers.get('retry-after')) <= retry, 'refusals by that bucket do not extend Retry-After');
   });
 });

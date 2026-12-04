@@ -205,7 +205,7 @@ export function toPdfPositions(
   });
 }
 
-const FALLBACK_TICKET_TITLE = 'Ticket';
+export const FALLBACK_TICKET_TITLE = 'Ticket';
 
 /**
  * The title a buyer reads for a stored ticket type: the Sanity name, else the presentation
@@ -219,6 +219,31 @@ export function resolveTicketTypeTitle(
   if (named) return named;
   const productId = productIdForSlug(stored);
   return productId ? TICKET_PRODUCTS[productId].name : FALLBACK_TICKET_TITLE;
+}
+
+/**
+ * Confirmation and recovery pages: the resolver's title per stored ticket type, so the page reads
+ * the same name as the PDF and the email. A type the resolver cannot name (unknown or retired) is
+ * left out, so the page keeps rendering the stored value for it. A failed lookup yields {}.
+ */
+export async function loadConfirmedTicketTitles(
+  positions: ReadonlyArray<{ ticketType: string }>,
+  deps: { loadTraits?: () => Promise<ReadonlyMap<string, TicketTypeTraits>> } = {}
+): Promise<Record<string, string>> {
+  const titles: Record<string, string> = {};
+  try {
+    const traits = await (deps.loadTraits ?? loadTicketTypeTraits)();
+    for (const { ticketType } of positions) {
+      const title = resolveTicketTypeTitle(ticketType, traits);
+      if (title !== FALLBACK_TICKET_TITLE) titles[ticketType] = title;
+    }
+  } catch (error) {
+    console.error('[tickets] ticket title lookup failed — showing stored ticket type', {
+      errorType: error instanceof Error ? error.name : typeof error,
+    });
+    return {};
+  }
+  return titles;
 }
 
 /** Email path: the ITN outcome carries no chosenDay, so read it back from the paid order. */

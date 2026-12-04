@@ -9,6 +9,13 @@ import { bannerResultFor } from '@/components/admin/doorOfflineResult';
 import { useDoorOffline } from '@/components/admin/useDoorOffline';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
+import { qrBoxForViewfinder } from '@/lib/door-qrbox';
+import {
+  claimScannerElement,
+  decideLateScanAction,
+  isScannerOwner,
+  releaseScanner,
+} from '@/lib/door-scanner-lifecycle';
 import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
 import { scanDigest } from '@/lib/door-offline/scan-digest';
 import { useHydrated } from '@/lib/hooks/useHydrated';
@@ -16,14 +23,10 @@ import { useHydrated } from '@/lib/hooks/useHydrated';
 type TorchFeature = ReturnType<CameraCapabilities['torchFeature']>;
 
 const SCANNER_ELEMENT_ID = 'qr-reader';
-const QR_BOX_RATIO = 0.7;
 const SCAN_CONFIG = {
   fps: 10,
   aspectRatio: 1,
-  qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
-    const side = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * QR_BOX_RATIO);
-    return { width: side, height: side };
-  },
+  qrbox: qrBoxForViewfinder,
 };
 const SUCCESS_AUTO_DISMISS_MS = 3000;
 
@@ -200,6 +203,7 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
   const beginScan = useCallback(() => {
     const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID, { verbose: false });
     scannerRef.current = scanner;
+    claimScannerElement(scanner);
 
     scanner
       .start(
@@ -211,6 +215,11 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
         undefined // per-frame "no QR found" noise — expected during normal scanning, not an error
       )
       .then(() => {
+        const action = decideLateScanAction('started', isScannerOwner(scanner));
+        if (action === 'release') {
+          releaseScanner(scanner);
+          return;
+        }
         setCameraStatus('running');
         const torch = scanner.getRunningTrackCameraCapabilities().torchFeature();
         if (torch.isSupported()) {
@@ -218,6 +227,8 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
         }
       })
       .catch((error: unknown) => {
+        // A stale instance's rejection must not overwrite the current scanner's status.
+        if (decideLateScanAction('failed', isScannerOwner(scanner)) === 'ignore') return;
         setCameraStatus(classifyCameraError(error));
       });
   }, []);
@@ -227,15 +238,8 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
 
     return () => {
       const scanner = scannerRef.current;
-      if (!scanner) return;
-      if (scanner.isScanning) {
-        scanner
-          .stop()
-          .then(() => scanner.clear())
-          .catch(() => undefined);
-      } else {
-        scanner.clear();
-      }
+      scannerRef.current = null;
+      if (scanner) releaseScanner(scanner);
     };
   }, [beginScan]);
 

@@ -42,10 +42,9 @@ import type {
 export const VENDOR_SUBMISSIONS_COLLECTION = 'vendorSubmissions';
 
 // Once the committee has decided (approved or rejected), the public upload routes stop
-// replacing files; they still answer 202 so submission existence stays non-enumerable.
-export function isUploadLockedStatus(status: unknown): boolean {
-  return status === 'approved' || status === 'rejected';
-}
+// replacing files. The rule lives in lib/vendor-upload-lock.ts so the admin button, the resend
+// route and the photo page share it with the endpoint.
+export { isUploadLockedStatus } from './vendor-upload-lock.ts';
 
 // M2 F13 (vendor-gated-registration-flow) — replaced (not widened) with the 26 Aug source
 // doc's 14-item list, byte-identical in value and order to VENDOR_APPLICATION_CATEGORIES in

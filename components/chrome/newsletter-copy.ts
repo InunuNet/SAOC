@@ -5,7 +5,12 @@
  * placeholder and "Subscribe" button text live in the footers and are not touched here.
  */
 export const NEWSLETTER_COPY = {
-  invalidEmail: 'Enter a valid email address.',
+  // Validation messages, supplied verbatim by Brad, 4 Dec 2026 ("a clean error message ... Please
+  // insert your email. Email is not optional ... the same thing goes for the checkboxes"). The same
+  // sentences serve Subscribe and Unsubscribe, in the browser and in the API's 400 answers.
+  emailRequired: 'Please insert your email.',
+  invalidEmail: 'Please insert a valid email address.',
+  topicRequired: 'Please select at least one newsletter topic.',
   genericError: 'Something went wrong. Please try again.',
   rateLimited: 'Too many attempts. Please try again later.',
   success: "You're subscribed.", // PENDING-COMMITTEE-COPY
