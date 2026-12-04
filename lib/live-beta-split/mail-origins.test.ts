@@ -127,14 +127,14 @@ for (const env of ['live', 'beta'] as const) {
   });
 
   test(`email shell logos come from the ${env} origin`, () => {
-    const html = renderAs(env, { react: createElement(EmailShell, { family: 'A', preview: 'x', children: 'body' }) });
+    const html = renderAs(env, { react: createElement(EmailShell, { family: 'A', preview: 'x' }, 'body') });
     assertOnlyEnvHosts(html, env);
   });
 }
 
 test('a template rendered outside the provider throws instead of defaulting to live', () => {
   assert.throws(() =>
-    renderToStaticMarkup(createElement(EmailShell, { family: 'A', preview: 'x', children: 'body' })),
+    renderToStaticMarkup(createElement(EmailShell, { family: 'A', preview: 'x' }, 'body')),
   );
 });
 

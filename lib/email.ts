@@ -135,7 +135,7 @@ export function withMailOrigins<T extends { react: JSX.Element }>(message: T, en
   const origins = mailOriginsFor(env);
   return {
     ...message,
-    react: createElement(EmailOriginsProvider, { origins, children: message.react }),
+    react: createElement(EmailOriginsProvider, { origins }, message.react),
   };
 }
 
