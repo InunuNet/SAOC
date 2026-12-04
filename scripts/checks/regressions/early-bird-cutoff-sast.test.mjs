@@ -19,7 +19,6 @@ const read = (file) => readFileSync(path.join(ROOT, file), 'utf8');
 function loadCheckoutReservation() {
   const stubs = {
     '@/lib/registration': { buildRegistrationDoc: () => ({}) },
-    '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => false },
   };
   const code = ts.transpileModule(read('lib/checkout-reservation.ts'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

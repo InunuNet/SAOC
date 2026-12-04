@@ -3,6 +3,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { PaymentSettingsPanel } from '@/components/admin/PaymentSettingsPanel';
 import { initAdmin } from '@/lib/firebase-admin';
+import { paymentModeFor } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { isOzowSandboxTestModeEnabled } from '@/lib/ozow-sandbox-test-mode';
 import {
   listRecentPaymentSettingsChanges,
@@ -20,9 +22,12 @@ export const metadata = { title: 'Payment gateway settings' };
  */
 export default async function AdminPaymentsPage() {
   await requireAdminPage('manage-payment-settings');
+  const { env } = await requestHostContext();
+  // live-beta-split F4: the R0.01 override exists on the sandbox only; live never reads it.
+  const hostMode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
   const [gateway, testAmount] = await Promise.all([
     resolveActiveGateway(),
-    isOzowSandboxTestModeEnabled(),
+    hostMode === 'sandbox' ? isOzowSandboxTestModeEnabled() : Promise.resolve(false),
   ]);
 
   let recent: PaymentSettingsChange[] = [];
@@ -43,6 +48,7 @@ export default async function AdminPaymentsPage() {
       <PaymentSettingsPanel
         initialGateway={gateway}
         initialTestAmount={testAmount}
+        hostMode={hostMode}
         recent={recent}
         recentLoadFailed={recentLoadFailed}
       />

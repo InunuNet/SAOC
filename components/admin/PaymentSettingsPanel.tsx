@@ -16,12 +16,12 @@ const TEST_AMOUNT_ENDPOINT = '/api/admin/settings/ozow-sandbox-test-mode';
 const GATEWAY_LABELS: Record<GatewayId, string> = { ozow: 'Ozow', payfast: 'PayFast' };
 const MODE_LABELS: Record<PaymentMode, string> = { sandbox: 'Sandbox', live: 'Live' };
 const NOT_SET = 'not set';
-const LIVE_UNAVAILABLE_REASON =
-  'Live is not available. Live payment credentials have not been configured, so only Sandbox can be selected.';
 
 interface PaymentSettingsPanelProps {
   initialGateway: GatewayId | null;
   initialTestAmount: boolean;
+  /** live-beta-split F4: the mode this host runs in; it is shown, never chosen here. */
+  hostMode: 'sandbox' | 'live' | 'off';
   recent: PaymentSettingsChange[];
   recentLoadFailed?: boolean;
 }
@@ -29,6 +29,7 @@ interface PaymentSettingsPanelProps {
 export function PaymentSettingsPanel({
   initialGateway,
   initialTestAmount,
+  hostMode,
   recent,
   recentLoadFailed = false,
 }: PaymentSettingsPanelProps) {
@@ -90,13 +91,15 @@ export function PaymentSettingsPanel({
 
   return (
     <div className="flex max-w-[520px] flex-col gap-4">
-      <div
-        role="status"
-        className="flex items-center gap-3 rounded-[2px] border border-rule bg-bone px-4 py-3 font-sans text-[14px] text-ink"
-      >
-        <StatusPill status="Sandbox" tone="pending" />
-        <span>Sandbox: these are test payments. No real money moves.</span>
-      </div>
+      {hostMode === 'sandbox' ? (
+        <div
+          role="status"
+          className="flex items-center gap-3 rounded-[2px] border border-rule bg-bone px-4 py-3 font-sans text-[14px] text-ink"
+        >
+          <StatusPill status="Sandbox" tone="pending" />
+          <span>Sandbox: these are test payments. No real money moves.</span>
+        </div>
+      ) : null}
 
       <section className={CARD_CLASS}>
         <span className="block font-sans text-[15px] text-ink">Active payment gateway</span>
@@ -144,7 +147,7 @@ export function PaymentSettingsPanel({
                   type="radio"
                   name="paymentMode"
                   value={mode}
-                  checked={mode === 'sandbox'}
+                  checked={mode === hostMode}
                   disabled={!selectable || saving}
                   readOnly
                   onChange={() => undefined}
@@ -155,9 +158,9 @@ export function PaymentSettingsPanel({
             );
           })}
         </div>
-        <p className="mt-1 font-sans text-[13px] text-muted">{LIVE_UNAVAILABLE_REASON}</p>
       </section>
 
+      {hostMode === 'sandbox' ? (
       <section className={CARD_CLASS}>
         <label className="flex items-start gap-3">
           <input
@@ -182,6 +185,7 @@ export function PaymentSettingsPanel({
         </label>
         {testAmountError ? <ErrorText>{testAmountError}</ErrorText> : null}
       </section>
+      ) : null}
 
       <section className={CARD_CLASS}>
         <h2 className="font-sans text-[15px] text-ink">Recent changes</h2>

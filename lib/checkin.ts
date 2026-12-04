@@ -5,7 +5,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import { decideTestTicketAdmission } from '@/lib/checkin-test-ticket-guard';
 import { decideDayAdmission, sastDay } from '@/lib/checkin-day-policy';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { checkinEnvFor, type DeployEnv } from '@/lib/deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import type { Ticket, TicketStatus, TicketType } from '@/types/index';
 
@@ -84,7 +84,7 @@ function toTicket(id: string, data: FirebaseFirestore.DocumentData): Ticket {
   };
 }
 
-async function admit(transaction: Transaction, bookingRef: string, now: Date, context: CheckinContext | null, contextError: unknown): Promise<CheckinResult> {
+async function admit(transaction: Transaction, bookingRef: string, now: Date, context: CheckinContext | null, contextError: unknown, env: DeployEnv): Promise<CheckinResult> {
   const db = getFirestore(initAdmin());
   const snapshot = await transaction.get(
     db.collection(TICKETS_COLLECTION).where('bookingRef', '==', bookingRef).limit(1)
@@ -98,7 +98,8 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
 
   if (decideTestTicketAdmission({
     issuedInTestMode: data['issuedInTestMode'],
-    liveMode: !isTicketingTestMode(),
+    // live-beta-split F4: only a beta door admits test tickets; live and unknown reject them.
+    liveMode: checkinEnvFor(env) !== 'beta',
   }) === 'reject_test_ticket') return refuse('test_ticket');
 
   if (contextError) throw contextError;
@@ -139,6 +140,7 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
  */
 export async function checkInByBookingRef(
   bookingRef: unknown,
+  env: DeployEnv,
   deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext> }
 ): Promise<CheckinResult> {
   if (typeof bookingRef !== 'string' || bookingRef.trim().length === 0) {
@@ -154,5 +156,5 @@ export async function checkInByBookingRef(
     contextError = error;
   }
   const db = getFirestore(initAdmin());
-  return db.runTransaction((transaction) => admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError));
+  return db.runTransaction((transaction) => admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError, env));
 }

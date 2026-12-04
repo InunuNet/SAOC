@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { checkInByBookingRef, type CheckinRefusalCode } from '@/lib/checkin';
 import {
   logAuditWriteFailure,
@@ -106,7 +107,7 @@ export async function POST(request: Request) {
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
-    result = await checkInByBookingRef(body.bookingRef);
+    result = await checkInByBookingRef(body.bookingRef, (await requestHostContext()).env);
   } catch (error) {
     console.error('[admin/checkin] Check-in failed:', error);
     // 'infra-error' (golden README "A third addition") — checkInByBookingRef() threw for a
