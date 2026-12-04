@@ -30,6 +30,8 @@ interface NewsletterSignupProps {
   statusClassName?: string;
   errorClassName?: string;
   errorIcon?: ReactNode;
+  /** Show the email error directly under the email field (an alert) instead of in the bottom status line. */
+  errorBelowField?: boolean;
   /** The "Unsubscribe" text link under the button: wrapper and link classes, per footer. */
   unsubscribeWrapClassName?: string;
   unsubscribeLinkClassName?: string;
@@ -51,6 +53,7 @@ export function NewsletterSignup({
   statusClassName,
   errorClassName,
   errorIcon,
+  errorBelowField = false,
   unsubscribeWrapClassName,
   unsubscribeLinkClassName,
 }: NewsletterSignupProps) {
@@ -155,6 +158,12 @@ export function NewsletterSignup({
           aria-describedby={hasError ? errorId : undefined}
           className={inputClassName}
         />
+        {errorBelowField && hasError ? (
+          <p id={errorId} role="alert" className={errorClassName}>
+            {errorIcon}
+            <span>{errorMessage}</span>
+          </p>
+        ) : null}
         <fieldset className="mt-2 w-full basis-full">
           <legend className="sr-only">{FOOTER_HEADINGS.touch}</legend>
           <div className="flex flex-col">
@@ -214,7 +223,7 @@ export function NewsletterSignup({
           error. Focus returns to the input on error. */}
       <div role="status" aria-live="polite" className={statusClassName}>
         {status === 'success' ? NEWSLETTER_COPY.success : null}
-        {hasError ? (
+        {hasError && !errorBelowField ? (
           <p id={errorId} className={errorClassName}>
             {errorIcon}
             <span>{errorMessage}</span>

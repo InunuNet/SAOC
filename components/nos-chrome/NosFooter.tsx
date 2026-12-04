@@ -146,7 +146,9 @@ export function NosFooter() {
             fieldsClassName="nf-form"
             labelClassName="sr-only"
             statusClassName="nf-text nf-signup-status"
-            errorClassName="nf-text"
+            errorBelowField
+            // Same alert as the topic error below it and the show forms: error-colour left rule, ivory text.
+            errorClassName="nf-field-error flex basis-full gap-2 border-l-2 border-error px-4 font-sans text-[14px] text-ivory"
             unsubscribeWrapClassName="nf-legal"
           />
         </div>

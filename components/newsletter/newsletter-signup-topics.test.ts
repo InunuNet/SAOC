@@ -25,7 +25,7 @@ const SAOC_STATUS_CLASS = 'mt-2 font-sans text-[13px] text-ivory/80 empty:hidden
 const SAOC_ERROR_CLASS =
   'mt-2 flex items-start gap-2 border border-[var(--status-error-on-dark)] px-3 py-2 font-sans text-[13px] text-ivory';
 const NOS_STATUS_CLASS = 'nf-text nf-signup-status';
-const NOS_ERROR_CLASS = 'nf-text';
+const NOS_ERROR_CLASS = 'nf-field-error flex basis-full gap-2 border-l-2 border-error px-4 font-sans text-[14px] text-ivory';
 
 const FOOTER_PROPS: Record<Site, Partial<SignupProps>> = {
   saoc: {
@@ -43,6 +43,7 @@ const FOOTER_PROPS: Record<Site, Partial<SignupProps>> = {
     labelClassName: 'sr-only',
     statusClassName: NOS_STATUS_CLASS,
     errorClassName: NOS_ERROR_CLASS,
+    errorBelowField: true,
     unsubscribeWrapClassName: 'nf-legal',
   },
 };
@@ -248,7 +249,11 @@ for (const site of ['saoc', 'nos'] as const) {
       await submit(h);
       expectEmailError(h, NEWSLETTER_COPY.emailRequired);
       expectTopicError(h, null);
-      assert.deepEqual(alerts(h), [NEWSLETTER_COPY.topicRequired]);
+      // The show footer's email message is itself an alert (under the field); the SAOC one is in the status line.
+      const expectedAlerts = site === 'nos'
+        ? [NEWSLETTER_COPY.emailRequired, NEWSLETTER_COPY.topicRequired]
+        : [NEWSLETTER_COPY.topicRequired];
+      assert.deepEqual(alerts(h), expectedAlerts);
       assertNoPlaceholderWords(h);
       assert.equal(h.sent.length, 0);
     });
@@ -278,7 +283,7 @@ for (const site of ['saoc', 'nos'] as const) {
       const status = h.container.querySelector('[role="status"]');
       assert.ok(status, 'no status region');
       assert.equal(status.getAttribute('aria-live'), 'polite');
-      expectVisibleError(status.querySelector('p'), NEWSLETTER_COPY.genericError, h.form, h.errorClass);
+      expectVisibleError(h.form.querySelector(`[id="${EMAIL_ID}-error"]`), NEWSLETTER_COPY.genericError, h.form, h.errorClass);
       expectDescribedBy(emailField(h), NEWSLETTER_COPY.genericError, h.form);
       assert.equal(emailField(h).value, GOOD_EMAIL);
       assert.equal(h.dom.window.document.activeElement, emailField(h));
@@ -295,7 +300,7 @@ for (const site of ['saoc', 'nos'] as const) {
       await submit(h);
       const status = h.container.querySelector('[role="status"]');
       assert.ok(status, 'no status region');
-      expectVisibleError(status.querySelector('p'), NEWSLETTER_COPY.genericError, h.form, h.errorClass);
+      expectVisibleError(h.form.querySelector(`[id="${EMAIL_ID}-error"]`), NEWSLETTER_COPY.genericError, h.form, h.errorClass);
       expectDescribedBy(emailField(h), NEWSLETTER_COPY.genericError, h.form);
       assert.equal(emailField(h).value, GOOD_EMAIL);
     });
@@ -341,5 +346,22 @@ test('sign-up: a keyboard toggle (Space on the focused box) behaves as a plain c
     await press(saoc);
     assert.deepEqual(state(h.boxes), { saoc: false, nos: false });
     assert.equal(h.dom.window.document.activeElement, saoc);
+  });
+});
+
+test('sign-up (nos footer): the email error is an alert under the field, above Unsubscribe, with the invalid border hook', async () => {
+  await withSignup('nos', async (h) => {
+    await submit(h);
+    const field = emailField(h);
+    const error = h.form.querySelector(`[id="${EMAIL_ID}-error"]`);
+    assert.ok(error, 'no email error element');
+    assert.equal(error.getAttribute('role'), 'alert');
+    assert.equal(field.getAttribute('aria-invalid'), 'true');
+    const unsubscribe = h.form.querySelector('a[href="/unsubscribe"]');
+    assert.ok(unsubscribe, 'no unsubscribe link');
+    const after = Node.DOCUMENT_POSITION_FOLLOWING;
+    assert.ok(field.compareDocumentPosition(error) & after, 'error is not after the email field');
+    assert.ok(error.compareDocumentPosition(unsubscribe) & after, 'error is not above the Unsubscribe link');
+    assert.equal(h.container.querySelector('[role="status"]')?.textContent, '');
   });
 });
