@@ -18,6 +18,25 @@ import {
  */
 
 export const PLANT_ENTRY_COUNTER_PATH = 'plantEntryCounters/growerNumber'; // field `last`
+/** Beta numbers from its own counter in the same collection, so it never spends a live number. */
+export const PLANT_ENTRY_BETA_COUNTER_PATH = 'plantEntryCounters/growerNumber-beta';
+const BETA_ENTRY_ID_PREFIX = 'beta-';
+
+/** The live counter keeps its id; beta has its own. Anything else throws and touches nothing. */
+export function plantEntryCounterPath(env: 'live' | 'beta'): string {
+  if (env === 'live') return PLANT_ENTRY_COUNTER_PATH;
+  if (env === 'beta') return PLANT_ENTRY_BETA_COUNTER_PATH;
+  throw new Error('plant entry counter: environment must be live or beta');
+}
+
+/**
+ * The document id of an entry. Live keeps the grower code; beta is prefixed, because its own
+ * counter repeats the same numbers and the two would otherwise collide at plantEntries/{code}.
+ * The grower code shown to the person is unchanged.
+ */
+export function plantEntryDocId(env: 'live' | 'beta', growerCode: string): string {
+  return env === 'beta' ? `${BETA_ENTRY_ID_PREFIX}${growerCode}` : growerCode;
+}
 
 function nextGrowerNumber(snapshot: { exists: boolean; data(): unknown }): number {
   if (!snapshot.exists) return 1;
@@ -86,10 +105,11 @@ export async function commitPlantEntry(
   /** Environment stamp (split F5), taken from the request host by the route. */
   deployEnv: 'live' | 'beta',
 ): Promise<CommitOutcome> {
+  const counterPath = plantEntryCounterPath(deployEnv);
   const digest = plantEntryDigest(input);
   return db.runTransaction(async (tx): Promise<CommitOutcome> => {
     const tokenRef = db.collection(PLANT_ENTRY_SUBMISSIONS_COLLECTION).doc(submissionToken);
-    const counterRef = db.doc(PLANT_ENTRY_COUNTER_PATH);
+    const counterRef = db.doc(counterPath);
     const earlier = issuedFrom(await tx.get(tokenRef));
     // A replay is answered whatever the time: the closing instant stops NEW entries only.
     if (earlier !== undefined) {
@@ -106,7 +126,10 @@ export async function commitPlantEntry(
     const growerNumber = nextGrowerNumber(await tx.get(counterRef));
     const entry = buildPlantEntry(input, { growerNumber, now });
     const plantIds = entry.plants.map((plant) => plant.plantId);
-    tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(entry.growerCode), { ...entry, deployEnv });
+    tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(plantEntryDocId(deployEnv, entry.growerCode)), {
+      ...entry,
+      deployEnv,
+    });
     // The digest binds this token to this one content; the content itself is not stored here.
     tx.create(tokenRef, { growerCode: entry.growerCode, plantIds, digest, deployEnv });
     tx.set(counterRef, { last: growerNumber });

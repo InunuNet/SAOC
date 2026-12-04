@@ -61,7 +61,7 @@ replace a beta record (rehearsal data); an unknown stamp is left alone by both.
 |------------|-----------------|----------|
 | `newsletterSubscribers` | hash of the email | beta write skipped over a live or unstamped record; answers as a duplicate does (200 success) |
 | `plantEntrySubmissions` | client submission token | a token issued by the other environment answers the route's content-mismatch failure; no code or plant id leaves, nothing is written |
-| `plantEntries` | grower number from one shared counter | not input: beta entries consume numbers from the shared counter, which keeps codes unique across environments |
+| `plantEntries` | grower number from `plantEntryCounters/growerNumber` (live, id unchanged) or `plantEntryCounters/growerNumber-beta` | not input: beta numbers from its own counter and its entry doc id is `beta-{code}`, so beta never spends a live number and the two never collide; an unknown environment throws before any read |
 | `vendorStandOrders` | vendor submission id from a signed token | the submission must be visible in the request environment |
 | `vendorApplications` (claim) | application id from a signed session | refused unless visible, before the claim |
 
