@@ -1,6 +1,7 @@
 import React from 'react';
 
-import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import type { DeployEnv } from '@/lib/deploy-env';
+import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import PlantEntryConfirmation, {
   type PlantEntryConfirmationProps,
 } from '@/emails/PlantEntryConfirmation';
@@ -12,7 +13,10 @@ import { PLANT_ENTRY_EMAIL_HEADING } from '@/lib/plant-entry-copy';
  * call: name, cell and email are personal data and must never reach a log line.
  */
 
-export type PlantEntryConfirmationInput = PlantEntryConfirmationProps;
+export type PlantEntryConfirmationInput = PlantEntryConfirmationProps & {
+  /** Environment this mail belongs to (split F5): caps beta mail. */
+  env: DeployEnv;
+};
 
 export interface PlantEntryConfirmationMailer {
   send(args: { to: string; subject: string; react: React.ReactElement }): Promise<void>;
@@ -26,12 +30,13 @@ export async function sendPlantEntryConfirmationEmail(
   input: PlantEntryConfirmationInput,
   deps: SendPlantEntryConfirmationDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const { env, ...props } = input;
+  const mailer = deps.mailer ?? mailerFor(env);
 
   await mailer.send({
     to: input.email,
     subject: PLANT_ENTRY_EMAIL_HEADING,
-    react: React.createElement(PlantEntryConfirmation, input),
+    react: React.createElement(PlantEntryConfirmation, props),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',
   });

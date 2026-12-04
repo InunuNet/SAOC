@@ -78,7 +78,9 @@ export async function commitPlantEntry(
   input: PlantEntryDraft,
   now: Date,
   submissionToken: string,
-  isOpen: (now: Date) => boolean = () => true,
+  isOpen: (now: Date) => boolean,
+  /** Environment stamp (split F5), taken from the request host by the route. */
+  deployEnv: 'live' | 'beta',
 ): Promise<CommitOutcome> {
   const digest = plantEntryDigest(input);
   return db.runTransaction(async (tx): Promise<CommitOutcome> => {
@@ -94,7 +96,7 @@ export async function commitPlantEntry(
     const growerNumber = nextGrowerNumber(await tx.get(counterRef));
     const entry = buildPlantEntry(input, { growerNumber, now });
     const plantIds = entry.plants.map((plant) => plant.plantId);
-    tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(entry.growerCode), entry);
+    tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(entry.growerCode), { ...entry, deployEnv });
     // The digest binds this token to this one content; the content itself is not stored here.
     tx.create(tokenRef, { growerCode: entry.growerCode, plantIds, digest });
     tx.set(counterRef, { last: growerNumber });

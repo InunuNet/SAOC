@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
@@ -127,6 +128,7 @@ export async function POST(
       await deliverConfirmationEmailAfterCommit(
         () =>
           sendVendorApprovalConfirmationEmail({
+            env: hostContextOfHeaders(request.headers).env,
             businessName: data.businessName,
             contactPersonName: data.contactPersonName,
             contactEmail: data.contactEmail,
@@ -172,6 +174,7 @@ export async function POST(
               now,
             });
             return sendVendorStandPaymentNoticeEmail({
+              env: hostContextOfHeaders(request.headers).env,
               businessName: data.businessName,
               contactPersonName: data.contactPersonName,
               contactEmail: data.contactEmail,

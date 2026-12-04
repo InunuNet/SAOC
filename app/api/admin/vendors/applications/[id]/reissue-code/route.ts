@@ -4,6 +4,7 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
@@ -174,6 +175,7 @@ export async function POST(
     await deliverConfirmationEmailAfterCommit(
       async () => {
         await sendVendorApprovalConfirmationEmail({
+          env: hostContextOfHeaders(request.headers).env,
           businessName: String(committedData.businessName ?? ''),
           contactPersonName: String(committedData.contactPersonName ?? ''),
           contactEmail,

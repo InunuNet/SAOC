@@ -117,7 +117,7 @@ export interface PlantEntrySubmitDeps {
     send: () => Promise<void>,
     onError: (error: unknown) => void,
   ): Promise<void>;
-  sendConfirmation(input: PlantEntryConfirmationInput): Promise<void>;
+  sendConfirmation(input: Omit<PlantEntryConfirmationInput, 'env'>): Promise<void>;
   sendAdminNotice(input: { growerCode: string }): Promise<void>;
   logFailure(message: string, error: unknown): void;
 }

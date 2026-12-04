@@ -2,6 +2,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
 import { resolveAdminNoticeRecipients } from '@/lib/admin-recipients';
+import { envOfPaymentRecord } from '@/lib/deploy-env';
 import { sendEmail, TICKETS_FROM_ADDRESS } from '@/lib/email';
 import ReconciliationAlert from '@/emails/ReconciliationAlert';
 import { ORDERS_COLLECTION } from '@/lib/orders';
@@ -374,34 +375,76 @@ export function reconcileStatusFor(alertBookkeepingFailed: string[]): 200 | 207 
 }
 
 /** RECONCILIATION_ALERT_EMAIL stays as an optional EXTRA recipient; the shared admin list
- *  (lib/admin-recipients.ts) is always included. */
-function reconciliationAlertRecipients(): string[] {
+ *  (lib/admin-recipients.ts) is always included. The audience follows the ORDER's environment
+ *  (split F5), not the host that the scheduler happened to call: live gets the full list, beta
+ *  gets the owner only. */
+function reconciliationAlertRecipients(env: 'live' | 'beta'): string[] {
   const extra = process.env.RECONCILIATION_ALERT_EMAIL?.trim();
-  return resolveAdminNoticeRecipients('nos', extra ? [extra] : []);
+  return resolveAdminNoticeRecipients('nos', extra ? [extra] : [], { env });
 }
 
 /**
- * Sends ONE real email listing every order that needs an alert. Reuses `lib/email.ts`'s
- * `sendEmail` (Resend) + `resolveReplyTo()` — this is the answer to "alerts go to a log nobody
- * reads": the alert is an email in a real inbox, not a `console.error` line.
- *
- * Propagates any send failure unchanged (never catches/swallows) — the caller
- * (app/api/admin/reconcile-orders/route.ts) relies on this to decide whether it's safe to call
- * markOrdersAlerted, so a send failure must never look like a success here.
+ * The environment an alert for this order belongs to. A malformed marker (`unknown`) is treated
+ * as beta, so it can reach the owner only and never the committee.
  */
-export async function sendReconciliationAlert(orders: StrandedOrder[]): Promise<void> {
-  if (orders.length === 0) return;
-  const subject = `${orders.length} stranded ticket order${orders.length === 1 ? '' : 's'} need review — SAOC`;
-  const react = ReconciliationAlert({
-    orders: orders.map((order) => ({
-      orderId: order.orderId,
-      buyerName: order.buyerName,
-      buyerEmail: order.buyerEmail,
-      amount: order.amount,
-      m_payment_id: order.m_payment_id,
-    })),
-  });
-  // ONE send to all recipients: a single accept/reject, so a partial failure cannot leave the
-  // orders unstamped and trigger a duplicate alert to everyone on the next run.
-  await sendEmail({ to: reconciliationAlertRecipients(), subject, react, from: TICKETS_FROM_ADDRESS });
+export function alertEnvOfOrder(order: Pick<StrandedOrder, 'issuedInTestMode'>): 'live' | 'beta' {
+  return envOfPaymentRecord(order.issuedInTestMode) === 'live' ? 'live' : 'beta';
+}
+
+export interface ReconciliationAlertResult {
+  /** Orders whose alert email was accepted; the only ones the caller may mark alerted. */
+  sentOrderIds: string[];
+  /** Environments whose email failed (their orders stay unmarked and retry next run). */
+  failedEnvs: Array<'live' | 'beta'>;
+}
+
+/**
+ * Sends one real email per environment that has orders needing an alert (so a beta test order
+ * never alerts the committee). Reuses `lib/email.ts`'s `sendEmail` (Resend) +
+ * `resolveReplyTo()` -- the alert is an email in a real inbox, not a `console.error` line.
+ *
+ * A failed send is reported in `failedEnvs` (never swallowed): the caller marks only
+ * `sentOrderIds` alerted, so a failed group retries on the next run and a sent group is not
+ * duplicated. A beta send refused by the daily cap lands here as a failure too.
+ */
+export async function sendReconciliationAlert(
+  orders: StrandedOrder[],
+  deps: { send?: typeof sendEmail } = {},
+): Promise<ReconciliationAlertResult> {
+  const send = deps.send ?? sendEmail;
+  const result: ReconciliationAlertResult = { sentOrderIds: [], failedEnvs: [] };
+  for (const env of ['live', 'beta'] as const) {
+    const group = orders.filter((order) => alertEnvOfOrder(order) === env);
+    if (group.length === 0) continue;
+    const subject = `${group.length} stranded ticket order${group.length === 1 ? '' : 's'} need review — SAOC`;
+    const react = ReconciliationAlert({
+      orders: group.map((order) => ({
+        orderId: order.orderId,
+        buyerName: order.buyerName,
+        buyerEmail: order.buyerEmail,
+        amount: order.amount,
+        m_payment_id: order.m_payment_id,
+      })),
+    });
+    try {
+      // ONE send per environment to all its recipients: a single accept/reject, so a partial
+      // failure cannot leave the orders unstamped and trigger a duplicate alert next run.
+      await send({
+        to: reconciliationAlertRecipients(env),
+        subject,
+        react,
+        from: TICKETS_FROM_ADDRESS,
+        env,
+      });
+      result.sentOrderIds.push(...group.map((order) => order.orderId));
+    } catch (error) {
+      console.error('[reconciliation] alert send failed', {
+        env,
+        orderCount: group.length,
+        errorName: error instanceof Error ? error.name : typeof error,
+      });
+      result.failedEnvs.push(env);
+    }
+  }
+  return result;
 }

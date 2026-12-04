@@ -55,7 +55,8 @@ export interface SupporterRegistrationHandlerDeps {
   refreshConsent: (id: string, consentTimestamp: Date) => Promise<void>;
 
   mintConfirmToken: (registrationId: string) => MintedSupporterRegistrationToken;
-  sendConfirmationEmail: (input: SupporterRegistrationConfirmationInput) => Promise<void>;
+  // The caller adds `env` from the request host (split F5); no route calls this handler yet.
+  sendConfirmationEmail: (input: Omit<SupporterRegistrationConfirmationInput, 'env'>) => Promise<void>;
   onEmailError?: (error: unknown) => void;
 }
 

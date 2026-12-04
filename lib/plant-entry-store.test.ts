@@ -23,8 +23,14 @@ type Doc = Record<string, unknown>;
 type Issued = Extract<CommitOutcome, { closed: false }>;
 
 /** commitPlantEntry for the cases that must issue or replay an entry (never the closed outcome). */
-async function commitEntry(...args: Parameters<typeof commitPlantEntry>): Promise<Issued> {
-  const outcome = await commitPlantEntry(...args);
+async function commitEntry(
+  db: Parameters<typeof commitPlantEntry>[0],
+  input: Parameters<typeof commitPlantEntry>[1],
+  now: Date,
+  token: string,
+  isOpen: Parameters<typeof commitPlantEntry>[4] = () => true,
+): Promise<Issued> {
+  const outcome = await commitPlantEntry(db, input, now, token, isOpen, 'live');
   if (outcome.closed) assert.fail('expected an entry, got the closed outcome');
   return outcome;
 }
@@ -328,7 +334,7 @@ test('T3: past the closing instant a new token is refused with nothing written; 
   assert.equal(replay.growerCode, first.growerCode);
   assert.equal(replay.replayed, true);
   assert.equal(replay.sameContent, true);
-  assert.deepEqual(await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B, shut), { closed: true });
+  assert.deepEqual(await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B, shut, 'live'), { closed: true });
   assert.deepEqual(fake.docs, before);
 });
 

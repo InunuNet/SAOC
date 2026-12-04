@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import type { Site } from '@/lib/site-hosts';
 import SponsorEnquiryConfirmation from '@/emails/SponsorEnquiryConfirmation';
 
@@ -14,6 +15,8 @@ import SponsorEnquiryConfirmation from '@/emails/SponsorEnquiryConfirmation';
  */
 
 export interface SponsorEnquiryConfirmationInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   contactName: string;
   email: string;
   /** The site the enquiry was submitted on; anything but 'nos' means the SAOC identity. */
@@ -36,7 +39,7 @@ export async function sendSponsorEnquiryConfirmationEmail(
   input: SponsorEnquiryConfirmationInput,
   deps: SendSponsorEnquiryConfirmationDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const mailer = deps.mailer ?? mailerFor(input.env);
 
   const site: Site = input.site === 'nos' ? 'nos' : 'saoc';
   const subject = `${SUBJECT_STEM} — ${SITE_LABELS[site]}`;

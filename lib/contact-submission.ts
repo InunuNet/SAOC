@@ -1,8 +1,9 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
 import ContactConfirmation from '@/emails/ContactConfirmation';
 import NosContactConfirmation from '@/emails/NosContactConfirmation';
-import { sendEmail, FORMS_FROM_ADDRESS, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import { SHOW_TITLE } from '@/lib/show-title';
 import type { Site } from '@/lib/site-hosts';
 
@@ -27,6 +28,8 @@ export interface ContactSubmissionDoc {
   submittedAt: Date;
   status: 'new';
   site: Site;
+  /** Environment stamp (split F5): admin views filter on it. */
+  deployEnv: 'live' | 'beta';
   emailDelivery: { visitor: null; admin: null };
 }
 
@@ -35,6 +38,7 @@ export function buildContactSubmissionDoc(
   input: ContactSubmissionInput,
   site: Site,
   submittedAt: Date,
+  deployEnv: 'live' | 'beta',
 ): ContactSubmissionDoc {
   return {
     name: String(input.name).trim(),
@@ -44,11 +48,14 @@ export function buildContactSubmissionDoc(
     submittedAt,
     status: 'new',
     site,
+    deployEnv,
     emailDelivery: { visitor: null, admin: null },
   };
 }
 
 export interface ContactAcknowledgementInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   name: string;
   email: string;
   subject: string;
@@ -74,7 +81,7 @@ export async function sendContactAcknowledgement(
   input: ContactAcknowledgementInput,
   deps: SendContactAcknowledgementDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const mailer = deps.mailer ?? mailerFor(input.env);
   const props = { name: input.name, subject: input.subject };
 
   if (input.site === 'nos') {

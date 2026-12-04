@@ -3,6 +3,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { generateUnsubscribeToken } from '@/lib/newsletter';
 import {
@@ -25,6 +26,9 @@ function logError(message: string, context: Record<string, string>): void {
 const MAX_BODY_BYTES = 4096;
 
 export async function POST(request: NextRequest) {
+  // The environment comes from the request host only; unknown writes nothing.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok && parsed.reason === 'too-large') {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
@@ -50,7 +54,9 @@ export async function POST(request: NextRequest) {
             return snapshot.exists ? toSubscriberDoc(snapshot.data() ?? {}) : null;
           },
           writeSubscriber: async (id, doc) => {
-            tx.set(subscriberRef(id), doc);
+            // The subscriber id is a hash of the email, so one address is one document: a repeat
+            // sign-up from the other environment overwrites the stamp (spec ambiguity, see F5 report).
+            tx.set(subscriberRef(id), { ...doc, deployEnv: formEnv.deployEnv });
           },
           generateToken: generateUnsubscribeToken,
           logError,

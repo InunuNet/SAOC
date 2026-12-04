@@ -259,6 +259,9 @@ export type FindReservedOrderResult =
       /** A terminal verdict already recorded on the order, so a replayed notification can skip
        *  the write. */
       gatewayReportedStatus: GatewayVerdictStatus | null;
+      /** The order's stored test-mode stamp, read from this same document. The receipt and admin
+       *  notice derive their environment from it (split F5): a webhook's own host is unknown. */
+      issuedInTestMode?: boolean;
     };
 
 /**
@@ -306,6 +309,7 @@ export async function findReservedOrderByPaymentId(
     expiresAt: order?.expiresAt instanceof Timestamp ? order.expiresAt : null,
     gateway: order?.gateway ?? null,
     gatewayReportedStatus: order?.gatewayReportedStatus ?? null,
+    ...(typeof order?.issuedInTestMode === 'boolean' ? { issuedInTestMode: order.issuedInTestMode } : {}),
   };
 }
 

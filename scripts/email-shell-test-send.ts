@@ -118,7 +118,10 @@ async function main(): Promise<void> {
     attachments = await buildQrAttachments(props.positions);
   }
 
+  // An operator-run script that mails one fixed test recipient only: it is not a site request,
+  // so it takes the uncounted live path rather than the beta daily counter.
   await sendEmail({
+    env: 'live',
     to: TEST_RECIPIENT,
     subject: `${SUBJECT_PREFIX}${pick.subject}`,
     react: fixture.element,

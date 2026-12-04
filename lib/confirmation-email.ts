@@ -1,3 +1,4 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import type { ReactElement } from 'react';
 
 import { generateBookingRefQrPngBuffer } from '@/lib/qr';
@@ -12,7 +13,7 @@ import {
   toPdfPositions,
 } from '@/lib/ticket-pdf-data';
 import type { TicketTypeTraits } from '@/lib/ticket-pdf-schedule';
-import { sendEmail, NOS_TICKETS_FROM_ADDRESS, type EmailAttachment } from '@/lib/email';
+import { mailerFor, NOS_TICKETS_FROM_ADDRESS, type EmailAttachment } from '@/lib/email';
 import OrderConfirmation, {
   type OrderConfirmationPosition,
   type OrderConfirmationVisit,
@@ -45,6 +46,8 @@ export interface ConfirmationEmailPosition {
 }
 
 export interface SendConfirmationEmailInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   orderId: string;
   buyerEmail: string;
   buyerName: string;
@@ -171,7 +174,7 @@ export async function sendConfirmationEmail(
     throw new Error('sendConfirmationEmail: an order must have at least one position');
   }
 
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const mailer = deps.mailer ?? mailerFor(input.env);
   const generateQrPngBuffer = deps.generateQrPngBuffer ?? generateBookingRefQrPngBuffer;
   const siteUrl = deps.siteUrl ?? nosUrl('');
   const loadVisit = deps.loadVisit ?? loadOrderVisit;

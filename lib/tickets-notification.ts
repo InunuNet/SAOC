@@ -9,6 +9,7 @@ import {
   markOrderPaymentPendingByPaymentId,
 } from '@/lib/orders';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
+import { envOfPaymentRecord } from '@/lib/deploy-env';
 import { describeDuplicatePayment } from '@/lib/duplicate-payment';
 import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
@@ -386,6 +387,10 @@ export async function POST(
     return acknowledge();
   }
 
+  // Mail environment comes from the order itself (a webhook's host is unknown): live only for a
+  // record stamped live; a record without a stamp is beta (spec DR1/DR2).
+  const orderEnv = envOfPaymentRecord(lookup.issuedInTestMode);
+
   // 11. Post-commit confirmation email hookup. deliverConfirmationEmailAfterCommit isolates any
   // failure from this response: the payment is already committed above and must never be rolled
   // back, retried, or hidden behind a 5xx because a delivery receipt failed to send.
@@ -398,6 +403,7 @@ export async function POST(
       const chosenDays = await loadChosenDays(reference);
       const firstChosenDay = chosenDays.get(outcome.positions[0]?.bookingRef) ?? null;
       await sendConfirmationEmail({
+        env: orderEnv,
         orderId: outcome.orderId,
         buyerEmail: outcome.buyerEmail,
         buyerName: outcome.buyerName,
@@ -437,6 +443,7 @@ export async function POST(
   await deliverConfirmationEmailAfterCommit(
     () =>
       sendTicketSaleAdminNotice({
+        env: orderEnv,
         orderReference: reference,
         buyerName: outcome.buyerName,
         buyerEmail: outcome.buyerEmail,

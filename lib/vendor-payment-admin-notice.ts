@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import VendorPaymentAdminNotice from '@/emails/VendorPaymentAdminNotice';
 import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
@@ -8,7 +9,7 @@ import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 /**
  * G1 (vendor-flow-notifications) -- admin notice fired when a vendor's stand payment settles as
  * 'paid'. Identical shape to lib/vendor-application-admin-notice.ts. Recipients resolve
- * EXCLUSIVELY via `resolveAdminNoticeRecipients('nos')` -- never from the vendor's own submitted
+ * EXCLUSIVELY via `resolveAdminNoticeRecipients('nos', [], { env })` -- never from the vendor's own submitted
  * contactEmail/businessName/contactPersonName.
  *
  * The ONLY `console.*` call permitted in this file is a single, non-PII `console.warn` fired
@@ -16,6 +17,8 @@ import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
  */
 
 export interface VendorPaymentAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   businessName: string;
   contactPersonName: string;
   standOrderRef: string;
@@ -36,8 +39,8 @@ export async function sendVendorPaymentAdminNoticeEmail(
   input: VendorPaymentAdminNoticeInput,
   deps: SendVendorPaymentAdminNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients('nos');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients('nos', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn(

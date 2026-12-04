@@ -2,6 +2,9 @@ import { getSecret } from './secrets';
 import { Resend } from 'resend';
 import { JSX } from 'react';
 
+import type { DeployEnv } from '@/lib/deploy-env';
+import { reserveMailSlot } from '@/lib/mail-budget';
+import type { MailBudgetStore } from '@/lib/mail-budget';
 import type { Site } from '@/lib/site-hosts';
 
 let resend: Resend | null = null;
@@ -101,23 +104,37 @@ export function buildEmailPayload({
   };
 }
 
-export async function sendEmail({
-  to,
-  subject,
-  react,
-  from,
-  attachments,
-  site,
-}: {
+export interface SendEmailInput {
   to: string | string[];
   subject: string;
   react: JSX.Element;
   from: string;
   attachments?: EmailAttachment[];
   site?: Site;
-}): Promise<void> {
-  const { error } = await getResend().emails.send(
-    buildEmailPayload({ to, subject, react, from, attachments, site })
-  );
+  /**
+   * The environment this mail belongs to (split F5): the request's, or for a webhook the
+   * order's. Required so no caller can send without a cap decision. Unknown never sends; beta
+   * and local are capped per UTC day (lib/mail-budget.ts); live is uncapped.
+   */
+  env: DeployEnv;
+}
+
+export interface SendEmailDeps {
+  budgetStore?: MailBudgetStore;
+  now?: () => Date;
+}
+
+export async function sendEmail(
+  { env, ...message }: SendEmailInput,
+  deps: SendEmailDeps = {},
+): Promise<void> {
+  // Before Resend is even constructed: a refused or unreadable slot sends nothing.
+  await reserveMailSlot(env, { store: deps.budgetStore, now: deps.now });
+  const { error } = await getResend().emails.send(buildEmailPayload(message));
   if (error) throw new Error(`Resend send failed: ${error.message}`);
+}
+
+/** The mailer the confirmation and notice senders default to, bound to one environment. */
+export function mailerFor(env: DeployEnv): { send: (input: Omit<SendEmailInput, 'env'>) => Promise<void> } {
+  return { send: (input) => sendEmail({ ...input, env }) };
 }

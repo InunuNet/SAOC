@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import type { Site } from '@/lib/site-hosts';
 import SupporterRegistrationConfirmation from '@/emails/SupporterRegistrationConfirmation';
 
@@ -19,6 +20,8 @@ import SupporterRegistrationConfirmation from '@/emails/SupporterRegistrationCon
  */
 
 export interface SupporterRegistrationConfirmationInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   to: string;
   firstName: string | null;
   /** Absolute URL, e.g. https://saoc.co.za/api/supporters/confirm?token=... */
@@ -45,7 +48,7 @@ export async function sendSupporterRegistrationConfirmationEmail(
   input: SupporterRegistrationConfirmationInput,
   deps: SendSupporterRegistrationConfirmationDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const mailer = deps.mailer ?? mailerFor(input.env);
 
   await mailer.send({
     to: input.to,

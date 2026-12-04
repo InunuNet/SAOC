@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
+import { envOfPaymentRecord } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { readBodyTextWithinLimit } from '@/lib/request-guards';
 import type { PaymentProvider } from '@/lib/payments';
@@ -95,6 +96,8 @@ interface PaidNotice {
   contactEmail: string | null;
   boothSize: 1 | 2 | 3;
   amount: number;
+  /** The stand order's own environment (a webhook's host is unknown), split F5. */
+  env: ReturnType<typeof envOfPaymentRecord>;
 }
 
 export interface VendorStandPaymentNotificationDeps {
@@ -158,7 +161,7 @@ export async function POST(
   // strictly AFTER that transaction resolves.
   let paidNotice: PaidNotice | null = null;
 
-  type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string };
+  type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string; issuedInTestMode?: boolean };
 
   // F6 -- everything below runs inside a nested, VOID-returning closure so every guard exit can
   // use a bare `return;` (mirroring the pre-F6 shape, where these same guards lived inside a
@@ -345,6 +348,7 @@ export async function POST(
             contactEmail,
             boothSize: orderBoothSize,
             amount: orderAmount,
+            env: envOfPaymentRecord(order?.issuedInTestMode),
           };
         } else {
           // F4 (vendor-stand-payment-confirm-gate) -- settlement continues unchanged below (money
@@ -455,6 +459,7 @@ export async function POST(
       () =>
         withTimeout(
           sendVendorPaymentAdminNoticeEmail({
+            env: notice.env,
             businessName: notice.businessName,
             contactPersonName: notice.contactPersonName,
             standOrderRef: notice.standOrderRef,
@@ -484,6 +489,7 @@ export async function POST(
           () =>
             withTimeout(
               sendVendorPaymentConfirmationEmail({
+                env: notice.env,
                 businessName: notice.businessName,
                 contactEmail: noticeContactEmail,
                 boothSize: notice.boothSize,

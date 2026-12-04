@@ -37,6 +37,7 @@ function fakeMailer(failFor?: string) {
 }
 
 const INPUT: PlantEntryConfirmationInput = {
+  env: 'live',
   name: 'Lee-Ann',
   surname: 'McCleland',
   societyName: 'Walker Bay Orchid Society',
@@ -89,7 +90,7 @@ test('admin notice: entry id only, never the grower name, cell or address', asyn
   process.env.ADMIN_EMAIL_ALLOWLIST = 'admin@example.org';
   try {
     const { sent, mailer } = fakeMailer();
-    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS' }, { mailer });
+    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS', env: 'live' }, { mailer });
     assert.ok(sent.length >= 1);
     assert.ok(!sent.some((mail) => mail.to === INPUT.email));
     for (const mail of sent) {
@@ -111,7 +112,7 @@ test('admin notice: one failing recipient does not stop the others', async () =>
   process.env.ADMIN_EMAIL_ALLOWLIST = 'a@example.org,b@example.org';
   try {
     const { sent, mailer } = fakeMailer('a@example.org');
-    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS' }, { mailer }).catch(() => undefined);
+    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS', env: 'live' }, { mailer }).catch(() => undefined);
     assert.ok(sent.some((mail) => mail.to === 'b@example.org'));
   } finally {
     if (previous === undefined) delete process.env.ADMIN_EMAIL_ALLOWLIST;

@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import TicketSaleAdminNotice from '@/emails/TicketSaleAdminNotice';
 import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
@@ -8,7 +9,7 @@ import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 /**
  * Admin notice fired once when a ticket order settles as 'paid' (Brad via SAOC: "Admin emails
  * must also get sent to Lee-Ann for tickets"). Same shape as lib/vendor-payment-admin-notice.ts.
- * Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos')` (ADMIN_EMAIL_ALLOWLIST) --
+ * Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos', [], { env })` (ADMIN_EMAIL_ALLOWLIST) --
  * never from the buyer's own submitted details.
  *
  * Exactly-once: the settlement handler (lib/tickets-notification.ts) calls this only after
@@ -32,6 +33,8 @@ export interface TicketSaleLine {
 }
 
 export interface TicketSaleAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   orderReference: string;
   buyerName: string;
   buyerEmail: string;
@@ -77,8 +80,8 @@ export async function sendTicketSaleAdminNotice(
   input: TicketSaleAdminNoticeInput,
   deps: SendTicketSaleAdminNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients('nos');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients('nos', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn(

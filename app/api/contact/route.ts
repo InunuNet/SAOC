@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { validateContactInput } from '@/lib/contact-input';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
@@ -27,6 +28,9 @@ const attempts = createAttemptStore(PUBLIC_FORM_RATE_LIMIT_WINDOW_MS);
 const MAX_BODY_BYTES = 32768;
 
 export async function POST(request: NextRequest) {
+  // The environment comes from the request host only; unknown writes and mails nothing.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   if (!isDeclaredLengthWithinLimit(request.headers.get('content-length'), MAX_BODY_BYTES)) {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
   }
@@ -69,7 +73,7 @@ export async function POST(request: NextRequest) {
 
     // The site comes from the request host, never from the body.
     const site = siteForHost(request.headers.get('x-forwarded-host') ?? request.headers.get('host'));
-    const doc = buildContactSubmissionDoc({ name, email, subject, message }, site, new Date());
+    const doc = buildContactSubmissionDoc({ name, email, subject, message }, site, new Date(), formEnv.deployEnv);
 
     const ref = await db
       .collection('contactSubmissions')
@@ -77,7 +81,7 @@ export async function POST(request: NextRequest) {
 
     await deliverContactEmails(doc, {
       sendAcknowledgement: () =>
-        sendContactAcknowledgement({ name: doc.name, email, subject: doc.subject, site }),
+        sendContactAcknowledgement({ name: doc.name, email, subject: doc.subject, site, env: formEnv.env }),
       sendAdminNotice: () =>
         sendContactSubmissionAdminNotice({
           submissionId: ref.id,
@@ -87,6 +91,7 @@ export async function POST(request: NextRequest) {
           message: doc.message,
           submittedAt: doc.submittedAt,
           site,
+          env: formEnv.env,
         }),
       recordStatus: async (status) => {
         await ref.update({ emailDelivery: status });

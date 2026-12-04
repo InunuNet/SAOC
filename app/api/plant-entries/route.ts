@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
@@ -26,6 +27,9 @@ import { logFailureSafely } from '@/lib/safe-log';
 const attempts = createAttemptStore(PLANT_ENTRY_RATE_LIMIT_WINDOW_MS);
 
 export async function POST(request: NextRequest): Promise<Response> {
+  // The environment comes from the request host only; unknown writes and mails nothing.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   return handlePlantEntrySubmit(request, {
     now: () => new Date(),
     attempts,
@@ -34,11 +38,11 @@ export async function POST(request: NextRequest): Promise<Response> {
     isPlantEntryOpen,
     commitPlantEntry: (input, now, submissionToken, isOpen) => {
       initAdmin();
-      return commitPlantEntry(getFirestore(), input, now, submissionToken, isOpen);
+      return commitPlantEntry(getFirestore(), input, now, submissionToken, isOpen, formEnv.deployEnv);
     },
     deliverConfirmationEmailAfterCommit,
-    sendConfirmation: sendPlantEntryConfirmationEmail,
-    sendAdminNotice: sendPlantEntryAdminNoticeEmail,
+    sendConfirmation: (input) => sendPlantEntryConfirmationEmail({ ...input, env: formEnv.env }),
+    sendAdminNotice: (input) => sendPlantEntryAdminNoticeEmail({ ...input, env: formEnv.env }),
     logFailure: logFailureSafely,
   });
 }

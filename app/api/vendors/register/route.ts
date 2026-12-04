@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
@@ -106,6 +107,10 @@ function invalidTokenResponse(): NextResponse {
 const MAX_BODY_BYTES = 262144;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  // The environment comes from the request host only. Checked before the token is claimed, so
+  // an unknown environment writes and mails nothing and never burns the vendor's one-time link.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok) {
     return parsed.reason === 'too-large'
@@ -177,14 +182,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         .collection(VENDOR_SUBMISSIONS_COLLECTION)
         .add({
           ...withVendorApplicationId(doc, verification.applicationId),
+          deployEnv: formEnv.deployEnv,
           submittedAt: Timestamp.fromDate(doc.submittedAt),
         });
       return { id: ref.id };
     },
-    sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail(input),
+    sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail({ ...input, env: formEnv.env }),
     sendAdminNotice: (input) =>
       sendVendorSubmissionAdminNoticeEmail({
         ...input,
+        env: formEnv.env,
         reviewUrl: saocUrl('/admin/vendors'),
       }),
     onEmailError: (error) => {
