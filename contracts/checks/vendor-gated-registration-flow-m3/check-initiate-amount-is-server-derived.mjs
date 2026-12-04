@@ -26,14 +26,16 @@ const source = raw
 const failures = [];
 
 // --- 1. Every `body.<prop>` access is one of {token, boothSize} --------------------------------
-const ALLOWED_BODY_KEYS = new Set(['token', 'boothSize']);
+// expectedAmountCents is the amount the vendor saw. It is only ever COMPARED with the server's
+// price (a mismatch refuses with 409); the amount charged is still the server-derived one.
+const ALLOWED_BODY_KEYS = new Set(['token', 'boothSize', 'expectedAmountCents']);
 const bodyAccesses = [...source.matchAll(/\bbody\.(\w+)\b/g)].map((m) => m[1]);
 if (bodyAccesses.length === 0) {
   failures.push('found zero `body.<prop>` accesses in the route -- the scan may be looking at the wrong file, or the route no longer reads a request body at all.');
 }
 for (const key of new Set(bodyAccesses)) {
   if (!ALLOWED_BODY_KEYS.has(key)) {
-    failures.push(`found \`body.${key}\` access -- only {token, boothSize} may be read off the request body. A client-supplied "${key}" must never be trusted.`);
+    failures.push(`found \`body.${key}\` access -- only {token, boothSize, expectedAmountCents} may be read off the request body. A client-supplied "${key}" must never be trusted.`);
   }
 }
 
@@ -105,7 +107,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'PASS: the initiate route reads only {token, boothSize} off the request body, and the ' +
+  'PASS: the initiate route reads only {token, boothSize, expectedAmountCents} off the request body, and the ' +
     'vendorStandOrders `amount` field is written as a bare reference to the value traced from ' +
     'resolveVendorStandPrice()\'s return -- never a body-derived expression.',
 );

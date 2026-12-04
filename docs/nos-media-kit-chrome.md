@@ -15,7 +15,7 @@ sign-in card appeared under SAOC chrome (including "Join a society").
 
 `app/admin/login/layout.tsx` is host-aware. It reads `requestSite()` and, on the NOS host, renders
 `NosFrame` around `NosThemeScope`; on any other host it renders the SAOC `Header`, `main` and
-`Footer showCopyGap={false}` exactly as before. It mirrors `app/(shared)/layout.tsx` and
+`Footer` exactly as before. It mirrors `app/(shared)/layout.tsx` and
 `app/not-found.tsx`. `NosFrame` owns the single `main`, so the NOS branch adds no second one.
 
 ## Scope

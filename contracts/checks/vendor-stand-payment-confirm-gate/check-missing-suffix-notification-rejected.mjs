@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-payment-confirm-gate F3 -- A11: the STRICT half of the attempt-identity guard
 // A7 does not isolate. A7 proves a notification carrying a PARSEABLE-BUT-MISMATCHED attempt
 // suffix (attempt A's own captured reference, replayed late) is rejected. It does NOT prove
@@ -65,7 +66,7 @@ const PAYFAST_ITN = '../../../app/api/vendors/stand-payment/payfast-itn/route.ts
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 const ORDERS = '../../../lib/vendor-stand-orders.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { POST: payfastItnPost } = await import(PAYFAST_ITN);
 const { mintVendorStandPaymentToken } = await import(TOKEN);
 const { buildVendorStandOrderRef } = await import(ORDERS);
