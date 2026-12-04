@@ -117,7 +117,7 @@ function fixedClock(iso) {
   };
 }
 
-async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z') {
+async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart = SHOW_START) {
   const FormStub = () => undefined;
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
@@ -144,7 +144,7 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z') {
       '@/lib/vendor-stand-pricing': real.pricing,
       '@/lib/vendor-stand-price-quote': real.quote,
       '@/lib/show-window-lookup': {
-        resolveShowWindowLookup: async () => () => ({ startDate: SHOW_START, endDate: SHOW_START }),
+        resolveShowWindowLookup: async () => () => ({ startDate: showStart, endDate: showStart }),
       },
       '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
       '@/lib/payments/pending-hold': {
@@ -379,7 +379,7 @@ test('leaving the preselected size alone POSTs that size', async () => {
 
 const SUBMISSION_ID = 'sub-1';
 
-function loadRoute({ nowIso, testMode = false }) {
+function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
   const sandbox = runModule('lib/ozow-sandbox-test-mode-shared.ts', {}, {});
@@ -447,7 +447,7 @@ function loadRoute({ nowIso, testMode = false }) {
         isOzowSandboxTestModeEnabled: async () => testMode,
       },
       '@/lib/show-window-lookup': {
-        resolveShowWindowLookup: async () => () => ({ startDate: SHOW_START, endDate: SHOW_START }),
+        resolveShowWindowLookup: async () => () => ({ startDate: showStart, endDate: showStart }),
       },
       '@/lib/site-hosts': {
         nosOrigin: () => 'https://nos.example',
@@ -463,8 +463,8 @@ function loadRoute({ nowIso, testMode = false }) {
 }
 
 // The quotes the page rendered at `nowIso` (the real page module, as in the page tests above).
-async function pageQuotes(nowIso) {
-  return plain((await renderPage(approved('single'), nowIso)).props.prices);
+async function pageQuotes(nowIso, showStart = SHOW_START) {
+  return plain((await renderPage(approved('single'), nowIso, showStart)).props.prices);
 }
 
 const INSTANTS = [
@@ -630,4 +630,59 @@ test('after a failed attempt the guard is released and Pay Now can be pressed ag
   const [again] = findAll(render(), (n) => n.type === 'form');
   again.props.onSubmit({ preventDefault: noop });
   assert.equal(posts.length, 2);
+});
+
+// ---- cut-off day: the show's SAST calendar day minus 90 days, through the end of that day ------
+// Every start shape the show window can hold (an instant, whatever offset it was stored with)
+// must give 25 June 2027 SAST for a 23 September 2027 SAST start. Early-bird holds through
+// 25 June 23:59:59 SAST and the regular price starts at 26 June 00:00:00 SAST.
+
+const START_SHAPES = [
+  ['date-only 2027-09-23 (read as 00:00Z)', '2027-09-23'],
+  ['2027-09-23T00:00:00+02:00', '2027-09-23T00:00:00+02:00'],
+  ['2027-09-22T22:00:00Z', '2027-09-22T22:00:00Z'],
+  ['daytime 2027-09-23T09:00:00+02:00', '2027-09-23T09:00:00+02:00'],
+];
+
+test('the cut-off is 25 June 2027 SAST for every show start shape', () => {
+  const { pricing } = loadPricing({});
+  for (const [label, start] of START_SHAPES) {
+    assert.equal(
+      pricing.deriveVendorStandEarlyBirdCutoffIso(new Date(start)),
+      '2027-06-25T00:00:00+02:00',
+      label,
+    );
+  }
+});
+
+const EARLY = { 1: 116000, 2: 232000, 3: 348000 };
+const REGULAR = { 1: 145000, 2: 290000, 3: 435000 };
+
+test('page quote and route charge agree on both sides of the boundary, for every start shape', async () => {
+  for (const [label, start] of START_SHAPES) {
+    const showStart = new Date(start);
+    for (const [nowIso, expected] of [
+      ['2027-06-25T09:59:59Z', 'early'],
+      ['2027-06-25T21:59:59Z', 'early'],
+      ['2027-06-25T22:00:00Z', 'regular'],
+      ['2027-06-24T09:00:00Z', 'early'],
+    ]) {
+      const quotes = await pageQuotes(nowIso, showStart);
+      for (const quote of quotes) {
+        const want = (expected === 'early' ? EARLY : REGULAR)[quote.size];
+        const where = `${label} at ${nowIso} size ${quote.size}`;
+        assert.equal(quote.amountCents, want, `page: ${where}`);
+        const { post } = loadRoute({ nowIso, showStart });
+        const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
+        assert.equal(res.status, 200, `route: ${where}`);
+        assert.equal((await res.json()).amount, (want / 100).toFixed(2), `route: ${where}`);
+      }
+    }
+  }
+});
+
+test('noon SAST on 25 June is still early-bird (R1160 single), not the regular R1450', async () => {
+  const showStart = new Date('2027-09-23T00:00:00+02:00');
+  const [single] = await pageQuotes('2027-06-25T10:00:00Z', showStart);
+  assert.equal(single.amount, 1160);
 });
