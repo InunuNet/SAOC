@@ -5,15 +5,14 @@ import { useRef, useState, type ReactNode } from 'react';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { FOOTER_HEADINGS } from '@/components/chrome/footer-data';
-import type { NewsletterTopic } from '@/lib/newsletter';
+import { newsletterEmailProblem } from '@/lib/newsletter-email-check';
+import type { NewsletterTopic } from '@/lib/newsletter-topics';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
 
 interface NewsletterSignupProps {
   site: 'saoc' | 'nos';
-  /** True on the beta preview, where unsupplied copy shows as a visible COPY GAP; decided on the server. */
-  showCopyGap: boolean;
   source: 'saoc-footer' | 'nos-footer';
   emailLabel: string;
   placeholder: string;
@@ -31,6 +30,8 @@ interface NewsletterSignupProps {
   statusClassName?: string;
   errorClassName?: string;
   errorIcon?: ReactNode;
+  /** Show the email error directly under the email field (an alert) instead of in the bottom status line. */
+  errorBelowField?: boolean;
   /** The "Unsubscribe" text link under the button: wrapper and link classes, per footer. */
   unsubscribeWrapClassName?: string;
   unsubscribeLinkClassName?: string;
@@ -38,7 +39,6 @@ interface NewsletterSignupProps {
 
 export function NewsletterSignup({
   site,
-  showCopyGap,
   source,
   emailLabel,
   placeholder,
@@ -53,6 +53,7 @@ export function NewsletterSignup({
   statusClassName,
   errorClassName,
   errorIcon,
+  errorBelowField = false,
   unsubscribeWrapClassName,
   unsubscribeLinkClassName,
 }: NewsletterSignupProps) {
@@ -70,9 +71,6 @@ export function NewsletterSignup({
   const errorId = `${inputId}-error`;
   const topicsErrorId = `${inputId}-topics-error`;
   const hasError = status === 'error' && errorMessage !== '';
-  // genericError is unsourced copy: announce it to screen readers but render no visible summary.
-  const errorWithheld = hasError && errorMessage === NEWSLETTER_COPY.genericError;
-  const showError = hasError && !errorWithheld;
   const orderedTopics: NewsletterTopic[] = site === 'nos' ? ['nos', 'saoc'] : ['saoc', 'nos'];
 
   function toggleTopic(topic: NewsletterTopic, checked: boolean) {
@@ -80,18 +78,26 @@ export function NewsletterSignup({
     if (checked) setTopicsInvalid(false);
   }
 
+  // Nothing is sent while the email or the topic choice is missing; every problem shows at once
+  // and focus goes to the first invalid field.
+  function refuseIncomplete(): boolean {
+    const emailProblem = newsletterEmailProblem(email);
+    const noTopic = topics.length === 0;
+    if (emailProblem === null && !noTopic) return false;
+    setStatus(emailProblem === null ? 'idle' : 'error');
+    setErrorMessage(
+      emailProblem === null ? '' : emailProblem === 'required' ? NEWSLETTER_COPY.emailRequired : NEWSLETTER_COPY.invalidEmail,
+    );
+    setEmailInvalid(emailProblem !== null);
+    setTopicsInvalid(noTopic);
+    (emailProblem === null ? firstTopicRef : inputRef).current?.focus();
+    return true;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === 'submitting') return;
-
-    if (topics.length === 0) {
-      setStatus('idle');
-      setErrorMessage('');
-      setEmailInvalid(false);
-      setTopicsInvalid(true);
-      firstTopicRef.current?.focus();
-      return;
-    }
+    if (refuseIncomplete()) return;
 
     setStatus('submitting');
     setErrorMessage('');
@@ -110,15 +116,17 @@ export function NewsletterSignup({
         return;
       }
       const data: { error?: string; field?: string } = await res.json().catch(() => ({}));
+      if (data.field === 'topics') {
+        // The topic alert beside the boxes carries this message; the status line stays empty.
+        setStatus('idle');
+        setTopicsInvalid(true);
+        firstTopicRef.current?.focus();
+        return;
+      }
       setStatus('error');
       setEmailInvalid(data.field === 'email');
       setErrorMessage(data.error ?? NEWSLETTER_COPY.genericError);
-      if (data.field === 'topics') {
-        setTopicsInvalid(true);
-        firstTopicRef.current?.focus();
-      } else {
-        inputRef.current?.focus();
-      }
+      inputRef.current?.focus();
     } catch {
       setStatus('error');
       setErrorMessage(NEWSLETTER_COPY.genericError);
@@ -150,6 +158,12 @@ export function NewsletterSignup({
           aria-describedby={hasError ? errorId : undefined}
           className={inputClassName}
         />
+        {errorBelowField && hasError ? (
+          <p id={errorId} role="alert" className={errorClassName}>
+            {errorIcon}
+            <span>{errorMessage}</span>
+          </p>
+        ) : null}
         <fieldset className="mt-2 w-full basis-full">
           <legend className="sr-only">{FOOTER_HEADINGS.touch}</legend>
           <div className="flex flex-col">
@@ -173,16 +187,9 @@ export function NewsletterSignup({
             ))}
           </div>
           {topicsInvalid ? (
-            showCopyGap ? (
-              <p id={topicsErrorId} role="alert" className={`mt-1.5 border-l-2 px-4 font-sans text-[14px] text-ivory ${site === 'nos' ? 'border-error' : 'border-[var(--status-error-on-dark)]'}`}>
-                <span aria-hidden="true" className={site === 'nos' ? undefined : 'text-[var(--status-error-on-dark)]'}>⚠︎</span>{' '}
-                <span>COPY GAP — AI-generated placeholder: Select at least one newsletter topic.</span>
-              </p>
-            ) : (
-              <p id={topicsErrorId} role="alert" className="sr-only">
-                {NEWSLETTER_COPY.genericError}
-              </p>
-            )
+            <p id={topicsErrorId} role="alert" className={`mt-1.5 border-l-2 px-4 font-sans text-[14px] text-ivory ${site === 'nos' ? 'border-error' : 'border-[var(--status-error-on-dark)]'}`}>
+              {NEWSLETTER_COPY.topicRequired}
+            </p>
           ) : null}
         </fieldset>
         <button
@@ -216,15 +223,10 @@ export function NewsletterSignup({
           error. Focus returns to the input on error. */}
       <div role="status" aria-live="polite" className={statusClassName}>
         {status === 'success' ? NEWSLETTER_COPY.success : null}
-        {showError ? (
+        {hasError && !errorBelowField ? (
           <p id={errorId} className={errorClassName}>
             {errorIcon}
             <span>{errorMessage}</span>
-          </p>
-        ) : null}
-        {errorWithheld ? (
-          <p id={errorId} role="alert" className="sr-only">
-            {errorMessage}
           </p>
         ) : null}
       </div>

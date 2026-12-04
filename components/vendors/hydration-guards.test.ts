@@ -67,7 +67,6 @@ test('newsletter: email, topics and submit are disabled and the form is aria-bus
   const html = renderToStaticMarkup(
     createElement(NewsletterSignup, {
       site: 'saoc',
-      showCopyGap: false,
       source: 'saoc-footer',
       emailLabel: 'Email',
       placeholder: 'you@example.com',

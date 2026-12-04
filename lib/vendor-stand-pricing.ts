@@ -43,6 +43,11 @@ function standardPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
   return VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS * boothSize; // exact, integer x integer
 }
 
+/** The regular (non-early-bird) price in rand, from the same standard-price derivation. */
+export function vendorStandRegularAmount(boothSize: VendorStandBoothSizeValue): number {
+  return standardPriceZarCents(boothSize) / 100;
+}
+
 function earlyBirdPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
   // Integer cents throughout: (cents * 80) / 100 is always exact for every boothSize in
   // {1,2,3} against this rate (145000*80/100 = 116000, etc.) -- Math.round is defensive, not
@@ -61,6 +66,7 @@ export const VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW = 90;
 // South Africa Standard Time -- UTC+2, no daylight saving, ever. This is the ONE place the
 // offset is applied.
 const SAST_OFFSET = '+02:00';
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
 
 /**
  * Pure. `showStartDate` is supplied by the caller (resolved from the active show's
@@ -71,11 +77,15 @@ const SAST_OFFSET = '+02:00';
  * off). See the golden README's "SAST boundary" for the full walkthrough.
  */
 export function deriveVendorStandEarlyBirdCutoffIso(showStartDate: Date): string {
+  // The show's SAST calendar day, read off the instant shifted by the SAST offset. Reading the
+  // UTC date instead is a day early for any start before 02:00 SAST (e.g. 00:00+02:00 is 22:00Z
+  // the previous day). The 90-day subtraction then runs on that SAST day.
+  const sastShifted = new Date(showStartDate.getTime() + SAST_OFFSET_MS);
   const cutoff = new Date(
     Date.UTC(
-      showStartDate.getUTCFullYear(),
-      showStartDate.getUTCMonth(),
-      showStartDate.getUTCDate() - VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW,
+      sastShifted.getUTCFullYear(),
+      sastShifted.getUTCMonth(),
+      sastShifted.getUTCDate() - VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW,
     ),
   );
   const yyyy = cutoff.getUTCFullYear();
