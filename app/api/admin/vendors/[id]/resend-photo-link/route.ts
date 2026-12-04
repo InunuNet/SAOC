@@ -8,7 +8,7 @@ import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
-import { nosOrigin } from '@/lib/site-hosts';
+import { requestOrigins } from '@/lib/request-origins';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
@@ -84,7 +84,7 @@ export async function POST(
     vendorSubmissionId: id,
     secret,
     now,
-    siteUrl: nosOrigin(),
+    siteUrl: requestOrigins(request).nos,
   });
 
   return NextResponse.json({ success: true, photoUrl: url });

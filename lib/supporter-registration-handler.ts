@@ -41,6 +41,9 @@ export interface ExistingSupporterRegistration {
 export interface SupporterRegistrationHandlerDeps {
   now: Date;
   source: string;
+  /** NOS origin of the sending environment (requestOrigins(request).nos); defaults to the
+   *  configured live origin when a caller has no request. */
+  nosOrigin?: string;
 
   rateLimitKey: string;
   getPriorAttempts: (key: string) => SupporterRegistrationAttemptRecord[];
@@ -69,8 +72,9 @@ export type SupporterRegistrationHandlerResult =
  *  when allowed is false, so this branch is defensive, not load-bearing. */
 const SUPPORTER_REGISTER_DEFAULT_RETRY_AFTER_MS = 60 * 60 * 1000;
 
-function buildConfirmUrl(token: string): string {
-  return nosUrl(`/api/supporters/confirm?token=${encodeURIComponent(token)}`);
+function buildConfirmUrl(token: string, nosOriginOverride: string | undefined): string {
+  const path = `/api/supporters/confirm?token=${encodeURIComponent(token)}`;
+  return nosOriginOverride ? `${nosOriginOverride}${path}` : nosUrl(path);
 }
 
 /**
@@ -89,7 +93,7 @@ async function mintAndSendConfirmation(
     await deps.sendConfirmationEmail({
       to: built.email,
       firstName: built.firstName,
-      confirmUrl: buildConfirmUrl(minted.token),
+      confirmUrl: buildConfirmUrl(minted.token, deps.nosOrigin),
     });
   } catch (error) {
     deps.onEmailError?.(error);

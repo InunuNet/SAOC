@@ -3,8 +3,8 @@ import React from 'react';
 
 import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorRegistrationConfirmation from '@/emails/VendorRegistrationConfirmation';
+import { nosOrigin } from '@/lib/site-hosts';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
-import { nosUrl } from '@/lib/site-hosts';
 
 /**
  * Confirmation email for POST /api/vendors/register (mission vendor-registration F5). See
@@ -39,14 +39,24 @@ export interface VendorRegistrationConfirmationMailer {
 
 export interface SendVendorRegistrationConfirmationDeps {
   mailer?: VendorRegistrationConfirmationMailer;
+  /** NOS origin of the sending environment (requestOrigins(request).nos); defaults to the
+   *  configured live origin when a caller has no request. */
+  nosOrigin?: string;
 }
 
-function resolvePhotoUploadUrl(vendorSubmissionId: string | undefined): string | undefined {
+function resolvePhotoUploadUrl(
+  vendorSubmissionId: string | undefined,
+  nosOrigin: string,
+): string | undefined {
   const secret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
   if (!vendorSubmissionId || !secret) return undefined;
 
-  const siteUrl = nosUrl('');
-  return mintVendorPhotoUploadUrl({ vendorSubmissionId, secret, now: new Date(), siteUrl }).url;
+  return mintVendorPhotoUploadUrl({
+    vendorSubmissionId,
+    secret,
+    now: new Date(),
+    siteUrl: nosOrigin,
+  }).url;
 }
 
 export async function sendVendorRegistrationConfirmationEmail(
@@ -61,7 +71,10 @@ export async function sendVendorRegistrationConfirmationEmail(
     react: React.createElement(VendorRegistrationConfirmation, {
       businessName: input.businessName,
       contactPersonName: input.contactPersonName,
-      photoUploadUrl: resolvePhotoUploadUrl(input.vendorSubmissionId),
+      photoUploadUrl: resolvePhotoUploadUrl(
+        input.vendorSubmissionId,
+        deps.nosOrigin ?? nosOrigin(),
+      ),
     }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',

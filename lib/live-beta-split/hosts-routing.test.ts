@@ -1,0 +1,351 @@
+// Live/beta split F3 — host routing, wall, hops, admin origins, mail links, deploy config.
+// Row ids HR1..HR23 follow goldens/route-behaviour.md. Run: pnpm exec tsx --test <this file>.
+// robots.ts and sitemap.ts read next/headers, which needs a request scope, so HR16-HR19 assert the
+// decision they make (wallPolicy and originsFor for the request's environment) rather than the
+// route handler itself.
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+import { NextRequest } from 'next/server';
+
+import { isSameSiteAdminRequest } from '../admin-request-guard';
+import { crossSiteHref, hostContext, originsFor, wallPolicy } from '../deploy-env';
+import { opensInNewTab } from '../link-target';
+import { requestSiteUrl } from '../request-origins';
+import { proxy } from '../../proxy';
+
+const USER = 'wall-user';
+const PASSWORD = 'wall-password';
+const CREDS = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
+const EXEMPT_WEBHOOKS = [
+  '/api/tickets/itn',
+  '/api/tickets/ozow-itn',
+  '/api/vendors/stand-payment/payfast-itn',
+  '/api/vendors/stand-payment/ozow-itn',
+  '/api/revalidate',
+  '/api/admin/reconcile-orders',
+];
+const HOSTED_ONLY_HOST = 'saoc-prod-1.europe-west4.run.app';
+
+type Env = Record<string, string | undefined>;
+
+async function withEnv<T>(env: Env, run: () => Promise<T>): Promise<T> {
+  const keys = [
+    'NODE_ENV',
+    'SITE_PUBLIC_LAUNCH',
+    'BETA_BASIC_AUTH_USER',
+    'BETA_BASIC_AUTH_PASSWORD',
+    'K_SERVICE',
+  ];
+  const mutable = process.env as Record<string, string | undefined>;
+  const saved = keys.map((key) => [key, mutable[key]] as const);
+  for (const key of keys) delete mutable[key];
+  const wanted: Env = {
+    NODE_ENV: 'production',
+    BETA_BASIC_AUTH_USER: USER,
+    BETA_BASIC_AUTH_PASSWORD: PASSWORD,
+    ...env,
+  };
+  for (const [key, value] of Object.entries(wanted)) {
+    if (value !== undefined) mutable[key] = value;
+  }
+  try {
+    return await run();
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete mutable[key];
+      else mutable[key] = value;
+    }
+  }
+}
+
+function get(host: string, pathAndQuery: string, headers: Record<string, string> = {}, method = 'GET') {
+  return new NextRequest(`https://${host}${pathAndQuery}`, { method, headers: { host, ...headers } });
+}
+
+function noindex(response: Response): boolean {
+  return /noindex/i.test(response.headers.get('x-robots-tag') ?? '');
+}
+
+const LAUNCHED = { SITE_PUBLIC_LAUNCH: 'true' };
+
+test('HR1 beta without credentials is 401 and noindex even when launched', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const response = await proxy(get('beta.saoc.co.za', '/'));
+    assert.equal(response.status, 401);
+    assert.match(response.headers.get('www-authenticate') ?? '', /^Basic realm="SAOC Beta"/);
+    assert.equal(noindex(response), true);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store, max-age=0');
+  });
+});
+
+test('HR2 beta with credentials passes, noindex, wall cookie, x-site saoc', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const response = await proxy(get('beta.saoc.co.za', '/', { authorization: CREDS }));
+    assert.notEqual(response.status, 401);
+    assert.equal(noindex(response), true);
+    assert.match(response.headers.get('set-cookie') ?? '', /saoc_beta_wall=1/);
+    assert.equal(response.headers.get('x-site'), 'saoc');
+  });
+});
+
+test('HR3 beta-nos with credentials is the show site, noindex', async () => {
+  await withEnv({}, async () => {
+    const response = await proxy(get('beta-nos.saoc.co.za', '/', { authorization: CREDS }));
+    assert.equal(response.headers.get('x-site'), 'nos');
+    assert.equal(noindex(response), true);
+    assert.match(response.headers.get('x-middleware-rewrite') ?? '', /\/national-show$/);
+  });
+});
+
+test('HR4 live stays walled until SITE_PUBLIC_LAUNCH is set (proof: before go-live)', async () => {
+  for (const flag of [undefined, '', 'TRUE', '1', 'yes', 'false']) {
+    await withEnv({ SITE_PUBLIC_LAUNCH: flag }, async () => {
+      const response = await proxy(get('saoc.co.za', '/'));
+      assert.equal(response.status, 401, `flag ${String(flag)}`);
+      assert.equal(noindex(response), true);
+    });
+  }
+  await withEnv({}, async () => {
+    const response = await proxy(get('nos.saoc.co.za', '/'));
+    assert.equal(response.status, 401);
+  });
+});
+
+test('HR5 live after launch is open, indexable, uncookied', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const response = await proxy(get('saoc.co.za', '/'));
+    assert.notEqual(response.status, 401);
+    assert.equal(response.headers.get('x-robots-tag'), null);
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.equal(response.headers.get('x-site'), 'saoc');
+  });
+});
+
+test('HR6 live NOS after launch is open and x-site nos', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const response = await proxy(get('nos.saoc.co.za', '/'));
+    assert.notEqual(response.status, 401);
+    assert.equal(response.headers.get('x-site'), 'nos');
+    assert.equal(response.headers.get('x-robots-tag'), null);
+  });
+});
+
+test('HR7 a platform-only host is 401 and credentials are not accepted', async () => {
+  await withEnv(LAUNCHED, async () => {
+    for (const authorization of [undefined, CREDS]) {
+      const response = await proxy(
+        get(HOSTED_ONLY_HOST, '/', authorization ? { authorization } : {}),
+      );
+      assert.equal(response.status, 401);
+      assert.equal(noindex(response), true);
+    }
+  });
+});
+
+test('HR8 disagreeing Host and X-Forwarded-Host are unknown and 401', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const response = await proxy(
+      get('beta.saoc.co.za', '/', { 'x-forwarded-host': 'saoc.co.za' }),
+    );
+    assert.equal(response.status, 401);
+    const comma = await proxy(
+      get('saoc.co.za', '/', { 'x-forwarded-host': 'saoc.co.za, beta.saoc.co.za' }),
+    );
+    assert.equal(comma.status, 401);
+  });
+});
+
+test('HR8b the public name in X-Forwarded-Host decides when Host is the platform name', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const response = await proxy(
+      get(HOSTED_ONLY_HOST, '/', { 'x-forwarded-host': 'saoc.co.za' }),
+    );
+    assert.notEqual(response.status, 401);
+    assert.equal(response.headers.get('x-site'), 'saoc');
+  });
+});
+
+test('HR9 the six exempt webhook paths pass on a platform-only host', async () => {
+  await withEnv({}, async () => {
+    for (const webhookPath of EXEMPT_WEBHOOKS) {
+      const response = await proxy(get(HOSTED_ONLY_HOST, webhookPath, {}, 'POST'));
+      assert.notEqual(response.status, 401, webhookPath);
+    }
+  });
+});
+
+test('HR10 www answers 308 to the apex keeping path and query, before the wall', async () => {
+  for (const env of [{}, LAUNCHED]) {
+    await withEnv(env, async () => {
+      const response = await proxy(get('www.saoc.co.za', '/about?x=1'));
+      assert.equal(response.status, 308);
+      assert.equal(response.headers.get('location'), 'https://saoc.co.za/about?x=1');
+    });
+  }
+});
+
+test('HR11 a hop from beta lands on the beta show origin', async () => {
+  await withEnv({}, async () => {
+    const response = await proxy(
+      get('beta.saoc.co.za', '/go/nos/tickets', { authorization: CREDS }),
+    );
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get('location'), 'https://beta-nos.saoc.co.za/tickets');
+  });
+});
+
+test('HR12 a hop from live lands on the live show origin', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const response = await proxy(get('saoc.co.za', '/go/nos/tickets'));
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get('location'), 'https://nos.saoc.co.za/tickets');
+  });
+});
+
+test('HR13 the hop runs after the wall', async () => {
+  await withEnv({}, async () => {
+    const response = await proxy(get('beta.saoc.co.za', '/go/nos/tickets'));
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('location'), null);
+  });
+});
+
+test('HR14 beta-nos non-show path goes to the SAME environment SAOC host', async () => {
+  await withEnv({}, async () => {
+    const response = await proxy(get('beta-nos.saoc.co.za', '/societies', { authorization: CREDS }));
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get('location'), 'https://beta.saoc.co.za/societies');
+  });
+});
+
+test('HR15 beta SAOC host sends a show path to the beta show host', async () => {
+  await withEnv({}, async () => {
+    const response = await proxy(
+      get('beta.saoc.co.za', '/national-show/visit', { authorization: CREDS }),
+    );
+    assert.equal(response.status, 308);
+    assert.match(response.headers.get('location') ?? '', /^https:\/\/beta-nos\.saoc\.co\.za\//);
+  });
+});
+
+test('HR15b hop targets never come from the request: open-redirect shapes stay on fixed origins', async () => {
+  await withEnv({}, async () => {
+    for (const hostile of [
+      '/go/nos//evil.example/x',
+      '/go/nos/%2F%2Fevil.example',
+      '/go/nos/@evil.example',
+      '/go/evil/x',
+      '/go/nos/..%2f..%2f',
+    ]) {
+      const response = await proxy(get('beta.saoc.co.za', hostile, { authorization: CREDS }));
+      const location = response.headers.get('location');
+      if (location !== null) {
+        assert.equal(new URL(location).origin, 'https://beta-nos.saoc.co.za', hostile);
+      }
+    }
+  });
+});
+
+test('HR16-HR18 robots decision: beta and pre-launch live disallow, launched live allows', () => {
+  assert.equal(wallPolicy('beta', 'true').noindex, true);
+  assert.equal(wallPolicy('live', undefined).noindex, true);
+  assert.equal(wallPolicy('live', 'true').noindex, false);
+  assert.equal(wallPolicy('unknown', 'true').noindex, true);
+  assert.equal(wallPolicy('local', 'true').noindex, true);
+  assert.equal(originsFor('live').nos, 'https://nos.saoc.co.za');
+});
+
+test('HR19 sitemap decision: each environment lists its own origin, unknown lists none', () => {
+  assert.equal(originsFor('live').saoc, 'https://saoc.co.za');
+  assert.equal(originsFor('beta').saoc, 'https://beta.saoc.co.za');
+  assert.equal(hostContext({ host: 'x.example', hostedRuntime: false }).env, 'unknown');
+});
+
+function adminPost(origin: string, secFetchSite?: string): Request {
+  const headers: Record<string, string> = { origin };
+  if (secFetchSite) headers['sec-fetch-site'] = secFetchSite;
+  return new Request('https://saoc.co.za/api/admin/tickets/comp', { method: 'POST', headers });
+}
+
+test('HR20 admin POST origins: the four environment origins pass, www and old are refused', async () => {
+  await withEnv({}, async () => {
+    for (const origin of [
+      'https://beta-nos.saoc.co.za',
+      'https://saoc.co.za',
+      'https://nos.saoc.co.za',
+      'https://beta.saoc.co.za',
+    ]) {
+      assert.equal(isSameSiteAdminRequest(adminPost(origin)), true, origin);
+    }
+    for (const origin of ['https://old.saoc.co.za', 'https://www.saoc.co.za']) {
+      assert.equal(isSameSiteAdminRequest(adminPost(origin)), false, origin);
+    }
+  });
+});
+
+const ROOT = process.cwd();
+
+function source(relative: string): string {
+  return readFileSync(path.join(ROOT, relative), 'utf8');
+}
+
+test('HR21 cross-site links are /go hops, never absolute origins', () => {
+  const files = [
+    'components/chrome/nav-config.ts',
+    'components/chrome/SearchOverlay.tsx',
+    'components/home/Hero.tsx',
+    'components/home/ShowBand.tsx',
+    'components/site-chrome/NosFrame.tsx',
+    'components/nos-chrome/NosFooter.tsx',
+    'components/nos/SaocText.tsx',
+    'components/show/ShowHoldingNote.tsx',
+    'components/events/event-link.ts',
+    'components/home/NavCards.tsx',
+    'lib/search-pages.ts',
+  ];
+  for (const file of files) {
+    const text = source(file);
+    assert.doesNotMatch(text, /\b(nosUrl|saocUrl)\(/, file);
+    assert.match(text, /crossSiteHref\(/, file);
+  }
+  assert.equal(crossSiteHref('nos', '/tickets'), '/go/nos/tickets');
+  assert.equal(opensInNewTab('/go/nos/tickets', 'saoc'), true);
+  assert.equal(opensInNewTab('/go/saoc/contact', 'nos'), true);
+  assert.equal(opensInNewTab('/go/nos/tickets', 'nos'), false);
+});
+
+test('HR22 mail links point at the sending environment', () => {
+  const beta = { headers: new Headers({ host: 'beta.saoc.co.za' }) };
+  const live = { headers: new Headers({ host: 'saoc.co.za' }) };
+  const pay = '/vendors/payment?token=t';
+  assert.equal(
+    requestSiteUrl(beta, 'nos', pay),
+    'https://beta-nos.saoc.co.za/vendors/payment?token=t',
+  );
+  assert.equal(requestSiteUrl(live, 'nos', pay), 'https://nos.saoc.co.za/vendors/payment?token=t');
+  // Admin hosts: the review links go to the same environment's NOS host.
+  assert.equal(
+    requestSiteUrl(beta, 'nos', '/admin/vendors'),
+    'https://beta-nos.saoc.co.za/admin/vendors',
+  );
+});
+
+test('HR23 apphosting.yaml carries the live origins and no retired switch', () => {
+  const yaml = source('apphosting.yaml');
+  const variables = [...yaml.matchAll(/^\s*- variable: (\S+)\n\s+value: "([^"]*)"/gm)];
+  const values = new Map(variables.map((match) => [match[1], match[2]]));
+  assert.equal(values.get('NEXT_PUBLIC_SAOC_SITE_URL'), 'https://saoc.co.za');
+  assert.equal(values.get('NEXT_PUBLIC_NOS_SITE_URL'), 'https://nos.saoc.co.za');
+  for (const retired of [
+    'SITE_URL',
+    'BETA_PASSWORD_WALL_OFF',
+    'SITE_PUBLIC_LAUNCH',
+    'LIVE_PAYMENTS_ENABLED',
+  ]) {
+    assert.doesNotMatch(yaml, new RegExp(`^\\s*- variable: ${retired}\\b`, 'm'), retired);
+  }
+});
