@@ -1,0 +1,285 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { DoorController, type ControllerDeps } from '@/lib/door-offline/controller';
+import { deriveDoorKeys } from '@/lib/door-offline/door-key';
+import { MemoryDoorStore } from '@/lib/door-offline/memory-store.test-helper';
+import { scanOffline } from '@/lib/door-offline/offline-scan';
+import type { StoredListMeta } from '@/lib/door-offline/store';
+import { MANIFEST_PATH, pullList, uploadQueue } from '@/lib/door-offline/sync';
+
+const BOOKING_REF = 'SAOC-2027-ABCDEFGHJKMN';
+const SALT = 'cc'.repeat(16);
+const ITERATIONS = 1;
+const UID = 'staff-1';
+const NOW_MS = new Date('2027-09-24T10:00:00+02:00').getTime();
+const GRANT = '2027-09-25T00:00:00.000Z';
+const STAMP = 'v1.1.' + 'd'.repeat(64);
+const EVENT_A = '11111111-1111-4111-8111-111111111111';
+const EVENT_B = '22222222-2222-4222-8222-222222222222';
+const EVENT_C = '33333333-3333-4333-8333-333333333333';
+
+function metaFor(overrides: Partial<StoredListMeta> = {}): StoredListMeta {
+  return {
+    showId: 'show1',
+    salt: SALT,
+    iterations: ITERATIONS,
+    window: { startDate: '2027-09-23T00:00:00+02:00', endDate: '2027-09-26T23:59:59+02:00' },
+    daySelectionTypes: [],
+    excludedDaysByType: {},
+    testing: null,
+    liveMode: true,
+    grantExpiresAt: GRANT,
+    uid: UID,
+    cursor: 'c1',
+    listStamp: STAMP,
+    complete: true,
+    pending: 0,
+    listDay: '2027-09-24',
+    lastSyncServerAt: '2027-09-24T08:00:00.000Z',
+    clockOffsetMs: 0,
+    ...overrides,
+  };
+}
+
+async function loadedStore(overrides: Partial<StoredListMeta> = {}): Promise<MemoryDoorStore> {
+  const store = new MemoryDoorStore();
+  const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
+  await store.applyList(
+    metaFor(overrides),
+    [{ k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false }],
+    true
+  );
+  return store;
+}
+
+function scan(store: MemoryDoorStore, eventId: string, rawScan = BOOKING_REF, uid = UID) {
+  return scanOffline({ store, rawScan, eventId, phoneNowMs: NOW_MS, sessionUid: uid });
+}
+
+test('an admitted ticket is refused on a second scan on the same phone', async () => {
+  const store = await loadedStore();
+  const first = await scan(store, EVENT_A);
+  assert.equal(first.kind, 'admitted');
+  const second = await scan(store, EVENT_B);
+  assert.deepEqual(second, { kind: 'refused', code: 'already-checked-in' });
+  assert.equal(await store.queueSize(), 2);
+});
+
+test('privacy: nothing identifying a person is ever written', async () => {
+  const store = await loadedStore();
+  await scan(store, EVENT_A);
+  await scan(store, EVENT_B);
+  await scan(store, EVENT_C, 'SAOC-2027-ZZZZZZZZZZZZ');
+  const written = store.dump().toLowerCase();
+  for (const forbidden of [BOOKING_REF, 'abcdefghjkmn', 'zzzzzzzzzzzz', '@', 'name', 'phone', 'email']) {
+    assert.equal(written.includes(forbidden.toLowerCase()), false, `stored data contains ${forbidden}`);
+  }
+});
+
+test('a failed queue write is a visible failure and nothing was admitted', async () => {
+  const store = await loadedStore();
+  store.failWrites = 'quota';
+  assert.deepEqual(await scan(store, EVENT_A), { kind: 'storage-failed', failure: 'quota' });
+  assert.equal(await store.queueSize(), 0);
+  store.failWrites = null;
+  assert.equal((await scan(store, EVENT_B)).kind, 'admitted');
+});
+
+test('an unknown ticket is refused only when the list is complete', async () => {
+  const complete = await loadedStore();
+  assert.deepEqual(await scan(complete, EVENT_A, 'SAOC-2027-ZZZZZZZZZZZZ'), {
+    kind: 'refused',
+    code: 'not-on-device',
+  });
+  const partial = await loadedStore({ complete: false });
+  assert.deepEqual(await scan(partial, EVENT_A, 'SAOC-2027-ZZZZZZZZZZZZ'), { kind: 'cannot-decide' });
+  assert.equal(await partial.queueSize(), 0);
+});
+
+test('an expired grant refuses offline and keeps the list and the queue', async () => {
+  const store = await loadedStore();
+  assert.equal((await scan(store, EVENT_A)).kind, 'admitted');
+  await store.writeMeta(metaFor({ grantExpiresAt: '2027-09-24T07:00:00.000Z' }));
+  assert.deepEqual(await scan(store, EVENT_B), { kind: 'refused', code: 'offline-expired' });
+  assert.notEqual(await store.readMeta(), null);
+  assert.equal(await store.queueSize(), 2);
+});
+
+test('a missing list or another account cannot decide offline', async () => {
+  assert.deepEqual(await scan(new MemoryDoorStore(), EVENT_A), { kind: 'cannot-decide' });
+  const store = await loadedStore();
+  assert.deepEqual(await scan(store, EVENT_A, BOOKING_REF, 'someone-else'), { kind: 'cannot-decide' });
+});
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+}
+
+function manifestBody(full: boolean, entries: unknown[] = []): Record<string, unknown> {
+  return {
+    schema: 'door-manifest/v1',
+    full,
+    showId: 'show1',
+    serverNow: new Date(NOW_MS).toISOString(),
+    cursor: 'c2',
+    salt: SALT,
+    iterations: ITERATIONS,
+    window: null,
+    daySelectionTypes: [],
+    excludedDaysByType: {},
+    testing: null,
+    liveMode: true,
+    grantExpiresAt: GRANT,
+    uid: UID,
+    complete: true,
+    pending: 0,
+    listStamp: STAMP,
+    entries,
+  };
+}
+
+function depsWith(store: MemoryDoorStore, fetchImpl: typeof fetch) {
+  return { store, fetchImpl, now: () => NOW_MS };
+}
+
+test('sign-out of the session (401 or 403 on the manifest) wipes the list but never the queue', async () => {
+  for (const status of [401, 403] as const) {
+    const store = await loadedStore();
+    await scan(store, EVENT_A);
+    const result = await pullList(depsWith(store, async () => jsonResponse({}, status)), UID);
+    assert.deepEqual(result, { kind: 'unauthorized', status });
+    assert.equal(await store.readMeta(), null);
+    assert.equal(await store.queueSize(), 1);
+  }
+});
+
+test('a delta is requested when a list exists, a full list otherwise, and 429 honours Retry-After', async () => {
+  const urls: string[] = [];
+  const answer = (full: boolean): typeof fetch => async (url) => {
+    urls.push(String(url));
+    return jsonResponse(manifestBody(full));
+  };
+  const fresh = new MemoryDoorStore();
+  assert.equal((await pullList(depsWith(fresh, answer(true)), UID)).kind, 'ok');
+  assert.equal((await pullList(depsWith(fresh, answer(false)), UID)).kind, 'ok');
+  assert.equal(urls[0], MANIFEST_PATH);
+  assert.equal(urls[1], `${MANIFEST_PATH}?since=c2`);
+  const limited = await pullList(depsWith(fresh, async () => jsonResponse({}, 429, { 'Retry-After': '90' })), UID);
+  assert.deepEqual(limited, { kind: 'rate-limited', retryAfterMs: 90_000 });
+});
+
+test('a captive-portal page or a 5xx is offline and changes nothing', async () => {
+  const store = await loadedStore();
+  const before = store.dump();
+  const html: typeof fetch = async () => new Response('<html>login</html>', { status: 200 });
+  assert.deepEqual(await pullList(depsWith(store, html), UID), { kind: 'offline' });
+  assert.deepEqual(await pullList(depsWith(store, async () => jsonResponse({}, 503)), UID), { kind: 'offline' });
+  assert.equal(store.dump(), before);
+});
+
+test('a full list replaces the entries, yet keeps admissions still waiting in the queue', async () => {
+  const store = await loadedStore();
+  await scan(store, EVENT_A);
+  const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
+  const stale = { k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false };
+  await pullList(depsWith(store, async () => jsonResponse(manifestBody(true, [stale]))), UID);
+  const entry = await store.getEntry(k);
+  assert.deepEqual(entry?.c, ['2027-09-24']);
+  assert.equal((await scan(store, EVENT_B)).kind, 'refused');
+});
+
+test('the queue leaves the phone only for event ids the server acknowledged', async () => {
+  const store = await loadedStore();
+  await scan(store, EVENT_A);
+  await scan(store, EVENT_B);
+  const down = await uploadQueue(depsWith(store, async () => jsonResponse({ success: false }, 500)), 'door-1');
+  assert.equal(down.kind, 'offline');
+  assert.equal(await store.queueSize(), 2);
+  const partial = await uploadQueue(
+    depsWith(store, async () => jsonResponse({ success: false, results: [{ eventId: EVENT_A }] }, 500)),
+    'door-1'
+  );
+  assert.equal(partial.kind, 'offline');
+  assert.deepEqual((await store.queuedScans(10)).map((s) => s.eventId), [EVENT_B]);
+  const signedOut = await uploadQueue(depsWith(store, async () => jsonResponse({}, 401)), 'door-1');
+  assert.equal(signedOut.kind, 'sign-in-needed');
+  assert.equal(await store.queueSize(), 1);
+  const ok = await uploadQueue(
+    depsWith(store, async () => jsonResponse({ success: true, results: [{ eventId: EVENT_B }] })),
+    'door-1'
+  );
+  assert.deepEqual(ok, { kind: 'done', sent: 1 });
+  assert.equal(await store.queueSize(), 0);
+});
+
+test('a parameter change, a new show or a list wipe never discards unsent admissions', async () => {
+  const store = await loadedStore();
+  await scan(store, EVENT_A);
+  const changed = { ...manifestBody(true), salt: 'ee'.repeat(16), showId: 'show2' };
+  await pullList(depsWith(store, async () => jsonResponse(changed)), UID);
+  await store.wipeList();
+  assert.equal(await store.queueSize(), 1);
+});
+
+function controllerFor(store: MemoryDoorStore, fetchImpl: typeof fetch): DoorController {
+  let counter = 0;
+  const deps: ControllerDeps = {
+    ...depsWith(store, fetchImpl),
+    sessionUid: UID,
+    newId: () => `4444444${counter++}-4444-4444-8444-444444444444`,
+    monotonic: () => 0,
+    setTimer: () => 0,
+    clearTimer: () => undefined,
+    requestPersistence: async () => true,
+  };
+  return new DoorController(deps);
+}
+
+test('online first; when the server does not answer the phone decides and queues', async () => {
+  const store = await loadedStore();
+  const controller = controllerFor(store, async () => {
+    throw new TypeError('network down');
+  });
+  const outcome = await controller.scan(BOOKING_REF);
+  assert.equal(outcome.via, 'offline');
+  assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+  assert.equal(controller.getState().mode, 'offline');
+  assert.equal(controller.getState().queued, 1);
+});
+
+test('an online answer is shown as is and nothing is queued', async () => {
+  const store = await loadedStore();
+  const controller = controllerFor(store, async () => jsonResponse({ success: false, error: 'Ticket not found' }, 404));
+  const outcome = await controller.scan(BOOKING_REF);
+  assert.equal(outcome.via, 'online');
+  assert.equal(await store.queueSize(), 0);
+});
+
+test('a clock moved by hand stops offline decisions until the server answers again', async () => {
+  const store = await loadedStore();
+  let mono = 0;
+  let wall = NOW_MS;
+  const deps: ControllerDeps = {
+    store,
+    fetchImpl: async () => {
+      throw new TypeError('down');
+    },
+    now: () => wall,
+    sessionUid: UID,
+    newId: () => EVENT_A,
+    monotonic: () => mono,
+    setTimer: () => 0,
+    clearTimer: () => undefined,
+    requestPersistence: async () => true,
+  };
+  const controller = new DoorController(deps);
+  await controller.start();
+  wall += 3_600_000; // the wall clock jumps an hour while the monotonic clock moves one second
+  mono += 1_000;
+  await controller.tick();
+  assert.equal(controller.getState().clockWarning, true);
+  const outcome = await controller.scan(BOOKING_REF);
+  assert.deepEqual(outcome, { via: 'offline', result: { kind: 'cannot-decide' } });
+  assert.equal(await store.queueSize(), 0);
+});
