@@ -50,16 +50,60 @@ function isManifest(value: unknown): value is ShellManifest {
 export async function registerDoorShell(
   container: ServiceWorkerContainer | undefined,
   isProduction: boolean,
+  env: ShellEnv = {},
 ): Promise<ServiceWorkerRegistration | null> {
-  if (!isProduction || container === undefined) return null;
+  if (container === undefined) return null;
+  if (!isProduction) {
+    await removeDoorWorker(container, env.cacheStorage, env.nowMs ?? Date.now());
+    return null;
+  }
   try {
     return await container.register(DOOR_SW_SCRIPT, {
       scope: DOOR_SW_SCOPE,
       updateViaCache: 'none',
     });
   } catch {
+    // Kill switch: a deployment that no longer ships the script removes the worker from every
+    // phone that loads the page online. Offline (the probe cannot reach the server) or any
+    // other failure leaves an installed worker alone, since it is what boots the page offline.
+    if (env.fetchFn !== undefined && (await scriptIsGone(env.fetchFn))) {
+      await removeDoorWorker(container, env.cacheStorage, env.nowMs ?? Date.now());
+    }
     return null; // private tab or blocked storage: the page stays as F7 left it
   }
+}
+
+/** Optional browser services, passed in so the page logic stays testable. */
+export interface ShellEnv {
+  fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
+  cacheStorage?: CacheStorage;
+  nowMs?: number;
+}
+
+const SCRIPT_GONE_STATUSES = [404, 410];
+
+async function scriptIsGone(fetchFn: NonNullable<ShellEnv['fetchFn']>): Promise<boolean> {
+  try {
+    const response = await fetchFn(DOOR_SW_SCRIPT, { method: 'HEAD', cache: 'no-store' });
+    return SCRIPT_GONE_STATUSES.includes(response.status);
+  } catch {
+    return false; // no network: the server did not say the script is gone
+  }
+}
+
+/** Unregisters this scope's worker and deletes every stored door page. Never throws. */
+export async function removeDoorWorker(
+  container: ServiceWorkerContainer,
+  cacheStorage: CacheStorage | undefined,
+  nowMs: number,
+): Promise<void> {
+  try {
+    const registration = await container.getRegistration(DOOR_SW_SCOPE);
+    if (registration !== undefined) await registration.unregister();
+  } catch {
+    // Nothing registered or the browser refused: the cache purge below still runs.
+  }
+  await purgeDoorShell(cacheStorage, nowMs);
 }
 
 /**
@@ -72,11 +116,13 @@ export async function purgeDoorShell(
 ): Promise<void> {
   if (cacheStorage === undefined) return;
   try {
+    // The marker comes first: a build that writes after this point sees a changed epoch and
+    // deletes what it wrote, so the delete below can never be undone by a late write.
+    const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
+    await marker.put(PURGE_MARKER_KEY, new Response(`${nowMs}-${Math.random()}`));
     for (const name of await cacheStorage.keys()) {
       if (name.startsWith(SHELL_CACHE_PREFIX)) await cacheStorage.delete(name);
     }
-    const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
-    await marker.put(PURGE_MARKER_KEY, new Response(String(nowMs)));
   } catch {
     // A failed purge leaves a page that still depends on the wiped list and the session.
   }

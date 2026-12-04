@@ -81,6 +81,20 @@ kill, with no network. No dependency, no env var, no header change.
   from the door page: the door page itself (exactly `/admin/door` or `/admin/door/`, no query) and
   `GET /_next/static/*`. It never handles the public site, tickets, checkout, payment returns or
   any other admin page.
+- **The network wins when it answers.** The stored page is served only when the request itself
+  fails (offline, 3 s timeout) or the answer is a gateway error or a page that is not the door
+  page (a Wi-Fi sign-in screen). Any redirect or refusal the server gives online goes to the
+  browser untouched, so the worker answers for exactly `/admin/door`, never `/admin/door/`.
+- **Current build.** The stored build in use is the one last completed or re-validated: a
+  rollback to a build still kept renews that cache's stamp, so it stays current and is not pruned.
+- **Purge wins every race.** Sign-out changes a purge epoch before deleting the caches. Every
+  write of a build checks the epoch before and after, and a build that sees it changed deletes
+  what it wrote. After sign-out no `door-shell-*` cache exists until the next signed-in online load.
+- **Removing the worker.** If a deployment stops shipping `/door-sw.js` (the script answers 404 or
+  410), the first online load of the door page unregisters the worker for `/admin/door` and
+  deletes its caches; a non-production build does the same. Offline or a server error never
+  removes it. To remove it deliberately, ship a `/door-sw.js` whose activate handler calls
+  `self.registration.unregister()` and deletes every `door-shell-*` cache (described, not built).
 - **Never stored or replayed.** Anything under `/api/`, any non-GET, Range requests, RSC requests,
   `/_next/image`, other origins, redirects, error pages, JSON, and anything that carries a cookie.
   For these the worker does not answer at all; the browser makes the request as if no worker

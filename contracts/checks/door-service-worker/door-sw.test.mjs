@@ -70,8 +70,11 @@ class FakeCacheStorage {
   constructor() {
     this.caches = new Map();
   }
+  makeCache() {
+    return new FakeCache();
+  }
   async open(name) {
-    if (!this.caches.has(name)) this.caches.set(name, new FakeCache());
+    if (!this.caches.has(name)) this.caches.set(name, this.makeCache());
     return this.caches.get(name);
   }
   async has(name) {
@@ -120,7 +123,8 @@ const req = (url, over = {}) => ({ url, method: 'GET', mode: 'cors', hasRange: f
 test('fetch decision: only the door page and its static files are ever handled', () => {
   const rows = [
     [req(`${ORIGIN}/admin/door`, { mode: 'navigate' }), 'door-document'],
-    [req(`${ORIGIN}/admin/door/`, { mode: 'navigate' }), 'door-document'],
+    // the trailing-slash form is the framework's redirect; the worker never answers for it
+    [req(`${ORIGIN}/admin/door/`, { mode: 'navigate' }), 'pass'],
     [req(`${ORIGIN}/_next/static/chunks/a.js`), 'static-asset'],
     [req(`${ORIGIN}/_next/static/chunks/a.js?dpl=abc`), 'static-asset'],
     [req(`${ORIGIN}/_next/static/media/f.woff2`), 'static-asset'],
@@ -296,7 +300,6 @@ test('page: offline, timed out, a portal, or a gateway error serve the stored pa
     offline: network({ '/admin/door': () => Promise.reject(new TypeError('Failed to fetch')) }),
     portal: network({ '/admin/door': () => htmlDoc('<html>Wi-Fi login</html>') }),
     gateway: network({ '/admin/door': () => htmlDoc(DOOR_HTML, { status: 502 }) }),
-    foreign: network({ '/admin/door': () => htmlDoc(DOOR_HTML, { redirected: true, url: 'https://portal.example/login' }) }),
   };
   for (const [label, net] of Object.entries(cases)) {
     const response = await sw.respondToDocument(deps({ cacheStorage, net }));
@@ -347,20 +350,35 @@ test('sign-out: a manual-redirect answer is probed once and a login redirect pur
   assert.equal((await sw.completeShells(cacheStorage)).length, 0);
 });
 
-test('sign-out: a 401 purges; a captive-portal redirect does not and the stored page serves', async () => {
+test('a redirect the server gave online goes to the browser untouched, never the stored page', async () => {
   const cacheStorage = new FakeCacheStorage();
   await sw.buildShell(deps({ cacheStorage }));
-  const portal = network({ '/admin/door': () => mk('', { status: 0, type: 'opaqueredirect' }) });
-  const probeRedirect = network({
+  const elsewhere = network({
     '/admin/door': (_url, init) =>
-      init.redirect === 'manual'
-        ? mk('', { status: 0, type: 'opaqueredirect' })
-        : htmlDoc('portal', { redirected: true, url: 'https://portal.example/' }),
+      init.cache === 'no-store'
+        ? htmlDoc('elsewhere', { redirected: true, url: `${ORIGIN}/somewhere-else` })
+        : mk('', { status: 0, type: 'opaqueredirect' }),
   });
-  void portal;
-  const kept = await sw.respondToDocument(deps({ cacheStorage, net: probeRedirect }));
-  assert.equal(await kept.text(), DOOR_HTML);
+  const handed = await sw.respondToDocument(deps({ cacheStorage, net: elsewhere }));
+  assert.equal(handed.type, 'opaqueredirect');
   assert.equal((await sw.completeShells(cacheStorage)).length, 1);
+  const foreign = network({
+    '/admin/door': (_url, init) =>
+      init.cache === 'no-store'
+        ? htmlDoc('portal', { redirected: true, url: 'https://portal.example/' })
+        : mk('', { status: 0, type: 'opaqueredirect' }),
+  });
+  const portal = await sw.respondToDocument(deps({ cacheStorage, net: foreign }));
+  assert.equal(portal.type, 'opaqueredirect');
+  assert.equal((await sw.completeShells(cacheStorage)).length, 1);
+  const trailing = network({ '/admin/door/': () => mk('', { status: 0, type: 'opaqueredirect' }) });
+  const slash = { ...deps({ cacheStorage, net: trailing }), request: { url: `${ORIGIN}/admin/door/`, method: 'GET', mode: 'navigate', headers: new Headers() } };
+  assert.equal(sw.handleFetchEvent({ request: slash.request, respondWith: () => assert.fail('answered'), waitUntil: () => {} }, slash), 'pass');
+});
+
+test('sign-out: a 401 purges, a login redirect with a stored page purges', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
   const d = deps({ cacheStorage, net: network({ '/admin/door': () => mk('no', { status: 401 }) }) });
   await sw.respondToDocument(d);
   await Promise.all(d.waits);
@@ -407,4 +425,111 @@ test('the page side and the worker use the same cache names', () => {
   assert.equal(read('PURGE_MARKER_CACHE'), sw.PURGE_MARKER_CACHE);
   assert.equal(read('PURGE_MARKER_KEY'), sw.MARKER_KEY);
   assert.equal(read('SHELL_MANIFEST_KEY'), sw.MANIFEST_KEY);
+});
+
+function buildFor(cacheStorage, id, at) {
+  const html = DOOR_HTML.replace('main-aaa', `main-${id}`);
+  const net = network({
+    '/admin/door': () => htmlDoc(html),
+    [`/_next/static/chunks/main-${id}.js`]: () => asset(['text/javascript', `build ${id}`]),
+  });
+  return sw.buildShell(deps({ cacheStorage, net, now: () => at }));
+}
+
+test('rollback: the build last completed or re-validated is current, not the newest original', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  const a = await buildFor(cacheStorage, 'a', 1000);
+  const b = await buildFor(cacheStorage, 'b', 2000);
+  assert.equal((await sw.completeShells(cacheStorage))[0].name, b.name);
+  const again = await buildFor(cacheStorage, 'a', 3000); // the deployment rolled back to build a
+  assert.equal(again.name, a.name);
+  assert.equal((await sw.completeShells(cacheStorage))[0].name, a.name);
+  const served = await sw.respondToDocument(
+    deps({ cacheStorage, net: network({ '/admin/door': () => Promise.reject(new TypeError('offline')) }) }),
+  );
+  assert.match(await served.text(), /main-a/);
+  const c = await buildFor(cacheStorage, 'c', 4000);
+  // two newest by stamp: c and the rolled-back a; the older b goes, the active a is not evicted
+  assert.deepEqual((await cacheStorage.keys()).filter((n) => n.startsWith('door-shell-')).sort(), [a.name, c.name].sort());
+});
+
+class HookedCache extends FakeCache {
+  constructor(owner) {
+    super();
+    this.owner = owner;
+  }
+  async put(key, response) {
+    await this.owner.tick();
+    return super.put(key, response);
+  }
+  async match(key, options) {
+    await this.owner.tick();
+    return super.match(key, options);
+  }
+}
+
+// Runs a purge just before the Nth cache operation, so every await in the build is interleaved.
+class HookedStorage extends FakeCacheStorage {
+  constructor(target) {
+    super();
+    this.target = target;
+    this.count = 0;
+    this.fired = false;
+    this.inHook = false;
+  }
+  makeCache() {
+    return new HookedCache(this);
+  }
+  async tick() {
+    if (this.inHook || this.fired) return;
+    this.count += 1;
+    if (this.count !== this.target) return;
+    this.fired = true;
+    this.inHook = true;
+    await sw.purgeShell(this, 9000);
+    this.inHook = false;
+  }
+  async open(name) {
+    await this.tick();
+    return super.open(name);
+  }
+  async has(name) {
+    await this.tick();
+    return super.has(name);
+  }
+  async delete(name) {
+    await this.tick();
+    return super.delete(name);
+  }
+  async keys() {
+    await this.tick();
+    return super.keys();
+  }
+}
+
+test('purge wins every race: a purge at each await of a build leaves no shell cache', async () => {
+  let interleaved = 0;
+  for (let target = 1; target < 200; target += 1) {
+    const storage = new HookedStorage(target);
+    const net = network();
+    await sw.buildShell(deps({ cacheStorage: storage, net, now: () => 1000, override: { epoch: '' } })).catch(() => undefined);
+    if (!storage.fired) break; // the build has fewer operations than this: every one was covered
+    interleaved += 1;
+    const left = (await FakeCacheStorage.prototype.keys.call(storage)).filter((n) => n.startsWith('door-shell-'));
+    assert.deepEqual(left, [], `a shell cache survived a purge before operation ${target}`);
+  }
+  assert.ok(interleaved > 20, 'the sweep reached the build');
+});
+
+test('purge wins every race: a purge at each await of a rebuild over an existing cache', async () => {
+  for (let target = 1; target < 200; target += 1) {
+    const storage = new HookedStorage(Number.MAX_SAFE_INTEGER);
+    await sw.buildShell(deps({ cacheStorage: storage, now: () => 1000 }));
+    storage.target = target;
+    storage.count = 0;
+    await sw.buildShell(deps({ cacheStorage: storage, now: () => 2000, override: { epoch: '' } })).catch(() => undefined);
+    if (!storage.fired) break;
+    const left = (await FakeCacheStorage.prototype.keys.call(storage)).filter((n) => n.startsWith('door-shell-'));
+    assert.deepEqual(left, [], `a shell cache survived a purge before operation ${target}`);
+  }
 });
