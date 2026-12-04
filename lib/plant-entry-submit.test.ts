@@ -1,0 +1,286 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { consumeRateLimit } from './newsletter-rate-limit.ts';
+import { createAttemptStore } from './newsletter-rate-store.ts';
+import { isPlantEntryOpen, type PlantEntryDraft } from './plant-entry.ts';
+import {
+  PLANT_ENTRY_CLOSED_ERROR,
+  PLANT_ENTRY_MAX_BODY_BYTES,
+  PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS,
+  PLANT_ENTRY_RATE_LIMIT_WINDOW_MS,
+  handlePlantEntrySubmit,
+  type PlantEntrySubmitDeps,
+} from './plant-entry-submit.ts';
+import { isHoneypotHit } from './request-guards.ts';
+import { safeErrorType } from './safe-log.ts';
+
+const OPEN_NOW = new Date('2027-01-10T08:00:00Z');
+const URL = 'https://example.test/api/plant-entries';
+const PII = ['Lee-Ann', 'McCleland', '+27821234567', 'grower@example.com'];
+
+function body(): Record<string, unknown> {
+  return {
+    name: 'Lee-Ann',
+    surname: 'McCleland',
+    societyName: 'Walker Bay Orchid Society',
+    contactCell: '+27821234567',
+    email: 'grower@example.com',
+    plants: [{ plantName: 'Disa', classNumber: '12', nationalShowJudging: true, saocJudging: false }],
+    accepted: { diseaseRemoval: true, lateEntries: true, collection: true, declaration: true },
+  };
+}
+
+function post(payload: unknown, headers: Record<string, string> = {}): Request {
+  const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  return new Request(URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-fah-client-ip': '203.0.113.9', ...headers },
+    body: text,
+  });
+}
+
+interface Harness {
+  deps: PlantEntrySubmitDeps;
+  commits: Array<{ input: PlantEntryDraft; now: Date }>;
+  confirmations: unknown[];
+  notices: unknown[];
+  logs: Array<{ message: string; error: unknown }>;
+  clock: { now: Date };
+}
+
+function harness(overrides: Partial<PlantEntrySubmitDeps> = {}): Harness {
+  const attempts = createAttemptStore(PLANT_ENTRY_RATE_LIMIT_WINDOW_MS);
+  const clock = { now: OPEN_NOW };
+  const h: Harness = {
+    commits: [],
+    confirmations: [],
+    notices: [],
+    logs: [],
+    clock,
+    deps: {} as PlantEntrySubmitDeps,
+  };
+  h.deps = {
+    now: () => clock.now,
+    attempts,
+    isHoneypotHit,
+    consumeRateLimit,
+    isPlantEntryOpen,
+    commitPlantEntry: async (input, now) => {
+      h.commits.push({ input, now });
+      return { growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] };
+    },
+    deliverConfirmationEmailAfterCommit: async (send, onError) => {
+      try {
+        await send();
+      } catch (error) {
+        onError(error);
+      }
+    },
+    sendConfirmation: async (input) => {
+      h.confirmations.push(input);
+    },
+    sendAdminNotice: async (input) => {
+      h.notices.push(input);
+    },
+    logFailure: (message, error) => {
+      h.logs.push({ message, error });
+    },
+    ...overrides,
+  };
+  return h;
+}
+
+async function json(response: Response): Promise<Record<string, unknown>> {
+  return (await response.json()) as Record<string, unknown>;
+}
+
+test('happy path: 201 with the code and ids, one commit, both emails after it', async () => {
+  const h = harness();
+  const response = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await json(response), {
+    success: true,
+    growerCode: 'LM1-SS',
+    plantIds: ['LM1-SS-1'],
+  });
+  assert.equal(h.commits.length, 1);
+  assert.equal(h.commits[0].now.getTime(), OPEN_NOW.getTime());
+  assert.equal(h.confirmations.length, 1);
+  assert.deepEqual(h.notices, [{ growerCode: 'LM1-SS' }]);
+  assert.deepEqual(h.confirmations[0], {
+    name: 'Lee-Ann',
+    surname: 'McCleland',
+    societyName: 'Walker Bay Orchid Society',
+    contactCell: '+27821234567',
+    email: 'grower@example.com',
+    growerCode: 'LM1-SS',
+    plants: [
+      { plantName: 'Disa', classNumber: '12', nationalShowJudging: true, saocJudging: false, plantId: 'LM1-SS-1' },
+    ],
+  });
+});
+
+test('guard: declared content-length over the cap gets 413 before anything else', async () => {
+  const h = harness();
+  const over = String(PLANT_ENTRY_MAX_BODY_BYTES + 1);
+  const response = await handlePlantEntrySubmit(post(body(), { 'content-length': over }), h.deps);
+  assert.equal(response.status, 413);
+  assert.equal(h.commits.length, 0);
+});
+
+test('guard: streamed body over the cap gets 413 even without a declared length', async () => {
+  const h = harness();
+  const big = { ...body(), padding: 'x'.repeat(PLANT_ENTRY_MAX_BODY_BYTES + 10) };
+  const response = await handlePlantEntrySubmit(post(big), h.deps);
+  assert.equal(response.status, 413);
+  assert.equal(h.commits.length, 0);
+});
+
+test('guard: malformed JSON gets 400', async () => {
+  const h = harness();
+  const response = await handlePlantEntrySubmit(post('{not json'), h.deps);
+  assert.equal(response.status, 400);
+  assert.equal((await json(response)).error, 'Malformed JSON body.');
+  assert.equal(h.commits.length, 0);
+});
+
+test('guard: rate limit allows the vendor value, then 429 with Retry-After', async () => {
+  const h = harness();
+  for (let i = 0; i < PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS; i += 1) {
+    const ok = await handlePlantEntrySubmit(post(body()), h.deps);
+    assert.equal(ok.status, 201, `attempt ${i + 1}`);
+  }
+  const blocked = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+  assert.equal(h.commits.length, PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS);
+});
+
+test('guard: the limit is per address and counted before the body is read', async () => {
+  const h = harness();
+  for (let i = 0; i < PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS; i += 1) {
+    await handlePlantEntrySubmit(post('{bad'), h.deps);
+  }
+  const blocked = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(blocked.status, 429);
+  const other = await handlePlantEntrySubmit(post(body(), { 'x-fah-client-ip': '198.51.100.7' }), h.deps);
+  assert.equal(other.status, 201);
+});
+
+test('guard: honeypot hit answers 201 success and stores and sends nothing', async () => {
+  const h = harness();
+  const response = await handlePlantEntrySubmit(post({ ...body(), _hp: 'http://spam' }), h.deps);
+  assert.equal(response.status, 201);
+  assert.deepEqual(await json(response), { success: true });
+  assert.equal(h.commits.length, 0);
+  assert.equal(h.confirmations.length, 0);
+  assert.equal(h.notices.length, 0);
+});
+
+test('guard: invalid input gets 400 with every field error and writes nothing', async () => {
+  const h = harness();
+  const response = await handlePlantEntrySubmit(post({ ...body(), name: '', plants: [] }), h.deps);
+  assert.equal(response.status, 400);
+  const result = await json(response);
+  assert.equal(result.error, 'Please check the highlighted fields.');
+  assert.ok(Array.isArray(result.fieldErrors));
+  assert.ok((result.fieldErrors as string[]).length >= 2);
+  assert.equal(h.commits.length, 0);
+});
+
+test('guard: a body that is not an object is a 400', async () => {
+  const h = harness();
+  for (const payload of ['[]', '7', 'null', '"x"']) {
+    const response = await handlePlantEntrySubmit(post(payload), h.deps);
+    assert.equal(response.status, 400, payload);
+  }
+});
+
+test('closing instant: one millisecond before is accepted, the instant itself is refused', async () => {
+  const before = harness();
+  before.clock.now = new Date('2027-09-22T09:59:59.999Z');
+  assert.equal((await handlePlantEntrySubmit(post(body()), before.deps)).status, 201);
+  assert.equal(before.commits.length, 1);
+
+  const at = harness();
+  at.clock.now = new Date('2027-09-22T10:00:00.000Z');
+  const refused = await handlePlantEntrySubmit(post(body()), at.deps);
+  assert.equal(refused.status, 403);
+  assert.equal((await json(refused)).error, PLANT_ENTRY_CLOSED_ERROR);
+  assert.equal(at.commits.length, 0);
+  assert.equal(at.confirmations.length, 0);
+  assert.equal(at.notices.length, 0);
+});
+
+test('closing: the stored time is the same reading that passed the check', async () => {
+  const h = harness();
+  const readings = [OPEN_NOW, OPEN_NOW, new Date('2028-01-01T00:00:00Z')];
+  let call = 0;
+  h.deps.now = () => readings[Math.min(call++, readings.length - 1)];
+  const response = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(response.status, 201);
+  assert.equal(h.commits[0].now.getTime(), OPEN_NOW.getTime());
+});
+
+test('the browser cannot supply a code, id, status, number or time', async () => {
+  const h = harness();
+  const hostile = { ...body(), growerCode: 'ZZ99-AA', growerNumber: 99, status: 'received', submittedAt: '1999-01-01' };
+  const response = await handlePlantEntrySubmit(post(hostile), h.deps);
+  assert.equal(response.status, 201);
+  assert.equal((await json(response)).growerCode, 'LM1-SS');
+  assert.equal(h.commits[0].now.getTime(), OPEN_NOW.getTime());
+});
+
+test('a failed commit is a 500 with the house line, logs the error type only, sends no email', async () => {
+  const secret = new Error('boom for Lee-Ann grower@example.com');
+  const h = harness({
+    commitPlantEntry: async () => {
+      throw secret;
+    },
+  });
+  const response = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(response.status, 500);
+  assert.equal((await json(response)).error, 'Failed to submit. Please try again.');
+  assert.equal(h.confirmations.length, 0);
+  assert.equal(h.notices.length, 0);
+  assert.equal(h.logs.length, 1);
+  assert.equal(safeErrorType(h.logs[0].error), 'Error');
+});
+
+test('a failed email never changes the answer; the other email is still tried', async () => {
+  const h = harness({
+    sendConfirmation: async () => {
+      throw new Error('resend down');
+    },
+  });
+  const response = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(response.status, 201);
+  assert.equal(h.notices.length, 1);
+  assert.equal(h.logs.length, 1);
+
+  const second = harness({
+    sendAdminNotice: async () => {
+      throw new Error('resend down');
+    },
+  });
+  assert.equal((await handlePlantEntrySubmit(post(body()), second.deps)).status, 201);
+  assert.equal(second.confirmations.length, 1);
+});
+
+test('logs carry the entry id only, never a name, phone number or email address', async () => {
+  const h = harness({
+    sendConfirmation: async () => {
+      throw new Error('fail');
+    },
+    sendAdminNotice: async () => {
+      throw new Error('fail');
+    },
+  });
+  await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(h.logs.length, 2);
+  for (const log of h.logs) {
+    assert.ok(log.message.includes('LM1-SS'));
+    for (const piece of PII) assert.ok(!log.message.includes(piece), piece);
+  }
+});
