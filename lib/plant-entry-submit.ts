@@ -157,6 +157,11 @@ export async function handlePlantEntrySubmit(
   }
 
   await notifyAfterCommit(deps, draft, committed);
+  // Rule: nothing the client submitted is copied into an error, a response body or a log line.
+  // The only values derived from a submission that leave the server are the issued grower code
+  // (initials + number + society code) and plant ids, which the grower must be shown and emailed
+  // (spec.md section 1 item 3 and section 2, grower code format, Lee-Ann note 4). Built from
+  // `committed` only, never from the body.
   return json(
     { success: true, growerCode: committed.growerCode, plantIds: committed.plantIds },
     HTTP_CREATED,

@@ -372,3 +372,76 @@ test('real logger output holds the error type only, never a submitted value or e
     assert.ok(!output.includes(piece), piece);
   }
 });
+
+const VALID_SENTINELS = {
+  name: 'Quillfeather',
+  surname: 'Rhododendron',
+  contactCell: '+27829876543',
+  email: 'zqsentinelmail@example.com',
+  plantName: 'Zqplantsentinel',
+  classNumber: 'ZQCLASS9917',
+};
+
+function sentinelBody(): Record<string, unknown> {
+  return {
+    ...body(),
+    name: VALID_SENTINELS.name,
+    surname: VALID_SENTINELS.surname,
+    contactCell: VALID_SENTINELS.contactCell,
+    email: VALID_SENTINELS.email,
+    plants: [
+      {
+        plantName: VALID_SENTINELS.plantName,
+        classNumber: VALID_SENTINELS.classNumber,
+        nationalShowJudging: true,
+        saocJudging: true,
+      },
+    ],
+  };
+}
+
+test('valid submission: only the issued code and ids leave, in the body and in every log', async () => {
+  const failures: Array<Partial<PlantEntrySubmitDeps>> = [
+    {},
+    { sendConfirmation: async () => { throw new Error(VALID_SENTINELS.email); } },
+    { sendAdminNotice: async () => { throw new Error(VALID_SENTINELS.name); } },
+    {
+      sendConfirmation: async () => { throw new Error(VALID_SENTINELS.surname); },
+      sendAdminNotice: async () => { throw new Error(VALID_SENTINELS.plantName); },
+    },
+  ];
+  const captured: unknown[][] = [];
+  const originals = { error: console.error, warn: console.warn, log: console.log, info: console.info };
+  const capture = (...args: unknown[]) => { captured.push(args); };
+  console.error = capture;
+  console.warn = capture;
+  console.log = capture;
+  console.info = capture;
+  const bodies: string[] = [];
+  const keys: string[][] = [];
+  const stored: string[] = [];
+  try {
+    for (const failure of failures) {
+      const h = harness({
+        logFailure: logFailureSafely,
+        commitPlantEntry: async () => ({ growerCode: 'QR1-SS', plantIds: ['QR1-SS-1'] }),
+        ...failure,
+      });
+      const response = await handlePlantEntrySubmit(post(sentinelBody()), h.deps);
+      assert.equal(response.status, 201);
+      const text = await response.text();
+      bodies.push(text);
+      keys.push(Object.keys(JSON.parse(text) as Record<string, unknown>).sort());
+      stored.push(JSON.stringify(h.logs));
+    }
+  } finally {
+    Object.assign(console, originals);
+  }
+  const sentinels = Object.values(VALID_SENTINELS);
+  assert.ok(sentinels.every((s) => s.length >= 8));
+  for (const text of [...bodies, ...stored, JSON.stringify(captured)]) {
+    for (const sentinel of sentinels) assert.ok(!text.includes(sentinel), sentinel);
+  }
+  for (const set of keys) assert.deepEqual(set, ['growerCode', 'plantIds', 'success']);
+  assert.ok(captured.length >= 4, 'email-failure paths must have logged');
+});
