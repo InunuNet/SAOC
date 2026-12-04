@@ -7,7 +7,9 @@ import {
   PLANT_ENTRY_COUNTER_PATH,
   PLANT_ENTRY_SUBMISSIONS_COLLECTION,
   commitPlantEntry,
+  type CommitOutcome,
 } from './plant-entry-store.ts';
+import { plantEntryDigest } from './plant-entry-digest.ts';
 import type { PlantEntryDraft } from './plant-entry.ts';
 
 const NOW = new Date('2027-01-10T08:00:00Z');
@@ -18,6 +20,14 @@ const TOKEN_C = '33333333-3333-4333-8333-333333333333';
 const TOKEN_D = '44444444-4444-4444-8444-444444444444';
 
 type Doc = Record<string, unknown>;
+type Issued = Extract<CommitOutcome, { closed: false }>;
+
+/** commitPlantEntry for the cases that must issue or replay an entry (never the closed outcome). */
+async function commitEntry(...args: Parameters<typeof commitPlantEntry>): Promise<Issued> {
+  const outcome = await commitPlantEntry(...args);
+  if (outcome.closed) assert.fail('expected an entry, got the closed outcome');
+  return outcome;
+}
 
 interface FakeRef {
   path: string;
@@ -123,15 +133,18 @@ function findUndefined(value: unknown): boolean {
 
 test('first entry takes number 1, creates the entry and the counter', async () => {
   const fake = new FakeFirestore();
-  const result = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const result = await commitEntry(asDb(fake), draft(), NOW, TOKEN_A);
   assert.deepEqual(result, {
     growerCode: 'LM1-SS',
     plantIds: ['LM1-SS-1', 'LM1-SS-2'],
+    closed: false,
     replayed: false,
+    sameContent: true,
   });
   assert.deepEqual(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`), {
     growerCode: 'LM1-SS',
     plantIds: ['LM1-SS-1', 'LM1-SS-2'],
+    digest: plantEntryDigest(draft()),
   });
   assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 1 });
   const stored = fake.docs.get('plantEntries/LM1-SS');
@@ -142,9 +155,9 @@ test('first entry takes number 1, creates the entry and the counter', async () =
 
 test('numbers continue from the counter and are never reused', async () => {
   const fake = new FakeFirestore();
-  await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
-  const second = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B);
-  const third = await commitPlantEntry(asDb(fake), draft('Barry', 'Deutschman'), NOW, TOKEN_C);
+  await commitEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const second = await commitEntry(asDb(fake), draft(), NOW, TOKEN_B);
+  const third = await commitEntry(asDb(fake), draft('Barry', 'Deutschman'), NOW, TOKEN_C);
   assert.equal(second.growerCode, 'LM2-SS');
   assert.equal(third.growerCode, 'BD3-SS');
   assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 3 });
@@ -153,8 +166,8 @@ test('numbers continue from the counter and are never reused', async () => {
 test('two interleaved submits get different numbers; one retries', async () => {
   const fake = new FakeFirestore();
   const [a, b] = await Promise.all([
-    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A),
-    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B),
+    commitEntry(asDb(fake), draft(), NOW, TOKEN_A),
+    commitEntry(asDb(fake), draft(), NOW, TOKEN_B),
   ]);
   assert.notEqual(a.growerCode, b.growerCode);
   assert.deepEqual([a.growerCode, b.growerCode].sort(), ['LM1-SS', 'LM2-SS']);
@@ -168,7 +181,7 @@ test('many interleaved submits: every code unique, counter equals the count', as
   const total = 4;
   const tokens = [TOKEN_A, TOKEN_B, TOKEN_C, TOKEN_D];
   const results = await Promise.all(
-    tokens.map((token) => commitPlantEntry(asDb(fake), draft(), NOW, token)),
+    tokens.map((token) => commitEntry(asDb(fake), draft(), NOW, token)),
   );
   assert.equal(new Set(results.map((r) => r.growerCode)).size, total);
   assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: total });
@@ -177,7 +190,7 @@ test('many interleaved submits: every code unique, counter equals the count', as
 test('an existing entry at the id makes create fail and the error is thrown', async () => {
   const fake = new FakeFirestore();
   fake.docs.set('plantEntries/LM1-SS', { taken: true });
-  await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A), /ALREADY_EXISTS/);
+  await assert.rejects(commitEntry(asDb(fake), draft(), NOW, TOKEN_A), /ALREADY_EXISTS/);
   assert.equal(fake.docs.has(PLANT_ENTRY_COUNTER_PATH), false);
 });
 
@@ -185,22 +198,22 @@ test('a corrupt counter throws and writes nothing', async () => {
   for (const bad of [{ last: 'x' }, { last: -1 }, { last: 1.5 }, {}, { last: Number.NaN }]) {
     const fake = new FakeFirestore();
     fake.docs.set(PLANT_ENTRY_COUNTER_PATH, bad);
-    await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A), /counter/);
+    await assert.rejects(commitEntry(asDb(fake), draft(), NOW, TOKEN_A), /counter/);
     assert.equal(fake.docs.size, 1);
   }
 });
 
 test('a draft the builder refuses throws and leaves the counter alone', async () => {
   const fake = new FakeFirestore();
-  await assert.rejects(commitPlantEntry(asDb(fake), draft('3rd'), NOW, TOKEN_A));
+  await assert.rejects(commitEntry(asDb(fake), draft('3rd'), NOW, TOKEN_A));
   assert.equal(fake.docs.size, 0);
 });
 
 test('R4: two concurrent submits with one token give one entry, one counter step, the same code', async () => {
   const fake = new FakeFirestore();
   const [a, b] = await Promise.all([
-    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A),
-    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A),
+    commitEntry(asDb(fake), draft(), NOW, TOKEN_A),
+    commitEntry(asDb(fake), draft(), NOW, TOKEN_A),
   ]);
   assert.equal(a.growerCode, b.growerCode);
   assert.deepEqual(a.plantIds, b.plantIds);
@@ -212,20 +225,20 @@ test('R4: two concurrent submits with one token give one entry, one counter step
 
 test('R4: a retry after a lost response returns the same code and writes nothing', async () => {
   const fake = new FakeFirestore();
-  const first = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const first = await commitEntry(asDb(fake), draft(), NOW, TOKEN_A);
   const writesBefore = new Map(fake.docs);
-  // The retry carries different grower details: the first write wins.
-  const retry = await commitPlantEntry(asDb(fake), draft('Barry', 'Deutschman'), NOW, TOKEN_A);
+  const retry = await commitEntry(asDb(fake), draft(), NOW, TOKEN_A);
   assert.equal(retry.growerCode, first.growerCode);
   assert.deepEqual(retry.plantIds, first.plantIds);
   assert.equal(retry.replayed, true);
+  assert.equal(retry.sameContent, true);
   assert.deepEqual(fake.docs, writesBefore);
 });
 
 test('R4: different tokens give different entries', async () => {
   const fake = new FakeFirestore();
-  const a = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
-  const b = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B);
+  const a = await commitEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const b = await commitEntry(asDb(fake), draft(), NOW, TOKEN_B);
   assert.notEqual(a.growerCode, b.growerCode);
   assert.equal(a.replayed, false);
   assert.equal(b.replayed, false);
@@ -234,7 +247,7 @@ test('R4: different tokens give different entries', async () => {
 test('R4: a token record that is malformed throws instead of issuing a second entry', async () => {
   const fake = new FakeFirestore();
   fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`, { growerCode: 7 });
-  await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A), /malformed/);
+  await assert.rejects(commitEntry(asDb(fake), draft(), NOW, TOKEN_A), /malformed/);
   assert.equal(fake.docs.has(PLANT_ENTRY_COUNTER_PATH), false);
 });
 
@@ -273,9 +286,84 @@ test('R4: the interleaving fake catches a token read moved outside the transacti
 
   const realFake = new FakeFirestore();
   const real = await Promise.all([
-    commitPlantEntry(asDb(realFake), draft(), NOW, TOKEN_A),
-    commitPlantEntry(asDb(realFake), draft(), NOW, TOKEN_A),
+    commitEntry(asDb(realFake), draft(), NOW, TOKEN_A),
+    commitEntry(asDb(realFake), draft(), NOW, TOKEN_A),
   ]);
   assert.equal(real[0].growerCode, real[1].growerCode);
   assert.deepEqual(realFake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 1 });
+});
+
+test('T2: a replay with different content is flagged, writes nothing, and a plant line counts', async () => {
+  const fake = new FakeFirestore();
+  await commitEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const before = new Map(fake.docs);
+  const otherGrower = await commitEntry(asDb(fake), draft('Barry', 'Deutschman'), NOW, TOKEN_A);
+  assert.equal(otherGrower.replayed, true);
+  assert.equal(otherGrower.sameContent, false);
+  const edited = draft();
+  edited.plants[1] = { ...edited.plants[1], plantName: 'B corrected' };
+  assert.equal((await commitEntry(asDb(fake), edited, NOW, TOKEN_A)).sameContent, false);
+  const added = draft();
+  added.plants.push({ plantName: 'C', classNumber: '3', nationalShowJudging: false, saocJudging: false });
+  assert.equal((await commitEntry(asDb(fake), added, NOW, TOKEN_A)).sameContent, false);
+  assert.deepEqual(fake.docs, before);
+});
+
+test('T2: a token record without a digest never counts as the same content', async () => {
+  const fake = new FakeFirestore();
+  fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`, {
+    growerCode: 'LM1-SS',
+    plantIds: ['LM1-SS-1'],
+  });
+  assert.equal((await commitEntry(asDb(fake), draft(), NOW, TOKEN_A)).sameContent, false);
+});
+
+test('T3: past the closing instant a new token is refused with nothing written; a replay still answers', async () => {
+  const fake = new FakeFirestore();
+  const open = () => true;
+  const shut = () => false;
+  const first = await commitEntry(asDb(fake), draft(), NOW, TOKEN_A, open);
+  const before = new Map(fake.docs);
+  const replay = await commitEntry(asDb(fake), draft(), NOW, TOKEN_A, shut);
+  assert.equal(replay.growerCode, first.growerCode);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.sameContent, true);
+  assert.deepEqual(await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B, shut), { closed: true });
+  assert.deepEqual(fake.docs, before);
+});
+
+test('T2: the digest is stable under key order and trimmed whitespace, and differs on any field or line', () => {
+  const base = draft();
+  const reordered = {
+    plants: base.plants.map((plant) => ({
+      saocJudging: plant.saocJudging,
+      nationalShowJudging: plant.nationalShowJudging,
+      classNumber: ` ${plant.classNumber} `,
+      plantName: `${plant.plantName}  `,
+    })),
+    email: ` ${base.email}`,
+    contactCell: `${base.contactCell} `,
+    societyName: base.societyName,
+    surname: ` ${base.surname}`,
+    name: `${base.name} `,
+    accepted: base.accepted,
+  } as PlantEntryDraft;
+  assert.equal(plantEntryDigest(reordered), plantEntryDigest(base));
+  assert.match(plantEntryDigest(base), /^[0-9a-f]{64}$/);
+
+  const variants: PlantEntryDraft[] = [
+    { ...base, name: 'Other' },
+    { ...base, surname: 'Other' },
+    { ...base, societyName: 'Cape Orchid Society' },
+    { ...base, contactCell: '+27821234568' },
+    { ...base, email: 'other@example.com' },
+    { ...base, plants: base.plants.slice(0, 1) },
+    { ...base, plants: [base.plants[1], base.plants[0]] },
+    { ...base, plants: base.plants.map((plant, i) => (i === 0 ? { ...plant, plantName: 'Z' } : plant)) },
+    { ...base, plants: base.plants.map((plant, i) => (i === 0 ? { ...plant, classNumber: '9' } : plant)) },
+    { ...base, plants: base.plants.map((plant, i) => (i === 0 ? { ...plant, saocJudging: true } : plant)) },
+    { ...base, plants: base.plants.map((plant, i) => (i === 0 ? { ...plant, nationalShowJudging: false } : plant)) },
+  ];
+  const digests = new Set([plantEntryDigest(base), ...variants.map(plantEntryDigest)]);
+  assert.equal(digests.size, variants.length + 1);
 });

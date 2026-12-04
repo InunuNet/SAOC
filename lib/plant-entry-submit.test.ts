@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { consumeRateLimit } from './newsletter-rate-limit.ts';
 import { createAttemptStore } from './newsletter-rate-store.ts';
+import { plantEntryDigest } from './plant-entry-digest.ts';
 import {
   PLANT_ENTRY_FIELD_MAX_LENGTHS,
   PLANT_ENTRY_MAX_PLANTS,
@@ -59,7 +60,7 @@ interface Harness {
   /** Every call to commitPlantEntry, replays included. */
   commits: Array<{ input: PlantEntryDraft; now: Date; token: string }>;
   /** The entries actually issued: first write per token wins, as the store does. */
-  issued: Map<string, { growerCode: string; plantIds: string[] }>;
+  issued: Map<string, { growerCode: string; plantIds: string[]; digest: string }>;
   confirmations: unknown[];
   notices: unknown[];
   logs: Array<{ message: string; error: unknown }>;
@@ -84,14 +85,21 @@ function harness(overrides: Partial<PlantEntrySubmitDeps> = {}): Harness {
     isHoneypotHit,
     consumeRateLimit,
     isPlantEntryOpen,
-    commitPlantEntry: async (input, now, token) => {
+    // Mirrors the store's contract: a known token replays (flagging different content), only a
+    // new token meets the closing instant, the digest is the real one.
+    commitPlantEntry: async (input, now, token, isOpen) => {
       h.commits.push({ input, now, token });
+      const digest = plantEntryDigest(input);
       const earlier = h.issued.get(token);
-      if (earlier) return { ...earlier, replayed: true };
+      if (earlier) {
+        const { growerCode, plantIds } = earlier;
+        return { closed: false, growerCode, plantIds, replayed: true, sameContent: earlier.digest === digest };
+      }
+      if (!isOpen(now)) return { closed: true };
       const number = h.issued.size + 1;
-      const entry = { growerCode: `LM${number}-SS`, plantIds: [`LM${number}-SS-1`] };
+      const entry = { growerCode: `LM${number}-SS`, plantIds: [`LM${number}-SS-1`], digest };
       h.issued.set(token, entry);
-      return { ...entry, replayed: false };
+      return { closed: false, growerCode: entry.growerCode, plantIds: entry.plantIds, replayed: false, sameContent: true };
     },
     deliverConfirmationEmailAfterCommit: async (send, onError) => {
       try {
@@ -231,7 +239,8 @@ test('closing instant: one millisecond before is accepted, the instant itself is
   const refused = await handlePlantEntrySubmit(post(body()), at.deps);
   assert.equal(refused.status, 403);
   assert.equal((await json(refused)).error, PLANT_ENTRY_CLOSED_ERROR);
-  assert.equal(at.commits.length, 0);
+  // The closing instant is applied inside the commit, to a new token only: nothing was issued.
+  assert.equal(at.issued.size, 0);
   assert.equal(at.confirmations.length, 0);
   assert.equal(at.notices.length, 0);
 });
@@ -447,7 +456,13 @@ test('valid submission: only the issued code and ids leave, in the body and in e
     for (const failure of failures) {
       const h = harness({
         logFailure: logFailureSafely,
-        commitPlantEntry: async () => ({ growerCode: 'QR1-SS', plantIds: ['QR1-SS-1'], replayed: false }),
+        commitPlantEntry: async () => ({
+          closed: false,
+          growerCode: 'QR1-SS',
+          plantIds: ['QR1-SS-1'],
+          replayed: false,
+          sameContent: true,
+        }),
         ...failure,
       });
       const response = await handlePlantEntrySubmit(post(sentinelBody()), h.deps);
@@ -665,4 +680,45 @@ test('R4: different tokens give different entries, each with its own emails', as
   assert.equal(h.issued.size, 2);
   assert.equal(h.confirmations.length, 2);
   assert.equal(h.notices.length, 2);
+});
+
+test('T3: a retry after the closing instant gets the stored code; a new token gets plant-entry-closed', async () => {
+  const h = harness();
+  const first = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(first.status, 201);
+  h.clock.now = new Date('2027-09-22T10:00:00.000Z');
+  const retry = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(retry.status, 201);
+  assert.deepEqual(await json(retry), { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] });
+  assert.equal(h.confirmations.length, 1, 'a replay sends no second email');
+  const fresh = await handlePlantEntrySubmit(post({ ...body(), submissionToken: OTHER_TOKEN }), h.deps);
+  assert.equal(fresh.status, 403);
+  assert.equal((await json(fresh)).error, PLANT_ENTRY_CLOSED_ERROR);
+  assert.equal(h.issued.size, 1);
+});
+
+test('T2: the same token with different content is refused with no code, no write, no email', async () => {
+  const h = harness();
+  await handlePlantEntrySubmit(post(body()), h.deps);
+  const emailsBefore = [h.confirmations.length, h.notices.length];
+  const edited = { ...body(), plants: [{ plantName: 'Disa corrected', classNumber: '12', nationalShowJudging: true, saocJudging: false }] };
+  const refused = await handlePlantEntrySubmit(post(edited), h.deps);
+  assert.equal(refused.status, 500);
+  const text = JSON.stringify(await json(refused));
+  assert.equal(text, JSON.stringify({ error: 'Failed to submit. Please try again.' }));
+  assert.doesNotMatch(text, /LM1|growerCode|plantIds/);
+  assert.equal(h.issued.size, 1);
+  assert.deepEqual([h.confirmations.length, h.notices.length], emailsBefore);
+  assert.equal(h.logs.length, 1);
+  assert.doesNotMatch(JSON.stringify(h.logs), /Disa|Lee-Ann|grower@example/);
+});
+
+test('T2: whitespace and key order that validation normalises still replay', async () => {
+  const h = harness();
+  await handlePlantEntrySubmit(post(body()), h.deps);
+  const original = body();
+  const reordered = Object.fromEntries(Object.entries(original).reverse());
+  const retry = await handlePlantEntrySubmit(post(reordered), h.deps);
+  assert.equal(retry.status, 201);
+  assert.equal((await json(retry)).growerCode, 'LM1-SS');
 });

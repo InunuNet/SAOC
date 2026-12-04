@@ -162,6 +162,7 @@ const HTTP_CREATED = 201;
 
 interface FetchCall {
   url: string;
+  raw: string;
   body: Record<string, unknown>;
 }
 
@@ -204,7 +205,8 @@ async function withScreen(
   const originalFetch = globalThis.fetch;
   const calls: FetchCall[] = [];
   globalThis.fetch = async (input, init) => {
-    const call = { url: String(input), body: JSON.parse(String(init?.body)) as Record<string, unknown> };
+    const raw = String(init?.body);
+    const call = { url: String(input), raw, body: JSON.parse(raw) as Record<string, unknown> };
     calls.push(call);
     return fetchImpl(call);
   };
@@ -531,4 +533,118 @@ test('R6: nothing the grower sees or hears calls a plant entry an application', 
     strings.push(screen.container.innerHTML);
   });
   for (const text of strings) assert.doesNotMatch(text, /\bapplications?\b/i);
+});
+
+// R3 round: a token is bound to one content ----------------------------------------------------
+
+/** Every control the grower can edit or press to change what the next send would carry. */
+function editableControls(container: HTMLElement): HTMLInputElement[] {
+  const controls = Array.from(
+    container.querySelectorAll<HTMLInputElement>('input:not([name="_hp"]):not([type="hidden"])'),
+  );
+  assert.ok(controls.length > 10, 'the form has its fields');
+  return controls;
+}
+
+function rowButtons(container: HTMLElement): HTMLButtonElement[] {
+  return Array.from(container.querySelectorAll('button')).filter(
+    (b) => b.textContent === 'Add plant row' || b.textContent === 'Remove row',
+  );
+}
+
+test('T1: after a lost response every field and row control is locked, and the retry is byte-identical', async () => {
+  let attempt = 0;
+  await withScreen(
+    async () => {
+      attempt += 1;
+      if (attempt === 1) throw new TypeError('Failed to fetch');
+      return jsonResponse(HTTP_CREATED, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] });
+    },
+    async (screen) => {
+      await screen.fillAll();
+      await screen.click('Add plant row');
+      await screen.fillRow(1, 'Second plant');
+      await screen.submit();
+      assert.equal(screen.alerts(), PLANT_ENTRY_ERROR_NETWORK);
+      for (const control of editableControls(screen.container)) {
+        assert.equal(control.disabled, true, `${control.id} must be locked`);
+      }
+      const buttons = rowButtons(screen.container);
+      assert.ok(buttons.length >= 3);
+      for (const button of buttons) assert.equal(button.disabled, true, `${button.textContent} must be locked`);
+      assert.equal(screen.container.querySelector('button[type="submit"]')?.hasAttribute('disabled'), false);
+
+      await screen.submit();
+      assert.equal(screen.calls.length, 2);
+      assert.equal(screen.calls[1].raw, screen.calls[0].raw, 'the retry must be the same bytes');
+      assert.ok(screen.container.querySelector('[data-grower-code]'));
+    },
+  );
+});
+
+test('T1: a server error that is not a definitive answer keeps the form locked', async () => {
+  for (const status of [500, 502, 503]) {
+    await withScreen(async () => jsonResponse(status, { error: 'x' }), async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      for (const control of editableControls(screen.container)) assert.equal(control.disabled, true, String(status));
+    });
+  }
+});
+
+test('T1: a definitive refusal (400, 413, 429) unlocks the form so the grower can correct it', async () => {
+  for (const status of [400, 413, 429]) {
+    await withScreen(async () => jsonResponse(status, { error: 'x' }), async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      for (const control of editableControls(screen.container)) assert.equal(control.disabled, false, String(status));
+      for (const button of rowButtons(screen.container)) assert.equal(button.disabled, false, String(status));
+    });
+  }
+});
+
+test('T1: after a 400 an edited form is a new body (the lock does not pin the old content)', async () => {
+  await withScreen(async () => jsonResponse(400, { error: 'x' }), async (screen) => {
+    await screen.fillAll();
+    await screen.submit();
+    await screen.setText('vendor-register-plants-0-plantName', 'Corrected');
+    await screen.submit();
+    assert.equal(screen.calls.length, 2);
+    assert.notEqual(screen.calls[1].raw, screen.calls[0].raw);
+    assert.equal(JSON.stringify(screen.calls[1].body).includes('Corrected'), true);
+  });
+});
+
+test('T4: the success view never shows a blank ID, whatever the response and the sent rows', async () => {
+  await withScreen(
+    async () => jsonResponse(HTTP_CREATED, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1', ''] }),
+    async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      const ids = Array.from(screen.container.querySelectorAll('[data-plant-id]')).map((n) => n.textContent ?? '');
+      assert.equal(ids.length, 1);
+      assert.ok(ids.every((id) => id.trim() !== ''));
+    },
+  );
+  const html = renderToStaticMarkup(
+    createElement(PlantEntrySuccess, {
+      issued: { growerCode: 'G', plants: [{ plantName: 'Only', plantId: '' }, { plantName: '', plantId: 'P-2' }] },
+    }),
+  );
+  assert.deepEqual([...html.matchAll(/data-plant-id="">([^<]*)</g)].map((m) => m[1]), ['P-2']);
+});
+
+test('T4: when the response has more IDs than rows were sent, code and IDs show with no invented names', async () => {
+  await withScreen(
+    async () =>
+      jsonResponse(HTTP_CREATED, { success: true, growerCode: 'LM1-SS', plantIds: ['LM1-SS-1', 'LM1-SS-2'] }),
+    async (screen) => {
+      await screen.fillAll();
+      await screen.submit();
+      assert.equal(screen.container.querySelector('[data-grower-code]')?.textContent, 'LM1-SS');
+      const ids = Array.from(screen.container.querySelectorAll('[data-plant-id]')).map((n) => n.textContent ?? '');
+      assert.equal(ids.length, 2);
+      assert.equal(screen.text().includes('Test Cattleya'), false, 'a name is shown only when the counts match');
+    },
+  );
 });
