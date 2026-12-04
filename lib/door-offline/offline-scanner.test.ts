@@ -341,3 +341,18 @@ test('an online admission that arrives after the offline decision is ignored and
   assert.deepEqual((await store.queuedScans(10)).map((s) => s.eventId), [SCAN_EVENT_ID]);
   assert.deepEqual(await scan(store, EVENT_B), { kind: 'refused', code: 'already-checked-in' });
 });
+
+test('a list built on one day cannot admit the next day after midnight', async () => {
+  const store = new MemoryDoorStore();
+  const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
+  await store.applyList(
+    metaFor({ daySelectionTypes: ['day-visitor'], grantExpiresAt: '2027-09-25T02:00:00.000+02:00' }),
+    [{ k, t: 'day-visitor', s: 'paid', d: '2027-09-25', c: [], x: false }],
+    true
+  );
+  const afterMidnight = new Date('2027-09-25T00:30:00+02:00').getTime();
+  const result = await scanOffline({
+    store, rawScan: BOOKING_REF, eventId: EVENT_A, phoneNowMs: afterMidnight, sessionUid: UID,
+  });
+  assert.deepEqual(result, { kind: 'refused', code: 'wrong_day' });
+});
