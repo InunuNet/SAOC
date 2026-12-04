@@ -119,6 +119,9 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
     },
     now, window: context.window,
     requiresDaySelection: context.daySelectionTypes.includes(data['ticketType'] as string),
+    excludedDays: Object.hasOwn(context.excludedDaysByType, data['ticketType'] as string)
+      ? context.excludedDaysByType[data['ticketType'] as string]
+      : null,
   });
   if (!decision.ok) return decision;
 

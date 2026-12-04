@@ -27,11 +27,41 @@ date. Missing or invalid selection gets a ticket-desk message. Required-day prod
 `day-visitor`, `early-bird`, and catalogue products whose `requiresDaySelection` is exactly
 `true`.
 
-The two Weekend Pass ticket types (`weekend-pass` and `weekend-pass-early-bird`) can be
-admitted once on each show day. The ticket's `checkIns` map records admission timestamps by
-SAST date. A same-day repeat is refused. VIP and all other ticket types remain single-use.
-Whether VIP should receive a multi-day entitlement is still an owner decision; this change
-does not grant one.
+## Valid days per ticket type
+
+Each Sanity ticket type carries `excludedDays` (a list of `YYYY-MM-DD` show days the type is
+NOT valid on). There is no slug list in the door code any more. The rule, in
+`lib/checkin-day-policy.ts`:
+
+- A type whose `excludedDays` is an array is valid on every show day except those listed.
+  With more than one valid day it is admitted once per day (the `checkIns` map records the
+  SAST date); with exactly one valid day it is admitted once. A scan on any other day is
+  refused with `wrong_day`.
+- A day-selection type (`requiresDaySelection`, `day-visitor`, `early-bird`) must also match
+  its `chosenDay`, and that day must not be excluded.
+- A type whose `excludedDays` is unset keeps the old rule: once, on any show day. It works,
+  but the readiness report lists it as blocking so the owner configures it before the show.
+
+`getCheckinContext` reads `excludedDays` with the schedule-traits query and passes it to
+`decideDayAdmission`; only array values count. Decision QV1: Speakers Partner is valid
+Friday 24 and Saturday 25 September 2027 only, once per day. Whether VIP receives a
+multi-day entitlement is not changed here: with the table below VIP is valid on the Thursday only.
+
+### Readiness and rollout order
+
+1. Dry run the patch: `pnpm exec tsx scripts/ops/patch-ticket-valid-days.mts` (read-only; prints
+   before and after per ticket type).
+2. Apply it BEFORE the F1 code deploys: `SANITY_API_TOKEN=... pnpm exec tsx
+   scripts/ops/patch-ticket-valid-days.mts --apply`. It saves the before-state under
+   `.agent/memory/scratch/` and patches published and draft documents with `ifRevisionID`.
+   Deploying first would make `weekend-pass` and `weekend-pass-early-bird` single-use on any
+   day until the patch lands.
+   The `excludedDays` field in Sanity now rejects anything that is not a `YYYY-MM-DD` show day
+   (placeholder messages, wording gap W3). The door still ignores a bad entry already stored
+   (golden V26), so the readiness script reports each one as blocking, naming the type and value.
+3. Check readiness: `pnpm exec tsx scripts/ops/door-day-readiness.mts` (or `--fixture <json>`
+   offline). It exits 1 and names every active, non-demo type that is unconfigured or has no
+   valid day, so it stays red until `field-trip` and any other unconfigured type is set.
 
 The existing test-ticket guard runs before the day policy. After ticket lookup and show
 ownership checks, a ticket rejected by the PR #69 guard is refused before any show-day or
