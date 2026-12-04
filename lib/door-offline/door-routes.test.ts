@@ -214,7 +214,7 @@ async function getManifest(options: Options, query = '', headers: Record<string,
 // ---------------------------------------------------------------------------------------------
 
 const SHOW_ID = 'nationalShow';
-const ref = (n: number): string => `SAOC-2027-${'0'.repeat(10)}${String(n).padStart(2, '0')}`;
+const ref = (n: number): string => `SAOC-2027-${String(n).padStart(12, '0')}`;
 const PII = {
   attendeeName: 'Zelda Quillfeather', attendeeEmail: 'zelda.quillfeather@example.invalid',
   buyerName: 'Orson Blackwood', buyerEmail: 'orson.blackwood@example.invalid', phone: '+27821234567',
@@ -304,7 +304,10 @@ describe('F4 door list download (M1-M14)', () => {
   test('M3: a cross-site GET is refused 403 before auth or any read (the read variant of the guard)', async () => {
     // The row names refuseCrossSiteAdminRequest, which lets every GET through (GUARDED_METHODS), so the
     // behaviour under test is the refusal itself, not the function name.
-    for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'https://evil.example' }, { origin: 'null' }]) {
+    const refusedHeaders: Record<string, string>[] = [
+      { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site' }, { origin: 'https://evil.example' }, { origin: 'null' },
+    ];
+    for (const headers of refusedHeaders) {
       const fake = newFake(FRI_10_SAST);
       seed(fake);
       const { response, body } = await getManifest({ fake }, '', headers);
@@ -521,5 +524,112 @@ describe('F4 door list download (M1-M14)', () => {
     assert.ok((body['daySelectionTypes'] as string[]).includes('day-visitor'));
     assert.deepEqual(body['window'], { startDate: WINDOW.startDate.toISOString(), endDate: WINDOW.endDate.toISOString() });
     assert.equal(SUN, '2027-09-26');
+  });
+});
+
+describe('F4 bounded derivation, key parameters, injected testing (M16-M18)', () => {
+  const MAX = 200;
+  const TOTAL = 250;
+
+  function seedMany(fake: Fake, purchasedAt: string): void {
+    for (let n = 1; n <= TOTAL; n += 1) fake.tickets.set(`b${n}`, ticket(n, { purchasedAt: ts(purchasedAt) }));
+  }
+  const keyed = (fake: Fake): number => [...fake.tickets.values()].filter((t) => typeof t['doorKey'] === 'string').length;
+
+  test('M16: at most 200 keys are derived per request, and nothing is lost across calls (full list)', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seedMany(fake, '2027-01-01T00:00:00Z');
+    const first = await getManifest({ fake });
+    assert.equal(first.body['full'], true);
+    assert.equal(keyed(fake), MAX, 'exactly 200 derivations written');
+    assert.equal(entriesOf(first.body).length, MAX, 'a deferred ticket is not sent unkeyed');
+    assert.equal(fake.doorKeyWrites.length, MAX);
+    // The cursor must re-select everything: not the read time, or the deferred 50 would be skipped for good.
+    const cursor = first.body['cursor'] as string;
+    assert.notEqual(cursor, FRI_10_SAST, 'the read time is not handed out while tickets are deferred');
+    fake.clock.now += 1000;
+    const second = await getManifest({ fake }, `?since=${encodeURIComponent(cursor)}`);
+    assert.equal(second.body['full'], true, 'the returned cursor selects a full list again');
+    const salt = second.body['salt'] as string;
+    assert.deepEqual(
+      entriesOf(second.body).map((e) => e['k']).sort(),
+      Array.from({ length: TOTAL }, (_, i) => oracleKey(ref(i + 1), salt, 10_000)).sort(),
+      'all 250 tickets present exactly once after the second call');
+    assert.equal(keyed(fake), TOTAL);
+    assert.equal(second.body['cursor'], new Date(fake.clock.now).toISOString(), 'cursor advances to the read time once nothing is deferred');
+  });
+
+  test('M16b: a delta that defers keeps the caller cursor, and the next call with it still selects the deferred tickets', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const base = (await getManifest({ fake })).body['cursor'] as string;
+    assert.equal(base, FRI_10_SAST);
+    fake.clock.now += 60_000;
+    seedMany(fake, '2027-09-24T08:00:30Z'); // all settle after the cursor
+    const first = await getManifest({ fake }, `?since=${encodeURIComponent(base)}`);
+    assert.equal(first.body['full'], false);
+    assert.equal(entriesOf(first.body).length, MAX);
+    assert.equal(first.body['cursor'], base, 'the caller cursor is returned unchanged while tickets are deferred');
+    fake.clock.now += 1000;
+    const second = await getManifest({ fake }, `?since=${encodeURIComponent(first.body['cursor'] as string)}`);
+    assert.equal(entriesOf(second.body).length, TOTAL, 'the same window re-selects every ticket, keyed ones included');
+    assert.equal(keyed(fake), TOTAL);
+    assert.equal(new Set(entriesOf(second.body).map((e) => e['k'])).size, TOTAL);
+    assert.equal(second.body['cursor'], new Date(fake.clock.now).toISOString());
+  });
+
+  test('M17: a key counts only when doorKeyParams equals "<iterations>:<salt>"; anything else is rederived and rewritten', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const first = await getManifest({ fake });
+    const salt = first.body['salt'] as string;
+    const params = `10000:${salt}`;
+    const decoy = 'ab'.repeat(32);
+    fake.tickets.set('p1', ticket(1, { doorKey: decoy, doorKeyParams: params }));
+    fake.tickets.set('p2', ticket(2, { doorKey: decoy.replace(/a/g, 'c'), doorKeyParams: `10000:${'0'.repeat(32)}` })); // older salt
+    fake.tickets.set('p3', ticket(3, { doorKey: decoy.replace(/a/g, 'd') })); // pre-binding key, no params
+    fake.tickets.set('p4', ticket(4, { doorKey: decoy.replace(/a/g, 'e'), doorKeyParams: `5000:${salt}` })); // other iterations
+    const { body } = await getManifest({ fake });
+    const byKey = new Map(entriesOf(body).map((e) => [e['k'], e]));
+    assert.ok(byKey.has(decoy), 'matching parameters: the stored key is trusted, not recomputed');
+    for (const n of [2, 3, 4]) {
+      assert.ok(byKey.has(oracleKey(ref(n), salt, 10_000)), `ticket ${n} rederived`);
+      assert.equal(fake.tickets.get(`p${n}`)?.['doorKey'], oracleKey(ref(n), salt, 10_000));
+      assert.equal(fake.tickets.get(`p${n}`)?.['doorKeyParams'], params, `ticket ${n} stamped with current parameters`);
+    }
+    assert.deepEqual(fake.doorKeyWrites.map((w) => w.id).sort(), ['p2', 'p3', 'p4'], 'the matching ticket is not rewritten');
+  });
+
+  test('M17b: every written key carries doorKeyParams, and a second call writes nothing', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { body } = await getManifest({ fake });
+    for (const id of ['t1', 't2', 't3', 't7', 't8']) {
+      assert.equal(fake.tickets.get(id)?.['doorKeyParams'], `10000:${body['salt'] as string}`, id);
+    }
+    const writes = fake.doorKeyWrites.length;
+    await getManifest({ fake });
+    assert.equal(fake.doorKeyWrites.length, writes);
+  });
+
+  test('M18: testing is an injected source; absent it is null, present it is passed serverNow and returned', async () => {
+    const fake = newFake(FRI_10_SAST);
+    const build = (makeLoader({ fake })('lib/door-offline/manifest-build.ts') as {
+      buildManifest: (input: Json) => Promise<Json>;
+    }).buildManifest;
+    const store = {
+      getOrCreateConfig: async () => ({ salt: 'a'.repeat(32), iterations: 10_000 }),
+      readAll: async () => ({ readTime: new Date(FRI_10_SAST), tickets: [] }),
+      readDelta: async () => ({ readTime: new Date(FRI_10_SAST), tickets: [] }),
+      saveDoorKeys: async () => undefined,
+    };
+    const context = { window: WINDOW, daySelectionTypes: [], excludedDaysByType: {} };
+    const base = { store, context, showId: SHOW_ID, serverNow: new Date(FRI_10_SAST), since: null, liveMode: true, uid: 'u' };
+    assert.equal((await build(base))['testing'], null, 'no source: off');
+    const seen: string[] = [];
+    const testing = { startedAt: '2027-09-24T07:00:00.000Z', endsAt: '2027-09-24T09:00:00.000Z' };
+    const withSource = await build({ ...base, testing: async (now: Date) => { seen.push(now.toISOString()); return testing; } });
+    assert.deepEqual(JSON.parse(JSON.stringify(withSource['testing'])), testing);
+    assert.deepEqual(seen, [FRI_10_SAST]);
+    const off = await build({ ...base, testing: async () => null });
+    assert.equal(off['testing'], null);
   });
 });
