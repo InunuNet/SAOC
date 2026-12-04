@@ -80,28 +80,23 @@ function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry
   return { growerCode, plantIds, digest: typeof digest === 'string' ? digest : undefined, deployEnv };
 }
 
+const LIVE_TOKEN_ID_PREFIX = 'live-';
+
 /**
- * The id of a submission-token record. Live keeps the token; beta is prefixed (a token is a UUID,
- * so the two can never collide), which means a beta record can never block a live token.
+ * The id of a submission-token record. Live and beta each use their own prefix, so neither can
+ * block or replay the other's token. The bare token id is legacy-only: an older build's record,
+ * which is beta's. Live never reads or writes it.
  */
 export function plantEntryTokenDocId(env: 'live' | 'beta', token: string): string {
-  if (env === 'live') return token;
+  if (env === 'live') return `${LIVE_TOKEN_ID_PREFIX}${token}`;
   if (env === 'beta') return `${BETA_ENTRY_ID_PREFIX}${token}`;
   throw new Error('plant entry token: environment must be live or beta');
 }
 
-interface TokenRecordLookup {
-  earlier: ReturnType<typeof issuedFrom>;
-  /** A record at the token's id carries a stamp this build does not know. */
-  blockedByUnknownStamp: boolean;
-  /** The write replaces a beta record an older build left at the live id. */
-  replacesRecord: boolean;
-}
-
 /**
- * Finds the record this environment issued for a token. Records of the other environment are
- * invisible: a live write is never blocked by a beta record and the reverse. A beta record an
- * older build left at the bare token id still answers beta replays.
+ * Finds the record this environment issued for a token. Beta also answers a replay from a legacy
+ * record at the bare token id (an unstamped record is beta's), so a reused legacy token issues no
+ * second entry. Live reads its own id only.
  */
 async function findTokenRecord(
   tx: Transaction,
@@ -109,19 +104,11 @@ async function findTokenRecord(
   env: 'live' | 'beta',
   token: string,
   ownRef: DocumentReference,
-): Promise<TokenRecordLookup> {
+): Promise<IssuedEntry | undefined> {
   const own = issuedFrom(await tx.get(ownRef));
-  if (own !== undefined && envOfFormRecord(own.deployEnv) === env) {
-    return { earlier: own, blockedByUnknownStamp: false, replacesRecord: false };
-  }
-  if (env === 'beta') {
-    const legacy = issuedFrom(await tx.get(submissions.doc(token)));
-    const legacyIsBeta = legacy !== undefined && envOfFormRecord(legacy.deployEnv) === 'beta';
-    return { earlier: legacyIsBeta ? legacy : undefined, blockedByUnknownStamp: false, replacesRecord: false };
-  }
-  if (own === undefined) return { earlier: undefined, blockedByUnknownStamp: false, replacesRecord: false };
-  const stamp = envOfFormRecord(own.deployEnv);
-  return { earlier: undefined, blockedByUnknownStamp: stamp === 'unknown', replacesRecord: stamp === 'beta' };
+  if (own !== undefined || env === 'live') return own;
+  const legacy = issuedFrom(await tx.get(submissions.doc(token)));
+  return legacy !== undefined && envOfFormRecord(legacy.deployEnv) === 'beta' ? legacy : undefined;
 }
 
 /**
@@ -160,17 +147,11 @@ export async function commitPlantEntry(
     const submissions = db.collection(PLANT_ENTRY_SUBMISSIONS_COLLECTION);
     const tokenRef = submissions.doc(plantEntryTokenDocId(deployEnv, submissionToken));
     const counterRef = db.doc(counterPath);
-    const found = await findTokenRecord(tx, submissions, deployEnv, submissionToken, tokenRef);
-    const earlier = found.earlier;
+    const earlier = await findTokenRecord(tx, submissions, deployEnv, submissionToken, tokenRef);
     // A replay is answered whatever the time: the closing instant stops NEW entries only.
     if (earlier !== undefined) {
       const { growerCode, plantIds } = earlier;
       return { closed: false, growerCode, plantIds, replayed: true, sameContent: earlier.digest === digest };
-    }
-    if (found.blockedByUnknownStamp) {
-      // The token names a record this build cannot classify: answered as a replay with different
-      // content (the route's generic failure), nothing is written and nothing leaves it.
-      return { closed: false, growerCode: '', plantIds: [], replayed: true, sameContent: false };
     }
     if (!isOpen(now)) return { closed: true };
     const growerNumber = nextGrowerNumber(await tx.get(counterRef));
@@ -182,9 +163,7 @@ export async function commitPlantEntry(
     });
     // The digest binds this token to this one content; the content itself is not stored here.
     const tokenRecord = { growerCode: entry.growerCode, plantIds, digest, deployEnv };
-    // A live write may land on a beta record an older build left at the live id: replace it.
-    if (found.replacesRecord) tx.set(tokenRef, tokenRecord);
-    else tx.create(tokenRef, tokenRecord);
+    tx.create(tokenRef, tokenRecord);
     tx.set(counterRef, { last: growerNumber });
     return { closed: false, growerCode: entry.growerCode, plantIds, replayed: false, sameContent: true };
   });

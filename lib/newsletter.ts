@@ -85,18 +85,20 @@ export function newsletterDocId(normalisedEmail: string): string {
 }
 
 const BETA_SUBSCRIBER_ID_PREFIX = 'beta-';
+const LIVE_SUBSCRIBER_ID_PREFIX = 'live-';
 
 /**
- * The subscriber document id for an environment. Live keeps the bare hash; beta is prefixed, so a
- * beta sign-up can never sit on (and block) a live subscriber's record. Anything else throws.
+ * The subscriber document id for an environment. Live and beta each use their own prefix; the
+ * bare hash is legacy-only (an older build's beta record) and live never reads or writes it.
+ * Anything but live or beta throws.
  */
 export function newsletterDocIdFor(normalisedEmail: string, env: 'live' | 'beta'): string {
-  if (env === 'live') return newsletterDocId(normalisedEmail);
+  if (env === 'live') return `${LIVE_SUBSCRIBER_ID_PREFIX}${newsletterDocId(normalisedEmail)}`;
   if (env === 'beta') return `${BETA_SUBSCRIBER_ID_PREFIX}${newsletterDocId(normalisedEmail)}`;
   throw new Error('newsletter subscriber id: environment must be live or beta');
 }
 
-/** The bare-hash id an older build gave a beta subscriber; null for an id that is not prefixed. */
+/** The bare-hash id an older build gave a beta subscriber; null for any id but a beta one. */
 export function legacyBetaSubscriberId(id: string): string | null {
   return id.startsWith(BETA_SUBSCRIBER_ID_PREFIX) ? id.slice(BETA_SUBSCRIBER_ID_PREFIX.length) : null;
 }

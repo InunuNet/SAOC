@@ -236,14 +236,12 @@ export function orderModeMatches(orderIssuedInTestMode: unknown, mode: GatewayMo
   return envOfPaymentRecord(orderIssuedInTestMode) === (mode === 'live' ? 'live' : 'beta');
 }
 
-function recordEnvOfDeployEnv(env: DeployEnv): 'live' | 'beta' | 'unknown' {
-  if (env === 'live') return 'live';
-  return env === 'beta' || env === 'local' ? 'beta' : 'unknown';
-}
-
+// One rule: a payment record is LIVE only when its stamp is exactly `false`. Every other value
+// (true, missing, malformed) belongs to beta and local and is never shown on live. This is the
+// rule the dashboard counts follow (live by equality, beta as all minus live).
 export function paymentRecordVisibleIn(env: DeployEnv, issuedInTestMode: unknown): boolean {
-  const recordEnv = envOfPaymentRecord(issuedInTestMode);
-  return recordEnv !== 'unknown' && recordEnv === recordEnvOfDeployEnv(env);
+  if (env === 'unknown') return false;
+  return (issuedInTestMode === false) === (env === 'live');
 }
 
 // Capacity counting: a malformed record, or an unknown request env, holds its seat everywhere.
@@ -256,15 +254,15 @@ export function formRecordStamp(env: KnownEnv): 'live' | 'beta' {
   return env === 'live' ? 'live' : 'beta';
 }
 
-// Records written before the split carry no stamp and count as live.
-export function envOfFormRecord(deployEnv: unknown): 'live' | 'beta' | 'unknown' {
-  if (deployEnv === undefined || deployEnv === 'live') return 'live';
-  return deployEnv === 'beta' ? 'beta' : 'unknown';
+// One rule: a form record is LIVE only when its stamp is exactly 'live'. Records with no stamp
+// (written before the split), a beta stamp or a malformed stamp belong to beta and local.
+export function envOfFormRecord(deployEnv: unknown): 'live' | 'beta' {
+  return deployEnv === 'live' ? 'live' : 'beta';
 }
 
 export function formRecordVisibleIn(env: DeployEnv, deployEnv: unknown): boolean {
-  const recordEnv = envOfFormRecord(deployEnv);
-  return recordEnv !== 'unknown' && recordEnv === recordEnvOfDeployEnv(env);
+  if (env === 'unknown') return false;
+  return (envOfFormRecord(deployEnv) === 'live') === (env === 'live');
 }
 
 // The door has its own unknown state: the identity mapping.

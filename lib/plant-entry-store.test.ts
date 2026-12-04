@@ -148,7 +148,7 @@ test('first entry takes number 1, creates the entry and the counter', async () =
     replayed: false,
     sameContent: true,
   });
-  assert.deepEqual(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`), {
+  assert.deepEqual(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/live-${TOKEN_A}`), {
     growerCode: 'LM1-SS',
     plantIds: ['LM1-SS-1', 'LM1-SS-2'],
     digest: plantEntryDigest(draft()),
@@ -254,7 +254,7 @@ test('R4: different tokens give different entries', async () => {
 
 test('R4: a token record that is malformed throws instead of issuing a second entry', async () => {
   const fake = new FakeFirestore();
-  fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`, { growerCode: 7 });
+  fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/live-${TOKEN_A}`, { growerCode: 7 });
   await assert.rejects(commitEntry(asDb(fake), draft(), NOW, TOKEN_A), /malformed/);
   assert.equal(fake.docs.has(PLANT_ENTRY_COUNTER_PATH), false);
 });
@@ -319,7 +319,7 @@ test('T2: a replay with different content is flagged, writes nothing, and a plan
 
 test('T2: a token record without a digest never counts as the same content', async () => {
   const fake = new FakeFirestore();
-  fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`, {
+  fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/live-${TOKEN_A}`, {
     growerCode: 'LM1-SS',
     plantIds: ['LM1-SS-1'],
   });
@@ -382,11 +382,12 @@ test('T2: the digest is stable under key order and trimmed whitespace, and diffe
 test('SB1 a beta request using a live token is a new beta entry and leaves the live record alone', async () => {
   const fake = new FakeFirestore();
   const live = await commitEntry(asDb(fake), draft(), NOW, TOKEN_A);
-  const liveRecord = structuredClone(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`));
+  const liveRecord = structuredClone(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/live-${TOKEN_A}`));
   const beta = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A, () => true, 'beta');
   assert.equal(beta.closed === false && beta.replayed, false);
   assert.equal(beta.closed === false && beta.sameContent, true);
-  assert.deepEqual(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`), liveRecord);
+  assert.ok(liveRecord);
+  assert.deepEqual(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/live-${TOKEN_A}`), liveRecord);
   assert.ok(fake.docs.has(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/beta-${TOKEN_A}`));
   assert.equal(live.growerCode, 'LM1-SS');
 });
@@ -398,11 +399,11 @@ test('SB2 a live request using a beta token is never blocked and leaks no beta c
   const live = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B, () => true, 'live');
   assert.equal(live.closed === false && live.replayed, false);
   assert.equal(live.closed === false && live.sameContent, true);
-  assert.ok(fake.docs.has(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_B}`));
+  assert.ok(fake.docs.has(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/live-${TOKEN_B}`));
   assert.ok(fake.docs.has(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/beta-${TOKEN_B}`));
 });
 
-test('SB2b a live request replaces a beta record an older build left at the live token id', async () => {
+test('SB2b a live request never reads the bare token id: a legacy record there is ignored', async () => {
   const fake = new FakeFirestore();
   fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_B}`, {
     growerCode: 'ZZ9-XX',
@@ -412,7 +413,8 @@ test('SB2b a live request replaces a beta record an older build left at the live
   });
   const live = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B, () => true, 'live');
   assert.equal(live.closed === false && live.replayed, false);
-  assert.equal(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_B}`)?.deployEnv, 'live');
+  assert.equal(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/live-${TOKEN_B}`)?.deployEnv, 'live');
+  assert.equal(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_B}`)?.growerCode, 'ZZ9-XX');
 });
 
 test('SB2c a beta replay still finds a beta record an older build left at the bare token id', async () => {
@@ -428,21 +430,7 @@ test('SB2c a beta replay still finds a beta record an older build left at the ba
   assert.equal(beta.closed === false && beta.growerCode, 'ZZ9-XX');
 });
 
-test('SB2d a record with an unknown stamp at the live id blocks a live write and writes nothing', async () => {
-  const fake = new FakeFirestore();
-  fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_B}`, {
-    growerCode: 'ZZ9-XX',
-    plantIds: ['ZZ9-XX-1'],
-    digest: 'x',
-    deployEnv: 'staging',
-  });
-  const before = structuredClone([...fake.docs]);
-  const live = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B, () => true, 'live');
-  assert.deepEqual(live, { closed: false, growerCode: '', plantIds: [], replayed: true, sameContent: false });
-  assert.deepEqual([...fake.docs], before);
-});
-
-test('SB3 a legacy token record with no stamp counts as live: live replays it, beta does not see it', async () => {
+test('SB3 a bare legacy token record is beta only: beta replays it, live does not see it', async () => {
   const fake = new FakeFirestore();
   fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_C}`, {
     growerCode: 'LM1-SS',
@@ -450,9 +438,9 @@ test('SB3 a legacy token record with no stamp counts as live: live replays it, b
     digest: plantEntryDigest(draft()),
   });
   const live = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_C, () => true, 'live');
-  assert.equal(live.closed === false && live.replayed, true);
+  assert.equal(live.closed === false && live.replayed, false);
   const beta = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_C, () => true, 'beta');
-  assert.equal(beta.closed === false && beta.replayed, false);
+  assert.equal(beta.closed === false && beta.replayed, true);
 });
 
 test('SB4 a same-environment replay is unchanged', async () => {

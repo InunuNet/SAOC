@@ -19,13 +19,12 @@ function memoryStore(failWith?: Error): MailBudgetStore & { counts: Map<string, 
   const store = {
     counts,
     calls: 0,
-    async consume(dayKey: string, env: string, allowed: (sent: number) => boolean) {
+    async consume(dayKey: string, allowed: (sent: number) => boolean) {
       store.calls += 1;
       if (failWith) throw failWith;
-      const key = `${dayKey}/${env}`;
-      const sent = counts.get(key) ?? 0;
+      const sent = counts.get(dayKey) ?? 0;
       if (!allowed(sent)) return false;
-      counts.set(key, sent + 1);
+      counts.set(dayKey, sent + 1);
       return true;
     },
   };
@@ -50,10 +49,10 @@ test('DR2 an unknown request environment sees no payment record', () => {
   }
 });
 
-test('DR2 a malformed payment stamp is visible nowhere', () => {
-  for (const stamp of ['false', 0, null, {}]) {
+test('DR2 a malformed payment stamp is beta, never live (one rule)', () => {
+  for (const stamp of ['false', 'LIVE', 0, null, {}]) {
     assert.equal(paymentRecordVisibleIn('live', stamp), false);
-    assert.equal(paymentRecordVisibleIn('beta', stamp), false);
+    assert.equal(paymentRecordVisibleIn('beta', stamp), true);
   }
 });
 
@@ -72,16 +71,16 @@ test('DR4 the beta door does not see a live ticket and the live door does', () =
 });
 
 // DR5: form records.
-test('DR5 form records: unstamped and live are live, beta is beta, anything else is hidden', () => {
-  assert.equal(formRecordVisibleIn('live', undefined), true);
+test('DR5 form records: only an exact live stamp is live; everything else is beta', () => {
+  assert.equal(formRecordVisibleIn('live', undefined), false);
   assert.equal(formRecordVisibleIn('live', 'live'), true);
   assert.equal(formRecordVisibleIn('live', 'beta'), false);
   assert.equal(formRecordVisibleIn('beta', 'beta'), true);
-  assert.equal(formRecordVisibleIn('beta', undefined), false);
+  assert.equal(formRecordVisibleIn('beta', undefined), true);
   assert.equal(formRecordVisibleIn('beta', 'live'), false);
-  for (const stamp of ['Beta', 'staging', 1, null, true]) {
+  for (const stamp of ['Beta', 'LIVE', 'staging', 1, null, true]) {
     assert.equal(formRecordVisibleIn('live', stamp), false);
-    assert.equal(formRecordVisibleIn('beta', stamp), false);
+    assert.equal(formRecordVisibleIn('beta', stamp), true);
   }
   assert.equal(formRecordVisibleIn('unknown', undefined), false);
 });
@@ -127,7 +126,7 @@ test('DR9 the 31st beta send of a UTC day is refused before any send', async () 
     reserveMailSlot('beta', { store, now: NOW }),
     (error) => error instanceof MailRefusedError && error.reason === 'daily-cap',
   );
-  assert.equal(store.counts.get('2026-12-05/beta'), BETA_DAILY_MAIL_CAP);
+  assert.equal(store.counts.get('2026-12-05'), BETA_DAILY_MAIL_CAP);
 });
 
 test('DR9 the cap resets on the next UTC day', async () => {
@@ -137,7 +136,7 @@ test('DR9 the cap resets on the next UTC day', async () => {
   }
   await reserveMailSlot('beta', { store, now: () => new Date('2026-12-06T00:00:00Z') });
   assert.equal(utcDayKey(new Date('2026-12-05T23:59:59Z')), '2026-12-05');
-  assert.equal(store.counts.get('2026-12-06/beta'), 1);
+  assert.equal(store.counts.get('2026-12-06'), 1);
 });
 
 test('DR9 live mail is never counted and never refused', async () => {
@@ -165,7 +164,7 @@ test('DR9 an unreadable counter fails closed', async () => {
 
 test('DR9 a malformed counter value refuses instead of resetting', async () => {
   const store: MailBudgetStore = {
-    consume: async (_day, _env, allowed) => allowed(Number.NaN),
+    consume: async (_day, allowed) => allowed(Number.NaN),
   };
   await assert.rejects(
     reserveMailSlot('beta', { store, now: NOW }),
@@ -173,11 +172,15 @@ test('DR9 a malformed counter value refuses instead of resetting', async () => {
   );
 });
 
-// DR10: beta and local are counted apart from live.
-test('DR10 beta and local keep separate counters', async () => {
+// DR10: beta and local share ONE counter, so together they send at most the cap a day.
+test('DR10 beta and local share one counter', async () => {
   const store = memoryStore();
-  await reserveMailSlot('beta', { store, now: NOW });
-  await reserveMailSlot('local', { store, now: NOW });
-  assert.equal(store.counts.get('2026-12-05/beta'), 1);
-  assert.equal(store.counts.get('2026-12-05/local'), 1);
+  for (let sent = 0; sent < BETA_DAILY_MAIL_CAP; sent += 1) {
+    await reserveMailSlot('beta', { store, now: NOW });
+  }
+  await assert.rejects(
+    reserveMailSlot('local', { store, now: NOW }),
+    (error) => error instanceof MailRefusedError && error.reason === 'daily-cap',
+  );
+  assert.equal(store.counts.get('2026-12-05'), BETA_DAILY_MAIL_CAP);
 });

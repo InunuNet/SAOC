@@ -4,13 +4,13 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import type { DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   handleNewsletterPreferences,
   NEWSLETTER_RATE_LIMIT_WINDOW_MS,
 } from '@/lib/newsletter-handler';
 import { toNewsletterResponse } from '@/lib/newsletter-http';
-import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import {
   createAttemptStore,
   scopeAttemptsToRequest,
@@ -50,23 +50,27 @@ export async function POST(request: NextRequest) {
     initAdmin();
     const requestAttempts = scopeAttemptsToRequest(attempts);
     const rateLimitKey = rateLimitKeyFor(request);
-    // A link resolves only a subscriber of the environment it was served on.
-    const { env } = hostContextOfHeaders(request.headers);
     // The lookup and every change to the address share one transaction: the bearer link is read
     // once and each patch is layered over that read (see NewsletterTx).
     const result = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
+      // A link acts on the record it was issued for, in that record's own environment.
+      let recordEnv: DeployEnv = 'unknown';
       return handleNewsletterPreferences(
         { body, rateLimitKey },
         {
           now: new Date(),
           getPriorAttempts: requestAttempts.getPriorAttempts,
           recordAttempt: requestAttempts.recordAttempt,
-          findByToken: (token) => findSubscriberByToken(token, ntx, env),
+          findByToken: async (token) => {
+            const found = await findSubscriberByToken(token, ntx);
+            if (found) recordEnv = found.env;
+            return found;
+          },
           removeTopics: (id, topics, now) =>
-            removeSubscriberTopics(id, topics, { via: 'link', by: null, now }, ntx, env),
-          addTopics: (id, topics) => addSubscriberTopics(id, topics, ntx, env),
-          restore: (id) => restoreSubscriber(id, ntx, env),
+            removeSubscriberTopics(id, topics, { via: 'link', by: null, now }, ntx, recordEnv),
+          addTopics: (id, topics) => addSubscriberTopics(id, topics, ntx, recordEnv),
+          restore: (id) => restoreSubscriber(id, ntx, recordEnv),
           logError,
         },
       );

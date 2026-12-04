@@ -3,7 +3,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
-import { envOfFormRecord, formRecordVisibleIn } from '@/lib/deploy-env';
+import { formRecordVisibleIn } from '@/lib/deploy-env';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { generateUnsubscribeToken, legacyBetaSubscriberId } from '@/lib/newsletter';
@@ -44,13 +44,12 @@ export async function POST(request: NextRequest) {
     // The read-decide-write runs inside one transaction so two concurrent submits of the same
     // address cannot both create a document with a different unsubscribe token.
     const result = await getFirestore().runTransaction((tx) => {
-      // The id the write lands on. Live and beta keep separate records (beta ids are prefixed),
-      // so neither blocks the other. A beta address an older build stored at the bare hash is
-      // still beta's and is updated in place; a beta record at the live id is rehearsal data
-      // that a live sign-up replaces as if the address were new. Reset per transaction attempt,
-      // since Firestore may retry the callback.
+      // The id the write lands on. Live and beta each have their own prefixed id, so neither can
+      // sit on, replace or reveal the other's record. A beta address an older build stored at the
+      // bare hash is a legacy beta record: a beta sign-up updates it in place, so no second record
+      // appears for the address. Live never reads or writes the bare id. Reset per attempt.
       let writeId: string | null = null;
-      // A record with a stamp this build does not know is left alone by both environments.
+      // A record already at this environment's own id but of another stamp is left alone.
       let unclassifiable = false;
       return handleNewsletterSubscribe(
         { body, rateLimitKey, env: formEnv.deployEnv },
@@ -65,7 +64,8 @@ export async function POST(request: NextRequest) {
             if (own.exists && formRecordVisibleIn(formEnv.env, own.data()?.deployEnv)) {
               return toSubscriberDoc(own.data() ?? {});
             }
-            unclassifiable = own.exists && envOfFormRecord(own.data()?.deployEnv) === 'unknown';
+            unclassifiable = own.exists;
+            if (unclassifiable) return null;
             if (formEnv.deployEnv === 'live') return null;
             const legacyId = legacyBetaSubscriberId(id);
             if (legacyId === null) return null;
