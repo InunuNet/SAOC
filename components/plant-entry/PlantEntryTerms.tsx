@@ -39,6 +39,7 @@ export function PlantEntryTerms({ values, onChange, disabled, errorFor }: PlantE
                 onChange={(value) => onChange(accepts, value)}
                 disabled={disabled}
                 required
+                alignTop
                 error={errorFor(accepts)}
               />
             ) : (
@@ -62,6 +63,7 @@ export function PlantEntryTerms({ values, onChange, disabled, errorFor }: PlantE
         onChange={(value) => onChange('declaration', value)}
         disabled={disabled}
         required
+        alignTop
         error={errorFor('declaration')}
       />
     </div>

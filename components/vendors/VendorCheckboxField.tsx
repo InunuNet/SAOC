@@ -9,12 +9,15 @@ interface VendorCheckboxFieldProps {
   required: boolean;
   /** Optional linked inline message (aria-describedby + aria-invalid on the checkbox). */
   error?: string;
+  /** Opt-in: top-align the box with the label's first line (long wrapping labels). Default off. */
+  alignTop?: boolean;
 }
 
 const checkboxClass =
-  'size-6 rounded-sm border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+  'size-6 shrink-0 rounded-sm border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const labelClass = 'flex min-h-11 items-center gap-2.5 font-sans text-[15px] leading-relaxed text-ink';
+const labelTopClass = 'flex min-h-11 items-start gap-2.5 font-sans text-[15px] leading-relaxed text-ink';
 
 export function VendorCheckboxField({
   fieldKey,
@@ -24,12 +27,13 @@ export function VendorCheckboxField({
   disabled,
   required,
   error,
+  alignTop = false,
 }: VendorCheckboxFieldProps) {
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
 
   const box = (
-    <label htmlFor={id} className={labelClass}>
+    <label htmlFor={id} className={alignTop ? labelTopClass : labelClass}>
       <input
         id={id}
         type="checkbox"
