@@ -1986,6 +1986,49 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day})'
     assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in', 'ticket A stays admitted');
   });
 
+  test('round 3 (2b) after a lost audit, an uploaded event with an UNKNOWN key under the bound eventId: duplicate-upload, no audit, no ticket write', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
+    await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    world.db.failDirectCreate = null;
+    const before = world.db.get('tickets', 't1');
+    const commitsBefore = world.db.commits.length;
+    const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: 'f'.repeat(64) })]));
+    assert.deepEqual(conflicts(body), ['duplicate-upload']);
+    assert.deepEqual(world.db.ids('checkinAttempts'), [], 'no audit under the bound id');
+    assert.deepEqual(world.db.get('tickets', 't1'), before, 'no ticket write');
+    assert.equal(world.db.commits.length, commitsBefore, 'nothing committed');
+  });
+
+  test('round 3 (3) online mirror, real ticket: a not-found under an id that already has a binding is refused and not audited under that id', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
+    const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(first.status, 200);
+    world.db.failDirectCreate = null;
+    const second = await world.online({ bookingRef: 'SAOC-2027-ZZZZZZZZZZZZ', eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(second.status, 400, `refused as event-id-conflict, got ${second.status}`);
+    assert.equal(second.body['error'], 'Invalid request body.', 'no new sentence');
+    assert.equal(world.db.ids('checkinAttempts').includes(uuid(1)), false, 'nothing audited under the bound id');
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in');
+  });
+
+  test('round 3 (3) online mirror, door-test ticket: a not-found under an id that already has a binding is refused and not audited under that id', async () => {
+    const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+    seedTestTicket(world);
+    const betaHost = { 'x-forwarded-host': 'beta.saoc.co.za' };
+    world.db.failDirectCreate = (collection) => collection === 'doorTestAttempts';
+    const first = await world.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, betaHost);
+    assert.equal(first.status, 200);
+    world.db.failDirectCreate = null;
+    const second = await world.online({ bookingRef: 'TEST-2027-ZZZZZZZZZZZZ', eventId: uuid(1), deviceId: 'phone-A' }, betaHost);
+    assert.equal(second.status, 400, `refused as event-id-conflict, got ${second.status}`);
+    assert.equal(world.db.ids('doorTestAttempts').includes(uuid(1)), false, 'nothing audited under the bound id');
+    assert.equal(world.db.get('doorTestTickets', 'tt1')?.['status'], 'checked-in');
+  });
+
   test('B15 (5) an unparseable doorEventBindings doc: nothing is applied, duplicate-upload on upload and a 400 online', async () => {
     const world = makeWorld();
     seedTicket(world);
