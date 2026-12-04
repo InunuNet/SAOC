@@ -1,21 +1,23 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
+import { createSingleFlight, requestVoid } from '@/lib/ticket-void-request';
+import { StatusPill } from './StatusPill';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 
 // WORDING GAP (spec offline-door-checkin B9 G11, "void action in /admin/tickets: button, reason
 // field, confirmation"): no approved wording exists for any of the three words below. They are
 // single plain words, the spec's own term for the action, and need the designer's confirmation.
 // Cancel and the failure sentence are the shipped admin ones (newsletter admin copy).
+export const VOIDED_LABEL = 'Voided';
 const VOID_ACTION_LABEL = 'Void';
 const VOID_REASON_LABEL = 'Reason';
 const CANCEL_LABEL = NEWSLETTER_COPY.adminConfirmCancel;
 const FAILURE_TEXT = NEWSLETTER_COPY.genericError;
 
-const VOID_ENDPOINT = '/api/admin/tickets/void';
 const REASON_MAX_LENGTH = 200; // matches VOID_REASON_MAX_LENGTH in lib/ticket-void.ts (server-only module)
 const FIELD_LABEL_CLASS = 'font-mono text-[11px] uppercase tracking-[0.12em] text-muted';
 const FIELD_CLASS = `h-11 w-full rounded-[2px] border border-rule bg-ivory px-3 font-sans text-[16px] text-ink ${FOCUS_RING}`;
@@ -35,28 +37,30 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [voided, setVoided] = useState(false);
+  const runSingle = useRef(createSingleFlight()).current;
 
   async function submit() {
-    if (busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const res = await fetch(VOID_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingRef, reason }),
-      });
-      if (!res.ok) {
-        setError(FAILURE_TEXT);
-        return;
+    const outcome = await runSingle(async () => {
+      setBusy(true);
+      setError('');
+      try {
+        return await requestVoid(fetch, bookingRef, reason);
+      } finally {
+        setBusy(false);
       }
-      setConfirming(false);
-      router.refresh();
-    } catch {
+    });
+    if (outcome === null) return;
+    if (outcome === 'failed') {
       setError(FAILURE_TEXT);
-    } finally {
-      setBusy(false);
+      return;
     }
+    setVoided(true);
+    router.refresh();
+  }
+
+  if (voided) {
+    return <StatusPill status="cancelled" label={VOIDED_LABEL} />;
   }
 
   if (!confirming) {

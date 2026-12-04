@@ -9,7 +9,7 @@ import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
 import { TICKET_COLUMNS } from './table/columns';
 import { TableToolbar, type FilterOption } from './table/TableToolbar';
-import { TicketVoidControl } from './TicketVoidControl';
+import { TicketVoidControl, VOIDED_LABEL } from './TicketVoidControl';
 
 /** Serialisable view of a ticket: Firestore Timestamps never cross into this client module. */
 export interface TicketRow {
@@ -55,7 +55,6 @@ const EMPTY_TEXT = 'No tickets have been sold yet.';
 
 // WORDING GAP (spec offline-door-checkin B9 G11): no approved word for a voided ticket's state.
 // Single plain word in the spec's own term; the pill uses the existing muted "cancelled" style.
-const VOIDED_LABEL = 'Voided';
 // Same list as lib/ticket-void.ts VOIDABLE_STATUSES (server-only module); the route decides.
 const VOIDABLE_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in', 'refunded', 'cancelled']);
 
