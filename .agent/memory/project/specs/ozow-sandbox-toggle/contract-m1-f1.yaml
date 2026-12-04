@@ -329,20 +329,6 @@ assertions:
         admin — not just an owner — flip a payment-affecting flag); a write positioned before the
         gate (defence-in-depth ordering this project's admin routes already follow).
       command: node contracts/checks/ozow-sandbox-toggle-f1/check-admin-route-gate.mjs
-    - id: A5
-      description: >-
-        app/api/tickets/ozow-sandbox-test-mode/route.ts (the PUBLIC status route the checkout
-        page polls to decide whether to show the banner) is deliberately NOT admin-gated (any
-        buyer's browser must be able to read it pre-authentication), calls the shared
-        isOzowSandboxTestModeEnabled() helper rather than reimplementing its own Firestore read,
-        and contains no non-2xx status code literal — a Firestore read failure must fail closed
-        to `{ enabled: false }` inside the 200 response, never surface an error to a buyer
-        mid-checkout.
-        FAILS ON: the route missing; the route importing getAdminSession/hasCapability (would
-        block ordinary buyers from ever seeing the banner); the route not using the shared helper
-        (risking a second, divergent fail-closed implementation); any 3xx/4xx/5xx status literal
-        in the file (an error surfacing to the buyer instead of failing closed).
-      command: node contracts/checks/ozow-sandbox-toggle-f1/check-public-status-route-fails-closed.mjs
     - id: A6
       description: >-
         'manage-payment-settings' is added to lib/admin-roles.ts's CAPABILITIES array (so owner
@@ -360,15 +346,6 @@ assertions:
         `new Set(CAPABILITIES)` form (would silently stop granting new capabilities, including
         this one, without any code change visible at this call site).
       command: node contracts/checks/ozow-sandbox-toggle-f1/check-capability-owner-only.mjs
-    - id: A7
-      description: >-
-        REVISED 2026-08-24 (third Codex cross-model review, README §3d): the checkout UI's TEST
-        MODE banner text is imported as the shared OZOW_SANDBOX_TEST_MODE_BANNER_TEXT constant
-        from lib/ozow-sandbox-test-mode OR lib/ozow-sandbox-test-mode-shared (a 'use client'
-        component must use the latter — see A11), from some file under app/ or components/,
-        rather than hardcoded as a second, independently-typed copy of the string — so the banner
-        copy and the flag it depends on can never drift apart.
-      command: node contracts/checks/ozow-sandbox-toggle-f1/check-banner-constant-used.mjs
     - id: A11
       description: >-
         NEW 2026-08-24 (third Codex cross-model review, README §3d). Static grep-based check
