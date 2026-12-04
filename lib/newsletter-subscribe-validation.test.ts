@@ -18,7 +18,10 @@ import type { RateLimitAttempt } from './newsletter-rate-limit';
 const KEY = 'newsletter-subscribe:203.0.113.9';
 const TYPED = 'typed-secret@example.com';
 
+const stored: unknown[] = [];
+
 function makeDeps(): { deps: SubscribeDeps & UnsubscribeByEmailDeps; writes: string[]; logs: string[] } {
+  stored.length = 0;
   const attempts: RateLimitAttempt[] = [];
   const writes: string[] = [];
   const logs: string[] = [];
@@ -29,8 +32,9 @@ function makeDeps(): { deps: SubscribeDeps & UnsubscribeByEmailDeps; writes: str
       attempts.push({ key, at });
     },
     getSubscriber: async () => null,
-    writeSubscriber: async (id) => {
+    writeSubscriber: async (id, doc) => {
       writes.push(id);
+      stored.push(doc.topics);
     },
     removeTopicByEmailId: async (id) => {
       writes.push(id);
@@ -129,6 +133,44 @@ test('subscribe API: a missing email and a malformed email get their own sentenc
   assert.deepEqual(malformed.body, { error: NEWSLETTER_COPY.invalidEmail, field: 'email' });
   assert.equal(JSON.stringify(malformed.body).includes('typed-secret'), false);
   assert.equal(writes.length, 0);
+});
+
+// `undefined` here means the key is omitted from the body altogether.
+const TOPIC_CASES: Array<{ name: string; topics: unknown; stores: string[] | null }> = [
+  { name: 'omitted key', topics: undefined, stores: null },
+  { name: 'null', topics: null, stores: null },
+  { name: 'a string', topics: 'saoc', stores: null },
+  { name: 'a number', topics: 1, stores: null },
+  { name: 'empty list', topics: [], stores: null },
+  { name: 'unknown only', topics: ['unknown'], stores: null },
+  { name: 'saoc', topics: ['saoc'], stores: ['saoc'] },
+  { name: 'nos', topics: ['nos'], stores: ['nos'] },
+  { name: 'both', topics: ['saoc', 'nos'], stores: ['saoc', 'nos'] },
+  { name: 'duplicate entry', topics: ['nos', 'nos'], stores: ['nos'] },
+];
+
+test('subscribe API: stored topics equal exactly what the visitor ticked, never a default', async () => {
+  for (const source of ['saoc-footer', 'nos-footer']) {
+    for (const { name, topics, stores } of TOPIC_CASES) {
+      const { deps, writes } = makeDeps();
+      const body: Record<string, unknown> = { email: TYPED, source };
+      if (topics !== undefined) body['topics'] = topics;
+      const result = await handleNewsletterSubscribe({ body, rateLimitKey: KEY }, deps);
+      const label = `${source} / ${name}`;
+      if (stores === null) {
+        assert.equal(result.status, 400, label);
+        assert.deepEqual(
+          result.body,
+          { error: 'Please select at least one newsletter topic.', field: 'topics' },
+          label,
+        );
+        assert.equal(writes.length, 0, label);
+      } else {
+        assert.equal(result.status, 200, label);
+        assert.deepEqual(stored[0], stores, label);
+      }
+    }
+  }
 });
 
 test('subscribe API: one topic is accepted', async () => {

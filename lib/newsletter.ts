@@ -62,9 +62,12 @@ export function topicsFromSource(source: NewsletterSource): NewsletterTopic[] {
   return [source === 'nos-footer' ? 'nos' : 'saoc'];
 }
 
-/** Undefined preserves the original request shape; malformed supplied values are rejected. */
-export function parseNewsletterTopics(value: unknown, source: NewsletterSource): NewsletterTopic[] | null {
-  if (value === undefined) return topicsFromSource(source);
+/**
+ * The one decision on whether the visitor made a topic choice (Brad, 4 Dec 2026: it must be their
+ * choice). Absent, null, non-array, empty and unknown-only all give null; no topic is ever derived
+ * from `source` or anything else. Duplicates collapse.
+ */
+export function parseNewsletterTopics(value: unknown): NewsletterTopic[] | null {
   if (!Array.isArray(value) || value.length === 0 ||
       value.some((topic) => !NEWSLETTER_TOPICS.includes(topic))) return null;
   const topics = NEWSLETTER_TOPICS.filter((topic) => value.includes(topic));

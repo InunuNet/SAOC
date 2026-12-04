@@ -151,7 +151,7 @@ export async function handleNewsletterSubscribe(
   if (!isNewsletterSource(source)) {
     return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.genericError } };
   }
-  const topics = parseNewsletterTopics(body['topics'], source);
+  const topics = parseNewsletterTopics(body['topics']);
   if (topics === null) {
     return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.topicRequired, field: 'topics' } };
   }

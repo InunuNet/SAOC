@@ -15,7 +15,9 @@ base64url, 43 chars).
 
 - `topics` (`saoc` and/or `nos`, stored in that order) is what the address is subscribed to **now**.
   An array is honoured even when empty; only a missing or non-array value (a legacy document) is
-  derived from `source`. No backfill is needed.
+  derived from `source`. No backfill is needed. That fallback only reads old stored documents; the
+  public subscribe route never defaults a topic: an absent, null, non-array, empty or unknown-only
+  `topics` is a 400 (`parseNewsletterTopics`), so a stored topic is always the visitor's own choice.
 - `topicRemovals` is the append-only audit, one entry per removed topic:
   `{topic, removedAt, via, by}`. `via` is `link` (token page), `one-click` (RFC 8058),
   `self-service-form` (`/unsubscribe`) or `admin`; `by` is the admin's verified email for `admin`
