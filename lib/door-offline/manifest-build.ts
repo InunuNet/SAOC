@@ -222,7 +222,7 @@ export async function planManifest(
   const requested = parseSinceCursor(since, serverNow);
   const changedAt = config.paramsChangedAt;
   const forceFull =
-    requested !== null && changedAt !== undefined && (changedAt === null || requested < changedAt);
+    requested !== null && changedAt !== undefined && (changedAt === null || requested <= changedAt);
   return { config, cursor: forceFull ? null : requested };
 }
 

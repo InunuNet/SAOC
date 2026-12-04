@@ -6,7 +6,7 @@ import { refuseCrossSiteAdminReadRequest } from '@/lib/admin-request-guard';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
-import { buildManifest, parseSinceCursor, planManifest } from '@/lib/door-offline/manifest-build';
+import { buildManifest, planManifest } from '@/lib/door-offline/manifest-build';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, type AttemptStore } from '@/lib/newsletter-rate-store';
@@ -93,7 +93,7 @@ function waitSeconds(buckets: Bucket[], now: Date): number | null {
 
 function refusalFor(wait: number): NextResponse {
   return NextResponse.json(
-    { success: false, code: 'rate-limited', error: 'Too many requests.' },
+    { success: false, code: 'rate-limited', error: 'Too many attempts. Please try again later.' },
     { status: 429, headers: { ...NO_STORE_HEADERS, 'Retry-After': String(wait) } }
   );
 }
@@ -124,10 +124,12 @@ export async function GET(request: Request) {
   const serverNow = new Date();
   const uid = session.decodedToken.uid;
   const since = new URL(request.url).searchParams.get('since');
-  // Early refusal from the request as asked, before any Firestore access; nothing is counted yet.
-  const askedFull = parseSinceCursor(since, serverNow) === null;
-  const early = waitSeconds(bucketsFor(uid, askedFull), serverNow);
-  if (early !== null) return refusalFor(early);
+  // Guard for the config read only, independent of the requested kind: refuse before any
+  // Firestore access only when BOTH kinds are exhausted (so whatever the plan decides is refused
+  // anyway). Nothing is counted here; the real check follows the plan.
+  const deltaWait = waitSeconds(bucketsFor(uid, false), serverNow);
+  const fullWait = waitSeconds(bucketsFor(uid, true), serverNow);
+  if (deltaWait !== null && fullWait !== null) return refusalFor(Math.min(deltaWait, fullWait));
   // Strict show-window read FIRST: a failure answers 503 before anything is created or written,
   // and the phone keeps the list it already holds.
   let context: CheckinContext;
@@ -135,7 +137,7 @@ export async function GET(request: Request) {
     context = await getCheckinContext(serverNow);
   } catch (error) {
     console.error('[admin/door/manifest] Check-in context unavailable:', error);
-    return json({ success: false, code: 'unavailable', error: 'Door list unavailable.' }, 503);
+    return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
   }
 
   try {
@@ -158,6 +160,6 @@ export async function GET(request: Request) {
     return json(manifest, 200);
   } catch (error) {
     console.error('[admin/door/manifest] Building the door list failed:', error);
-    return json({ success: false, code: 'infra-error', error: 'Door list unavailable.' }, 500);
+    return json({ success: false, code: 'infra-error', error: 'Check-in failed. Please try again.' }, 500);
   }
 }
