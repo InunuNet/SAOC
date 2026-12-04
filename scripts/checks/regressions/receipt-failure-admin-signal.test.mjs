@@ -18,7 +18,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const MARKER_SUBJECT = '[Receipt not confirmed] ';
 const MARKER_BODY =
   "The buyer's confirmation email could not be confirmed as sent. Check with the buyer before resending with scripts/ops/resend-receipt.mts.";
-const TEST_PREFIX = '[Testing only, not live] ';
 const BASE_SUBJECT = 'Ticket payment received — SAOC';
 
 function loadTs(relPath, stubs) {
@@ -57,7 +56,6 @@ const SHELL_STUBS = {
     ShellHeading: shell('ShellHeading'),
     ShellText: shell('ShellText'),
   },
-  './_shared/TestingNotice': { TestingNotice: shell('TestingNotice') },
 };
 
 function textOf(node) {
@@ -73,7 +71,7 @@ function renderBody(props) {
   return textOf(template(props)).replace(/\s+/g, ' ');
 }
 
-async function sendNotice(input, testMode = false) {
+async function sendNotice(input) {
   const sends = [];
   const { sendTicketSaleAdminNotice } = loadTs('lib/ticket-sale-admin-notice.ts', {
     react: { createElement: (component, props) => ({ component, props }) },
@@ -85,9 +83,6 @@ async function sendNotice(input, testMode = false) {
       },
     },
     '@/emails/TicketSaleAdminNotice': { __esModule: true, default: () => null },
-    '@/lib/ticketing-test-mode': {
-      withTestSubjectPrefix: (subject) => (testMode ? `${TEST_PREFIX}${subject}` : subject),
-    },
   });
   await sendTicketSaleAdminNotice(input, { mailer: { send: async (args) => void sends.push(args) } });
   assert.equal(sends.length, 1);
@@ -118,11 +113,6 @@ test('failed receipt: the admin notice subject and body carry the marker', async
   assert.ok(renderBody({ ...BASE_PROPS, receiptFailed: true }).includes(MARKER_BODY));
 });
 
-test('failed receipt: the marker follows an existing test-mode prefix', async () => {
-  const mail = await sendNotice({ ...BASE_INPUT, receiptFailed: true }, true);
-  assert.equal(mail.subject, `${TEST_PREFIX}${MARKER_SUBJECT}${BASE_SUBJECT}`);
-});
-
 test('sent receipt: the admin notice is unchanged', async () => {
   for (const input of [BASE_INPUT, { ...BASE_INPUT, receiptFailed: false }]) {
     const mail = await sendNotice(input);
@@ -132,7 +122,6 @@ test('sent receipt: the admin notice is unchanged', async () => {
   const plain = renderBody(BASE_PROPS);
   assert.equal(plain, renderBody({ ...BASE_PROPS, receiptFailed: false }));
   assert.ok(!plain.includes('could not be confirmed'));
-  assert.equal((await sendNotice(BASE_INPUT, true)).subject, `${TEST_PREFIX}${BASE_SUBJECT}`);
 });
 
 test('the payment handler passes the receipt outcome to the admin notice', () => {

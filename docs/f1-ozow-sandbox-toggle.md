@@ -27,7 +27,7 @@ Visit `/admin/settings` (login required, owner-only access):
 2. Tick it to enable; untick to disable.
 3. The change takes effect immediately on next Ozow checkout.
 
-The checkout page displays a visible **"TEST MODE — R0.01 is charged instead of the displayed price"** banner whenever the flag is on, so you know mode is active.
+No banner is shown to buyers: live-beta-split F2 removed the TEST MODE banner and its public status route. Check the setting on `/admin/settings` instead.
 
 ---
 
@@ -68,11 +68,11 @@ The notification handler's amount-match comparison (step 7 of the 11-step ITN se
 
 ## Files Changed
 
-- `lib/ozow-sandbox-test-mode-shared.ts` (new) — pure, client-safe exports: `OZOW_SANDBOX_TEST_MODE_BANNER_TEXT`, `resolveOzowInitiateAmount()`, `resolveExpectedGatewayAmount()`, and collection/doc-id constants. Zero server-only imports, safe for 'use client' components to import.
+- `lib/ozow-sandbox-test-mode-shared.ts` (new) — pure, client-safe exports: `resolveOzowInitiateAmount()`, `resolveExpectedGatewayAmount()`, and collection/doc-id constants. Zero server-only imports, safe for 'use client' components to import.
 - `lib/ozow-sandbox-test-mode.ts` (new) — server-side only: `isOzowSandboxTestModeEnabled()` (reads Firestore, fails closed). Re-exports the shared module so server routes keep one import path.
 - `app/api/admin/settings/ozow-sandbox-test-mode/route.ts` (new) — GET/PUT admin routes, owner-only, gated by `'manage-payment-settings'` capability.
 - `app/api/tickets/ozow-sandbox-test-mode/route.ts` (new) — public GET status route (unauthenticated), used by the checkout page to decide whether to show the banner. Fails closed to `{ enabled: false }` on any Firestore error.
-- `components/tickets/OzowSandboxTestModeBanner.tsx` (new) — banner component, polls the public status route, imports `OZOW_SANDBOX_TEST_MODE_BANNER_TEXT` from `-shared` module.
+- `components/tickets/OzowSandboxTestModeBanner.tsx` — removed by live-beta-split F2 (with its public status route).
 - `app/api/tickets/checkout/route.ts` — wires the override into the Ozow `initiate()` call via `resolveOzowInitiateAmount()`, threads `expectedGatewayAmount` through the reservation so it's written to the order document.
 - `lib/checkout-reservation.ts` — `buildMultiReservationDocs()` writes `expectedGatewayAmount` to the order.
 - `lib/orders.ts` — `findReservedOrderByPaymentId()` reads `expectedGatewayAmount` off the order document, defaulting to `null` for pre-existing orders.

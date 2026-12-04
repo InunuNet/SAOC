@@ -67,7 +67,6 @@ function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, 
     '@/lib/site-hosts': { nosUrl: (p) => `https://nos.example${p}` },
     '@/lib/sponsor-enquiry': { sponsorLevelLabel: (level) => String(level) },
     '@/lib/show-title': { SHOW_TITLE: 'Show' },
-    '@/lib/ticketing-test-mode': { withTestSubjectPrefix: (s) => s },
     '@/emails/VendorApprovalConfirmation': {
       __esModule: true,
       default: () => null,

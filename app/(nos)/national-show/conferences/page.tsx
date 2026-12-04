@@ -16,7 +16,6 @@ import {
 } from '@/lib/data/ticket-presentation';
 import { nosPath } from '@/lib/nos-paths';
 import { buildPageMetadata } from '@/lib/seo';
-import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 
 // CR-G1 (NOS Design, comms.md 2026-10-25): no lede, event-labelled facts, then one row per conference,
@@ -29,15 +28,13 @@ import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 // session date, and inventing one to unlock a rich result is exactly what M6/B8d forbids.
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = withTicketingTestTitle(
-  buildPageMetadata({
-    title: NOS_ROUTE_HEROES.conferences.title,
-    image: nosOgImage('Conference registration — National Orchid Show'),
-    description:
-      'For visitors interested in orchid science, cultivation, conservation and horticulture.',
-    path: '/national-show/conferences',
-  })
-);
+export const metadata: Metadata = buildPageMetadata({
+  title: NOS_ROUTE_HEROES.conferences.title,
+  image: nosOgImage('Conference registration — National Orchid Show'),
+  description:
+    'For visitors interested in orchid science, cultivation, conservation and horticulture.',
+  path: '/national-show/conferences',
+});
 
 interface ConferenceRow {
   id: Extract<TicketProductId, 'symposium' | 'wosa'>;

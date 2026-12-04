@@ -1,14 +1,12 @@
 #!/usr/bin/env node
-// F7a-A4 - ticket purchase form: Buy disabled at quantity 0, live-region total, specific page title, TEST MODE banner gating.
+// F7a-A4 - ticket purchase form: Buy disabled at quantity 0, live-region total, specific page title.
 // Static rules are the gate. The runtime half needs a purchasable ticket (sales open); with sales closed it prints
 // "RUNTIME-SKIPPED" and says why, so a pass is never mistaken for a browser verification.
-import { BASE, read, withBrowser, open, report } from './_lib.mjs';
+import { read, withBrowser, open, report } from './_lib.mjs';
 
 const problems = [];
 const form = read('components/tickets/TicketPurchaseForm.tsx');
 const hook = read('components/tickets/useTicketCart.ts');
-const banner = read('components/tickets/OzowSandboxTestModeBanner.tsx');
-const route = read('app/api/tickets/ozow-sandbox-test-mode/route.ts');
 const slugPage = read('app/(marketing)/tickets/[slug]/page.tsx');
 
 // Buy disabled at quantity 0: the submit button's disabled expression must reference the cart item count
@@ -26,17 +24,13 @@ if (!/aria-live=["']polite["']/.test(totalBlock) && !/role=["']status["']/.test(
 if (!/export (async )?function generateMetadata/.test(slugPage)) problems.push('tickets/[slug]/page.tsx: no generateMetadata, so the title is the bare site name');
 else if (!/generateMetadata[\s\S]{0,1500}(ticketType|ticket)\??\.name/.test(slugPage)) problems.push('tickets/[slug]/page.tsx: generateMetadata does not use the ticket type name');
 
-// banner gating: fail closed, no unconditional render, route returns a strict boolean
-if (!/enabled\s*===\s*true/.test(banner) || !/if\s*\(!enabled\)\s*return null/.test(banner)) problems.push('OzowSandboxTestModeBanner: no longer fail-closed (needs `enabled === true` and `if (!enabled) return null`)');
-if (!/getCachedOzowSandboxTestModeForDisplay|isOzowSandboxTestModeEnabled/.test(route)) problems.push('ozow-sandbox-test-mode route: no longer derives from the sandbox flag helper');
-for (const f of [form, slugPage]) if (/OZOW_SANDBOX_TEST_MODE_BANNER_TEXT/.test(f) || /TEST MODE/.test(f)) problems.push('TEST MODE text rendered outside the gated banner component');
+// The TEST MODE banner is gone on every host (live-beta-split F2): no purchase page may render it.
+for (const f of [form, slugPage]) if (/OZOW_SANDBOX_TEST_MODE_BANNER_TEXT|OzowSandboxTestModeBanner/.test(f) || /TEST MODE/.test(f)) problems.push('TEST MODE text or banner component rendered on a purchase page');
 
 // runtime
 let runtime = 'RUNTIME-SKIPPED (no purchasable ticket: sales closed or no ticket link on /tickets)';
 await withBrowser(async (ctx) => {
   const page = await ctx.newPage();
-  const flag = await ctx.request.get(`${BASE}/api/tickets/ozow-sandbox-test-mode`).then((r) => r.json()).catch(() => null);
-  if (!flag || typeof flag.enabled !== 'boolean') problems.push('runtime: /api/tickets/ozow-sandbox-test-mode does not return {enabled: boolean}');
   await open(page, '/tickets');
   const href = await page.evaluate(() => [...document.querySelectorAll('a[href^="/tickets/"]')].map((a) => a.getAttribute('href')).find((h) => !/confirmation|cancelled/.test(h)));
   if (!href) return;

@@ -70,7 +70,6 @@ function loadPage({ submission, order, tokenOk = true }) {
       verifyVendorStandPaymentToken: () => (tokenOk ? { ok: true, vendorSubmissionId: VSID } : { ok: false }),
     },
     '@/lib/seo': { buildPageMetadata: (m) => m },
-    '@/lib/ticketing-test-metadata': { withTicketingTestTitle: (m) => m },
     '@/app/(nos)/national-show/og-image': { nosOgImage: () => 'og' },
     '@/lib/site-hosts': { saocUrl: (p) => p },
     '@/components/ui/SiteLink': { SiteLink: () => undefined },
