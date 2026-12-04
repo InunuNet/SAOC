@@ -98,7 +98,7 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
 
   if (decideTestTicketAdmission({
     issuedInTestMode: data['issuedInTestMode'],
-    // live-beta-split F4: only a beta door admits test tickets; live and unknown reject them.
+    // live-beta-split F4: only a beta door admits test tickets; live rejects them.
     liveMode: checkinEnvFor(env) !== 'beta',
   }) === 'reject_test_ticket') return refuse('test_ticket');
 
@@ -149,6 +149,11 @@ export async function checkInByBookingRef(
   if (typeof bookingRef !== 'string' || bookingRef.trim().length === 0) {
     return refuse('bad-request');
   }
+
+  // live-beta-split F4: an unknown environment admits nothing and writes nothing. It refuses
+  // with the existing 403 'wrong-show' sentence. Wording gap (spec section: door, unknown
+  // environment): no dedicated sentence exists, and the test-ticket one would be untrue.
+  if (checkinEnvFor(env) === 'unknown') return refuse('wrong-show');
 
   const now = deps?.now?.() ?? new Date();
   let context: CheckinContext | null = null;
