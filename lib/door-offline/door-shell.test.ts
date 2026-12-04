@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DOOR_SW_SCOPE, registerDoorShell } from './door-shell';
+import { DOOR_SW_SCOPE, readShellStatus, registerDoorShell } from './door-shell';
 
 interface Fake {
   container: ServiceWorkerContainer;
@@ -94,4 +94,42 @@ test('a healthy registration is left alone', async () => {
   assert.equal(fake.registerCalls(), 1);
   assert.equal(fake.unregistered(), 0);
   assert.ok(caches.names().includes('door-shell-v1-aaaa'));
+});
+
+interface FakeEntryCache {
+  match: (key: string) => Promise<Response | undefined>;
+}
+
+function cacheWith(entries: Record<string, string>): FakeEntryCache {
+  return {
+    match: async (key: string) => (key in entries ? new Response(entries[key]) : undefined),
+  };
+}
+
+test('status reads only the current cache: files in a half-built cache do not make it complete', async () => {
+  const manifest = JSON.stringify({ version: 1, builtAt: 5, assets: ['/_next/static/a.js'] });
+  const caches: Record<string, FakeEntryCache> = {
+    // the current, complete cache lacks the script the manifest lists
+    'door-shell-v1-new': cacheWith({ '/door-shell-manifest': manifest, '/admin/door': '<html>' }),
+    // a half-built cache (no manifest) that does hold that script
+    'door-shell-v1-half': cacheWith({ '/_next/static/a.js': 'x' }),
+  };
+  // test double: only keys, open and match are used, and match here is per cache on purpose
+  const storage = {
+    keys: async (): Promise<string[]> => Object.keys(caches),
+    open: async (name: string): Promise<unknown> => caches[name],
+    match: async (key: string): Promise<Response | undefined> => {
+      for (const cache of Object.values(caches)) {
+        const hit = await cache.match(key);
+        if (hit !== undefined) return hit;
+      }
+      return undefined;
+    },
+  } as unknown as CacheStorage;
+  const container = {
+    getRegistration: async (): Promise<unknown> => ({ active: { state: 'activated' } }),
+  } as unknown as ServiceWorkerContainer; // test double: only getRegistration is used
+  const result = await readShellStatus({ container, cacheStorage: storage, loadedPaths: [] });
+  assert.equal(result.shellComplete, false);
+  assert.deepEqual(result.missing, ['/_next/static/a.js']);
 });

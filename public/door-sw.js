@@ -27,6 +27,11 @@ const GENERATIONS_KEPT = 2;
 // With a cached page in hand the network gets this long before the cached page is served.
 const NAV_TIMEOUT_MS = 3000;
 const FETCH_BATCH = 6;
+// The one exclusive lock every build, refresh, prune and purge-sweep runs under.
+const LOCK_NAME = 'door-shell';
+// Rendered only by the signed-in door page (components/admin/DoorScannerClient.tsx). A login,
+// unauthorized or error page never carries it, so it is what decides that a page may be stored.
+const DOOR_MARKER = 'data-door-page="signed-in"';
 
 const PASS = 'pass';
 const DOOR_DOCUMENT = 'door-document';
@@ -112,8 +117,8 @@ function extractCssAssetUrls(css, cssPath, origin) {
   return [...found].sort();
 }
 
-function looksLikeDoorPage(assetUrls) {
-  return assetUrls.some((ref) => ref.startsWith(`${STATIC_PREFIX}chunks/`));
+function isDoorPageHtml(html) {
+  return html.includes(DOOR_MARKER);
 }
 
 function fnv1a(text) {
@@ -145,11 +150,21 @@ function carriesCookie(response) {
   return response.headers.has('set-cookie') || response.headers.has('set-cookie2');
 }
 
+function isDoorUrl(response) {
+  try {
+    const url = new URL(response.url);
+    return url.pathname === DOOR_PATH && url.search === '';
+  } catch {
+    return false;
+  }
+}
+
 function isStorableDocument(response) {
   return (
     response.status === 200 &&
     response.type === 'basic' &&
     !response.redirected &&
+    isDoorUrl(response) &&
     contentType(response).includes('text/html') &&
     !carriesCookie(response)
   );
@@ -175,13 +190,18 @@ function isStorableAsset(response) {
  */
 function classifyDocumentResponse(response, origin) {
   if (response.type === 'opaque' || response.type === 'error') return 'unavailable';
+  if (response.redirected) {
+    // Where the redirect points decides, before the target's own status: a login page that
+    // answers 5xx is still the server sending this phone to sign in.
+    try {
+      const target = new URL(response.url);
+      return target.origin === origin && target.pathname === LOGIN_PATH ? 'signed-out' : 'other';
+    } catch {
+      return 'other';
+    }
+  }
   if (response.status === 401 || response.status === 403) return 'signed-out';
   if (response.status >= 500) return 'unavailable';
-  if (response.redirected) {
-    // The server answered: whatever redirect it gave goes to the browser untouched.
-    const target = new URL(response.url);
-    return target.origin === origin && target.pathname === LOGIN_PATH ? 'signed-out' : 'other';
-  }
   if (isStorableDocument(response)) return 'candidate';
   return response.status === 200 ? 'unavailable' : 'other';
 }
@@ -230,14 +250,20 @@ async function pruneCaches(cacheStorage) {
 }
 
 /**
- * Sign-out: nothing of the shell stays. The purge epoch changes FIRST, then the caches go: a
- * build that writes after the epoch changed sees it on its next check and deletes what it wrote,
+ * Sign-out: nothing of the shell stays. The purge epoch changes FIRST, then the caches go under
+ * the lock: a build that writes after the epoch changed sees it on its next check and deletes what it wrote,
  * so no write can bring a cache back once the purge has started.
  */
-async function purgeShell(cacheStorage, nowMs) {
+async function purgeShell(cacheStorage, nowMs, withLock) {
   const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
   await marker.put(MARKER_KEY, new Response(`${nowMs}-${Math.random()}`));
-  for (const name of await shellCacheNames(cacheStorage)) await cacheStorage.delete(name);
+  const sweep = async () => {
+    for (const name of await shellCacheNames(cacheStorage)) await cacheStorage.delete(name);
+  };
+  // The epoch above stops a running build at its next write; the sweep then waits its turn. With
+  // no Locks API nothing else can be building (builds need it), so the sweep runs directly.
+  if (withLock) await withLock(sweep);
+  else await sweep();
 }
 
 /** The purge epoch: changes whenever any purge starts. '' before the first. */
@@ -292,13 +318,19 @@ async function openDocument(deps) {
  * what was written and throws, so a half cache never becomes the one that boots the page. The
  * manifest is written last: a cache without one is never used and is pruned.
  */
-async function buildShell(deps) {
+function buildShell(deps) {
+  // Without the Locks API two workers could write the same caches, so nothing is built.
+  if (!deps.withLock) return Promise.reject(new Error('door-sw: no Web Locks, not building'));
+  return deps.withLock(() => buildLocked(deps));
+}
+
+async function buildLocked(deps) {
   const epoch = deps.epoch ?? (await readEpoch(deps.cacheStorage));
   const document = await openDocument(deps);
   if (!isStorableDocument(document)) throw new Error('door-sw: the door page was not served');
   const html = await document.clone().text();
+  if (!isDoorPageHtml(html)) throw new Error('door-sw: the response is not the door page');
   const refs = extractAssetUrls(html);
-  if (!looksLikeDoorPage(refs)) throw new Error('door-sw: the response is not the door page');
 
   const assets = new Map();
   await fetchStaticBatches(deps, refs, assets);
@@ -361,7 +393,7 @@ async function askNetworkForDocument(deps) {
   const forShell = response.clone();
   try {
     const html = await response.clone().text();
-    if (!looksLikeDoorPage(extractAssetUrls(html))) return { kind: 'unavailable', response };
+    if (!isDoorPageHtml(html)) return { kind: 'unavailable', response };
   } catch {
     return { kind: 'unavailable', response };
   }
@@ -383,6 +415,14 @@ function afterTimeout(ms) {
   return new Promise((resolve) => setTimeout(() => resolve({ kind: 'unavailable', response: null }), ms));
 }
 
+/** What a network answer means for the stored shell, whenever it arrives (even after a timeout). */
+async function actOnOutcome(deps, outcome) {
+  if (outcome.kind === 'door') await refreshShell(deps, outcome.forShell);
+  else if (outcome.kind === 'signed-out') {
+    await purgeShell(deps.cacheStorage, deps.now(), deps.withLock);
+  }
+}
+
 async function respondToDocument(deps) {
   const cached = await cachedDocument(deps.cacheStorage).catch(() => null);
   // The epoch is read before the network answers, so a purge that lands while this page is in
@@ -390,31 +430,20 @@ async function respondToDocument(deps) {
   const epoch = await readEpoch(deps.cacheStorage).catch(() => '');
   deps = { ...deps, epoch };
   const asking = askNetworkForDocument(deps);
+  // The answer is acted on even when it arrives after the stored page was already served.
+  deps.waitUntil(asking.then((outcome) => actOnOutcome(deps, outcome)).catch(() => undefined));
   const outcome = cached === null ? await asking : await Promise.race([asking, afterTimeout(NAV_TIMEOUT_MS)]);
-  if (outcome.kind === 'door') {
-    deps.waitUntil(refreshShell(deps, outcome.forShell));
+  if (outcome.kind === 'door' || outcome.kind === 'signed-out' || outcome.kind === 'other') {
     return outcome.response;
   }
-  if (outcome.kind === 'signed-out') {
-    deps.waitUntil(purgeShell(deps.cacheStorage, deps.now()).catch(() => undefined));
-    return outcome.response;
-  }
-  if (outcome.kind === 'other') return outcome.response;
   if (cached !== null) return cached;
   return outcome.response || Response.error();
 }
 
-let building = null;
-
 /** Background: the page just loaded online, so make the stored copy match it. */
 function refreshShell(deps, document) {
-  if (building !== null) return building;
-  building = buildShell({ ...deps, initialDocument: document })
-    .catch(() => undefined) // the previous complete cache keeps serving
-    .finally(() => {
-      building = null;
-    });
-  return building;
+  // A failed build leaves the previous complete cache serving.
+  return buildShell({ ...deps, initialDocument: document }).catch(() => undefined);
 }
 
 async function respondToAsset(deps) {
@@ -428,17 +457,7 @@ async function respondToAsset(deps) {
   } catch {
     return Response.error();
   }
-  if (isStorableAsset(response)) deps.waitUntil(storeAsset(deps, response.clone()));
   return response;
-}
-
-async function storeAsset(deps, response) {
-  try {
-    const [newest] = await completeShells(deps.cacheStorage);
-    if (newest) await newest.cache.put(new URL(deps.request.url).pathname, response);
-  } catch {
-    // Storage full or cleared: the file simply stays uncached.
-  }
 }
 
 function handleFetchEvent(event, deps) {
@@ -453,12 +472,19 @@ function handleFetchEvent(event, deps) {
 // Wiring (only inside a real worker).
 // ---------------------------------------------------------------------------------------------
 
+/** Runs a function under the one exclusive lock; null when the browser has no Web Locks. */
+function lockRunner(nav) {
+  if (!nav || !nav.locks || typeof nav.locks.request !== 'function') return null;
+  return (fn) => nav.locks.request(LOCK_NAME, fn);
+}
+
 function workerDeps() {
   return {
     fetchFn: (input, init) => fetch(input, init),
     cacheStorage: caches,
     now: () => Date.now(),
     origin: self.location.origin,
+    withLock: lockRunner(self.navigator),
   };
 }
 
@@ -470,7 +496,8 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
   });
   // No clients.claim(): an open page keeps the worker it started with until it is reloaded.
   self.addEventListener('activate', (event) => {
-    event.waitUntil(pruneCaches(caches));
+    const { withLock } = workerDeps();
+    event.waitUntil(withLock ? withLock(() => pruneCaches(caches)) : Promise.resolve());
   });
   self.addEventListener('fetch', (event) => {
     handleFetchEvent(event, workerDeps());
@@ -482,8 +509,10 @@ if (typeof module !== 'undefined' && module.exports) {
     CACHE_FORMAT,
     CACHE_PREFIX,
     DOOR_DOCUMENT,
+    DOOR_MARKER,
     DOOR_PATH,
     GENERATIONS_KEPT,
+    LOCK_NAME,
     MANIFEST_KEY,
     MARKER_KEY,
     PASS,
@@ -497,7 +526,9 @@ if (typeof module !== 'undefined' && module.exports) {
     extractAssetUrls,
     extractCssAssetUrls,
     handleFetchEvent,
+    isDoorPageHtml,
     isStorableAsset,
+    lockRunner,
     isStorableDocument,
     pruneCaches,
     purgeShell,
