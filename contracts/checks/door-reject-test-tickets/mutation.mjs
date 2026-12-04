@@ -9,22 +9,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const files = ['lib/checkin.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/tickets-constants.ts', 'lib/ticket-issuance-mode.ts', 'lib/payments/sandbox-mode.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts'];
+const files = ['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/tickets-constants.ts', 'lib/deploy-env.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts'];
+// live-beta-split F4: the stamp comes from lib/deploy-env.ts issuedInTestModeFor(paymentMode); the old
+// sandbox-constant and admin-toggle mutants target modules that no longer exist and are replaced here.
 const mutants = [
   { name: 'control', file: null },
   { name: 'guard-truthy-rule', file: 'lib/checkin-test-ticket-guard.ts', from: /input\.issuedInTestMode !== false/, to: 'input.issuedInTestMode === true' },
   { name: 'guard-never-rejects', file: 'lib/checkin-test-ticket-guard.ts', from: /input\.liveMode && /, to: 'false && ' },
-  { name: 'stamp-ignores-gateway', file: 'lib/ticket-issuance-mode.ts', from: /isTicketingTestMode\(\) \|\| PAYMENT_GATEWAYS_SANDBOX_ONLY/, to: 'isTicketingTestMode()' },
-  { name: 'stamp-always-false', file: 'lib/ticket-issuance-mode.ts', from: /isTicketingTestMode\(\) \|\| PAYMENT_GATEWAYS_SANDBOX_ONLY/, to: 'false' },
+  { name: 'stamp-always-false', file: 'lib/deploy-env.ts', from: /return mode === 'sandbox';\n\}\n\nexport function sandboxAmountOverrideAllowed/, to: "return false;\n}\n\nexport function sandboxAmountOverrideAllowed" },
+  { name: 'stamp-always-true', file: 'lib/deploy-env.ts', from: /return mode === 'sandbox';\n\}\n\nexport function sandboxAmountOverrideAllowed/, to: "return true;\n}\n\nexport function sandboxAmountOverrideAllowed" },
+  { name: 'amount-override-on-live', file: 'lib/deploy-env.ts', from: /export function sandboxAmountOverrideAllowed\(mode: GatewayMode\): boolean \{\n  return mode === 'sandbox';/, to: "export function sandboxAmountOverrideAllowed(mode: GatewayMode): boolean {\n  return true;" },
   { name: 'settlement-rewrites-order-marker', file: 'lib/orders.ts', from: /status: 'paid',\n      gatewayPaymentId: input\.gatewayPaymentId,/, to: "status: 'paid',\n      issuedInTestMode: false,\n      gatewayPaymentId: input.gatewayPaymentId," },
   { name: 'settlement-rewrites-position-marker', file: 'lib/orders.ts', from: /status: 'paid',\n        purchasedAt: input\.now,/, to: "status: 'paid',\n        issuedInTestMode: false,\n        purchasedAt: input.now," },
-  { name: 'issuance-ignores-payfast-flag', file: 'lib/ticket-issuance-mode.ts', from: / \|\| PAYFAST_SANDBOX_MODE;/, to: ';' },
-  { name: 'stamp-drops-payfast', file: 'lib/ticket-issuance-mode.ts', from: /OZOW_SANDBOX_MODE \|\| PAYFAST_SANDBOX_MODE/, to: 'OZOW_SANDBOX_MODE' },
-  { name: 'stamp-drops-ozow', file: 'lib/ticket-issuance-mode.ts', from: /OZOW_SANDBOX_MODE \|\| PAYFAST_SANDBOX_MODE/, to: 'PAYFAST_SANDBOX_MODE' },
-  { name: 'toggle-term-dropped', file: 'lib/ticket-issuance-mode.ts', from: / \|\| options\.ozowSandboxTestMode !== false/, to: '' },
-  { name: 'toggle-fails-open', file: 'lib/ticket-issuance-mode.ts', from: /options\.ozowSandboxTestMode !== false/, to: 'options.ozowSandboxTestMode === true' },
-  { name: 'checkout-drops-toggle', file: 'lib/checkout-reservation.ts', from: /ozowSandboxTestMode: input\.ozowSandboxTestMode/g, to: 'ozowSandboxTestMode: false' },
-  { name: 'orders-bypasses-helper', file: 'lib/orders.ts', from: /const issuedInTestMode = [^;]+;/, to: 'const issuedInTestMode = false;' },
+  { name: 'settlement-ignores-mode', file: 'lib/orders.ts', from: /if \(!orderModeMatches\(order\?\.issuedInTestMode, input\.mode\)\) \{/, to: 'if (false) {' },
+  { name: 'builder-ignores-supplied-stamp', file: 'lib/checkout-reservation.ts', from: /const \{ issuedInTestMode \} = input;/g, to: 'const issuedInTestMode = false;' },
+  { name: 'orders-ignores-supplied-stamp', file: 'lib/orders.ts', from: /const \{ issuedInTestMode \} = input;/, to: 'const issuedInTestMode = false;' },
 ];
 
 let failed = false;

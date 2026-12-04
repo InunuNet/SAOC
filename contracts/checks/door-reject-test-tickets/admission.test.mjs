@@ -34,8 +34,9 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
-    '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
+    // live-beta-split F4: the door takes the request environment; the real route reads it from the
+    // host. A live door is env 'live', a test door env 'beta'. lib/deploy-env.ts itself is real.
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: testMode ? 'beta' : 'live' }) },
     '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async ({ error }) => { audits.push({ outcome: 'not-authorized', refusalReason: error }); return true; } },
     'node:crypto': require('node:crypto'),
@@ -44,7 +45,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     'react/jsx-runtime': require('react/jsx-runtime'),
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/deploy-env.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -65,7 +66,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     }
     if (relative === 'lib/checkin.ts') {
       const checkIn = loadedModule.exports.checkInByBookingRef;
-      loadedModule.exports.checkInByBookingRef = (ref) => checkIn(ref, { now: () => new Date(now) });
+      loadedModule.exports.checkInByBookingRef = (ref, env) => checkIn(ref, env, { now: () => new Date(now) });
     }
     return loadedModule.exports;
   }
@@ -93,31 +94,30 @@ test('truth table: real pure guard consumes every golden case', () => {
   }
 });
 
-test('builders: both order and every ticket carry server-derived booleans', async () => {
-  for (const testMode of [true, false]) {
+test('builders: the supplied stamp, derived from the payment mode, lands verbatim on order and every ticket', async () => {
+  for (const mode of ['live', 'sandbox']) {
     const writes = [];
     const db = { collection: (name) => ({ doc: (id = 'new-order') => ({ id, name }) }), runTransaction: async (fn) => fn({ set: (ref, doc) => writes.push({ ref, doc }) }) };
-    const load = loader({ testMode, db });
+    const load = loader({ db });
+    const testMode = load('lib/deploy-env.ts').issuedInTestModeFor(mode);
+    assert.strictEqual(testMode, mode === 'sandbox');
     const builders = load('lib/checkout-reservation.ts');
-    const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null };
-    // Omitted, undefined and forged caller markers must not control server provenance.
-    for (const extra of [{}, { issuedInTestMode: undefined }, { issuedInTestMode: !testMode }]) {
-      const single = builders.buildReservationDocs({ ...input, ...extra });
-      hasMarker(single.order, testMode);
-      hasMarker(single.position, testMode);
-      const multi = builders.buildMultiReservationDocs({ ...input, ...extra, lineItems: [0, 1, 2].map((i) => ({ ticketType: 'day-visitor', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', amount: 100, bookingRef: `ref-${i}`, chosenDay: null })) });
-      hasMarker(multi.order, testMode);
-      assert.equal(multi.positions.length, 3);
-      multi.positions.forEach((doc) => hasMarker(doc, testMode));
-      const created = [];
-      builders.writeMultiReservationPair({ create: (ref, doc) => created.push(doc) }, { orderRef: { id: 'order' }, positionRefs: [0, 1, 2].map((id) => ({ id: String(id) })) }, multi);
-      assert.equal(created.length, 4);
-      created.forEach((doc) => hasMarker(doc, testMode));
-      await load('lib/orders.ts').createOrderWithPosition({ ...input, ...extra }, { db });
-    }
-    assert.equal(writes.length, 6);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 3);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 3);
+    const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null, issuedInTestMode: testMode };
+    const single = builders.buildReservationDocs(input);
+    hasMarker(single.order, testMode);
+    hasMarker(single.position, testMode);
+    const multi = builders.buildMultiReservationDocs({ ...input, lineItems: [0, 1, 2].map((i) => ({ ticketType: 'day-visitor', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', amount: 100, bookingRef: `ref-${i}`, chosenDay: null })) });
+    hasMarker(multi.order, testMode);
+    assert.equal(multi.positions.length, 3);
+    multi.positions.forEach((doc) => hasMarker(doc, testMode));
+    const created = [];
+    builders.writeMultiReservationPair({ create: (ref, doc) => created.push(doc) }, { orderRef: { id: 'order' }, positionRefs: [0, 1, 2].map((id) => ({ id: String(id) })) }, multi);
+    assert.equal(created.length, 4);
+    created.forEach((doc) => hasMarker(doc, testMode));
+    await load('lib/orders.ts').createOrderWithPosition(input, { db });
+    assert.equal(writes.length, 2);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 1);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 1);
     writes.forEach(({ doc }) => hasMarker(doc, testMode));
   }
 });

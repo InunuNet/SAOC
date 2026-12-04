@@ -1,0 +1,172 @@
+/**
+ * Independent live/beta suite, check 12: the vendor stand payment initiate route obeys the same
+ * mode rules as tickets. Real route + real lib/deploy-env, lib/payments, lib/vendor-stand-*.
+ * Replaced edges: Firestore (in-memory), secrets (fake keys), show window, next/headers.
+ */
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, test } from 'node:test';
+
+import { NextRequest } from 'next/server';
+
+import { FAKE_ENV, addStubs, installStubs, resetState, spyEnv, state } from './payments-qa-harness';
+
+const routeEnv = spyEnv();
+addStubs({
+  '@/lib/secrets': { getSecret: (name: string) => process.env[name], secretsEnv: () => routeEnv.env },
+  '../firebase-admin.ts': { initAdmin: () => ({}) },
+  '@/lib/show-window-lookup': {
+    resolveShowWindowLookup: async () => () => ({ startDate: new Date('2027-09-23T00:00:00+02:00') }),
+  },
+});
+installStubs();
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const route = require('../../app/api/vendors/stand-payment/initiate/route') as typeof import('../../app/api/vendors/stand-payment/initiate/route');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const tokenMod = require('../vendor-stand-payment-token') as typeof import('../vendor-stand-payment-token');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const pricing = require('../vendor-stand-pricing') as typeof import('../vendor-stand-pricing');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const deployEnv = require('../deploy-env') as typeof import('../deploy-env');
+
+const SECRET = 'fake-stand-token-secret';
+const SUB = 'sub-1';
+const savedFlag = process.env['LIVE_PAYMENTS_ENABLED'];
+const savedSecret = process.env['VENDOR_STAND_PAYMENT_TOKEN_SECRET'];
+let ipCounter = 0;
+
+function amountCents(): number {
+  const now = new Date();
+  const cutoff = pricing.deriveVendorStandEarlyBirdCutoffIso(new Date('2027-09-23T00:00:00+02:00'));
+  const resolved = pricing.resolveVendorStandPrice(1, now, cutoff);
+  assert.ok(resolved.ok);
+  return Math.round(resolved.amount * 100);
+}
+
+function setHost(host: string | null): void {
+  state.headers = host ? { host } : {};
+}
+
+async function initiate(): Promise<Response> {
+  const { token } = tokenMod.mintVendorStandPaymentToken({ vendorSubmissionId: SUB, secret: SECRET, now: new Date() });
+  ipCounter += 1;
+  return route.POST(
+    new NextRequest('https://saoc.co.za/api/vendors/stand-payment/initiate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.9.${ipCounter >> 8}.${ipCounter & 255}` },
+      body: JSON.stringify({ token, boothSize: 1, expectedAmountCents: amountCents() }),
+    }),
+  );
+}
+
+function order(): Record<string, unknown> | undefined {
+  return state.store.get('vendorStandOrders', SUB);
+}
+
+beforeEach(() => {
+  resetState();
+  process.env['VENDOR_STAND_PAYMENT_TOKEN_SECRET'] = SECRET;
+  state.store.seed('vendorSubmissions', SUB, { status: 'approved', businessName: 'Acme', contactEmail: 'a@example.com' });
+  state.store.seed('adminSettings', 'activePaymentGateway', { gateway: 'ozow' });
+  Object.assign(routeEnv.env, FAKE_ENV);
+});
+
+afterEach(() => {
+  if (savedFlag === undefined) delete process.env['LIVE_PAYMENTS_ENABLED'];
+  else process.env['LIVE_PAYMENTS_ENABLED'] = savedFlag;
+  if (savedSecret === undefined) delete process.env['VENDOR_STAND_PAYMENT_TOKEN_SECRET'];
+  else process.env['VENDOR_STAND_PAYMENT_TOKEN_SECRET'] = savedSecret;
+});
+
+describe('check 12: stand payment initiate', () => {
+  const refused: Array<[string, string | undefined, string | null]> = [
+    ['unknown host, flag on', 'true', 'evil.example.com'],
+    ['no host, flag on', 'true', null],
+    ['live host, flag unset', undefined, 'saoc.co.za'],
+    ['live host, flag TRUE', 'TRUE', 'saoc.co.za'],
+    ['live nos host, flag 1', '1', 'nos.saoc.co.za'],
+  ];
+  for (const [label, flag, host] of refused) {
+    test(`${label}: 500, no stand order written`, async () => {
+      if (flag === undefined) delete process.env['LIVE_PAYMENTS_ENABLED'];
+      else process.env['LIVE_PAYMENTS_ENABLED'] = flag;
+      setHost(host);
+      const response = await initiate();
+      assert.equal(response.status, 500);
+      assert.equal(order(), undefined);
+      assert.equal(state.store.writes.length, 0);
+    });
+  }
+
+  test('live (flag true): stamp false, ozow, live key, live notify and return hosts', async () => {
+    process.env['LIVE_PAYMENTS_ENABLED'] = 'true';
+    state.store.seed('adminSettings', 'activePaymentGateway', { gateway: 'payfast' });
+    state.store.seed('adminSettings', 'ozowSandboxTestMode', { enabled: true });
+    setHost('saoc.co.za');
+    const response = await initiate();
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { fields: Record<string, string>; providerId: string };
+    assert.equal(body.providerId, 'ozow');
+    assert.equal(order()?.['issuedInTestMode'], false);
+    assert.equal(order()?.['gateway'], 'ozow');
+    assert.equal(body.fields['IsTest'], 'false');
+    assert.equal(body.fields['SiteCode'], FAKE_ENV['OZOW_SITE_CODE']);
+    assert.equal(order()?.['expectedGatewayAmount'], null, 'the R0.01 override never applies on live');
+    const live = deployEnv.originsFor('live').nos;
+    assert.ok(body.fields['NotifyUrl'].startsWith(live), body.fields['NotifyUrl']);
+    assert.ok(body.fields['SuccessUrl'].startsWith(live), body.fields['SuccessUrl']);
+  });
+
+  test('beta: stamp true, sandbox key, beta notify host', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    setHost('beta.saoc.co.za');
+    const response = await initiate();
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { fields: Record<string, string> };
+    assert.equal(order()?.['issuedInTestMode'], true);
+    assert.equal(body.fields['IsTest'], 'true');
+    assert.equal(body.fields['SiteCode'], FAKE_ENV['OZOW_SANDBOX_SITE_CODE']);
+    const beta = deployEnv.originsFor('beta').nos;
+    assert.ok(body.fields['NotifyUrl'].startsWith(beta), body.fields['NotifyUrl']);
+  });
+
+  test('beta never overwrites a live-stamped order', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    state.store.seed('vendorStandOrders', SUB, { status: 'pending', issuedInTestMode: false, attemptId: 'live-attempt' });
+    setHost('beta.saoc.co.za');
+    const response = await initiate();
+    assert.equal(response.status, 403);
+    assert.equal(order()?.['attemptId'], 'live-attempt');
+    assert.equal(order()?.['issuedInTestMode'], false);
+  });
+
+  test('beta refuses a paid live-stamped order as already paid and leaves it intact', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: false, attemptId: 'live-attempt' });
+    setHost('beta.saoc.co.za');
+    const response = await initiate();
+    assert.equal(response.status, 409);
+    assert.equal(order()?.['status'], 'paid');
+    assert.equal(state.store.writes.length, 0);
+  });
+
+  for (const stamp of [true, undefined, 'false', 0]) {
+    test(`live treats a paid order stamped ${String(stamp)} as absent and replaces it`, async () => {
+      process.env['LIVE_PAYMENTS_ENABLED'] = 'true';
+      state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: stamp, attemptId: 'sandbox-attempt' });
+      setHost('saoc.co.za');
+      const response = await initiate();
+      assert.equal(response.status, 200);
+      assert.equal(order()?.['status'], 'pending');
+      assert.equal(order()?.['issuedInTestMode'], false);
+    });
+  }
+
+  test('live refuses its own paid order', async () => {
+    process.env['LIVE_PAYMENTS_ENABLED'] = 'true';
+    state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: false, attemptId: 'a' });
+    setHost('saoc.co.za');
+    assert.equal((await initiate()).status, 409);
+    assert.equal(order()?.['status'], 'paid');
+  });
+});
