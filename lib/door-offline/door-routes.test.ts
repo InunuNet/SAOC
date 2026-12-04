@@ -39,6 +39,10 @@ const ALLOWED = new Set([
   // Only to prove the manifest route refuses exactly as the existing door route does.
   'app/api/admin/checkin/route.ts', 'lib/checkin.ts', 'lib/booking-ref.ts', 'lib/checkin-audit.ts',
   'lib/admin-json-body.ts', 'components/admin/DoorResultBanner.tsx',
+  // Imported by lib/checkin.ts on the offline-batch branch: a pure write-shape builder (only Timestamp, which is faked, and sastDay).
+  'lib/door-offline/admit-write.ts',
+  // Also imported by the combined checkin route: pure id/outcome parsers (only imports the allowed checkin-audit).
+  'lib/door-offline/offline-audit.ts',
 ]);
 
 const THU = '2027-09-23';
@@ -207,6 +211,13 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
       isAdminToken: () => true,
       hasCapability: (token: { roles?: string[] }, _show: string, capability: string) => (token.roles ?? []).includes(capability),
     },
+    // Stubbed, not allowed: on the door-test branch this module reads next/headers and the Firestore-backed
+    // switch resolver, so it is not pure. The manifest tests run with check-in testing off (the real default).
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => 'unknown' },
+    // The door-test audit and test check-in write to Firestore; outside this harness, so they throw if reached.
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit is outside this harness'); } },
+    '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test path is outside this harness'); } },
+    '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => { throw new Error('attempt store is outside this harness'); } },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record: unknown) => { fake.auditRaw.push(JSON.stringify(record)); return { id: 'audit' }; } }) },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async (input: Json) => { fake.audits.push({ error: input['error'] }); fake.auditRaw.push(JSON.stringify(input)); return true; } },
     '@/lib/show-window-lookup': {
@@ -1216,5 +1227,31 @@ describe('F4 round 4 (same-millisecond change, served-kind billing, shipped erro
     const failed = await getManifest({ fake: broken });
     assert.equal(failed.response.status, 500);
     assert.deepEqual(failed.body, { success: false, code: 'infra-error', error: 'Check-in failed. Please try again.' });
+  });
+});
+
+describe('F4 round 4 cursor precision', () => {
+  test('RH4: a ticket updated in the same millisecond as the cursor but after the read reaches the next delta', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    fake.clock.now += 0.2; // the read happens 0.2 ms into the millisecond; the cursor is that read time truncated DOWN
+    const full = await getManifest({ fake });
+    const cursor = full.body['cursor'] as string;
+    assert.equal(cursor, FRI_10_SAST, 'cursor truncated down to the millisecond');
+    // Firestore stamps microseconds: this write lands 0.3 ms later, in the cursor's own millisecond.
+    Object.assign(fake.tickets.get('t1') as Json, {
+      status: 'checked-in', checkedInAt: new FakeTimestamp(fake.clock.now + 0.3),
+      checkIns: { [FRI]: new FakeTimestamp(fake.clock.now + 0.3) }, doorUpdatedAt: new FakeTimestamp(fake.clock.now + 0.3),
+    });
+    fake.clock.now += 60_000;
+    const delta = await getManifest({ fake }, `?since=${encodeURIComponent(cursor)}`);
+    assert.equal(delta.body['full'], false);
+    const entries = entriesOf(delta.body);
+    // Tickets keyed by the first call were stamped in that same millisecond, before the read: the
+    // delta may repeat them (harmless over-inclusion). What it must never do is drop the later write.
+    const key = oracleKey(ref(1), delta.body['salt'] as string, 10_000);
+    const t1 = entries.find((e) => e['k'] === key);
+    assert.ok(t1, 'the ticket updated after the read, in the same millisecond, is in the delta');
+    assert.equal(t1['s'], 'checked-in');
   });
 });
