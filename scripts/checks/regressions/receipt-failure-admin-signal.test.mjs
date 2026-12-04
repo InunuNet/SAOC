@@ -126,7 +126,9 @@ test('sent receipt: the admin notice is unchanged', async () => {
 
 test('the payment handler passes the receipt outcome to the admin notice', () => {
   const source = readFileSync(path.join(ROOT, 'lib/tickets-notification.ts'), 'utf8');
-  assert.match(source, /sendTicketSaleAdminNotice\(\{[^}]*\breceiptFailed,/s);
+  // The shorthand property is the last one in the call's object. A template literal earlier in
+  // the object (the admin link) carries its own braces, so the match runs to the closing "})".
+  assert.match(source, /sendTicketSaleAdminNotice\(\{[\s\S]*?\n\s*receiptFailed,\s*\}\)/);
   assert.ok(
     source.indexOf('receiptFailed = true') < source.indexOf('sendTicketSaleAdminNotice({'),
     'the flag is set by the receipt send, which runs before the notice',

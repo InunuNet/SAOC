@@ -32,6 +32,9 @@ function loadModule() {
         };
       },
     },
+    // Reads request headers, so it is stubbed with a fixed beta environment, the environment the
+    // display stock is counted in for these assertions.
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'beta' }) },
     '@/sanity/lib/fetch': { sanityFetch: async () => null },
     '@/sanity/queries': {},
     '@/lib/checkout-reservation': { effectiveCapacity: () => 0, planPooledCapacity: () => ({}) },

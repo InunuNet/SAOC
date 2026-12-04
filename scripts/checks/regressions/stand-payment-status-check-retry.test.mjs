@@ -19,7 +19,24 @@ const REFERENCE = `VSO-${VSID}`;
 const jsonResponse = (body, init) => new Response(JSON.stringify(body), init);
 const noop = () => undefined;
 
-function loadHandler() {
+function loadPureDeployEnv() {
+  const pure = ts.transpileModule(readFileSync(path.join(ROOT, 'lib/deploy-env.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const mod = { exports: {} };
+  vm.runInNewContext(
+    pure,
+    { module: mod, exports: mod.exports, URL, Object, Set, Map, String, Array, Number, Math },
+    { filename: 'lib/deploy-env.ts', timeout: 5000 }
+  );
+  return mod.exports;
+}
+
+// The handler reads the order first, then asks lib/payments to verify the notice with the key set
+// of the order's mode (live-beta-split F4). The stub stands in for that step and hands back the
+// fake provider, so no key is read; a verification the test wants refused returns the real
+// refusal shape.
+function loadHandler(fakeProvider, verified = true) {
   const code = ts.transpileModule(readFileSync(path.join(ROOT, FILE), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -27,6 +44,19 @@ function loadHandler() {
     'next/server': { NextResponse: { json: jsonResponse } },
     'firebase-admin/firestore': { getFirestore: noop, Timestamp: { now: noop } },
     '@/lib/firebase-admin': { initAdmin: noop },
+    '@/lib/payments': {
+      peekNotificationReference: () => REFERENCE,
+      verifyNotificationForOrder: async () =>
+        verified
+          ? {
+              verified: true,
+              mode: 'sandbox',
+              provider: fakeProvider,
+              notification: { reference: REFERENCE, rawStatus: 'COMPLETE', amount: 100, gatewayPaymentId: 'g1' },
+            }
+          : { verified: false, reason: 'bad-signature', reference: null, mode: null },
+    },
+    '@/lib/payment-mode-mismatch': { recordPaymentModeMismatch: async () => undefined },
     '@/lib/request-guards': { readBodyTextWithinLimit: async () => 'body' },
     '@/lib/vendor-stand-orders': {
       VENDOR_STAND_ORDERS_COLLECTION: 'vendorStandOrders',
@@ -39,6 +69,8 @@ function loadHandler() {
     '@/lib/vendor-payment-admin-notice': { sendVendorPaymentAdminNoticeEmail: async () => undefined },
     '@/lib/vendor-payment-confirmation': { sendVendorPaymentConfirmationEmail: async () => undefined },
     '@/lib/site-hosts': { saocUrl: (p) => `https://saoc.test${p}` },
+    // Pure (host name to environment and origins, no I/O, no imports), so the real module is loaded.
+    '@/lib/deploy-env': loadPureDeployEnv(),
   };
   const loaded = { exports: {} };
   const resolve = (name) => {
@@ -82,8 +114,9 @@ const provider = (confirmation) => ({
 });
 
 async function status(confirmation) {
-  const POST = loadHandler();
-  const response = await POST(provider(confirmation), { headers: new Headers() }, { db: dbWithOrder() });
+  const fake = provider(confirmation);
+  const POST = loadHandler(fake);
+  const response = await POST(fake.id, { headers: new Headers() }, { db: dbWithOrder() });
   return response.status;
 }
 
@@ -101,8 +134,8 @@ test('a confirmed payment is still acknowledged with 200', async () => {
 });
 
 test('the handler never answers 503 for an unverified notification', async () => {
-  const POST = loadHandler();
-  const bad = { ...provider({ confirmed: true }), verifyNotification: async () => ({ verified: false, reason: 'bad-signature' }) };
-  const response = await POST(bad, { headers: new Headers() }, { db: dbWithOrder() });
+  const fake = provider({ confirmed: true });
+  const POST = loadHandler(fake, false);
+  const response = await POST(fake.id, { headers: new Headers() }, { db: dbWithOrder() });
   assert.equal(response.status, 200);
 });
