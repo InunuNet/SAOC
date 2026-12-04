@@ -27,6 +27,8 @@ const GENERATIONS_KEPT = 2;
 // With a cached page in hand the network gets this long before the cached page is served.
 const NAV_TIMEOUT_MS = 3000;
 const FETCH_BATCH = 6;
+// A fetch inside a build gives up after this long, so a stalled network cannot hold the lock.
+const BUILD_FETCH_TIMEOUT_MS = 10000;
 // The one exclusive lock every build, refresh, prune and purge-sweep runs under.
 const LOCK_NAME = 'door-shell';
 // Rendered only by the signed-in door page (components/admin/DoorScannerClient.tsx). A login,
@@ -231,13 +233,24 @@ async function readManifest(cache) {
   }
 }
 
-/** Complete shell caches, newest first. A cache without a manifest is a half-build. */
+/** When the newest purge started (ms), or 0. The epoch text is `<ms>-<random>`. */
+function purgedAtOf(epoch) {
+  const ms = Number.parseInt(epoch, 10);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Complete shell caches, newest first. A cache without a manifest is a half-build, and a cache
+ * completed before the newest purge began is never served, even while its deletion still waits
+ * for the lock.
+ */
 async function completeShells(cacheStorage) {
+  const purgedAt = purgedAtOf(await readEpoch(cacheStorage));
   const shells = [];
   for (const name of await shellCacheNames(cacheStorage)) {
     const cache = await cacheStorage.open(name);
     const manifest = await readManifest(cache);
-    if (manifest !== null) shells.push({ name, cache, manifest });
+    if (manifest !== null && manifest.builtAt > purgedAt) shells.push({ name, cache, manifest });
   }
   return shells.sort((a, b) => b.manifest.builtAt - a.manifest.builtAt);
 }
@@ -282,8 +295,30 @@ async function guardedPut(cacheStorage, epoch, cache, key, response) {
   if ((await readEpoch(cacheStorage)) !== epoch) throw new PurgedError('door-sw: signed out during the build');
 }
 
+/** A fetch of a build: aborted and rejected after the timeout, so the lock is never held for ever. */
+function fetchBounded(deps, input, init) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('door-sw: a build fetch timed out'));
+    }, deps.fetchTimeoutMs ?? BUILD_FETCH_TIMEOUT_MS);
+  });
+  return Promise.race([deps.fetchFn(input, { ...init, signal: controller.signal }), timeout]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
+/** A build that finds the epoch changed stops here and releases the lock at once. */
+async function assertNotPurged(deps) {
+  if ((await readEpoch(deps.cacheStorage)) !== deps.epoch) {
+    throw new PurgedError('door-sw: signed out during the build');
+  }
+}
+
 async function fetchStatic(deps, path) {
-  const response = await deps.fetchFn(path, { credentials: 'same-origin', cache: 'reload' });
+  const response = await fetchBounded(deps, path, { credentials: 'same-origin', cache: 'reload' });
   if (!isStorableAsset(response)) throw new Error(`door-sw: ${path} is not a cacheable file`);
   return response;
 }
@@ -291,7 +326,9 @@ async function fetchStatic(deps, path) {
 async function fetchStaticBatches(deps, paths, into) {
   for (let i = 0; i < paths.length; i += FETCH_BATCH) {
     const batch = paths.slice(i, i + FETCH_BATCH);
+    await assertNotPurged(deps);
     const responses = await Promise.all(batch.map((path) => fetchStatic(deps, path)));
+    await assertNotPurged(deps);
     batch.forEach((path, index) => into.set(path, responses[index]));
   }
 }
@@ -310,7 +347,7 @@ async function cssReferences(assets, origin) {
 
 async function openDocument(deps) {
   if (deps.initialDocument) return deps.initialDocument;
-  return deps.fetchFn(DOOR_PATH, { redirect: 'manual', credentials: 'same-origin', cache: 'reload' });
+  return fetchBounded(deps, DOOR_PATH, { redirect: 'manual', credentials: 'same-origin', cache: 'reload' });
 }
 
 /**
@@ -324,8 +361,10 @@ function buildShell(deps) {
   return deps.withLock(() => buildLocked(deps));
 }
 
-async function buildLocked(deps) {
-  const epoch = deps.epoch ?? (await readEpoch(deps.cacheStorage));
+async function buildLocked(outer) {
+  const epoch = outer.epoch ?? (await readEpoch(outer.cacheStorage));
+  const deps = { ...outer, epoch };
+  await assertNotPurged(deps);
   const document = await openDocument(deps);
   if (!isStorableDocument(document)) throw new Error('door-sw: the door page was not served');
   const html = await document.clone().text();

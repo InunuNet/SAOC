@@ -671,3 +671,49 @@ test('finding 3: without Web Locks nothing is built, and a purge still runs', as
   assert.equal(sw.lockRunner({}), null);
   assert.equal(typeof sw.lockRunner({ locks: { request: () => {} } }), 'function');
 });
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('round 3: a purge issued while a build is stalled holding the lock unserves the stored page at once', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  const lock = makeLock();
+  await sw.buildShell(deps({ cacheStorage, withLock: lock, now: () => 1000 }));
+  const html = DOOR_HTML.replace('main-aaa', 'main-new');
+  const stalled = network({
+    '/admin/door': () => htmlDoc(html),
+    '/_next/static/chunks/main-new.js': () => new Promise(() => {}), // never answers
+  });
+  const building = sw
+    .buildShell(deps({ cacheStorage, net: stalled, withLock: lock, now: () => 1500, override: { fetchTimeoutMs: 300 } }))
+    .then(() => 'built', (error) => error);
+  await tick();
+  const purging = sw.purgeShell(cacheStorage, 2000, lock); // waits for the lock, writes its epoch first
+  for (let i = 0; i < 5; i += 1) await tick();
+  const offline = network({ '/admin/door': () => Promise.reject(new TypeError('Failed to fetch')) });
+  const nav = await sw.respondToDocument(deps({ cacheStorage, net: offline, withLock: lock }));
+  assert.equal(nav.type, 'error', 'the stored page must not answer after a purge started');
+  const offlineFiles = network({ '/_next/static/chunks/main-aaa.js': () => Promise.reject(new TypeError('Failed to fetch')) });
+  const file = deps({ cacheStorage, net: offlineFiles, override: { request: { url: `${ORIGIN}/_next/static/chunks/main-aaa.js`, method: 'GET', headers: new Headers() } } });
+  assert.equal((await sw.respondToAsset(file)).type, 'error');
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+  // the stalled fetch is cut off, the lock is released, and the deletion then completes
+  assert.ok((await building) instanceof Error);
+  await purging;
+  assert.deepEqual((await cacheStorage.keys()).filter((n) => n.startsWith('door-shell-')), []);
+});
+
+test('round 3: a build fetch that never answers is abandoned after the timeout and frees the lock', async () => {
+  const lock = makeLock();
+  const hang = network({ '/admin/door': () => new Promise(() => {}) });
+  const started = Date.now();
+  await assert.rejects(
+    sw.buildShell(deps({ net: hang, withLock: lock, override: { fetchTimeoutMs: 100 } })),
+    /timed out/,
+  );
+  assert.ok(Date.now() - started < 2000);
+  let ran = false;
+  await lock(() => {
+    ran = true;
+  });
+  assert.equal(ran, true);
+});
