@@ -3,6 +3,7 @@
 // puts a name, e-mail, order, payment or booking reference in the output: every ticket goes
 // through toManifestEntry, which builds {k,t,s,d,c,x} field by field.
 import { deriveDoorKey } from './door-key';
+import { signDoorListStamp } from './list-stamp';
 import { toManifestEntry, type ManifestSourceTicket, type OfflineEntry } from './manifest-entry';
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import type { CheckinContext } from '../checkin-context';
@@ -63,6 +64,8 @@ export interface StoreRead {
 
 export interface ManifestStore {
   getOrCreateConfig(showId: string): Promise<DoorConfig>;
+  /** HMAC key (hex) for the list stamp, created once per show. Never put in a response or log. */
+  getOrCreateStampKey(showId: string): Promise<string>;
   readAll(showId: string): Promise<StoreRead>;
   readDelta(showId: string, cursor: Date, purchasedAfter: Date): Promise<StoreRead>;
   saveDoorKeys(updates: DoorKeyUpdate[]): Promise<void>;
@@ -92,6 +95,8 @@ export interface ManifestResponse {
   liveMode: boolean;
   grantExpiresAt: string;
   uid: string;
+  /** Signed `serverNow` of this response (lib/door-offline/list-stamp.ts); phones echo it back. */
+  listStamp: string;
   entries: OfflineEntry[];
 }
 
@@ -179,6 +184,7 @@ export interface BuildManifestInput {
 export async function buildManifest(input: BuildManifestInput): Promise<ManifestResponse> {
   const { store, context, showId, serverNow, liveMode, uid } = input;
   const config = await store.getOrCreateConfig(showId);
+  const stampKey = await store.getOrCreateStampKey(showId);
   const cursorIn = parseSinceCursor(input.since, serverNow);
   const read =
     cursorIn === null
@@ -224,6 +230,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
     liveMode,
     grantExpiresAt: grantExpiresAt(serverNow).toISOString(),
     uid,
+    listStamp: signDoorListStamp(stampKey, showId, serverNow),
     entries,
   };
 }

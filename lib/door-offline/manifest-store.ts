@@ -24,6 +24,9 @@ import {
 
 const TICKETS_COLLECTION = 'tickets';
 const DOOR_CONFIG_COLLECTION = 'doorConfig';
+const STAMP_KEYS_COLLECTION = 'doorStampKeys';
+const STAMP_KEY_BYTES = 32;
+const STAMP_KEY_HEX = /^[0-9a-f]{64}$/;
 const SALT_BYTES = 16;
 const SALT_HEX = /^[0-9a-f]{32}$/;
 const FIRESTORE_ALREADY_EXISTS = 6;
@@ -104,6 +107,23 @@ export function createFirestoreManifestStore(): ManifestStore {
       return { salt, iterations };
     },
 
+    async getOrCreateStampKey(showId: string): Promise<string> {
+      const ref = db.collection(STAMP_KEYS_COLLECTION).doc(showId);
+      // One transaction: read, then create() only when absent. A concurrent first call makes
+      // create() fail (code 6) or the transaction retry and see the winner's key; never overwrite.
+      const key = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists) return snap.get('key');
+        const fresh = randomBytes(STAMP_KEY_BYTES).toString('hex');
+        tx.create(ref, { key: fresh, createdAt: FieldValue.serverTimestamp() });
+        return fresh;
+      });
+      if (typeof key !== 'string' || !STAMP_KEY_HEX.test(key)) {
+        throw new Error('doorStampKeys: key is malformed');
+      }
+      return key;
+    },
+
     async readAll(showId: string): Promise<StoreRead> {
       return toRead([await db.collection(TICKETS_COLLECTION).where('showId', '==', showId).get()]);
     },
@@ -124,6 +144,8 @@ export function createFirestoreManifestStore(): ManifestStore {
           batch.update(db.collection(TICKETS_COLLECTION).doc(update.id), {
             doorKey: update.doorKey,
             doorKeyParams: update.doorKeyParams,
+            // Ruling A: a ticket left out of a list (key cap) must arrive in a later delta.
+            doorUpdatedAt: FieldValue.serverTimestamp(),
           });
         }
         await batch.commit();
