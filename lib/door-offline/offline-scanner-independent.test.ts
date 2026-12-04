@@ -12,14 +12,15 @@ import assert from 'node:assert/strict';
 import { createHmac, pbkdf2Sync } from 'node:crypto';
 import { describe, it, mock } from 'node:test';
 
+import { bannerResultFor } from '../../components/admin/doorOfflineResult';
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import { DoorController, type ControllerDeps } from './controller';
 import type { OfflineEntry } from './decide';
 import { MemoryDoorStore } from './memory-store.test-helper';
-import { scanOffline } from './offline-scan';
+import { scanOffline, type OfflineScanResult } from './offline-scan';
 import { scanDigest } from './scan-digest';
 import { wipeDoorPhoneOnSignOut } from './sign-out';
-import { listVersion, StoreError, type QueuedScan, type StoredListMeta } from './store';
+import { listVersion, StoreError, type DoorLocalStore, type QueuedScan, type StoredListMeta } from './store';
 import { BATCH_PATH, MANIFEST_PATH, pullList, uploadQueue } from './sync';
 
 const REF = 'SAOC-2027-ABCDEFGHJKMN';
@@ -1067,5 +1068,351 @@ describe('review row R7 and the rulings on marks and clock floors', () => {
     assert.equal(store.queue.size, 1);
     assert.equal(store.meta?.salt, 'aa11aa11');
     assert.deepEqual([...store.entries.keys()], ['c'.repeat(64)]);
+  });
+});
+
+// =====================================================================================
+// Round 3 rulings (lead brief 5 Dec), written from the rulings and not from the dev's code.
+function keyFor(ref: string, salt: string): string {
+  return pbkdf2Sync(normalizeManualBookingRef(ref), Buffer.from(salt, 'hex'), ITER, 64, 'sha256').subarray(0, 32).toString('hex');
+}
+
+const SALT2 = 'aa11bb22cc33dd44';
+const SALT3 = '1122334455667788';
+const iso = (ms: number) => new Date(ms).toISOString();
+
+describe('round 3 ruling 1: a replaced list keeps the old parameters and their marks to the end of that day', () => {
+  async function replaced(salt: string, atMs: number, store: MemoryDoorStore, over: Partial<StoredListMeta> = {}) {
+    await store.applyList(
+      meta(atMs, { salt, cursor: `n-${salt}`, listStamp: `v1.1.${salt.padEnd(64, 'c')}`, ...over }),
+      [entry({ k: keyFor(REF, salt) })],
+      true
+    );
+  }
+
+  it('admitted under the old salt, scanned under the new one: already checked in; and again after a second replacement', async () => {
+    const store = await seeded([entry()]);
+    assert.equal((await scan(store, T0, REF, 'o1')).kind, 'admitted');
+    await replaced(SALT2, T0 + HOUR, store);
+    assert.deepEqual(await scan(store, T0 + HOUR + 1000, REF, 'o2'), { kind: 'refused', code: 'already-checked-in' });
+    await replaced(SALT3, T0 + 2 * HOUR, store);
+    assert.deepEqual(await scan(store, T0 + 2 * HOUR + 1000, REF, 'o3'), { kind: 'refused', code: 'already-checked-in' });
+  });
+
+  it('a different ticket is not refused by the old marks', async () => {
+    const store = await seeded([entry()]);
+    assert.equal((await scan(store, T0, REF, 'p1')).kind, 'admitted');
+    const other = 'SAOC-2027-ABCDEFGHJKMP';
+    await store.applyList(
+      meta(T0 + HOUR, { salt: SALT2, cursor: 'n-other' }),
+      [entry({ k: keyFor(REF, SALT2) }), entry({ k: keyFor(other, SALT2) })],
+      true
+    );
+    assert.equal((await scan(store, T0 + HOUR + 1000, other, 'p2')).kind, 'admitted');
+  });
+
+  it('marks are dropped only by day rollover: a list of the next day admits again and forgets the old parameters', async () => {
+    const store = await seeded([entry()]);
+    assert.equal((await scan(store, T0, REF, 'q1')).kind, 'admitted');
+    await replaced(SALT2, T0 + HOUR, store);
+    assert.ok((await store.retiredParams()).length > 0, 'the old parameters are kept within their day');
+    const nextDay = T0 + 24 * HOUR;
+    await replaced(SALT2, nextDay, store, { listDay: '2027-09-24', cursor: 'n-day2' });
+    assert.deepEqual(await store.retiredParams(), []);
+    const again = await scan(store, nextDay + 1000, REF, 'q2');
+    assert.equal(again.kind, 'admitted');
+    assert.equal(again.kind === 'admitted' && again.day, '2027-09-24');
+  });
+});
+
+describe('round 3 ruling 2: effective time keeps advancing by monotonic time when the wall clock is set back', () => {
+  async function phone(wallMonoRun: (set: { wall: (ms: number) => void; mono: (ms: number) => void }) => void) {
+    const timers = new FakeTimers();
+    let wall = T0;
+    let mono = 0;
+    let up = true;
+    const base = healthyServer(timers);
+    const { fetchImpl } = fakeFetch((url, init, seen) => {
+      if (!up) throw new TypeError('network down');
+      return base(url, init, seen);
+    });
+    const store = new MemoryDoorStore();
+    const controller = new DoorController({
+      store,
+      fetchImpl,
+      now: () => wall,
+      sessionUid: UID,
+      newId: () => `m-${(mono += 0)}-${Math.random()}`,
+      monotonic: () => mono,
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer,
+      requestPersistence: async () => true,
+    });
+    await controller.start(); // a good pull at wall T0, grant ends at T0 + 6 h
+    up = false;
+    wallMonoRun({ wall: (ms) => (wall = ms), mono: (ms) => (mono = ms) });
+    const outcome = await controller.scan(REF);
+    controller.stop();
+    return outcome;
+  }
+
+  it('7 h of real time pass, the wall clock is set back 4 h on the way: the grant still counts as over', async () => {
+    const outcome = await phone(({ wall, mono }) => {
+      mono(5 * HOUR);
+      wall(T0 + 5 * HOUR);
+      wall(T0 + HOUR); // someone sets the phone back 4 h
+      mono(7 * HOUR);
+      wall(T0 + 3 * HOUR); // by the wall clock alone the grant (6 h) is still open
+    });
+    assert.equal(outcome.via === 'offline' && outcome.result.kind === 'refused' && outcome.result.code, 'offline-expired');
+  });
+
+  it('control: 3 h of real time with a set-back wall clock inside the grant is still admitted', async () => {
+    const outcome = await phone(({ wall, mono }) => {
+      mono(3 * HOUR);
+      wall(T0 + HOUR); // set back by 2 h, real time 3 h, grant open
+    });
+    assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
+  });
+});
+
+describe('round 3 ruling 3: an online admission whose local mark cannot be written', () => {
+  function checkinServer(timers: FakeTimers) {
+    const base = healthyServer(timers);
+    let calls = 0;
+    const { fetchImpl } = fakeFetch((url, init, seen) => {
+      if (url !== '/api/admin/checkin') return base(url, init, seen);
+      calls += 1;
+      return json({ success: true, firstAdmission: true, serverNow: iso(timers.now), ticket: { day: '2027-09-23' } });
+    });
+    return { fetchImpl, calls: () => calls };
+  }
+
+  it('the admit is shown, the mark is held, a second scan this session is refused locally, and the write is retried', async () => {
+    const timers = new FakeTimers();
+    const store = await seeded([entry()]);
+    const { fetchImpl, calls } = checkinServer(timers);
+    const controller = controllerFor(store, timers, fetchImpl);
+    await controller.start();
+    store.failWrites = 'quota';
+    const first = await controller.scan(REF);
+    assert.ok(first.via === 'online' && first.status === 200, 'the server admitted and that is shown');
+    assert.equal(controller.getState().storageFailure, 'quota', 'the failure is counted in the state');
+    const second = await controller.scan(REF);
+    assert.deepEqual(second.via === 'offline' && second.result, { kind: 'refused', code: 'already-checked-in' });
+    assert.equal(calls(), 1, 'the second scan never reached the server');
+    store.failWrites = null;
+    await controller.tick();
+    assert.deepEqual(await store.markedDays(KEY), ['2027-09-23'], 'the held mark is written once storage works');
+    assert.equal(controller.getState().storageFailure, null);
+    controller.stop();
+  });
+});
+
+describe('round 3 ruling 4: a batch answered 400 at every level', () => {
+  async function rounds(poisonOnly: boolean, count: number) {
+    const timers = new FakeTimers();
+    const store = await seeded([entry()]);
+    for (let i = 1; i <= count; i += 1) await store.recordScan(queued(i), null);
+    const base = healthyServer(timers);
+    const { fetchImpl, seen } = fakeFetch((url, init, log) => {
+      if (url !== BATCH_PATH) return base(url, init, log);
+      const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
+      return !poisonOnly || events.some((e) => e.eventId === 'q-0001') ? json({ error: 'invalid' }, 400) : base(url, init, log);
+    });
+    const controller = controllerFor(store, timers, fetchImpl);
+    const perRound: number[] = [];
+    const batches = () => seen.filter((s) => s.url === BATCH_PATH).length;
+    await controller.start();
+    perRound.push(batches());
+    for (let round = 0; round < 24 && !(poisonOnly && store.queue.size === 1); round += 1) {
+      const before = batches();
+      await controller.tick();
+      perRound.push(batches() - before);
+    }
+    controller.stop();
+    return { store, perRound };
+  }
+
+  it('every answer 400: at most 8 upload requests per round and no event is lost', async () => {
+    const { store, perRound } = await rounds(false, 200);
+    assert.ok(perRound.every((n) => n <= 8), `requests per round: ${perRound.join(',')}`);
+    assert.ok(perRound[0] > 0);
+    assert.equal(store.queue.size, 200);
+  });
+
+  it('one poison event among good ones: rounds stay within 8 requests, the good events go, the poison stays', async () => {
+    const { store, perRound } = await rounds(true, 200);
+    assert.ok(perRound.every((n) => n <= 8), `requests per round: ${perRound.join(',')}`);
+    assert.deepEqual([...store.queue.keys()], ['q-0001']);
+  });
+});
+
+describe('round 3 ruling 5: Retry-After as an HTTP date', () => {
+  const at = (ms: number) => ({ store: undefined as MemoryDoorStore | undefined, now: () => ms });
+
+  it('a date in the future is honoured on the list route and on the upload', async () => {
+    const date = new Date(T0 + 90_000).toUTCString();
+    const { fetchImpl } = fakeFetch(() => json({}, 429, { 'Retry-After': date }));
+    const store = await seeded([entry()]);
+    assert.deepEqual(await pullList({ store, fetchImpl, now: at(T0).now }, UID), { kind: 'rate-limited', retryAfterMs: 90_000 });
+    await store.recordScan(queued(1), null);
+    assert.deepEqual(await uploadQueue({ store, fetchImpl, now: at(T0).now }, 'door-1'), { kind: 'rate-limited', sent: 0, retryAfterMs: 90_000 });
+  });
+
+  it('an unparseable value gives the same wait as no header at all', async () => {
+    const store = await seeded([entry()]);
+    const none = await pullList({ store, fetchImpl: fakeFetch(() => json({}, 429)).fetchImpl, now: () => T0 }, UID);
+    const junk = await pullList({ store, fetchImpl: fakeFetch(() => json({}, 429, { 'Retry-After': 'soon, please' })).fetchImpl, now: () => T0 }, UID);
+    assert.equal(none.kind, 'rate-limited');
+    assert.deepEqual(junk, none);
+    assert.ok(none.kind === 'rate-limited' && none.retryAfterMs > 0);
+  });
+});
+
+describe('round 3 ruling 6: IndexedDB cannot open', () => {
+  class BrokenStore implements DoorLocalStore {
+    private fail(): never {
+      throw new StoreError('unavailable');
+    }
+    readMeta = async () => this.fail();
+    writeMeta = async () => this.fail();
+    getEntry = async () => this.fail();
+    applyList = async () => this.fail();
+    recordScan = async () => this.fail();
+    markAdmitted = async () => this.fail();
+    markedDays = async () => this.fail();
+    retiredParams = async () => this.fail();
+    raiseHighWater = async () => this.fail();
+    setSignedOut = async () => this.fail();
+    queuedScans = async () => this.fail();
+    queueSize = async () => this.fail();
+    removeScans = async () => this.fail();
+    wipeList = async () => this.fail();
+    readDeviceId = async () => this.fail();
+    writeDeviceId = async () => this.fail();
+  }
+
+  it('every online scan, before and after rounds of sync, is decided by the server', async () => {
+    const timers = new FakeTimers();
+    const answers = [200, 409, 200, 409, 200, 409];
+    let calls = 0;
+    let down = false;
+    const { fetchImpl } = fakeFetch((url) => {
+      if (down) throw new TypeError('network down');
+      if (url !== '/api/admin/checkin') return json(manifest(timers.now));
+      const status = answers[calls % answers.length];
+      calls += 1;
+      return status === 200
+        ? json({ success: true, firstAdmission: true, serverNow: iso(timers.now), ticket: { day: '2027-09-23' } })
+        : json({ success: false, code: 'already-checked-in' }, 409);
+    });
+    const controller = controllerFor(new BrokenStore() as unknown as MemoryDoorStore, timers, fetchImpl); // the stand-in implements the whole store interface
+    await controller.start();
+    // The phone first drops into offline mode (server unreachable); with no usable store it cannot
+    // decide, and when the server is back every scan must still be put to it, never to the store.
+    down = true;
+    await controller.scan(REF);
+    down = false;
+    const statuses: unknown[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const outcome = await controller.scan(REF);
+      statuses.push(outcome.via === 'online' && outcome.status);
+      await timers.advance(10 * 60_000); // sync rounds run between scans and fail on storage
+    }
+    controller.stop();
+    assert.deepEqual(statuses, [200, 409, 200, 409, 200, 409]);
+    assert.equal(calls, 6, 'each scan asked the server');
+    assert.equal(controller.getState().storageFailure, 'unavailable');
+  });
+});
+
+describe('round 3 ruling 7: a phone clock more than 24 hours off', () => {
+  it('no list yet: the full list is not polled faster than the normal schedule with backoff', async () => {
+    const timers = new FakeTimers();
+    const { fetchImpl, seen } = fakeFetch((url) => (url.startsWith(MANIFEST_PATH) ? json(manifest(timers.now + 2 * 24 * HOUR)) : json({})));
+    const controller = controllerFor(new MemoryDoorStore(), timers, fetchImpl);
+    await controller.start();
+    await timers.advance(HOUR);
+    controller.stop();
+    const fulls = seen.filter((s) => s.url.startsWith(MANIFEST_PATH) && !s.url.includes('since=')).length;
+    assert.ok(fulls >= 1 && fulls <= 6, `${fulls} full-list requests in one hour`);
+    assert.equal(controller.getState().clockWarning, true);
+  });
+});
+
+describe('round 3 ruling 8: sign-in-needed is cleared only by a successful list pull', () => {
+  it('an empty queue and an offline upload leave it set; the next good pull clears it', async () => {
+    const timers = new FakeTimers();
+    let list: 'unauthorized' | 'down' | 'ok' = 'unauthorized';
+    let uploadUp = true;
+    const base = healthyServer(timers);
+    const { fetchImpl } = fakeFetch((url, init, seen) => {
+      if (url.startsWith(MANIFEST_PATH)) {
+        if (list === 'unauthorized') return json({}, 401);
+        if (list === 'down') throw new TypeError('network down');
+      }
+      if (url === BATCH_PATH && !uploadUp) throw new TypeError('network down');
+      return base(url, init, seen);
+    });
+    const store = await seeded([entry()]);
+    const controller = controllerFor(store, timers, fetchImpl);
+    await controller.start();
+    assert.equal(controller.getState().signInNeeded, true);
+    list = 'down';
+    await controller.tick(); // empty queue, list unreachable
+    assert.equal(controller.getState().signInNeeded, true);
+    await store.recordScan(queued(1), null);
+    uploadUp = false;
+    await controller.tick(); // queued scan, upload and list both unreachable
+    assert.equal(controller.getState().signInNeeded, true);
+    uploadUp = true;
+    await controller.tick(); // the upload goes through, the list is still unreachable
+    assert.equal(await store.queueSize(), 0);
+    assert.equal(controller.getState().signInNeeded, true, 'a good upload alone does not prove the session');
+    list = 'ok';
+    await controller.tick();
+    assert.equal(controller.getState().signInNeeded, false);
+    controller.stop();
+  });
+});
+
+describe('round 3 ruling 9: an offline answer carries the offline flag', () => {
+  const codes: Extract<OfflineScanResult, { kind: 'refused' }>['code'][] = [
+    'not-on-device',
+    'void',
+    'test_ticket',
+    'unpaid',
+    'already-checked-in',
+    'not_show_day',
+    'wrong_day',
+    'offline-expired',
+  ];
+
+  it('every refusal code, cannot-decide and storage-failed shown as a banner result carries offline: true', () => {
+    const results: OfflineScanResult[] = [...codes.map((code) => ({ kind: 'refused' as const, code })), { kind: 'cannot-decide' }, { kind: 'storage-failed', failure: 'quota' }];
+    for (const result of results) {
+      const banner = bannerResultFor({ via: 'offline', result });
+      assert.ok(!banner.success && banner.offline === true && banner.error.length > 0, JSON.stringify(result));
+    }
+  });
+
+  it('an offline admission carries the day; an online refusal does not carry the flag', async () => {
+    const admitted = bannerResultFor({ via: 'offline', result: { kind: 'admitted', day: '2027-09-23', ticketType: 'weekend', firstAdmission: true } });
+    assert.ok(admitted.success && admitted.offline?.day === '2027-09-23');
+    const online = bannerResultFor({ via: 'online', status: 409, body: { success: false, error: 'Already checked in' } });
+    assert.ok(!online.success && online.offline === undefined);
+  });
+
+  it('a real offline refusal from the controller (second scan, server unreachable) shows the flag', async () => {
+    const store = await seeded([entry()]);
+    const { fetchImpl } = fakeFetch(() => {
+      throw new TypeError('network down');
+    });
+    const controller = controllerFor(store, new FakeTimers(), fetchImpl);
+    assert.equal((await controller.scan(REF)).via, 'offline');
+    const second = await controller.scan(REF);
+    const banner = bannerResultFor(second);
+    assert.ok(!banner.success && banner.offline === true);
   });
 });
