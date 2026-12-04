@@ -36,9 +36,9 @@ expectCapability(
   true,
 );
 
-// Before the show's window: lapsed, refused.
+// Door staff before the show's window: closed (admin-role-tiers F1: only show days or testing).
 expectCapability(
-  'before window',
+  'door staff before window',
   { nationalShow: ['door-staff'] },
   'nationalShow',
   new Date('2026-12-01T00:00:00Z'),
@@ -47,16 +47,51 @@ expectCapability(
   false,
 );
 
-// After the show's window: lapsed, refused.
+// Door staff after the window, even inside the manager grace days: closed.
 expectCapability(
-  'after window',
+  'door staff in grace days',
   { nationalShow: ['door-staff'] },
   'nationalShow',
-  new Date('2027-02-01T00:00:00Z'),
+  new Date('2027-01-16T00:00:00Z'),
   lookupNationalShow,
   'scan-checkin',
   false,
 );
+
+// Manager before the show's window: honoured (no opening bound).
+expectCapability(
+  'manager before window',
+  { nationalShow: ['manager'] },
+  'nationalShow',
+  new Date('2026-12-01T00:00:00Z'),
+  lookupNationalShow,
+  'view-admin-dashboard',
+  true,
+);
+
+// Manager inside the 7-day grace after the show's end: still honoured.
+expectCapability(
+  'manager inside grace',
+  { nationalShow: ['manager'] },
+  'nationalShow',
+  new Date('2027-01-16T00:00:00Z'),
+  lookupNationalShow,
+  'view-admin-dashboard',
+  true,
+);
+
+// More than 7 days after the show's end: both roles lapsed, refused.
+for (const [role, capability] of [['door-staff', 'scan-checkin'], ['manager', 'view-admin-dashboard']]) {
+  expectCapability(
+    `${role} after grace`,
+    { nationalShow: [role] },
+    'nationalShow',
+    new Date('2027-02-01T00:00:00Z'),
+    lookupNationalShow,
+    capability,
+    false,
+  );
+}
 
 // Per-show grant against a showId the lookup returns null for (show not found) — refused,
 // not defaulted open.
@@ -101,7 +136,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  "PASS: per-show grants lapse outside the show's date window and are refused when the show " +
+  "PASS: per-show manager grants are honoured before the show and lapse 7 days after it, door staff only inside the window, and all are refused when the show " +
     "isn't found; '*' grants are never date-limited — proven live with injected time and an " +
     'injected show lookup.',
 );
