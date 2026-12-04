@@ -78,3 +78,27 @@ malformed payment record still holds its seat everywhere so capacity is never ov
   from the request headers. `requestHostContext()` uses `next/headers`, so a route that calls
   it is dynamic.
 - `lib/deploy-env.test.ts`: unit tests, run in CI with `tsx --test`.
+
+## Routing per environment (F3)
+
+`proxy.ts` decides in this order: the six exempt webhook paths pass on every host; `www.saoc.co.za`
+answers 308 to the apex keeping path and query; the environment's `wallPolicy` decides the prompt,
+whether credentials count, and noindex plus no-store; then the `/go/saoc/...` and `/go/nos/...`
+cross-site hops; then routing by site. An unknown host is 401 for everything except the exempt
+paths. Every redirect target is built from `originsFor(env)` or `canonicalRedirectOrigin`, never
+from a request header or query value, so a hop cannot leave the four fixed origins.
+
+- Live stays walled and noindex until `SITE_PUBLIC_LAUNCH` is exactly `true`. Beta is walled and
+  noindex always, whatever the flag says. There is no wall-off switch any more.
+- A cross-site link in the page is `crossSiteHref(site, path)`, a `/go/...` path. The proxy turns it
+  into the partner site of the visitor's own environment, so a beta page never links to live.
+  `lib/link-target.ts` treats a `/go/<other site>` href as leaving the site (new tab).
+- Links in mail come from `requestOrigins(request)` (`lib/request-origins.ts`): a beta request mails
+  beta links. Admin review links go to the NOS host of the sending environment.
+- `robots.txt` is disallow-all unless the environment is live and launched; the sitemap lists the
+  request environment's own origin. An unknown host gets an empty sitemap.
+- Admin state-changing requests accept an `Origin` only from the four environment origins in
+  production. `www.saoc.co.za` and `old.saoc.co.za` are refused.
+- `apphosting.yaml` sets the live origins. `SITE_URL` is removed; nothing reads it.
+
+Tests: `lib/live-beta-split/hosts-routing.test.ts` (HR1 to HR23).
