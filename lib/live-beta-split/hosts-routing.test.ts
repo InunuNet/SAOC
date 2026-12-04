@@ -195,6 +195,8 @@ test('HR26 exempt paths: table and platform hosts pass; foreign or malformed hos
         { host: HOSTED_ONLY_HOST, 'x-forwarded-host': 'evil.example' },
         { host: 'saoc.co.za', 'x-forwarded-host': 'evil.example' },
         { host: 'bad host!' },
+        { host: 'saoc.co.za', 'x-forwarded-host': 'a,b' },
+        { host: HOSTED_ONLY_HOST, 'x-forwarded-host': 'a,b' },
         { host: 'saoc.co.za', 'x-forwarded-host': 'saoc.co.za, evil.example' },
       ];
       for (const headers of cases) {
