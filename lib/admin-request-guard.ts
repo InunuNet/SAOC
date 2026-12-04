@@ -5,28 +5,22 @@
 // a sibling host on saoc.co.za (the old Joomla site, old cPanel subdomains) is the same site and
 // its pages can send a credentialed text/plain POST with no preflight. This guard refuses such a
 // request: the browser-set `Sec-Fetch-Site` must be `same-origin`, or, when the browser sends no
-// such header, the `Origin` must be one of the four environment origins (live and beta, SAOC and
-// NOS: ENV_ORIGINS in lib/deploy-env.ts). /admin is host-neutral, so all four hosts may host it.
+// such header, the `Origin` must be one of the two origins of the request's own environment (originsFor of
+// the host vote). /admin is host-neutral, so every host may host it, but never across environments.
 //
 // A request with neither header is a non-browser client and passes (see isSameSiteAdminRequest).
 // reconcile-orders (bearer secret) does not call this guard.
 
 import { NextResponse } from 'next/server';
 
-import { ENV_ORIGINS } from '@/lib/deploy-env';
+import { originsFor, type DeployEnv } from '@/lib/deploy-env';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { nosOrigin, saocOrigin } from '@/lib/site-hosts';
 
 const GUARDED_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const SAME_ORIGIN = 'same-origin';
 // Local dev origins on any port (dev servers move between ports): localhost and nos.localhost.
 const DEV_LOCAL_ORIGIN = /^http:\/\/(?:nos\.)?localhost(?::\d{1,5})?$/;
-
-const ENVIRONMENT_ORIGINS: readonly string[] = [
-  ENV_ORIGINS.live.saoc,
-  ENV_ORIGINS.live.nos,
-  ENV_ORIGINS.beta.saoc,
-  ENV_ORIGINS.beta.nos,
-].map((origin) => origin.toLowerCase());
 
 // Outside production the configured dev origins are allowed too (local `pnpm dev` hosts).
 function configuredDevOrigins(): string[] {
@@ -41,24 +35,28 @@ function configuredDevOrigins(): string[] {
   return origins;
 }
 
-function hostHeaderOf(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
-  return (forwarded || request.headers.get('host') || '').toLowerCase();
+// A live page must never drive a beta admin write or the reverse: the allowed origins are exactly
+// the two origins of the environment THIS request arrived on (decided by the host vote in
+// lib/deploy-env.ts hostContext). An unknown environment allows nothing.
+function environmentOf(request: Request): DeployEnv {
+  // Server runtimes always send Host; the URL host is the fallback for a Request built without it.
+  const headers = {
+    get: (name: string) =>
+      name === 'host'
+        ? (request.headers.get('host') ?? new URL(request.url).host)
+        : request.headers.get(name),
+  };
+  return hostContextOfHeaders(headers).env;
 }
 
 function isAllowedOrigin(origin: string, request: Request): boolean {
   const normalised = origin.toLowerCase();
-  if (ENVIRONMENT_ORIGINS.includes(normalised)) return true;
-  if (process.env.NODE_ENV === 'production') return false;
-  if (configuredDevOrigins().includes(normalised)) return true;
-  if (DEV_LOCAL_ORIGIN.test(normalised)) return true;
-  // Dev and preview hosts that are not the configured origins (plain-HTTP preview hosts get no
-  // Sec-Fetch-Site from the browser): the Origin must be the host this request arrived on.
-  try {
-    return new URL(normalised).host === hostHeaderOf(request);
-  } catch {
-    return false;
-  }
+  const env = environmentOf(request);
+  if (env === 'unknown') return false;
+  const own = originsFor(env);
+  if ([own.saoc, own.nos].some((allowed) => allowed.toLowerCase() === normalised)) return true;
+  if (env !== 'local' || process.env.NODE_ENV === 'production') return false;
+  return configuredDevOrigins().includes(normalised) || DEV_LOCAL_ORIGIN.test(normalised);
 }
 
 /** True when the request may reach a state-changing admin handler. */

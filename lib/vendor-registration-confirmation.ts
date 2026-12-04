@@ -3,7 +3,6 @@ import React from 'react';
 
 import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorRegistrationConfirmation from '@/emails/VendorRegistrationConfirmation';
-import { nosOrigin } from '@/lib/site-hosts';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
 
 /**
@@ -39,9 +38,9 @@ export interface VendorRegistrationConfirmationMailer {
 
 export interface SendVendorRegistrationConfirmationDeps {
   mailer?: VendorRegistrationConfirmationMailer;
-  /** NOS origin of the sending environment (requestOrigins(request).nos); defaults to the
-   *  configured live origin when a caller has no request. */
-  nosOrigin?: string;
+  /** NOS origin of the sending environment (requestOrigins(request).nos). Required: the photo
+   *  link must point at the environment that sent it, never a build-time origin. */
+  nosOrigin: string;
 }
 
 function resolvePhotoUploadUrl(
@@ -61,7 +60,7 @@ function resolvePhotoUploadUrl(
 
 export async function sendVendorRegistrationConfirmationEmail(
   input: VendorRegistrationConfirmationInput,
-  deps: SendVendorRegistrationConfirmationDeps = {},
+  deps: SendVendorRegistrationConfirmationDeps,
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
 
@@ -71,10 +70,7 @@ export async function sendVendorRegistrationConfirmationEmail(
     react: React.createElement(VendorRegistrationConfirmation, {
       businessName: input.businessName,
       contactPersonName: input.contactPersonName,
-      photoUploadUrl: resolvePhotoUploadUrl(
-        input.vendorSubmissionId,
-        deps.nosOrigin ?? nosOrigin(),
-      ),
+      photoUploadUrl: resolvePhotoUploadUrl(input.vendorSubmissionId, deps.nosOrigin),
     }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',

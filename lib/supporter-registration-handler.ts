@@ -10,7 +10,6 @@ import {
 } from '@/lib/supporter-registration-rate-limit';
 import type { MintedSupporterRegistrationToken } from '@/lib/supporter-registration-token';
 import type { SupporterRegistrationConfirmationInput } from '@/lib/supporter-registration-confirmation';
-import { nosUrl } from '@/lib/site-hosts';
 
 /**
  * Pure orchestrator for POST /api/supporters/register (mission public-supporter-registration,
@@ -41,9 +40,9 @@ export interface ExistingSupporterRegistration {
 export interface SupporterRegistrationHandlerDeps {
   now: Date;
   source: string;
-  /** NOS origin of the sending environment (requestOrigins(request).nos); defaults to the
-   *  configured live origin when a caller has no request. */
-  nosOrigin?: string;
+  /** NOS origin of the sending environment (requestOrigins(request).nos). Required: the
+   *  confirmation link must point at the environment that sent it, never a build-time origin. */
+  nosOrigin: string;
 
   rateLimitKey: string;
   getPriorAttempts: (key: string) => SupporterRegistrationAttemptRecord[];
@@ -72,9 +71,9 @@ export type SupporterRegistrationHandlerResult =
  *  when allowed is false, so this branch is defensive, not load-bearing. */
 const SUPPORTER_REGISTER_DEFAULT_RETRY_AFTER_MS = 60 * 60 * 1000;
 
-function buildConfirmUrl(token: string, nosOriginOverride: string | undefined): string {
-  const path = `/api/supporters/confirm?token=${encodeURIComponent(token)}`;
-  return nosOriginOverride ? `${nosOriginOverride}${path}` : nosUrl(path);
+function buildConfirmUrl(token: string, nosOrigin: string): string {
+  if (!nosOrigin) throw new Error('supporter confirmation link needs the request NOS origin');
+  return `${nosOrigin}/api/supporters/confirm?token=${encodeURIComponent(token)}`;
 }
 
 /**

@@ -178,6 +178,33 @@ test('HR9 the six exempt webhook paths pass on a platform-only host', async () =
   });
 });
 
+test('HR26 exempt paths: table and platform hosts pass; foreign or malformed hosts get 401', async () => {
+  await withEnv({}, async () => {
+    for (const webhookPath of EXEMPT_WEBHOOKS) {
+      for (const host of ['saoc.co.za', 'nos.saoc.co.za', 'beta.saoc.co.za', 'beta-nos.saoc.co.za']) {
+        const ok = await proxy(get(host, webhookPath, {}, 'POST'));
+        assert.notEqual(ok.status, 401, `${host} ${webhookPath}`);
+      }
+      const platform = await proxy(get(HOSTED_ONLY_HOST, webhookPath, {}, 'POST'));
+      assert.notEqual(platform.status, 401, `platform ${webhookPath}`);
+      const bare = await proxy(get(HOSTED_ONLY_HOST, webhookPath, { 'x-forwarded-host': '' }, 'POST'));
+      assert.equal(bare.status, 401, `empty forwarded ${webhookPath}`);
+      const cases: Record<string, string>[] = [
+        { host: 'evil.example', 'x-forwarded-host': 'evil.example' },
+        { host: 'evil.example' },
+        { host: HOSTED_ONLY_HOST, 'x-forwarded-host': 'evil.example' },
+        { host: 'saoc.co.za', 'x-forwarded-host': 'evil.example' },
+        { host: 'bad host!' },
+        { host: 'saoc.co.za', 'x-forwarded-host': 'saoc.co.za, evil.example' },
+      ];
+      for (const headers of cases) {
+        const response = await proxy(get('saoc.co.za', webhookPath, headers, 'POST'));
+        assert.equal(response.status, 401, `${JSON.stringify(headers)} ${webhookPath}`);
+      }
+    }
+  });
+});
+
 test('HR10 www answers 308 to the apex keeping path and query, before the wall', async () => {
   for (const env of [{}, LAUNCHED]) {
     await withEnv(env, async () => {
@@ -281,25 +308,35 @@ test('HR25 a host outside the table lists nothing and disallows everything', () 
   assert.equal(wallPolicy(context.env, 'true').noindex, true);
 });
 
-function adminPost(origin: string, secFetchSite?: string): Request {
-  const headers: Record<string, string> = { origin };
+function adminPost(origin: string, host = 'saoc.co.za', secFetchSite?: string): Request {
+  const headers: Record<string, string> = { origin, host };
   if (secFetchSite) headers['sec-fetch-site'] = secFetchSite;
-  return new Request('https://saoc.co.za/api/admin/tickets/comp', { method: 'POST', headers });
+  return new Request(`https://${host}/api/admin/tickets/comp`, { method: 'POST', headers });
 }
 
-test('HR20 admin POST origins: the four environment origins pass, www and old are refused', async () => {
+test('HR20 admin POST origins: only the two origins of the request environment pass', async () => {
   await withEnv({}, async () => {
-    for (const origin of [
-      'https://beta-nos.saoc.co.za',
-      'https://saoc.co.za',
-      'https://nos.saoc.co.za',
-      'https://beta.saoc.co.za',
-    ]) {
-      assert.equal(isSameSiteAdminRequest(adminPost(origin)), true, origin);
+    const liveOrigins = ['https://saoc.co.za', 'https://nos.saoc.co.za'];
+    const betaOrigins = ['https://beta.saoc.co.za', 'https://beta-nos.saoc.co.za'];
+    const hosts: Array<[string, string[]]> = [
+      ['saoc.co.za', liveOrigins],
+      ['nos.saoc.co.za', liveOrigins],
+      ['beta.saoc.co.za', betaOrigins],
+      ['beta-nos.saoc.co.za', betaOrigins],
+    ];
+    for (const [host, own] of hosts) {
+      for (const origin of [...liveOrigins, ...betaOrigins]) {
+        assert.equal(
+          isSameSiteAdminRequest(adminPost(origin, host)),
+          own.includes(origin),
+          `${host} <- ${origin}`,
+        );
+      }
+      for (const origin of ['https://old.saoc.co.za', 'https://www.saoc.co.za']) {
+        assert.equal(isSameSiteAdminRequest(adminPost(origin, host)), false, `${host} <- ${origin}`);
+      }
     }
-    for (const origin of ['https://old.saoc.co.za', 'https://www.saoc.co.za']) {
-      assert.equal(isSameSiteAdminRequest(adminPost(origin)), false, origin);
-    }
+    assert.equal(isSameSiteAdminRequest(adminPost('https://saoc.co.za', 'evil.example')), false);
   });
 });
 

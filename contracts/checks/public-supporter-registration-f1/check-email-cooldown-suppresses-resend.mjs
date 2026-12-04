@@ -48,6 +48,7 @@ function makeDeps({ existingStatus, lastConfirmationSentAt, ipKeySuffix }) {
       refreshConsent: async (id, consentTimestamp) => {
         refreshCalls.push({ id, consentTimestamp });
       },
+      nosOrigin: 'https://nos.saoc.co.za',
       mintConfirmToken: (registrationId) => ({ token: `token-for-${registrationId}`, expiresAt: T0 }),
       sendConfirmationEmail: async (input) => {
         emailCalls.push(input);

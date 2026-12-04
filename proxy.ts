@@ -29,7 +29,10 @@ import type { NextRequest } from 'next/server';
 import { isBetaWallConfigured } from '@/lib/beta-public-launch';
 import {
   canonicalRedirectOrigin,
+  classifyHostname,
   hostContext,
+  isPlatformHostname,
+  normaliseHostname,
   originsFor,
   resolveCrossSiteHop,
   wallPolicy,
@@ -381,6 +384,29 @@ function unauthorised(): Response {
   );
 }
 
+// Which hosts a server-to-server caller may present on an exempt path. Spec F3 (route-behaviour
+// golden HR9): "signature-checked routes pass on every host, unchanged", i.e. host-independent
+// of the wall. Narrowed after review: the host names (Host plus every X-Forwarded-Host entry)
+// must each be well formed and either a table host (www counts) or a platform name (*.run.app,
+// *.hosted.app, which payment providers' proxies and Cloud Scheduler present). A malformed
+// name, or a well-formed name that is neither, is 401 even here; so is a request naming no host.
+function exemptHostAllowed(request: NextRequest): boolean {
+  const hostedRuntime = Boolean(process.env.K_SERVICE);
+  const names: string[] = [];
+  const host = request.headers.get('host');
+  if (host !== null) names.push(host);
+  const forwarded = request.headers.get('x-forwarded-host');
+  if (forwarded !== null) names.push(...forwarded.split(','));
+  if (names.length === 0) return false;
+  return names.every((name) => {
+    if (normaliseHostname(name) === null) return false;
+    if (isPlatformHostname(name)) return true;
+    return (
+      classifyHostname(name, { hostedRuntime }) !== null || canonicalRedirectOrigin(name) !== null
+    );
+  });
+}
+
 // Order (spec F3): exempt webhook paths pass on every host; www answers 308 to the apex; the
 // environment's wall policy decides the prompt, whether credentials count, and noindex/no-store;
 // then the /go cross-site hops; then host routing by site. Every redirect target comes from
@@ -393,7 +419,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
   const context = hostContextOfRequest(request);
   const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);
 
-  if (isExemptPath(pathname)) {
+  if (isExemptPath(pathname) && exemptHostAllowed(request)) {
     return withEnvironmentHeaders(
       NextResponse.next(),
       context,
