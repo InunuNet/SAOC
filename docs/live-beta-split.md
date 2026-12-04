@@ -31,13 +31,20 @@ dot. A prefix or suffix never matches (`evilbeta.saoc.co.za` and
 
 ## The agreement rule
 
-The request's `Host` and every comma-separated `X-Forwarded-Host` entry are looked up in the
-table. Names the table does not know are dropped. The names that remain must all point at one
-environment and one site. If they point at two, or at none, the host is **unknown**.
+The request's `Host` and every comma-separated `X-Forwarded-Host` entry are checked in order:
+
+- A malformed entry makes the host **unknown**. That covers an empty entry (a header that is
+  present but empty, or a trailing comma), a comma inside `Host`, userinfo (`@`), a slash, a
+  space, an empty port, `..` and IPv6 brackets. A header that is absent adds nothing.
+- Platform names (`*.run.app`, `*.hosted.app`) abstain: they never vote. Cloud Run delivers
+  `Host` as the run.app service name and the public name in `X-Forwarded-Host`.
+- A well-formed name that is not in the table also makes the host unknown.
+- The remaining names must all point at one environment and one site. Two pairs, or none,
+  means unknown.
 
 So a client cannot turn a beta request into a live one by sending its own `X-Forwarded-Host`:
-the two names disagree and the request fails closed. The App Hosting address
-(`*.hosted.app`) is never in the table; the custom domain it forwards decides.
+the names disagree and the request fails closed. Names are matched after lower-casing, with
+one trailing dot and a `:port` dropped.
 
 ## What unknown means
 
@@ -53,7 +60,15 @@ prompt, and the password never opens it. Code never defaults to live or to beta.
 | local | none | never | `sandbox` | Brad only | 30 |
 | unknown | always 401 | never | `off` | Brad only | no mail |
 
-The door scanner reads unknown as live, the stricter side.
+Unknown has no admin-notice audience. The door scanner has its own unknown state: the testing
+switch reads off and cannot be set, and no admission is written.
+
+## Stamped records
+
+A payment record is live when `issuedInTestMode` is `false`, beta when it is `true` or missing,
+and unknown for anything else. A form record is live when `deployEnv` is missing or `live`, beta
+when `beta`, unknown for anything else. An unknown record is visible in no environment, and a
+malformed payment record still holds its seat everywhere so capacity is never oversold.
 
 ## Files
 
