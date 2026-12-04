@@ -6,13 +6,18 @@ import {
   BETA_DAILY_MAIL_CAP,
   canonicalRedirectOrigin,
   checkinEnvFor,
+  envOfFormRecord,
+  envOfPaymentRecord,
   formRecordVisibleIn,
   hostContext,
+  isPlatformHostname,
   mailAllowed,
+  normaliseHostname,
   orderModeMatches,
   ozowKeyNames,
   ozowNoticeIsTestMatches,
   paymentModeFor,
+  paymentRecordHoldsSeatIn,
   paymentRecordVisibleIn,
   resolveCrossSiteHop,
   wallPolicy,
@@ -46,7 +51,34 @@ test('disagreeing Host and X-Forwarded-Host fail closed', () => {
   assert.deepEqual(hosted('beta.saoc.co.za', 'saoc.co.za'), UNKNOWN);
   assert.deepEqual(hosted(PLATFORM_HOST, 'saoc.co.za, beta.saoc.co.za'), UNKNOWN);
   assert.deepEqual(hosted('beta.saoc.co.za', 'beta-nos.saoc.co.za'), UNKNOWN);
-  assert.deepEqual(hosted('nos.saoc.co.za', 'evil.example'), { env: 'live', site: 'nos' });
+  assert.deepEqual(hosted('nos.saoc.co.za', 'evil.example'), UNKNOWN);
+  assert.deepEqual(hosted('beta.saoc.co.za', 'localhost'), UNKNOWN);
+});
+
+test('malformed, empty-entry and comma Host values are unknown', () => {
+  assert.deepEqual(hosted('saoc.co.za', ''), UNKNOWN);
+  assert.deepEqual(hosted('beta.saoc.co.za', ' , '), UNKNOWN);
+  assert.deepEqual(hosted(null, 'saoc.co.za,'), UNKNOWN);
+  assert.deepEqual(hosted('saoc.co.za, saoc.co.za'), UNKNOWN);
+  assert.deepEqual(hosted('saoc.co.za:443@evil.com'), UNKNOWN);
+  assert.deepEqual(hosted('saoc.co.za..'), UNKNOWN);
+});
+
+test('platform names abstain from the vote', () => {
+  const runApp = 'saoc-prod-1003063203247.europe-west4.run.app';
+  assert.deepEqual(hosted(runApp, 'nos.saoc.co.za'), { env: 'live', site: 'nos' });
+  assert.deepEqual(hosted('saoc.co.za', 'evil.hosted.app'), { env: 'live', site: 'saoc' });
+  assert.deepEqual(hosted(runApp, PLATFORM_HOST), UNKNOWN);
+  assert.equal(isPlatformHostname('run.app.evil.example'), false);
+  assert.equal(isPlatformHostname('x.run.app:443@evil.com'), false);
+});
+
+test('normaliseHostname applies the strict grammar', () => {
+  assert.equal(normaliseHostname(' Beta.SAOC.co.za.:8080 '), 'beta.saoc.co.za');
+  assert.equal(normaliseHostname('[::1]:3002'), null);
+  assert.equal(normaliseHostname('a..b'), null);
+  assert.equal(normaliseHostname('saoc.co.za:123456'), null);
+  assert.equal(normaliseHostname(''), null);
 });
 
 test('look-alike and missing hosts are unknown', () => {
@@ -96,13 +128,26 @@ test('record views: unstamped payments are beta, unstamped forms are live', () =
   assert.equal(paymentRecordVisibleIn('live', undefined), false);
   assert.equal(paymentRecordVisibleIn('local', true), true);
   assert.equal(formRecordVisibleIn('live', undefined), true);
-  assert.equal(formRecordVisibleIn('live', 'BETA'), true);
+  assert.equal(formRecordVisibleIn('live', 'BETA'), false);
   assert.equal(formRecordVisibleIn('unknown', 'live'), false);
+  assert.equal(envOfPaymentRecord('false'), 'unknown');
+  assert.equal(envOfFormRecord(null), 'unknown');
+  assert.equal(orderModeMatches(null, 'sandbox'), false);
+});
+
+test('a malformed payment record holds its seat everywhere', () => {
+  for (const env of ['live', 'beta', 'local', 'unknown'] as const) {
+    assert.equal(paymentRecordHoldsSeatIn(env, null), true, env);
+  }
+  assert.equal(paymentRecordHoldsSeatIn('live', true), false);
+  assert.equal(paymentRecordHoldsSeatIn('beta', true), true);
+  assert.equal(paymentRecordHoldsSeatIn('unknown', false), true);
 });
 
 test('door environment, notice audience and mail cap', () => {
-  assert.equal(checkinEnvFor('unknown'), 'live');
+  assert.equal(checkinEnvFor('unknown'), 'unknown');
   assert.equal(adminNoticeAudience('beta'), 'owner');
+  assert.equal(adminNoticeAudience('unknown'), 'none');
   assert.equal(mailAllowed('beta', BETA_DAILY_MAIL_CAP - 1), true);
   assert.equal(mailAllowed('beta', BETA_DAILY_MAIL_CAP), false);
   assert.equal(mailAllowed('beta', Number.NaN), false);
