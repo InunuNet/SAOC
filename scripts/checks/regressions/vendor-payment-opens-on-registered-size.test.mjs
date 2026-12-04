@@ -411,6 +411,9 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
     ROUTE_FILE,
     {
       '@/lib/secrets': { getSecret: () => 'secret' },
+      // Reads the request headers to decide which environment a record belongs to; stubbed as the
+      // environment under test, to which every fixture record belongs.
+      '@/lib/admin-record-env': { formRecordVisibleToRequest: () => true },
       'node:crypto': { randomBytes: () => ({ toString: () => '0123456789abcdef' }) },
       'next/server': {
         NextRequest: class {},

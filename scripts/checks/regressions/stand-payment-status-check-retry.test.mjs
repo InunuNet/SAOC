@@ -19,11 +19,31 @@ const REFERENCE = `VSO-${VSID}`;
 const jsonResponse = (body, init) => new Response(JSON.stringify(body), init);
 const noop = () => undefined;
 
+// lib/deploy-env.ts is pure (no imports, no I/O), so the real module is loaded.
+function loadPureDeployEnv() {
+  return loadPure('lib/deploy-env.ts', {});
+}
+// lib/mail-origins.ts only maps an environment to origins through deploy-env, so it is real too.
+function loadPure(file, modules) {
+  const code = ts.transpileModule(readFileSync(path.join(ROOT, file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const mod = { exports: {} };
+  const req = (name) => {
+    assert.ok(Object.hasOwn(modules, name), `Unapproved module: ${name}`);
+    return modules[name];
+  };
+  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: req, Object, String, Array, Set, Map, Error }, { timeout: 5000 });
+  return mod.exports;
+}
+
 function loadHandler() {
   const code = ts.transpileModule(readFileSync(path.join(ROOT, FILE), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const stubs = {
+    '@/lib/deploy-env': loadPureDeployEnv(),
+    '@/lib/mail-origins': loadPure('lib/mail-origins.ts', { '@/lib/deploy-env': loadPureDeployEnv() }),
     'next/server': { NextResponse: { json: jsonResponse } },
     'firebase-admin/firestore': { getFirestore: noop, Timestamp: { now: noop } },
     '@/lib/firebase-admin': { initAdmin: noop },

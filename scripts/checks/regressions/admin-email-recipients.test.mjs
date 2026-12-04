@@ -47,6 +47,8 @@ const REAL = {
   '@/lib/site-hosts': 'lib/site-hosts.ts',
   // Pure (host name to environment and origins, no I/O, no imports), so the real module is loaded.
   '@/lib/deploy-env': 'lib/deploy-env.ts',
+  './deploy-env': 'lib/deploy-env.ts',
+  '@/lib/mail-origins': 'lib/mail-origins.ts',
 };
 
 function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, realSiteHosts = false }) {
@@ -72,6 +74,10 @@ function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, 
     '@/lib/request-origins': {
       requestOrigins: () => ({ env: 'live', saoc: 'https://saoc.test', nos: 'https://nos.test' }),
     },
+    // Reads the request headers to decide which environment a record belongs to; stubbed as the
+    // environment under test (every fixture record is visible to it).
+    '@/lib/admin-record-env': { formRecordVisibleToRequest: () => true },
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live', site: 'saoc' }) },
     '@/lib/sponsor-enquiry': { sponsorLevelLabel: (level) => String(level) },
     '@/lib/show-title': { SHOW_TITLE: 'Show' },
     '@/emails/VendorApprovalConfirmation': {

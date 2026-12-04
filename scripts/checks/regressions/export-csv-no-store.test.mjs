@@ -13,6 +13,17 @@ import ts from 'typescript';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const ROUTE = 'app/api/admin/export-csv/route.ts';
 
+// lib/deploy-env.ts is pure (no imports, no I/O), so the real module is loaded.
+function loadPureDeployEnv() {
+  const code = ts.transpileModule(readFileSync(path.join(ROOT, 'lib/deploy-env.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const mod = { exports: {} };
+  vm.runInNewContext(code, { module: mod, exports: mod.exports, Object, String, Array, Set, Map }, { timeout: 5000 });
+  return mod.exports;
+}
+const REQUEST = { headers: new Headers() };
+
 function loadRoute(session) {
   const db = { collection: () => ({ get: async () => ({ docs: [] }) }) };
   const stubs = {
@@ -21,6 +32,9 @@ function loadRoute(session) {
     '@/lib/admin-capability-gate': { adminHasCapability: async () => true },
     '@/lib/csv-field': { csvField: (value) => value, CSV_BYTE_ORDER_MARK: '\uFEFF' },
     '@/lib/admin-format': { formatAdminDateTime: (value) => String(value) },
+    '@/lib/deploy-env': loadPureDeployEnv(),
+    // Reads the request headers, so it is stubbed as the environment under test.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live', site: 'saoc' }) },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/registration': { formatDietary: (r) => r.dietary === 'Other' && r.dietaryOther ? `Other: ${r.dietaryOther}` : (r.dietary ?? '') },
   };
@@ -43,7 +57,7 @@ function loadRoute(session) {
 
 test('authenticated CSV export response is Cache-Control: no-store', async () => {
   const { GET } = loadRoute({ ok: true, decodedToken: { uid: 'staff' } });
-  const response = await GET();
+  const response = await GET(REQUEST);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
   assert.match(response.headers.get('Content-Disposition') ?? '', /^attachment/);
