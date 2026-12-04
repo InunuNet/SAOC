@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-gated-registration-flow M3/F31 (A61) -- behavioural proof, via the route-runner
 // harness, that settlement (lib/vendor-stand-payment-notification.ts, exercised through the
 // real payfast-itn/ozow-itn routes) is idempotent, amount-guarded, and cross-gateway-guarded.
@@ -44,7 +45,7 @@ const OZOW_ITN = '../../../app/api/vendors/stand-payment/ozow-itn/route.ts';
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 const ORDERS = '../../../lib/vendor-stand-orders.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { POST: payfastItnPost } = await import(PAYFAST_ITN);
 const { POST: ozowItnPost } = await import(OZOW_ITN);
 const { mintVendorStandPaymentToken } = await import(TOKEN);

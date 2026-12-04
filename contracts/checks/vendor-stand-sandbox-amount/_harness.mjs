@@ -1,3 +1,4 @@
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // Shared setup for the F5 route-runner checks (not a check itself). Real initiate route, real
 // ozow-itn / payfast-itn routes and real settlement handler; only Firestore, payments (fake
 // providers) and mailers are fixtures. The Ozow Sandbox Test Mode flag is the real
@@ -14,7 +15,7 @@ const notice = require('../../harness/route-runner/fixture-vendor-payment-admin-
 export const sentConfirmations = conf.sentVendorPaymentConfirmations;
 export const sentAdminNotices = notice.sentVendorPaymentAdminNotices;
 
-export const { POST: initiatePost } = await import('../../../app/api/vendors/stand-payment/initiate/route.ts');
+export const { POST: initiatePost } = withExpectedAmount(await import('../../../app/api/vendors/stand-payment/initiate/route.ts'));
 export const { POST: ozowItnPost } = await import('../../../app/api/vendors/stand-payment/ozow-itn/route.ts');
 export const { POST: payfastItnPost } = await import('../../../app/api/vendors/stand-payment/payfast-itn/route.ts');
 const { mintVendorStandPaymentToken } = await import('../../../lib/vendor-stand-payment-token.ts');
