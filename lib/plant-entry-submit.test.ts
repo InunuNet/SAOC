@@ -13,7 +13,7 @@ import {
   type PlantEntrySubmitDeps,
 } from './plant-entry-submit.ts';
 import { isHoneypotHit } from './request-guards.ts';
-import { safeErrorType } from './safe-log.ts';
+import { logFailureSafely, safeErrorType } from './safe-log.ts';
 
 const OPEN_NOW = new Date('2027-01-10T08:00:00Z');
 const URL = 'https://example.test/api/plant-entries';
@@ -282,5 +282,93 @@ test('logs carry the entry id only, never a name, phone number or email address'
   for (const log of h.logs) {
     assert.ok(log.message.includes('LM1-SS'));
     for (const piece of PII) assert.ok(!log.message.includes(piece), piece);
+  }
+});
+
+type Mutation = [label: string, sentinel: string, mutate: (d: Record<string, unknown>) => void];
+
+function plantRow(d: Record<string, unknown>): Record<string, unknown> {
+  return (d.plants as Array<Record<string, unknown>>)[0];
+}
+
+const SENTINEL_CASES: Mutation[] = [
+  ['name start', 'ZQ1NAME', (d) => { d.name = '3ZQ1NAME'; }],
+  ['surname start', 'ZQ2SURNAME', (d) => { d.surname = '(ZQ2SURNAME'; }],
+  ['name too long', 'ZQ3LONGNAME', (d) => { d.name = `ZQ3LONGNAME${'x'.repeat(200)}`; }],
+  ['society', 'ZQ4SOCIETY', (d) => { d.societyName = 'ZQ4SOCIETY Orchid Society'; }],
+  ['email', 'ZQ5EMAIL', (d) => { d.email = 'ZQ5EMAIL-not-an-address'; }],
+  ['email too long', 'ZQ6BIGMAIL', (d) => { d.email = `ZQ6BIGMAIL${'x'.repeat(300)}@example.com`; }],
+  ['cell', 'ZQ7CELL', (d) => { d.contactCell = 'ZQ7CELL'; }],
+  ['plant name too long', 'ZQ8PLANT', (d) => { plantRow(d).plantName = `ZQ8PLANT${'x'.repeat(300)}`; }],
+  ['class too long', 'ZQ9CLASS', (d) => { plantRow(d).classNumber = `ZQ9CLASS${'x'.repeat(100)}`; }],
+  ['name wrong type', 'ZQ10OBJ', (d) => { d.name = { ZQ10OBJ: 'ZQ10OBJ' }; }],
+  ['plant name wrong type', 'ZQ11ARR', (d) => { plantRow(d).plantName = ['ZQ11ARR']; }],
+  ['judging wrong type', 'ZQ12JUDGE', (d) => { plantRow(d).saocJudging = 'ZQ12JUDGE'; }],
+  ['national judging wrong type', 'ZQ13NAT', (d) => { plantRow(d).nationalShowJudging = 'ZQ13NAT'; }],
+  ['plant row wrong type', 'ZQ14ROW', (d) => { (d.plants as unknown[])[0] = 'ZQ14ROW'; }],
+  ['plants wrong type', 'ZQ15PLANTS', (d) => { d.plants = 'ZQ15PLANTS'; }],
+  ['accepted flag wrong', 'ZQ16ACC', (d) => { (d.accepted as Record<string, unknown>).lateEntries = 'ZQ16ACC'; }],
+  ['accepted wrong type', 'ZQ17ACC', (d) => { d.accepted = 'ZQ17ACC'; }],
+  ['unknown key', 'ZQ18KEY', (d) => { d.ZQ18KEY = 'ZQ18KEY'; d.name = ''; }],
+];
+
+test('no validation error or response body ever contains a submitted value', async () => {
+  for (const [label, sentinel, mutate] of SENTINEL_CASES) {
+    const h = harness();
+    const payload = body();
+    mutate(payload);
+    const response = await handlePlantEntrySubmit(post(payload), h.deps);
+    const text = await response.text();
+    assert.ok(!text.includes(sentinel), `${label}: response echoed the value`);
+    assert.ok(!JSON.stringify(h.logs).includes(sentinel), `${label}: log held the value`);
+    assert.equal(response.status === 400 || response.status === 201, true, label);
+  }
+});
+
+test('the sentinel cases that must be rejected are rejected with field keys only', async () => {
+  const rejected = SENTINEL_CASES.filter(([label]) => label !== 'unknown key');
+  for (const [label, sentinel, mutate] of rejected) {
+    const h = harness();
+    const payload = body();
+    mutate(payload);
+    const response = await handlePlantEntrySubmit(post(payload), h.deps);
+    assert.equal(response.status, 400, label);
+    const fieldErrors = (await json(response)).fieldErrors as string[];
+    assert.ok(fieldErrors.length >= 1, label);
+    assert.ok(fieldErrors.every((e) => !e.includes(sentinel)), label);
+    assert.equal(h.commits.length, 0, label);
+  }
+});
+
+test('real logger output holds the error type only, never a submitted value or error text', async () => {
+  const captured: unknown[][] = [];
+  const originals = { error: console.error, warn: console.warn, log: console.log, info: console.info };
+  const capture = (...args: unknown[]) => { captured.push(args); };
+  console.error = capture;
+  console.warn = capture;
+  console.log = capture;
+  console.info = capture;
+  try {
+    const leaky = new Error('ZQ20ERRTEXT Lee-Ann grower@example.com');
+    const failCommit = harness({
+      logFailure: logFailureSafely,
+      commitPlantEntry: async () => { throw leaky; },
+    });
+    await handlePlantEntrySubmit(post(body()), failCommit.deps);
+    const failEmail = harness({
+      logFailure: logFailureSafely,
+      sendConfirmation: async () => { throw leaky; },
+      sendAdminNotice: async () => { throw leaky; },
+    });
+    await handlePlantEntrySubmit(post(body()), failEmail.deps);
+    const bad = harness({ logFailure: logFailureSafely });
+    await handlePlantEntrySubmit(post({ ...body(), name: '3ZQ21NAME' }), bad.deps);
+  } finally {
+    Object.assign(console, originals);
+  }
+  const output = JSON.stringify(captured);
+  assert.ok(captured.length >= 3);
+  for (const piece of [...PII, 'ZQ20ERRTEXT', 'ZQ21NAME']) {
+    assert.ok(!output.includes(piece), piece);
   }
 });

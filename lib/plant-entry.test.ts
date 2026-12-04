@@ -150,8 +150,8 @@ test('validation: over-long strings', () => {
 });
 
 test('validation: name and surname must start with a letter', () => {
-  assert.ok(errorsFor((d) => { d.name = '3rd'; }).includes('name is invalid: 3rd'));
-  assert.ok(errorsFor((d) => { d.surname = '(x)'; }).includes('surname is invalid: (x)'));
+  assert.ok(errorsFor((d) => { d.name = '3rd'; }).includes('name is invalid'));
+  assert.ok(errorsFor((d) => { d.surname = '(x)'; }).includes('surname is invalid'));
 });
 
 test('validation: society must be exactly one of her names', () => {
