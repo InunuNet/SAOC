@@ -1986,6 +1986,29 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day})'
     assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in', 'ticket A stays admitted');
   });
 
+  test('round 3 (A) a lost online audit is repaired once by the upload of the same event for the SAME ticket; the next replay writes nothing', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
+    await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    world.db.failDirectCreate = null;
+    const ticketBefore = world.db.get('tickets', 't1');
+    const bindingBefore = world.db.get('doorEventBindings', uuid(1));
+    const first = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+    assert.deepEqual(results(first.body), [[true, 'already-applied']], 'recorded true: the audit line is repaired');
+    assert.deepEqual(world.db.ids('checkinAttempts'), [uuid(1)], 'one audit under the event id');
+    const audit = rec(world.db.get('checkinAttempts', uuid(1)));
+    assert.equal(audit['outcome'], 'admit');
+    assert.equal(audit['conflict'], 'already-applied');
+    assert.deepEqual(world.db.get('tickets', 't1'), ticketBefore, 'ticket not written');
+    assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), bindingBefore, 'binding not rewritten');
+    const commitsAfterFirst = world.db.commits.length;
+    const second = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+    assert.deepEqual(results(second.body), [[false, 'already-applied']], 'second replay: recorded false');
+    assert.equal(world.db.commits.length, commitsAfterFirst, 'no write');
+    assert.deepEqual(world.db.ids('checkinAttempts'), [uuid(1)]);
+  });
+
   test('round 3 (2b) after a lost audit, an uploaded event with an UNKNOWN key under the bound eventId: duplicate-upload, no audit, no ticket write', async () => {
     const world = makeWorld();
     seedTicket(world);
