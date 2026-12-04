@@ -244,11 +244,9 @@ for `https://nos.saoc.co.za`. Studio stays on the beta host. Cloud Scheduler
   label. The beta preview shows the marker "To be confirmed".
 - **Chooser legend (R4.4).** COPY GAP. The fieldset legend is visually hidden and
   reads `FOOTER_HEADINGS.touch` ("Stay in touch").
-- **None-selected error (R4.5).** COPY GAP. `NEWSLETTER_COPY` has no approved
-  string. Preview shows
-  `COPY GAP — AI-generated placeholder: Select at least one newsletter topic.`
-  Public mode withholds that sentence (`withholdPlaceholderProse()`). The alert
-  is then screen-reader only (`NEWSLETTER_COPY.genericError`). Submit stays blocked.
+- **None-selected error (R4.5).** Resolved by Brad, 4 Dec 2026:
+  `NEWSLETTER_COPY.topicRequired` "Please select at least one newsletter topic."
+  renders on every deployment. Submit stays blocked.
 - **Members.** No member authentication exists. Both media kits admit an
   allowlisted admin session only, until a members check replaces
   `requireMediaKitAccess`.
