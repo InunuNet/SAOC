@@ -88,3 +88,11 @@ test('unsubscribe form: a server 500 shows the generic message visibly and keeps
     assert.equal((alert?.textContent ?? '').includes('visitor@example.com'), false);
   });
 });
+
+test('unsubscribe form: "+tag@example.com" shows the invalid-address message and sends nothing', async () => {
+  await withForm(async (container, dom, sent) => {
+    await submitWith(container, dom, '+tag@example.com');
+    assert.equal(container.querySelector('[role="alert"]')?.textContent, NEWSLETTER_COPY.invalidEmail);
+    assert.equal(sent.length, 0);
+  });
+});

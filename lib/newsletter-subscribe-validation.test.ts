@@ -9,6 +9,7 @@ import {
   type UnsubscribeByEmailDeps,
 } from './newsletter-handler';
 import { newsletterEmailProblem } from './newsletter-email-check';
+import { normaliseNewsletterEmail } from './newsletter';
 import type { RateLimitAttempt } from './newsletter-rate-limit';
 
 // Brad, 4 Dec 2026: the server refuses a missing topic or email with the same clean sentences the
@@ -49,6 +50,43 @@ test('email check: empty, blank and non-string are "required"; a bad shape is "i
   assert.equal(newsletterEmailProblem('nope'), 'invalid');
   assert.equal(newsletterEmailProblem('a@b'), 'invalid');
   assert.equal(newsletterEmailProblem(' a@b.co '), null);
+});
+
+const PARITY_INPUTS: string[] = [
+  '+tag@example.com',
+  '-tag@example.com',
+  '=tag@example.com',
+  'a,b@example.com',
+  'a;b@example.com',
+  'a<b>@example.com',
+  '"a"@example.com',
+  `${'a'.repeat(243)}@example.com`,
+  'a@b.co',
+  ' a@b.co ',
+  'first.last@sub.example.co.za',
+  'a b@example.com',
+  'a@@example.com',
+  'nope',
+  '',
+  '   ',
+];
+
+test('email parity: the browser check accepts exactly what the server accepts', () => {
+  assert.equal(PARITY_INPUTS[7].length, 255);
+  for (const input of PARITY_INPUTS) {
+    const clientAccepts = newsletterEmailProblem(input) === null;
+    const serverAccepts = normaliseNewsletterEmail(input) !== null;
+    assert.equal(clientAccepts, serverAccepts, `client and server disagree on ${JSON.stringify(input)}`);
+  }
+  assert.equal(newsletterEmailProblem('a@b.co'), null);
+  assert.equal(newsletterEmailProblem(' a@b.co '), null);
+  assert.equal(newsletterEmailProblem('first.last@sub.example.co.za'), null);
+});
+
+test('email parity: only empty or blank input says "required"; every other refusal is "invalid"', () => {
+  assert.equal(newsletterEmailProblem(''), 'required');
+  assert.equal(newsletterEmailProblem('   '), 'required');
+  for (const input of PARITY_INPUTS.slice(0, 8)) assert.equal(newsletterEmailProblem(input), 'invalid');
 });
 
 test('subscribe API: an empty topics list is refused with the topic sentence and the topics field', async () => {

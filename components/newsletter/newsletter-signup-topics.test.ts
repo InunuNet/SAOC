@@ -276,3 +276,13 @@ test('sign-up: a network failure shows "Something went wrong. Please try again."
     assert.equal((status?.textContent ?? '').includes(GOOD_EMAIL), false);
   });
 });
+
+test('sign-up: "+tag@example.com" shows the invalid-address message and sends nothing', async () => {
+  await withSignup('saoc', async (h) => {
+    await typeEmail(h, '+tag@example.com');
+    await submit(h);
+    assert.equal(h.container.textContent?.includes(NEWSLETTER_COPY.invalidEmail), true);
+    assert.equal(h.sent.length, 0);
+    assert.equal(emailField(h).value, '+tag@example.com');
+  });
+});
