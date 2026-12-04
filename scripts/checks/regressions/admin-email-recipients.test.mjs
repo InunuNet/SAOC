@@ -199,7 +199,9 @@ test('a forwarded host list that mixes in an unknown or a second site selects no
   assert.equal(unknownContext.env, 'unknown');
   assert.equal(unknownContext.site, null);
   const unknownSite = siteForHost(whollyUnknown);
-  const unknownRecipients = [...resolveAdminNoticeRecipients(unknownSite)];
+  // From F5 the resolver takes the environment: an unknown one gets nobody at all.
+  const unknownRecipients = [...resolveAdminNoticeRecipients(unknownSite, [], { env: unknownContext.env })];
+  assert.deepEqual(unknownRecipients, []);
   for (const forwarded of [
     'nos.saoc.co.za, evil.example',
     'evil.example, nos.saoc.co.za',
@@ -211,7 +213,7 @@ test('a forwarded host list that mixes in an unknown or a second site selects no
     assert.equal(context.site, null, forwarded);
     const site = siteForHost(forwarded);
     assert.equal(site, unknownSite, forwarded);
-    assert.deepEqual([...resolveAdminNoticeRecipients(site)], unknownRecipients, forwarded);
+    assert.deepEqual([...resolveAdminNoticeRecipients(site, [], { env: context.env })], unknownRecipients, forwarded);
   }
 });
 
