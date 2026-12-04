@@ -115,6 +115,11 @@ kill, with no network. No dependency, no env var, no header change.
   (`components/admin/DoorScannerClient.tsx`). A response is stored only when it is status 200, not
   redirected, at exactly `/admin/door`, HTML, cookie-free and carries that marker. A login page,
   unauthorized page or error boundary never does.
+- **A purge takes effect at once.** The epoch is written first; every reader (the page, the files,
+  the readiness check) ignores a cache completed before it, so a stalled build holding the lock
+  cannot keep a signed-out phone served. Sign-out waits for the cache deletion at most 2 s and ends
+  the session regardless; the worker's next build or prune finishes the deletion. Every fetch in a
+  build aborts after 10 s, and a build that sees the epoch change stops and releases the lock.
 - **One lock.** Every build, refresh, prune and purge sweep runs under one exclusive Web Lock
   (`door-shell`), so two workers or a refresh and an install never write or delete the same
   cache together. Without the Locks API nothing is built or refreshed (the phone keeps no stored
@@ -125,9 +130,10 @@ kill, with no network. No dependency, no env var, no header change.
 - **Purge wins every race.** Sign-out changes a purge epoch before deleting the caches. Every
   write of a build checks the epoch before and after, and a build that sees it changed deletes
   what it wrote. After sign-out no `door-shell-*` cache exists until the next signed-in online load.
-- **Removing the worker.** If a deployment stops shipping `/door-sw.js` (the script answers 404 or
-  410), the first online load of the door page unregisters the worker for `/admin/door` and
-  deletes its caches; a non-production build does the same. Offline or a server error never
+- **Removing the worker.** On every online load of the door page the page fetches `/door-sw.js`
+  itself (no-store) BEFORE registering, because `register()` on a phone that already has the worker
+  resolves even when the script is gone. If it answers 404 or 410 the page unregisters the worker
+  for `/admin/door` and deletes its caches; it probes again if `registration.update()` rejects; a non-production build does the same. Offline or a server error never
   removes it. To remove it deliberately, ship a `/door-sw.js` whose activate handler calls
   `self.registration.unregister()` and deletes every `door-shell-*` cache (described, not built).
 - **Never stored or replayed.** Anything under `/api/`, any non-GET, Range requests, RSC requests,

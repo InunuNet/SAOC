@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { DOOR_SW_SCOPE, readShellStatus, registerDoorShell } from './door-shell';
+import { DOOR_SW_SCOPE, purgeDoorShell, readShellStatus, registerDoorShell } from './door-shell';
 
 interface Fake {
   container: ServiceWorkerContainer;
@@ -9,13 +9,16 @@ interface Fake {
   registerCalls: () => number;
 }
 
-function fakeContainer(registerFails: boolean): Fake {
+function fakeContainer(registerFails: boolean, updateFails = false): Fake {
   let unregisteredCount = 0;
   let registerCount = 0;
   const registration = {
     unregister: async (): Promise<boolean> => {
       unregisteredCount += 1;
       return true;
+    },
+    update: async (): Promise<void> => {
+      if (updateFails) throw new TypeError('script fetch failed');
     },
   };
   // A partial stand-in for the browser object; the page code only calls these two methods.
@@ -132,4 +135,50 @@ test('status reads only the current cache: files in a half-built cache do not ma
   const result = await readShellStatus({ container, cacheStorage: storage, loadedPaths: [] });
   assert.equal(result.shellComplete, false);
   assert.deepEqual(result.missing, ['/_next/static/a.js']);
+});
+
+test('an installed worker whose script is now 404: unregistered and purged without relying on register()', async () => {
+  const fake = fakeContainer(false); // register() resolves with the existing registration
+  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const result = await registerDoorShell(fake.container, true, {
+    fetchFn: status(404),
+    cacheStorage: caches.storage,
+    nowMs: 1,
+  });
+  assert.equal(result, null);
+  assert.equal(fake.registerCalls(), 0);
+  assert.equal(fake.unregistered(), 1);
+  assert.equal(caches.names().some((name) => name.startsWith('door-shell-')), false);
+  const gone410 = fakeContainer(false);
+  await registerDoorShell(gone410.container, true, { fetchFn: status(410), cacheStorage: caches.storage });
+  assert.equal(gone410.unregistered(), 1);
+});
+
+test('update() rejecting after a healthy probe re-probes: gone removes the worker, offline leaves it', async () => {
+  let calls = 0;
+  const goneSecond = async (): Promise<Response> => new Response('', { status: ++calls === 1 ? 200 : 404 });
+  const fake = fakeContainer(false, true);
+  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const result = await registerDoorShell(fake.container, true, { fetchFn: goneSecond, cacheStorage: caches.storage });
+  assert.equal(result, null);
+  assert.equal(fake.unregistered(), 1);
+  let n = 0;
+  const offlineSecond = async (): Promise<Response> => {
+    if (++n === 1) return new Response('', { status: 200 });
+    throw new TypeError('Failed to fetch');
+  };
+  const kept = fakeContainer(false, true);
+  const stays = await registerDoorShell(kept.container, true, { fetchFn: offlineSecond, cacheStorage: caches.storage });
+  assert.notEqual(stays, null);
+  assert.equal(kept.unregistered(), 0);
+});
+
+test('sign-out does not wait for a lock held by a stalled build beyond the bound', async () => {
+  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const stuck = { request: () => new Promise(() => {}) } as unknown as Pick<LockManager, 'request'>; // test double: the lock never frees
+  const started = Date.now();
+  await purgeDoorShell(caches.storage, 5, stuck, 80);
+  assert.ok(Date.now() - started < 1000);
+  assert.ok(caches.names().includes('door-shell-v1-aaaa'), 'deletion is still pending in the background');
+  assert.ok(caches.names().includes('door-purge-marker'), 'but the epoch is already written');
 });
