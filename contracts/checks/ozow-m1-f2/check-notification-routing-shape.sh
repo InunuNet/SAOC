@@ -58,15 +58,20 @@ if [ -f "$PAYFAST_ROUTE" ] && [ -f "$OZOW_ROUTE" ] && [ -n "${HELPER_SYMBOL:-}" 
   grep -qE "$HELPER_IMPORT" "$OZOW_ROUTE" \
     || fail "(d) $OZOW_ROUTE does not import $HELPER_SYMBOL from $HELPER"
 
-  # (e) each route names exactly one provider, never both.
-  payfast_hits=$(grep -icE 'payfastProvider|paymentProviders\.payfast|resolveProvider\(.payfast.\)' "$PAYFAST_ROUTE" || true)
-  ozow_hits_in_payfast=$(grep -icE 'ozowProvider|paymentProviders\.ozow|resolveProvider\(.ozow.\)' "$PAYFAST_ROUTE" || true)
-  [ "${payfast_hits:-0}" -ge 1 ] || fail "(e) $PAYFAST_ROUTE never references the payfast provider"
+  # (e) each route names exactly one provider, never both. REPAIRED (live-beta-split F4): the route no
+  # longer imports a provider object; it passes its own hardcoded provider id to the shared handler
+  # (`const NOTIFY_PROVIDER_ID = '<id>'` then `handleNotification(NOTIFY_PROVIDER_ID, ...)`), and the key
+  # mode is decided inside the handler from the request environment. The property is unchanged: exactly
+  # one quoted provider id per route, hardcoded, and handed to the helper.
+  own_pattern() { echo "^const NOTIFY_PROVIDER_ID = '$1';\$"; }
+  grep -qE "$(own_pattern payfast)" "$PAYFAST_ROUTE" || fail "(e) $PAYFAST_ROUTE never hardcodes NOTIFY_PROVIDER_ID = 'payfast'"
+  grep -qE "handleNotification\(NOTIFY_PROVIDER_ID," "$PAYFAST_ROUTE" || fail "(e) $PAYFAST_ROUTE does not hand NOTIFY_PROVIDER_ID to the shared handler"
+  ozow_hits_in_payfast=$(grep -icE "['\"]ozow['\"]|ozowProvider|paymentProviders\.ozow" "$PAYFAST_ROUTE" || true)
   [ "${ozow_hits_in_payfast:-0}" -eq 0 ] || fail "(e) $PAYFAST_ROUTE also references the ozow provider — branching shape"
 
-  ozow_hits=$(grep -icE 'ozowProvider|paymentProviders\.ozow|resolveProvider\(.ozow.\)' "$OZOW_ROUTE" || true)
-  payfast_hits_in_ozow=$(grep -icE 'payfastProvider|paymentProviders\.payfast|resolveProvider\(.payfast.\)' "$OZOW_ROUTE" || true)
-  [ "${ozow_hits:-0}" -ge 1 ] || fail "(e) $OZOW_ROUTE never references the ozow provider"
+  grep -qE "$(own_pattern ozow)" "$OZOW_ROUTE" || fail "(e) $OZOW_ROUTE never hardcodes NOTIFY_PROVIDER_ID = 'ozow'"
+  grep -qE "handleNotification\(NOTIFY_PROVIDER_ID," "$OZOW_ROUTE" || fail "(e) $OZOW_ROUTE does not hand NOTIFY_PROVIDER_ID to the shared handler"
+  payfast_hits_in_ozow=$(grep -icE "['\"]payfast['\"]|payfastProvider|paymentProviders\.payfast" "$OZOW_ROUTE" || true)
   [ "${payfast_hits_in_ozow:-0}" -eq 0 ] || fail "(e) $OZOW_ROUTE also references the payfast provider — branching shape"
 
   # (f) thin route bodies: strip block/line comments and blank lines, count what's left.

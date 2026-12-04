@@ -32,6 +32,22 @@ delete process.env.FIREBASE_ADMIN_PROJECT_ID;
 delete process.env.FIREBASE_ADMIN_CLIENT_EMAIL;
 delete process.env.FIREBASE_ADMIN_PRIVATE_KEY;
 
+// REPAIRED (live-beta-split F4): the route now reads the request environment through next/headers
+// (requestHostContext), which throws outside a request scope. The same offline property is asserted
+// with a stubbed header bag naming a beta host (sandbox mode, so the gateway lookup is what refuses),
+// plus a live host with the launch flag unset, which must refuse with the same body before any read.
+import Module from 'node:module';
+let hostHeader = 'beta.saoc.co.za';
+const moduleInternals = Module;
+const originalLoad = moduleInternals._load;
+moduleInternals._load = function patched(request, parent, isMain) {
+  if (request === 'next/headers') {
+    return { headers: async () => new Headers({ host: hostHeader }), cookies: async () => ({ get: () => undefined, getAll: () => [] }) };
+  }
+  return originalLoad.call(this, request, parent, isMain);
+};
+delete process.env.LIVE_PAYMENTS_ENABLED;
+
 const { POST } = await import('../../../app/api/tickets/checkout/route.ts');
 const { NATIONAL_SHOW_ID } = await import('../../../lib/tickets-constants.ts');
 const { CURRENT_TERMS_VERSIONS } = await import('../../../lib/checkout-terms.ts');
@@ -92,6 +108,16 @@ for (const [label, overrides] of cases) {
     `actual status: ${status}, body: ${JSON.stringify(json)}`);
 }
 
+// A live host with the launch flag unset (payment mode 'off') refuses the same way, and so does an unknown host.
+for (const host of ['saoc.co.za', 'evil.example.com']) {
+  hostHeader = host;
+  const { status, json } = await callCheckout({ providerId: 'ozow' });
+  ok(`host ${host}: payments off returns the gateway-not-configured 500`,
+    status === 500 && /Payment gateway is not configured/i.test(String(json?.error ?? '')),
+    `actual status: ${status}, body: ${JSON.stringify(json)}`);
+}
+hostHeader = 'beta.saoc.co.za';
+
 // The gateway must never be read off the request body: that would re-open a client-chosen gateway.
 const routeSource = readFileSync(new URL('../../../app/api/tickets/checkout/route.ts', import.meta.url), 'utf8');
 // Found by walking the syntax tree, so every spelling is caught: `body.providerId`,
@@ -133,8 +159,8 @@ function findProviderIdReads(source) {
 const providerIdReads = findProviderIdReads(routeSource);
 ok('route does not read providerId from the request body (member, bracket, cast or destructuring)',
   providerIdReads.length === 0, providerIdReads.join('; '));
-ok('route resolves the gateway server-side via resolveActiveGateway()',
-  /await resolveActiveGateway\(\)/.test(routeSource));
+ok('route resolves the gateway server-side via resolveGatewayForMode(paymentMode)',
+  /await resolveGatewayForMode\(paymentMode\)/.test(routeSource));
 
 if (failures.length > 0) {
   console.error(`FAIL — ${failures.length} case(s):\n\n${failures.join('\n\n')}`);
