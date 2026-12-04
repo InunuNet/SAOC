@@ -21,13 +21,15 @@ const context = { window: { startDate: new Date(windowFields.startDate), endDate
 const nowDefault = '2027-09-24T10:00:00Z';
 function timestamp(value) { return { seconds: Math.floor(new Date(value).getTime() / 1000), nanoseconds: 0, toDate: () => new Date(value) }; }
 const stamp = { seconds: 1, nanoseconds: 0 };
+// FieldValue.serverTimestamp() sentinel: lib/checkin.ts writes doorUpdatedAt with it on admit (door plan F4).
+const SERVER_TIMESTAMP = Object.freeze({ sentinel: 'serverTimestamp' });
 
 // Transpile real source in memory. Only named dependencies can load: no SDK, secrets,
 // process, network, dynamic imports, or application initialisation enter this sandbox.
 function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid: 'staff' } }, events = [], audits = [], now = nowDefault, contextValue = context, auditFails = false } = {}) {
   const cache = new Map();
   const stubs = {
-    'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
+    'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP }, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
@@ -45,7 +47,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
   // lib/admin-capability-gate.ts: imported by the route since #227; its two collaborators are the
   // admin-auth stub above. lib/phone.ts and its two data tables: imported by lib/registration.ts since
   // #280; pure, no I/O. Neither can reach the door decision or any network, which is what this list guards.
-  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/show-days.ts', 'lib/booking-ref-normalize.ts', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -143,6 +145,7 @@ function refusal(result, status, code, error, outcome = code) {
   assert.equal(result.body.code, code);
   assert.equal(result.body.error, error);
   assert.equal(result.writes.length, 0);
+  assert.ok(!result.writes.some((patch) => Object.hasOwn(patch, 'doorUpdatedAt')), 'a refused scan must not write doorUpdatedAt');
   assert.equal(result.audits.length, 1);
   assert.equal(result.audits[0].outcome, outcome);
   assert.equal(result.audits[0].refusalReason, error);
@@ -168,6 +171,8 @@ test('route: entire golden table through real POST and real service', async () =
       assert.equal(result.audits[0].outcome, 'admit');
       const patch = result.writes[0];
       assert.equal(patch.status, 'checked-in');
+      // The delta cursor is written in the SAME update as the admission, from the server clock (spec B1).
+      assert.equal(patch.doorUpdatedAt, SERVER_TIMESTAMP, `${row.id}: doorUpdatedAt in the admitting update`);
       assert.equal(result.body.ticket.status, 'checked-in');
       assert.equal(result.body.ticket.checkedInAt.seconds, patch.checkedInAt.seconds);
       if (Object.hasOwn(input.ticket, 'chosenDay')) assert.equal(result.body.ticket.chosenDay, input.ticket.chosenDay);
