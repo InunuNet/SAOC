@@ -14,6 +14,9 @@ export const PURGE_MARKER_CACHE = 'door-purge-marker';
 export const PURGE_MARKER_KEY = '/door-purge-marker';
 export const SHELL_MANIFEST_KEY = '/door-shell-manifest';
 const MANIFEST_VERSION = 1;
+// Same name as LOCK_NAME in public/door-sw.js: the page's purge sweep and the worker's builds
+// take turns on it.
+const SHELL_LOCK_NAME = 'door-shell';
 
 export interface ShellStatus {
   /** A worker for the door page is installed and active. */
@@ -120,9 +123,14 @@ export async function purgeDoorShell(
     // deletes what it wrote, so the delete below can never be undone by a late write.
     const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
     await marker.put(PURGE_MARKER_KEY, new Response(`${nowMs}-${Math.random()}`));
-    for (const name of await cacheStorage.keys()) {
-      if (name.startsWith(SHELL_CACHE_PREFIX)) await cacheStorage.delete(name);
-    }
+    const sweep = async (): Promise<void> => {
+      for (const name of await cacheStorage.keys()) {
+        if (name.startsWith(SHELL_CACHE_PREFIX)) await cacheStorage.delete(name);
+      }
+    };
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    if (locks === undefined) await sweep();
+    else await locks.request(SHELL_LOCK_NAME, sweep);
   } catch {
     // A failed purge leaves a page that still depends on the wiped list and the session.
   }
@@ -182,7 +190,8 @@ export async function readShellStatus(deps: {
       missing.push(DOOR_PAGE_PATH);
     }
     for (const path of wanted) {
-      const hit = await cacheStorage.match(path, { ignoreSearch: true, ignoreVary: true });
+      // Only the current cache counts: a half-built one elsewhere must not make this one look whole.
+      const hit = await shell.cache.match(path, { ignoreSearch: true, ignoreVary: true });
       if (hit === undefined) missing.push(path);
     }
     return { workerActive, shellComplete: missing.length === 0, missing };

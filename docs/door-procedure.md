@@ -85,6 +85,18 @@ kill, with no network. No dependency, no env var, no header change.
   fails (offline, 3 s timeout) or the answer is a gateway error or a page that is not the door
   page (a Wi-Fi sign-in screen). Any redirect or refusal the server gives online goes to the
   browser untouched, so the worker answers for exactly `/admin/door`, never `/admin/door/`.
+  A late answer is never dropped: if the stored page was served at the 3 s mark and the network
+  then answers 401, 403 or a redirect to the login page (judged by where the redirect points,
+  before the target's own status), the purge still runs; a late door page refreshes the store.
+- **Only the marked page is stored.** The signed-in door page carries `data-door-page="signed-in"`
+  (`components/admin/DoorScannerClient.tsx`). A response is stored only when it is status 200, not
+  redirected, at exactly `/admin/door`, HTML, cookie-free and carries that marker. A login page,
+  unauthorized page or error boundary never does.
+- **One lock.** Every build, refresh, prune and purge sweep runs under one exclusive Web Lock
+  (`door-shell`), so two workers or a refresh and an install never write or delete the same
+  cache together. Without the Locks API nothing is built or refreshed (the phone keeps no stored
+  page); a purge still runs. The purge epoch is written before the sweep waits for the lock, so
+  a running build stops at its next write.
 - **Current build.** The stored build in use is the one last completed or re-validated: a
   rollback to a build still kept renews that cache's stamp, so it stays current and is not pruned.
 - **Purge wins every race.** Sign-out changes a purge epoch before deleting the caches. Every
@@ -114,7 +126,8 @@ kill, with no network. No dependency, no env var, no header change.
   phone was signed out elsewhere, the first online load that redirects to the login page (or
   answers 401/403) purges the cache too. The stored page holds the staff uid and the checked-in
   count, no guest names; another account on the same phone also finds the list refused (uid check).
-- **Readiness.** `data-door-ready` on the status strip is true only when the worker is active, the
+- **Readiness.** The stored-page check reads only the current cache (the newest complete one),
+  never other caches, so a half-built cache cannot make it look whole. `data-door-ready` on the status strip is true only when the worker is active, the
   page and every file it loaded are stored, the list is complete and belongs to this account, the
   grant is current with a trusted clock, storage is persisted, and the queue is empty. The
   `data-door-ready-*` attributes give each answer separately. G4 stays open: no sentence or mark.

@@ -10,9 +10,9 @@ const require = createRequire(import.meta.url);
 const sw = require('../../../public/door-sw.js');
 
 const ORIGIN = 'https://saoc.example';
-const DOOR_HTML = `<html><script src="/_next/static/chunks/main-aaa.js"></script>
+const DOOR_HTML = `<html><body><div data-door-page="signed-in"></div><script src="/_next/static/chunks/main-aaa.js"></script>
 <link rel="stylesheet" href="/_next/static/css/app-bbb.css">
-<script>self.__next_f.push([1,"1:I[1,[\\"static/chunks/lazy-ccc.js\\"],\\"default\\"]"])</script></html>`;
+<script>self.__next_f.push([1,"1:I[1,[\\"static/chunks/lazy-ccc.js\\"],\\"default\\"]"])</script></body></html>`;
 const CSS = '@font-face{src:url(../media/font-ddd.woff2)}';
 const ASSETS = {
   '/_next/static/chunks/main-aaa.js': ['text/javascript', 'console.log(1)'],
@@ -101,6 +101,16 @@ function network(overrides = {}) {
   return { fetchFn, log };
 }
 
+// A serial lock like navigator.locks.request: callbacks run one after another.
+function makeLock() {
+  let tail = Promise.resolve();
+  return (fn) => {
+    const run = tail.then(() => fn());
+    tail = run.catch(() => undefined);
+    return run;
+  };
+}
+
 function deps(extra = {}) {
   const cacheStorage = extra.cacheStorage ?? new FakeCacheStorage();
   const net = extra.net ?? network();
@@ -113,6 +123,7 @@ function deps(extra = {}) {
     waitUntil: (promise) => waits.push(promise),
     now: extra.now ?? (() => Date.now()),
     origin: ORIGIN,
+    withLock: extra.withLock === undefined ? makeLock() : extra.withLock,
     request: { url: `${ORIGIN}/admin/door`, method: 'GET', mode: 'navigate', headers: new Headers() },
     ...extra.override,
   };
@@ -400,7 +411,7 @@ test('sign-out during a build: the build throws itself away', async () => {
   assert.deepEqual((await cacheStorage.keys()).filter((name) => name.startsWith('door-shell-')), []);
 });
 
-test('files: stored copy answers a request with a deployment query; a miss goes to the network and is stored', async () => {
+test('files: stored copy answers a request with a deployment query; a miss goes to the network and is not stored', async () => {
   const cacheStorage = new FakeCacheStorage();
   await sw.buildShell(deps({ cacheStorage }));
   const hit = deps({ cacheStorage, net: network(), override: { request: { url: `${ORIGIN}/_next/static/chunks/main-aaa.js?dpl=x`, method: 'GET', headers: new Headers() } } });
@@ -410,8 +421,9 @@ test('files: stored copy answers a request with a deployment query; a miss goes 
   const miss = deps({ cacheStorage, net: network({ '/_next/static/chunks/extra-eee.js': () => asset(['text/javascript', 'extra']) }), override: { request: { url: `${ORIGIN}/_next/static/chunks/extra-eee.js`, method: 'GET', headers: new Headers() } } });
   await sw.respondToAsset(miss);
   await Promise.all(miss.waits);
+  // A file the build did not list is served from the network and never written outside a build.
   const [newest] = await sw.completeShells(cacheStorage);
-  assert.ok(newest.cache.entries.has('/_next/static/chunks/extra-eee.js'));
+  assert.equal(newest.cache.entries.has('/_next/static/chunks/extra-eee.js'), false);
   const html = deps({ cacheStorage, net: network({ '/_next/static/chunks/portal.js': () => mk('<html>x</html>', { headers: { 'content-type': 'text/html' } }) }), override: { request: { url: `${ORIGIN}/_next/static/chunks/portal.js`, method: 'GET', headers: new Headers() } } });
   await sw.respondToAsset(html);
   await Promise.all(html.waits);
@@ -532,4 +544,130 @@ test('purge wins every race: a purge at each await of a rebuild over an existing
     const left = (await FakeCacheStorage.prototype.keys.call(storage)).filter((n) => n.startsWith('door-shell-'));
     assert.deepEqual(left, [], `a shell cache survived a purge before operation ${target}`);
   }
+});
+
+const LOGIN_URL = `${ORIGIN}/admin/login`;
+const LOGIN_BODY = '<html><script src="/_next/static/chunks/main-aaa.js"></script>sign in</html>';
+
+test('finding 1: only the marked door page at exactly /admin/door is ever stored', async () => {
+  // a signed-out login page served with 200 at the door path, with the same chunks in it
+  const login200 = network({ '/admin/door': () => htmlDoc(LOGIN_BODY) });
+  await assert.rejects(sw.buildShell(deps({ net: login200 })));
+  const d = deps({ net: login200 });
+  const served = await sw.respondToDocument(d);
+  assert.equal(await served.text(), LOGIN_BODY);
+  await Promise.all(d.waits);
+  assert.deepEqual(await d.cacheStorage.keys(), []);
+  // right marker, wrong place or wrong shape
+  assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { url: LOGIN_URL })), false);
+  assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { url: `${ORIGIN}/admin/door?x=1` })), false);
+  assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { url: `${ORIGIN}/admin/doors` })), false);
+  assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { url: '' })), false);
+  assert.equal(sw.isDoorPageHtml(LOGIN_BODY), false);
+  assert.equal(sw.isDoorPageHtml(DOOR_HTML), true);
+  // an error boundary and an unauthorized page that carry no marker
+  for (const body of ['<html>Something went wrong</html>', '<html>Not authorised</html>']) {
+    await assert.rejects(sw.buildShell(deps({ net: network({ '/admin/door': () => htmlDoc(body) }) })));
+  }
+});
+
+test('finding 2: a 401 that arrives after the timeout still purges', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  const slow401 = network({
+    '/admin/door': () => new Promise((resolve) => setTimeout(() => resolve(mk('no', { status: 401 })), 3300)),
+  });
+  const d = deps({ cacheStorage, net: slow401 });
+  const served = await sw.respondToDocument(d);
+  assert.equal(await served.text(), DOOR_HTML); // the stored page answered at the timeout
+  await Promise.all(d.waits);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+});
+
+test('finding 2: a redirect to login whose target answers 5xx purges, whatever the target status', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  assert.equal(
+    sw.classifyDocumentResponse(htmlDoc('x', { status: 503, redirected: true, url: LOGIN_URL }), ORIGIN),
+    'signed-out',
+  );
+  assert.equal(
+    sw.classifyDocumentResponse(htmlDoc('x', { status: 503, redirected: true, url: `${ORIGIN}/elsewhere` }), ORIGIN),
+    'other',
+  );
+  let calls = 0;
+  const net = network({
+    '/admin/door': () => {
+      calls += 1;
+      return calls === 1
+        ? mk('', { status: 0, type: 'opaqueredirect' })
+        : htmlDoc('down', { status: 503, redirected: true, url: LOGIN_URL });
+    },
+  });
+  const d = deps({ cacheStorage, net });
+  await sw.respondToDocument(d);
+  await Promise.all(d.waits);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+});
+
+class OrderStorage extends FakeCacheStorage {
+  constructor() {
+    super();
+    this.order = [];
+  }
+  makeCache() {
+    const cache = new FakeCache();
+    const put = cache.put.bind(cache);
+    const owner = this;
+    cache.put = async (key, response) => {
+      owner.order.push(cache);
+      await new Promise((resolve) => setImmediate(resolve)); // yield inside every write
+      return put(key, response);
+    };
+    return cache;
+  }
+}
+
+test('finding 3: two workers and a prune under one lock never interleave a cache write', async () => {
+  const storage = new OrderStorage();
+  const lock = makeLock();
+  const one = buildFor2(storage, lock, 'a', 1000);
+  const two = buildFor2(storage, lock, 'b', 2000);
+  const prune = lock(() => sw.pruneCaches(storage));
+  const [a, b] = await Promise.all([one, two, prune]);
+  // every cache's writes form one unbroken run
+  const runs = [];
+  for (const cache of storage.order) if (runs.at(-1) !== cache) runs.push(cache);
+  assert.equal(runs.length, new Set(runs).size, 'writes of two caches were interleaved');
+  const complete = await sw.completeShells(storage);
+  assert.deepEqual(complete.map((c) => c.name).sort(), [a.name, b.name].sort());
+  for (const shell of complete) {
+    assert.ok(shell.cache.entries.has('/admin/door'));
+    for (const path of shell.manifest.assets) assert.ok(shell.cache.entries.has(path), path);
+  }
+});
+
+function buildFor2(cacheStorage, withLock, id, at) {
+  const html = DOOR_HTML.replace('main-aaa', `main-${id}`);
+  const net = network({
+    '/admin/door': () => htmlDoc(html),
+    [`/_next/static/chunks/main-${id}.js`]: () => asset(['text/javascript', `build ${id}`]),
+  });
+  return sw.buildShell(deps({ cacheStorage, net, withLock, now: () => at }));
+}
+
+test('finding 3: without Web Locks nothing is built, and a purge still runs', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  await assert.rejects(sw.buildShell(deps({ cacheStorage, withLock: null })), /no Web Locks/);
+  const d = deps({ cacheStorage, withLock: null });
+  const served = await sw.respondToDocument(d); // online: network page, refresh finds no lock
+  assert.equal(served.status, 200);
+  await Promise.all(d.waits);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 1);
+  await sw.purgeShell(cacheStorage, 5000, null);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+  assert.equal(sw.lockRunner(undefined), null);
+  assert.equal(sw.lockRunner({}), null);
+  assert.equal(typeof sw.lockRunner({ locks: { request: () => {} } }), 'function');
 });

@@ -265,7 +265,8 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
 
   return (
     <PageShell>
-      <div className="mx-auto w-full max-w-[480px] lg:mx-0">
+      {/* data-door-page is the marker public/door-sw.js requires before it stores this page. */}
+      <div data-door-page="signed-in" className="mx-auto w-full max-w-[480px] lg:mx-0">
         <PageHeader
           title="Door scanner"
           subtitle={checkedInCount === null ? undefined : `Checked in: ${checkedInCount}`}
