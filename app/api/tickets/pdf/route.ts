@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
+import { originsFor } from '@/lib/deploy-env';
 import { getConfirmedOrderForDisplay } from '@/lib/orders';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { buildTicketPdf } from '@/lib/ticket-pdf';
 import { authoriseTicketPdfRequest, refPrefix } from '@/lib/ticket-pdf-access';
 import { loadTicketPdfVisit, loadTicketTypeTraits, toPdfPositions } from '@/lib/ticket-pdf-data';
@@ -66,7 +68,13 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (!access.ok) return notFound();
 
   try {
-    const [visit, traits] = await Promise.all([loadTicketPdfVisit(), loadTicketTypeTraits()]);
+    // The host printed on the ticket is the request environment's own (split F4).
+    const { env } = await requestHostContext();
+    const showOrigin = originsFor(env === 'live' ? 'live' : 'beta').nos;
+    const [visit, traits] = await Promise.all([
+      loadTicketPdfVisit(showOrigin),
+      loadTicketTypeTraits(),
+    ]);
     const bytes = await buildTicketPdf({
       orderReference: access.orderReference,
       positions: toPdfPositions(

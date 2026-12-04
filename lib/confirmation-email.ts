@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 
 import { generateBookingRefQrPngBuffer } from '@/lib/qr';
 import { buildRecoveryUrl } from '@/lib/recovery-url';
-import { nosUrl, type Site } from '@/lib/site-hosts';
+import type { Site } from '@/lib/site-hosts';
 import { buildTicketPdf as renderTicketPdf, type TicketPdfPosition } from '@/lib/ticket-pdf';
 import {
   loadChosenDays,
@@ -84,7 +84,9 @@ export interface ConfirmationEmailMailer {
 export interface SendConfirmationEmailDeps {
   mailer?: ConfirmationEmailMailer;
   generateQrPngBuffer?: (bookingRef: string) => Promise<Buffer>;
-  siteUrl?: string;
+  /** The order's own NOS origin (originsFor of the order's environment). Required: no
+   *  build-time fallback on a request path (split F4). */
+  siteUrl: string;
   /** Injectable for tests; the default reads the confirmed visit info from Sanity. */
   loadVisit?: () => Promise<OrderConfirmationVisit>;
   /** Injectable for tests; the default reads the ticket type names from Sanity. */
@@ -95,9 +97,12 @@ export interface SendConfirmationEmailDeps {
   perTypeEmails?: boolean;
 }
 
-async function defaultBuildTicketPdf(input: TicketPdfEmailInput): Promise<Uint8Array> {
+async function defaultBuildTicketPdf(
+  input: TicketPdfEmailInput,
+  showOrigin: string
+): Promise<Uint8Array> {
   const [visit, chosenDays, traits] = await Promise.all([
-    loadTicketPdfVisit(),
+    loadTicketPdfVisit(showOrigin),
     loadChosenDays(input.orderReference),
     loadTicketTypeTraits(),
   ]);
@@ -164,7 +169,7 @@ function perTypeEmailKey(input: SendConfirmationEmailInput): TicketEmailKey | nu
  */
 export async function sendConfirmationEmail(
   input: SendConfirmationEmailInput,
-  deps: SendConfirmationEmailDeps = {}
+  deps: SendConfirmationEmailDeps
 ): Promise<void> {
   if (input.positions.length === 0) {
     throw new Error('sendConfirmationEmail: an order must have at least one position');
@@ -172,7 +177,7 @@ export async function sendConfirmationEmail(
 
   const mailer = deps.mailer ?? { send: sendEmail };
   const generateQrPngBuffer = deps.generateQrPngBuffer ?? generateBookingRefQrPngBuffer;
-  const siteUrl = deps.siteUrl ?? nosUrl('');
+  const siteUrl = deps.siteUrl;
   const loadVisit = deps.loadVisit ?? loadOrderVisit;
   const traits = await (deps.loadTicketTypeTraits ?? loadTicketTypeTraits)();
 
@@ -195,7 +200,7 @@ export async function sendConfirmationEmail(
     });
   }
 
-  const pdfAttachment = await buildPdfAttachment(input, deps.buildTicketPdf ?? defaultBuildTicketPdf);
+  const pdfAttachment = await buildPdfAttachment(input, deps.buildTicketPdf ?? ((pdfInput) => defaultBuildTicketPdf(pdfInput, siteUrl)));
   if (pdfAttachment) attachments.push(pdfAttachment);
 
   const recoveryUrl = buildRecoveryUrl(input.recoveryToken, siteUrl);

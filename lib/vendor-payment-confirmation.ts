@@ -2,7 +2,6 @@ import React from 'react';
 
 import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorPaymentConfirmation from '@/emails/VendorPaymentConfirmation';
-import { nosUrl } from '@/lib/site-hosts';
 
 /**
  * F1 (vendor-payment-confirmation) -- the vendor-facing receipt fired when a vendor's stand
@@ -31,15 +30,16 @@ export interface VendorPaymentConfirmationMailer {
 
 export interface SendVendorPaymentConfirmationDeps {
   mailer?: VendorPaymentConfirmationMailer;
-  siteUrl?: string;
+  /** The stand order's own NOS origin; required, no build-time fallback (split F4). */
+  siteUrl: string;
 }
 
 export async function sendVendorPaymentConfirmationEmail(
   input: VendorPaymentConfirmationInput,
-  deps: SendVendorPaymentConfirmationDeps = {},
+  deps: SendVendorPaymentConfirmationDeps,
 ): Promise<void> {
   const mailer = deps.mailer ?? { send: sendEmail };
-  const siteUrl = deps.siteUrl ?? nosUrl('');
+  const siteUrl = deps.siteUrl;
 
   await mailer.send({
     to: input.contactEmail,

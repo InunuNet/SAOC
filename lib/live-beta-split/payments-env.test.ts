@@ -8,6 +8,8 @@
  * listed as a gap in the F4 result file.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import test from 'node:test';
 
 import { Timestamp } from 'firebase-admin/firestore';
@@ -17,6 +19,7 @@ import {
   hostContext,
   issuedInTestModeFor,
   orderModeMatches,
+  originsFor,
   ozowIsTestField,
   ozowKeyNames,
   paymentModeFor,
@@ -446,4 +449,29 @@ test('stamp helpers: false is live, true or missing is beta, anything else match
   for (const mode of ['live', 'sandbox'] as const satisfies readonly GatewayMode[]) {
     assert.equal(orderModeMatches(null, mode), false);
   }
+});
+
+// ---- Origins: gateway URLs and mail/PDF links come from the order's environment -------------
+
+const REQUEST_PATH_FILES = [
+  '../../app/api/tickets/checkout/route.ts',
+  '../../app/api/vendors/stand-payment/initiate/route.ts',
+  '../../app/api/tickets/pdf/route.ts',
+  '../confirmation-email.ts',
+  '../vendor-payment-confirmation.ts',
+  '../ticket-pdf-data.ts',
+];
+
+for (const relative of REQUEST_PATH_FILES) {
+  test(`origins: ${relative} takes no build-time origin`, () => {
+    const source = readFileSync(resolvePath(__dirname, relative), 'utf8');
+    assert.doesNotMatch(source, /\bnosUrl\(|\bnosOrigin\(|\bsaocOrigin\(|\bsaocUrl\(/);
+  });
+}
+
+test('origins: a live order gets live hosts and a beta order beta hosts', () => {
+  const live = originsFor('live');
+  const beta = originsFor('beta');
+  assert.notEqual(live.nos, beta.nos);
+  assert.notEqual(live.saoc, beta.saoc);
 });
