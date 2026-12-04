@@ -257,8 +257,14 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   const testing = input.testing ? await input.testing(serverNow) : null;
   // Tickets still waiting for a key must come back on the next call: hand out a cursor that
   // re-selects them (the caller's own cursor, or one that forces a full list).
+  // No config read time means a salt change between the two reads cannot be ruled out: hand out
+  // the cursor that forces a full list next time, never the later ticket read time.
   const earliestRead =
-    config.readTime !== undefined && config.readTime < read.readTime ? config.readTime : read.readTime;
+    config.readTime === undefined
+      ? RESTART_CURSOR
+      : config.readTime < read.readTime
+        ? config.readTime
+        : read.readTime;
   const cursor = deferred === 0 ? earliestRead : (cursorIn ?? RESTART_CURSOR);
   return {
     schema: MANIFEST_SCHEMA,
