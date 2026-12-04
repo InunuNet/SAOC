@@ -164,6 +164,7 @@ class DocRef {
   /** Non-transactional create, as lib/door-offline/attempt-store.ts uses: fails when the id exists. */
   async create(data: Rec): Promise<void> {
     this.db.calls++;
+    if (this.db.failDirectCreate?.(this.collection)) throw Object.assign(new Error('UNAVAILABLE'), { code: 14 });
     if (this.db.docsOf(this.collection).has(this.id)) throw Object.assign(new Error('ALREADY_EXISTS'), { code: 6 });
     const stored = rec(cloneValue(data, new Date(this.db.clock.now), this.path));
     this.db.docsOf(this.collection).set(this.id, { data: stored, version: 1 });
@@ -202,6 +203,8 @@ class FakeDb {
   readonly directWrites: WriteRecord[] = [];
   readonly plainReads: string[] = [];
   failPlainReads = false;
+  /** Makes a non-transactional create (an audit write outside the admitting transaction) fail. */
+  failDirectCreate: ((collection: string) => boolean) | null = null;
   calls = 0;
   txCount = 0;
   failTx: ((txIndex: number) => boolean) | null = null;
@@ -1786,5 +1789,97 @@ describe('F5 online check-in changes (C1, C2) and the lost-event defect', () => 
 
     const replay = await world.batch(batchOf([ev({ deviceScannedAt: '2027-09-24T12:00:05.000Z', stampAt: '2027-09-24T06:00:00.000Z' })]));
     assert.deepEqual(results(replay.body), [[false, 'duplicate-upload']], 'admitted once, not twice');
+  });
+});
+
+describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day, firstAdmission})', () => {
+  const REF_B = 'SAOC-2027-BBBBBBBBBBBB';
+  const twoTickets = (world: ReturnType<typeof makeWorld>): void => {
+    seedTicket(world);
+    seedTicket(world, 't2', { doorKey: KEY_B, bookingRef: REF_B });
+  };
+
+  test('online (1): two different valid tickets with the same eventId: the second is a 400 event-id-conflict, no ticket write, audited malformed under an auto id', async () => {
+    const world = makeWorld();
+    twoTickets(world);
+    const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(first.status, 200);
+    const commitsBefore = world.db.commits.length;
+    const second = await world.online({ bookingRef: REF_B, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(second.status, 400);
+    assert.equal(second.body['code'], 'event-id-conflict');
+    assert.equal(second.body['error'], 'Invalid request body.');
+    assert.equal(world.db.get('tickets', 't2')?.['status'], 'paid', 'ticket B is unchanged');
+    assert.equal(world.db.commits.length, commitsBefore, 'no ticket write');
+    assert.equal(world.db.get('checkinAttempts', uuid(1))?.['outcome'], 'admit', 'the id still names ticket A\'s admit');
+    const others = world.db.ids('checkinAttempts').filter((id) => id !== uuid(1));
+    assert.equal(others.length, 1, 'exactly one extra audit record');
+    assert.equal(world.db.get('checkinAttempts', others[0] ?? '')?.['outcome'], 'malformed');
+    assert.deepEqual(world.db.ids('doorEventBindings'), [uuid(1)]);
+  });
+
+  test('online (2): the same ticket and eventId twice returns the first answer, writes nothing, and leaves one binding doc', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(first.status, 200);
+    const commitsBefore = world.db.commits.length;
+    const second = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(second.status, 200);
+    assert.equal(rec(second.body['ticket'])['day'], rec(first.body['ticket'])['day']);
+    assert.equal(second.body['firstAdmission'], first.body['firstAdmission']);
+    assert.equal(world.db.commits.length, commitsBefore, 'no ticket write');
+    assert.deepEqual(world.db.ids('doorEventBindings'), [uuid(1)]);
+    assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), { ticketPath: 'tickets/t1', day: FRI, firstAdmission: true });
+  });
+
+  test('(3) an online admit of A whose audit write failed still binds the id: an upload of it against ticket B is event-id-conflict and applies nothing', async () => {
+    const world = makeWorld();
+    twoTickets(world);
+    world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
+    const online = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(online.status, 200, 'an audit failure never blocks the admission');
+    world.db.failDirectCreate = null;
+    assert.deepEqual(world.db.ids('checkinAttempts'), [], 'the audit really was lost');
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in');
+
+    const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_B })]));
+    assert.equal(results(body)[0]?.[1], 'event-id-conflict');
+    assert.equal(world.db.get('tickets', 't2')?.['status'], 'paid', 'ticket B is unchanged');
+    assert.equal(world.db.get('tickets', 't2')?.['checkIns'], null);
+    assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), { ticketPath: 'tickets/t1', day: FRI, firstAdmission: true }, 'the binding still names A');
+  });
+
+  test('(4) an online admit of A whose audit write failed: an upload of that eventId against A is already-applied and A is not admitted twice', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
+    await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    world.db.failDirectCreate = null;
+    const before = world.db.get('tickets', 't1');
+    const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+    assert.equal(results(body)[0]?.[1], 'already-applied');
+    assert.deepEqual(world.db.get('tickets', 't1'), before, 'ticket A is exactly as the online admit left it');
+  });
+
+  test('(5) an unparseable doorEventBindings doc is a conflict: nothing is applied, online or by upload', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    world.db.seed('doorEventBindings', uuid(1), { ticketPath: 42, day: null });
+    const upload = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+    assert.equal(results(upload.body)[0]?.[1], 'event-id-conflict');
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
+    const online = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(online.status, 400);
+    assert.equal(online.body['code'], 'event-id-conflict');
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
+  });
+
+  test('a binding for a replayed upload of the same ticket is not duplicated: two uploads of one event leave one binding doc', async () => {
+    const world = makeWorld();
+    seedTicket(world);
+    await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+    await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+    assert.deepEqual(world.db.ids('doorEventBindings'), [uuid(1)]);
   });
 });
