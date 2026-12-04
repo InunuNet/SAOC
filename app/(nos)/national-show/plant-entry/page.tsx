@@ -184,15 +184,17 @@ export default async function ExhibitorEntryGuidePage() {
               </li>
             ))}
           </ol>
-          <Button<typeof Link>
-            as={Link}
-            href={ENTRY_FORM_HREF}
-            className="nos-sp-card-cta"
-            data-plant-entry-form=""
-          >
-            {ENTRY_FORM_LABEL}
-            <Arrow />
-          </Button>
+          <div className="mt-6">
+            <Button<typeof Link>
+              as={Link}
+              href={ENTRY_FORM_HREF}
+              className="nos-sp-card-cta"
+              data-plant-entry-form=""
+            >
+              {ENTRY_FORM_LABEL}
+              <Arrow />
+            </Button>
+          </div>
         </section>
       </DocumentLayout>
       <NosShowIndex current="/national-show/plant-entry" />
