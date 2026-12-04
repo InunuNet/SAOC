@@ -3,11 +3,19 @@ import test from 'node:test';
 
 import type { Firestore } from 'firebase-admin/firestore';
 
-import { PLANT_ENTRY_COUNTER_PATH, commitPlantEntry } from './plant-entry-store.ts';
+import {
+  PLANT_ENTRY_COUNTER_PATH,
+  PLANT_ENTRY_SUBMISSIONS_COLLECTION,
+  commitPlantEntry,
+} from './plant-entry-store.ts';
 import type { PlantEntryDraft } from './plant-entry.ts';
 
 const NOW = new Date('2027-01-10T08:00:00Z');
 const MAX_ATTEMPTS = 5;
+const TOKEN_A = '11111111-1111-4111-8111-111111111111';
+const TOKEN_B = '22222222-2222-4222-8222-222222222222';
+const TOKEN_C = '33333333-3333-4333-8333-333333333333';
+const TOKEN_D = '44444444-4444-4444-8444-444444444444';
 
 type Doc = Record<string, unknown>;
 
@@ -31,6 +39,12 @@ class FakeFirestore {
 
   collection(name: string): { doc(id: string): FakeRef } {
     return { doc: (id: string) => ({ path: `${name}/${id}` }) };
+  }
+
+  /** A read made OUTSIDE any transaction: yields like a real get, sees committed data only. */
+  async readOutsideTransaction(path: string): Promise<Doc | undefined> {
+    await new Promise((resolve) => setImmediate(resolve));
+    return this.docs.get(path);
   }
 
   private version(path: string): number {
@@ -109,8 +123,16 @@ function findUndefined(value: unknown): boolean {
 
 test('first entry takes number 1, creates the entry and the counter', async () => {
   const fake = new FakeFirestore();
-  const result = await commitPlantEntry(asDb(fake), draft(), NOW);
-  assert.deepEqual(result, { growerCode: 'LM1-SS', plantIds: ['LM1-SS-1', 'LM1-SS-2'] });
+  const result = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  assert.deepEqual(result, {
+    growerCode: 'LM1-SS',
+    plantIds: ['LM1-SS-1', 'LM1-SS-2'],
+    replayed: false,
+  });
+  assert.deepEqual(fake.docs.get(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`), {
+    growerCode: 'LM1-SS',
+    plantIds: ['LM1-SS-1', 'LM1-SS-2'],
+  });
   assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 1 });
   const stored = fake.docs.get('plantEntries/LM1-SS');
   assert.ok(stored);
@@ -120,9 +142,9 @@ test('first entry takes number 1, creates the entry and the counter', async () =
 
 test('numbers continue from the counter and are never reused', async () => {
   const fake = new FakeFirestore();
-  await commitPlantEntry(asDb(fake), draft(), NOW);
-  const second = await commitPlantEntry(asDb(fake), draft(), NOW);
-  const third = await commitPlantEntry(asDb(fake), draft('Barry', 'Deutschman'), NOW);
+  await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const second = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B);
+  const third = await commitPlantEntry(asDb(fake), draft('Barry', 'Deutschman'), NOW, TOKEN_C);
   assert.equal(second.growerCode, 'LM2-SS');
   assert.equal(third.growerCode, 'BD3-SS');
   assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 3 });
@@ -131,21 +153,22 @@ test('numbers continue from the counter and are never reused', async () => {
 test('two interleaved submits get different numbers; one retries', async () => {
   const fake = new FakeFirestore();
   const [a, b] = await Promise.all([
-    commitPlantEntry(asDb(fake), draft(), NOW),
-    commitPlantEntry(asDb(fake), draft(), NOW),
+    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A),
+    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B),
   ]);
   assert.notEqual(a.growerCode, b.growerCode);
   assert.deepEqual([a.growerCode, b.growerCode].sort(), ['LM1-SS', 'LM2-SS']);
   assert.ok(fake.attempts >= 3, `expected a retry, saw ${fake.attempts} attempts`);
   assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 2 });
-  assert.equal(fake.docs.size, 3);
+  assert.equal(fake.docs.size, 5); // two entries, two token records, one counter
 });
 
 test('many interleaved submits: every code unique, counter equals the count', async () => {
   const fake = new FakeFirestore();
   const total = 4;
+  const tokens = [TOKEN_A, TOKEN_B, TOKEN_C, TOKEN_D];
   const results = await Promise.all(
-    Array.from({ length: total }, () => commitPlantEntry(asDb(fake), draft(), NOW)),
+    tokens.map((token) => commitPlantEntry(asDb(fake), draft(), NOW, token)),
   );
   assert.equal(new Set(results.map((r) => r.growerCode)).size, total);
   assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: total });
@@ -154,7 +177,7 @@ test('many interleaved submits: every code unique, counter equals the count', as
 test('an existing entry at the id makes create fail and the error is thrown', async () => {
   const fake = new FakeFirestore();
   fake.docs.set('plantEntries/LM1-SS', { taken: true });
-  await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW), /ALREADY_EXISTS/);
+  await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A), /ALREADY_EXISTS/);
   assert.equal(fake.docs.has(PLANT_ENTRY_COUNTER_PATH), false);
 });
 
@@ -162,13 +185,97 @@ test('a corrupt counter throws and writes nothing', async () => {
   for (const bad of [{ last: 'x' }, { last: -1 }, { last: 1.5 }, {}, { last: Number.NaN }]) {
     const fake = new FakeFirestore();
     fake.docs.set(PLANT_ENTRY_COUNTER_PATH, bad);
-    await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW), /counter/);
+    await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A), /counter/);
     assert.equal(fake.docs.size, 1);
   }
 });
 
 test('a draft the builder refuses throws and leaves the counter alone', async () => {
   const fake = new FakeFirestore();
-  await assert.rejects(commitPlantEntry(asDb(fake), draft('3rd'), NOW));
+  await assert.rejects(commitPlantEntry(asDb(fake), draft('3rd'), NOW, TOKEN_A));
   assert.equal(fake.docs.size, 0);
+});
+
+test('R4: two concurrent submits with one token give one entry, one counter step, the same code', async () => {
+  const fake = new FakeFirestore();
+  const [a, b] = await Promise.all([
+    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A),
+    commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A),
+  ]);
+  assert.equal(a.growerCode, b.growerCode);
+  assert.deepEqual(a.plantIds, b.plantIds);
+  assert.deepEqual([a.replayed, b.replayed].sort(), [false, true]);
+  assert.deepEqual(fake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 1 });
+  const entries = [...fake.docs.keys()].filter((path) => path.startsWith('plantEntries/'));
+  assert.deepEqual(entries, ['plantEntries/LM1-SS']);
+});
+
+test('R4: a retry after a lost response returns the same code and writes nothing', async () => {
+  const fake = new FakeFirestore();
+  const first = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const writesBefore = new Map(fake.docs);
+  // The retry carries different grower details: the first write wins.
+  const retry = await commitPlantEntry(asDb(fake), draft('Barry', 'Deutschman'), NOW, TOKEN_A);
+  assert.equal(retry.growerCode, first.growerCode);
+  assert.deepEqual(retry.plantIds, first.plantIds);
+  assert.equal(retry.replayed, true);
+  assert.deepEqual(fake.docs, writesBefore);
+});
+
+test('R4: different tokens give different entries', async () => {
+  const fake = new FakeFirestore();
+  const a = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A);
+  const b = await commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_B);
+  assert.notEqual(a.growerCode, b.growerCode);
+  assert.equal(a.replayed, false);
+  assert.equal(b.replayed, false);
+});
+
+test('R4: a token record that is malformed throws instead of issuing a second entry', async () => {
+  const fake = new FakeFirestore();
+  fake.docs.set(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${TOKEN_A}`, { growerCode: 7 });
+  await assert.rejects(commitPlantEntry(asDb(fake), draft(), NOW, TOKEN_A), /malformed/);
+  assert.equal(fake.docs.has(PLANT_ENTRY_COUNTER_PATH), false);
+});
+
+// The fake must be able to tell a transactional token read from one made outside the transaction.
+// This is the mutant: it checks the token BEFORE the transaction opens, as a careless edit would.
+async function commitWithTokenReadOutsideTransaction(
+  fake: FakeFirestore,
+  token: string,
+): Promise<string> {
+  const seen = await fake.readOutsideTransaction(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${token}`);
+  if (seen !== undefined && typeof seen.growerCode === 'string') return seen.growerCode;
+  const issued = await fake.runTransaction(async (tx) => {
+    const counterRef = fake.doc(PLANT_ENTRY_COUNTER_PATH);
+    const counter = (await tx.get(counterRef)).data() as { last?: number } | undefined;
+    const number = (counter?.last ?? 0) + 1;
+    const growerCode = `LM${number}-SS`;
+    tx.create(fake.doc(`plantEntries/${growerCode}`), { growerCode });
+    tx.create(fake.doc(`${PLANT_ENTRY_SUBMISSIONS_COLLECTION}/${token}`), { growerCode });
+    tx.set(counterRef, { last: number });
+    return growerCode;
+  });
+  return issued;
+}
+
+test('R4: the interleaving fake catches a token read moved outside the transaction', async () => {
+  const mutantFake = new FakeFirestore();
+  const mutant = await Promise.allSettled([
+    commitWithTokenReadOutsideTransaction(mutantFake, TOKEN_A),
+    commitWithTokenReadOutsideTransaction(mutantFake, TOKEN_A),
+  ]);
+  // Both reads see "no record" before either commits, so the mutant cannot replay: the loser
+  // either fails on the existing token record or issues a second entry. It never returns the
+  // first entry's code to both, which is what the real transaction does below.
+  const codes = mutant.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+  assert.ok(codes.length < 2 || codes[0] !== codes[1]);
+
+  const realFake = new FakeFirestore();
+  const real = await Promise.all([
+    commitPlantEntry(asDb(realFake), draft(), NOW, TOKEN_A),
+    commitPlantEntry(asDb(realFake), draft(), NOW, TOKEN_A),
+  ]);
+  assert.equal(real[0].growerCode, real[1].growerCode);
+  assert.deepEqual(realFake.docs.get(PLANT_ENTRY_COUNTER_PATH), { last: 1 });
 });

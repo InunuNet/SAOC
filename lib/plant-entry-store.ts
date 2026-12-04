@@ -19,6 +19,7 @@ export const PLANT_ENTRY_COUNTER_PATH = 'plantEntryCounters/growerNumber'; // fi
 function nextGrowerNumber(snapshot: { exists: boolean; data(): unknown }): number {
   if (!snapshot.exists) return 1;
   const data = snapshot.data();
+  // Narrowed to a non-null object by the typeof check; `last` is validated just below.
   const last = typeof data === 'object' && data !== null ? (data as { last?: unknown }).last : undefined;
   if (typeof last !== 'number' || !Number.isSafeInteger(last) || last < 0) {
     throw new Error('plant entry counter holds an invalid value');
@@ -36,6 +37,7 @@ interface IssuedEntry {
 function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry | undefined {
   if (!snapshot.exists) return undefined;
   const data = snapshot.data();
+  // Narrowed to a non-null object by the typeof check; each field read below is type-checked.
   const record = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
   const { growerCode, plantIds } = record;
   if (typeof growerCode !== 'string' || !Array.isArray(plantIds)) {

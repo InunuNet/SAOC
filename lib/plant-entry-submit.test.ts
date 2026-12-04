@@ -3,7 +3,18 @@ import test from 'node:test';
 
 import { consumeRateLimit } from './newsletter-rate-limit.ts';
 import { createAttemptStore } from './newsletter-rate-store.ts';
-import { isPlantEntryOpen, type PlantEntryDraft } from './plant-entry.ts';
+import {
+  PLANT_ENTRY_FIELD_MAX_LENGTHS,
+  PLANT_ENTRY_MAX_PLANTS,
+  PLANT_ENTRY_SOCIETIES,
+  isPlantEntryOpen,
+  type PlantEntryDraft,
+} from './plant-entry.ts';
+import {
+  buildPlantEntryRequestBody,
+  INITIAL_PLANT_ENTRY_VALUES,
+  type PlantEntryFormValues,
+} from './plant-entry-form-validation.ts';
 import {
   PLANT_ENTRY_CLOSED_ERROR,
   PLANT_ENTRY_MAX_BODY_BYTES,
@@ -17,6 +28,8 @@ import { logFailureSafely, safeErrorType } from './safe-log.ts';
 
 const OPEN_NOW = new Date('2027-01-10T08:00:00Z');
 const URL = 'https://example.test/api/plant-entries';
+const TOKEN = '11111111-1111-4111-8111-111111111111';
+const OTHER_TOKEN = '22222222-2222-4222-8222-222222222222';
 const PII = ['Lee-Ann', 'McCleland', '+27821234567', 'grower@example.com'];
 
 function body(): Record<string, unknown> {
@@ -28,6 +41,7 @@ function body(): Record<string, unknown> {
     email: 'grower@example.com',
     plants: [{ plantName: 'Disa', classNumber: '12', nationalShowJudging: true, saocJudging: false }],
     accepted: { diseaseRemoval: true, lateEntries: true, collection: true, declaration: true },
+    submissionToken: TOKEN,
   };
 }
 
@@ -42,7 +56,10 @@ function post(payload: unknown, headers: Record<string, string> = {}): Request {
 
 interface Harness {
   deps: PlantEntrySubmitDeps;
-  commits: Array<{ input: PlantEntryDraft; now: Date }>;
+  /** Every call to commitPlantEntry, replays included. */
+  commits: Array<{ input: PlantEntryDraft; now: Date; token: string }>;
+  /** The entries actually issued: first write per token wins, as the store does. */
+  issued: Map<string, { growerCode: string; plantIds: string[] }>;
   confirmations: unknown[];
   notices: unknown[];
   logs: Array<{ message: string; error: unknown }>;
@@ -54,6 +71,7 @@ function harness(overrides: Partial<PlantEntrySubmitDeps> = {}): Harness {
   const clock = { now: OPEN_NOW };
   const h: Harness = {
     commits: [],
+    issued: new Map(),
     confirmations: [],
     notices: [],
     logs: [],
@@ -66,9 +84,14 @@ function harness(overrides: Partial<PlantEntrySubmitDeps> = {}): Harness {
     isHoneypotHit,
     consumeRateLimit,
     isPlantEntryOpen,
-    commitPlantEntry: async (input, now) => {
-      h.commits.push({ input, now });
-      return { growerCode: 'LM1-SS', plantIds: ['LM1-SS-1'] };
+    commitPlantEntry: async (input, now, token) => {
+      h.commits.push({ input, now, token });
+      const earlier = h.issued.get(token);
+      if (earlier) return { ...earlier, replayed: true };
+      const number = h.issued.size + 1;
+      const entry = { growerCode: `LM${number}-SS`, plantIds: [`LM${number}-SS-1`] };
+      h.issued.set(token, entry);
+      return { ...entry, replayed: false };
     },
     deliverConfirmationEmailAfterCommit: async (send, onError) => {
       try {
@@ -424,7 +447,7 @@ test('valid submission: only the issued code and ids leave, in the body and in e
     for (const failure of failures) {
       const h = harness({
         logFailure: logFailureSafely,
-        commitPlantEntry: async () => ({ growerCode: 'QR1-SS', plantIds: ['QR1-SS-1'] }),
+        commitPlantEntry: async () => ({ growerCode: 'QR1-SS', plantIds: ['QR1-SS-1'], replayed: false }),
         ...failure,
       });
       const response = await handlePlantEntrySubmit(post(sentinelBody()), h.deps);
@@ -444,4 +467,202 @@ test('valid submission: only the issued code and ids leave, in the body and in e
   }
   for (const set of keys) assert.deepEqual(set, ['growerCode', 'plantIds', 'success']);
   assert.ok(captured.length >= 4, 'email-failure paths must have logged');
+});
+
+// ---------------------------------------------------------------------------------------------
+// R1: one function builds the POST body, and it always carries the honeypot and the token.
+
+function filledValues(): PlantEntryFormValues {
+  return {
+    ...INITIAL_PLANT_ENTRY_VALUES,
+    name: 'Lee-Ann',
+    surname: 'McCleland',
+    societyName: 'Walker Bay Orchid Society',
+    contactCell: '+27821234567',
+    email: 'grower@example.com',
+    plants: [
+      { plantName: 'Disa', classNumber: '12', nationalShowJudging: 'true', saocJudging: 'false' },
+    ],
+    diseaseRemoval: true,
+    lateEntries: true,
+    collection: true,
+    declaration: true,
+  };
+}
+
+test('R1: the form body always carries _hp and the token, even when the honeypot is empty', () => {
+  const requestBody = buildPlantEntryRequestBody(filledValues(), '', TOKEN);
+  assert.equal(Object.hasOwn(requestBody, '_hp'), true);
+  assert.equal(requestBody._hp, '');
+  assert.equal(requestBody.submissionToken, TOKEN);
+});
+
+test('R1: a filled honeypot in the form body is dropped by the route like the vendor route does', async () => {
+  const h = harness();
+  const response = await handlePlantEntrySubmit(
+    post(buildPlantEntryRequestBody(filledValues(), 'http://spam.example', TOKEN)),
+    h.deps,
+  );
+  // The vendor route answers a honeypot hit with 201 success and stores nothing.
+  assert.equal(response.status, 201);
+  assert.deepEqual(await json(response), { success: true });
+  assert.equal(h.commits.length, 0);
+  assert.equal(h.confirmations.length, 0);
+  assert.equal(h.notices.length, 0);
+});
+
+test('R1: the same form body with an empty honeypot is a real entry', async () => {
+  const h = harness();
+  const response = await handlePlantEntrySubmit(
+    post(buildPlantEntryRequestBody(filledValues(), '', TOKEN)),
+    h.deps,
+  );
+  assert.equal(response.status, 201);
+  assert.equal((await json(response)).growerCode, 'LM1-SS');
+  assert.equal(h.commits.length, 1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// R3: the body cap comes from the validation constants.
+
+const HTTP_OK = 201;
+const HTTP_TOO_LARGE = 413;
+
+function maxEmail(): string {
+  const local = 'a'.repeat(64);
+  const labels = ['b'.repeat(63), 'c'.repeat(63)];
+  const used = local.length + 1 + labels.join('.').length + 1 + '.com'.length;
+  const filler = 'd'.repeat(254 - used);
+  return `${local}@${labels.join('.')}.${filler}.com`;
+}
+
+function longestSociety(): string {
+  return [...PLANT_ENTRY_SOCIETIES.map((society) => society.name)].sort(
+    (a, b) => b.length - a.length,
+  )[0];
+}
+
+/** A payload at every length limit, every free-text character chosen by `fill`. */
+function maximalBody(fill: (length: number) => string): Record<string, unknown> {
+  const limits = PLANT_ENTRY_FIELD_MAX_LENGTHS;
+  const plant = {
+    plantName: fill(limits.plantName),
+    classNumber: fill(limits.classNumber),
+    nationalShowJudging: true,
+    saocJudging: true,
+  };
+  return {
+    ...body(),
+    name: `A${fill(limits.name - 1)}`,
+    surname: `B${fill(limits.surname - 1)}`,
+    societyName: longestSociety(),
+    contactCell: '+27821234567',
+    email: maxEmail(),
+    plants: Array.from({ length: PLANT_ENTRY_MAX_PLANTS }, () => plant),
+  };
+}
+
+// Each fill is a character that JSON writes at a different width: the six-byte control escape,
+// the two-byte quote escape, a three-byte UTF-8 euro sign and a four-byte emoji (two code units).
+const FILLS: Array<[label: string, fill: (length: number) => string]> = [
+  ['control escape', (n) => '\u0001'.repeat(n)],
+  ['quote and backslash', (n) => '"\\'.repeat(n).slice(0, n)],
+  ['three-byte', (n) => '€'.repeat(n)],
+  ['surrogate pairs', (n) => '😀'.repeat(Math.floor(n / 2)).padEnd(n, 'x')],
+  ['plain', (n) => 'x'.repeat(n)],
+];
+
+function bytesOf(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
+test('R3: the largest accepted payloads, of every character width, are under the cap and accepted', async () => {
+  let widest = 0;
+  for (const [label, fill] of FILLS) {
+    const text = JSON.stringify(maximalBody(fill));
+    widest = Math.max(widest, bytesOf(text));
+    assert.ok(bytesOf(text) <= PLANT_ENTRY_MAX_BODY_BYTES, `${label}: ${bytesOf(text)} bytes`);
+    const h = harness();
+    const response = await handlePlantEntrySubmit(post(text), h.deps);
+    assert.equal(response.status, HTTP_OK, `${label}: ${JSON.stringify(await json(response))}`);
+    assert.equal(h.commits.length, 1, label);
+  }
+  // The cap is tight to the widest real payload (only the email and the society, which cannot
+  // hold an escape, are narrower in the real one), not a round number typed in.
+  const longestSociety = Math.max(...PLANT_ENTRY_SOCIETIES.map((society) => society.name.length));
+  assert.ok(PLANT_ENTRY_MAX_BODY_BYTES - widest <= 6 * (PLANT_ENTRY_FIELD_MAX_LENGTHS.email + longestSociety));
+});
+
+test('R3: a payload of exactly the cap is accepted and one byte more is refused', async () => {
+  const text = JSON.stringify(maximalBody(FILLS[0][1]));
+  const exact = text + ' '.repeat(PLANT_ENTRY_MAX_BODY_BYTES - bytesOf(text));
+  assert.equal(bytesOf(exact), PLANT_ENTRY_MAX_BODY_BYTES);
+  const accepted = harness();
+  assert.equal((await handlePlantEntrySubmit(post(exact), accepted.deps)).status, HTTP_OK);
+  assert.equal(accepted.commits.length, 1);
+
+  const refused = harness();
+  const response = await handlePlantEntrySubmit(post(`${exact} `), refused.deps);
+  assert.equal(response.status, HTTP_TOO_LARGE);
+  assert.equal(refused.commits.length, 0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// R4: one form session is at most one entry.
+
+test('R4: the token is required and must be a v4 UUID', async () => {
+  for (const bad of [undefined, '', 'not-a-uuid', 7, null, ['x'], 'ABCDEFAB-ABCD-4ABC-8ABC-ABCDEFABCDEF']) {
+    const h = harness();
+    const payload = body();
+    if (bad === undefined) delete payload.submissionToken;
+    else payload.submissionToken = bad;
+    const response = await handlePlantEntrySubmit(post(payload), h.deps);
+    assert.equal(response.status, 400, String(bad));
+    assert.equal(h.commits.length, 0, String(bad));
+  }
+});
+
+test('R4: a body that is null or not an object never reaches the token read', async () => {
+  const h = harness();
+  for (const payload of ['null', '[]', '7', '"x"']) {
+    const response = await handlePlantEntrySubmit(post(payload), h.deps);
+    assert.equal(response.status, 400, payload);
+  }
+  assert.equal(h.commits.length, 0);
+});
+
+test('R4: two concurrent submits with one token give one entry, one email set, the same code', async () => {
+  const h = harness();
+  const [a, b] = await Promise.all([
+    handlePlantEntrySubmit(post(body()), h.deps),
+    handlePlantEntrySubmit(post(body()), h.deps),
+  ]);
+  assert.equal(a.status, 201);
+  assert.equal(b.status, 201);
+  assert.equal((await json(a)).growerCode, (await json(b)).growerCode);
+  assert.equal(h.issued.size, 1);
+  assert.equal(h.confirmations.length, 1);
+  assert.equal(h.notices.length, 1);
+});
+
+test('R4: a retry after a lost response returns the same code and sends no second email', async () => {
+  const h = harness();
+  const first = await json(await handlePlantEntrySubmit(post(body()), h.deps));
+  const retry = await json(await handlePlantEntrySubmit(post(body()), h.deps));
+  assert.deepEqual(retry, first);
+  assert.equal(h.issued.size, 1);
+  assert.equal(h.confirmations.length, 1);
+  assert.equal(h.notices.length, 1);
+});
+
+test('R4: different tokens give different entries, each with its own emails', async () => {
+  const h = harness();
+  const a = await json(await handlePlantEntrySubmit(post(body()), h.deps));
+  const b = await json(
+    await handlePlantEntrySubmit(post({ ...body(), submissionToken: OTHER_TOKEN }), h.deps),
+  );
+  assert.notEqual(a.growerCode, b.growerCode);
+  assert.equal(h.issued.size, 2);
+  assert.equal(h.confirmations.length, 2);
+  assert.equal(h.notices.length, 2);
 });

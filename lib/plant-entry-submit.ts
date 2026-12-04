@@ -119,6 +119,8 @@ export interface PlantEntrySubmitDeps {
 const ERROR_TOKEN = 'submissionToken is invalid';
 
 function submissionTokenOf(input: unknown): string | undefined {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) return undefined;
+  // Narrowed to a non-null, non-array object just above; the value read is checked by the guard.
   const value = (input as Record<string, unknown>).submissionToken;
   return isValidSubmissionToken(value) ? value : undefined;
 }
