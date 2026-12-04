@@ -62,10 +62,9 @@ import {
   issuedInTestModeFor,
   orderModeMatches,
   originsFor,
-  paymentModeFor,
   sandboxAmountOverrideAllowed,
 } from '@/lib/deploy-env';
-import { requestHostContext } from '@/lib/request-deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import {
   isTicketOnSale,
   qaFixturesAllowed,
@@ -633,7 +632,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // unknown host) refuses with the existing body before any read, reservation or write, and
   // never falls back to sandbox.
   const { env } = await requestHostContext();
-  const paymentMode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
+  const paymentMode = currentPaymentMode(env);
   if (paymentMode === 'off') {
     console.error('[tickets/checkout] Payments are off for this environment.', { env });
     return NextResponse.json(

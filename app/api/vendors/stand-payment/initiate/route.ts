@@ -37,10 +37,9 @@ import {
   type GatewayMode,
   issuedInTestModeFor,
   originsFor,
-  paymentModeFor,
   sandboxAmountOverrideAllowed,
 } from '@/lib/deploy-env';
-import { requestHostContext } from '@/lib/request-deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 /**
@@ -185,7 +184,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // live-beta-split F4: mode from the request environment and the launch flag. 'off' refuses
   // before any stand-order read or write; live with the flag unset never falls back to sandbox.
   const { env } = await requestHostContext();
-  const paymentMode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
+  const paymentMode = currentPaymentMode(env);
   if (paymentMode === 'off') {
     console.error('[vendors/stand-payment/initiate] Payments are off for this environment.', { env });
     return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });
