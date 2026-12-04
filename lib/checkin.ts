@@ -3,7 +3,8 @@ import { FieldValue, getFirestore, Timestamp, type Transaction } from 'firebase-
 import { normalizeManualBookingRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
 import { decideTestTicketAdmission } from '@/lib/checkin-test-ticket-guard';
-import { decideDayAdmission, sastDay } from '@/lib/checkin-day-policy';
+import { decideDayAdmission } from '@/lib/checkin-day-policy';
+import { buildAdmitFields } from '@/lib/door-offline/admit-write';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -37,7 +38,7 @@ export type CheckinRefusalCode =
   | 'wrong_day';
 
 export type CheckinResult =
-  | { ok: true; ticket: Ticket; firstAdmission: boolean }
+  | { ok: true; ticket: Ticket; firstAdmission: boolean; day: string }
   | { ok: false; code: CheckinRefusalCode; httpStatus: number; error: string };
 
 interface RefusalSpec {
@@ -84,7 +85,14 @@ function toTicket(id: string, data: FirebaseFirestore.DocumentData): Ticket {
   };
 }
 
-async function admit(transaction: Transaction, bookingRef: string, now: Date, context: CheckinContext | null, contextError: unknown): Promise<CheckinResult> {
+async function admit(
+  transaction: Transaction,
+  bookingRef: string,
+  now: Date,
+  context: CheckinContext | null,
+  contextError: unknown,
+  eventId: string | null
+): Promise<CheckinResult> {
   const db = getFirestore(initAdmin());
   const snapshot = await transaction.get(
     db.collection(TICKETS_COLLECTION).where('bookingRef', '==', bookingRef).limit(1)
@@ -118,22 +126,14 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
   });
   if (!decision.ok) return decision;
 
-  const checkedInAt = firstDate && Number.isFinite(firstDate.getTime()) ? firstStamp as Timestamp : Timestamp.fromDate(now);
-  const previous = data['checkIns'];
-  const checkIns: Record<string, Timestamp> = previous && typeof previous === 'object' && !Array.isArray(previous)
-    ? { ...previous } : {};
-  if (firstDate && Number.isFinite(firstDate.getTime())) {
-    const firstDay = sastDay(firstDate);
-    if (!Object.prototype.hasOwnProperty.call(checkIns, firstDay)) checkIns[firstDay] = checkedInAt;
-  }
-  checkIns[decision.day] = Timestamp.fromDate(now);
+  // The same write shape the offline upload uses (lib/door-offline/admit-write.ts). The event id,
+  // when the phone sent one, lands in the SAME transaction so an upload of that event is a no-op.
+  const fields = buildAdmitFields(data, decision.day, now, eventId);
   // doorUpdatedAt is the delta cursor for door phones: server time, never the app clock.
-  transaction.update(doc.ref, {
-    status: 'checked-in', checkedInAt, checkIns, doorUpdatedAt: FieldValue.serverTimestamp(),
-  });
+  transaction.update(doc.ref, { ...fields, doorUpdatedAt: FieldValue.serverTimestamp() });
 
-  return { ok: true, firstAdmission: decision.firstAdmission,
-    ticket: { ...toTicket(doc.id, data), status: 'checked-in', checkedInAt, checkIns } };
+  return { ok: true, firstAdmission: decision.firstAdmission, day: decision.day,
+    ticket: { ...toTicket(doc.id, data), status: 'checked-in', checkedInAt: fields.checkedInAt, checkIns: fields.checkIns } };
 }
 
 /**
@@ -145,7 +145,7 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
  */
 export async function checkInByBookingRef(
   bookingRef: unknown,
-  deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext> }
+  deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext>; eventId?: string | null }
 ): Promise<CheckinResult> {
   if (typeof bookingRef !== 'string' || bookingRef.trim().length === 0) {
     return refuse('bad-request');
@@ -160,5 +160,8 @@ export async function checkInByBookingRef(
     contextError = error;
   }
   const db = getFirestore(initAdmin());
-  return db.runTransaction((transaction) => admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError));
+  const eventId = deps?.eventId ?? null;
+  return db.runTransaction((transaction) =>
+    admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError, eventId)
+  );
 }
