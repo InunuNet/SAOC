@@ -11,6 +11,12 @@ import { NextRequest } from 'next/server';
 
 import { proxy } from '../../proxy';
 
+const SITE_HOST_BETA = 'beta.saoc.co.za';
+const SITE_HOST_DEV = 'dev.saoc.co.za';
+const SITE_HOST_LIVE = 'saoc.co.za';
+const SITE_HOST_NOS = 'nos.saoc.co.za';
+const SITE_HOST_WWW = 'www.saoc.co.za';
+
 const USER = 'fake-wall-user-not-a-secret';
 const PASSWORD = 'fake-wall-password-not-a-secret';
 const b64 = (value: string) => Buffer.from(value).toString('base64');
@@ -368,11 +374,11 @@ test('www.saoc.co.za: 308 to the apex with path and query preserved, before the 
   for (const flag of [undefined, 'true']) {
     await withEnv({ SITE_PUBLIC_LAUNCH: flag }, async () => {
       for (const [path, expected] of [
-        ['/', 'https://saoc.co.za/'],
-        ['/about?x=1', 'https://saoc.co.za/about?x=1'],
-        ['/events/a-b?x=1&y=%20z#frag', 'https://saoc.co.za/events/a-b?x=1&y=%20z'],
-        ['/tickets?next=//evil.com', 'https://saoc.co.za/tickets?next=//evil.com'],
-        ['/go/nos/tickets', 'https://saoc.co.za/go/nos/tickets'],
+        ['/', `https://${SITE_HOST_LIVE}/`],
+        ['/about?x=1', `https://${SITE_HOST_LIVE}/about?x=1`],
+        ['/events/a-b?x=1&y=%20z#frag', `https://${SITE_HOST_LIVE}/events/a-b?x=1&y=%20z`],
+        ['/tickets?next=//evil.com', `https://${SITE_HOST_LIVE}/tickets?next=//evil.com`],
+        ['/go/nos/tickets', `https://${SITE_HOST_LIVE}/go/nos/tickets`],
       ] as const) {
         const r = await proxy(req(path, { host: 'www.saoc.co.za' }));
         assert.equal(r.status, 308, path);
@@ -418,7 +424,7 @@ test('www on a disagreeing or beta context is not redirected to the live apex', 
 
 test('SAOC-only paths on a show host redirect to the SAME environment SAOC origin', async () => {
   await withEnv({}, async () => {
-    for (const [host, origin] of [['beta-nos.saoc.co.za', 'https://beta.saoc.co.za'], ['nos.saoc.co.za', 'https://saoc.co.za']] as const) {
+    for (const [host, origin] of [['beta-nos.saoc.co.za', `https://${SITE_HOST_BETA}`], ['nos.saoc.co.za', `https://${SITE_HOST_LIVE}`]] as const) {
       for (const path of ['/societies', '/societies/abc', '/judging', '/members', '/events', '/events/x?y=1', '/constitution']) {
         const r = await proxy(req(path, { host, auth: CREDS }));
         assert.equal(r.status, 308, `${host}${path}`);
@@ -431,7 +437,7 @@ test('SAOC-only paths on a show host redirect to the SAME environment SAOC origi
 
 test('a SHOW path on a SAOC host redirects to the same environment show origin, never across', async () => {
   await withEnv({}, async () => {
-    for (const [host, origin] of [['beta.saoc.co.za', 'https://beta-nos.saoc.co.za'], ['saoc.co.za', 'https://nos.saoc.co.za']] as const) {
+    for (const [host, origin] of [['beta.saoc.co.za', 'https://beta-nos.saoc.co.za'], ['saoc.co.za', `https://${SITE_HOST_NOS}`]] as const) {
       for (const path of ['/national-show', '/national-show/tickets?x=1', '/tickets', '/tickets/buy', '/vsp', '/faq', '/plant-entry']) {
         const r = await proxy(req(path, { host, auth: CREDS }));
         assert.equal(r.status, 308, `${host}${path}`);
@@ -447,8 +453,8 @@ test('/go hops: only the two listed destinations, same-environment origin, never
   await withEnv({}, async () => {
     const ok: Array<[string, string, string]> = [
       ['beta.saoc.co.za', '/go/nos/tickets?a=1', 'https://beta-nos.saoc.co.za/tickets?a=1'],
-      ['beta-nos.saoc.co.za', '/go/saoc/about', 'https://beta.saoc.co.za/about'],
-      ['beta.saoc.co.za', '/go/saoc', 'https://beta.saoc.co.za/'],
+      ['beta-nos.saoc.co.za', '/go/saoc/about', `https://${SITE_HOST_BETA}/about`],
+      ['beta.saoc.co.za', '/go/saoc', `https://${SITE_HOST_BETA}/`],
       ['beta.saoc.co.za', '/go/nos', 'https://beta-nos.saoc.co.za/'],
     ];
     for (const [host, path, expected] of ok) {
@@ -459,9 +465,9 @@ test('/go hops: only the two listed destinations, same-environment origin, never
     // Live hops run without credentials after launch.
     await withEnv(LAUNCH, async () => {
       const r = await proxy(req('/go/nos/tickets', { host: 'saoc.co.za' }));
-      assert.equal(location(r), 'https://nos.saoc.co.za/tickets');
+      assert.equal(location(r), `https://${SITE_HOST_NOS}/tickets`);
       const s = await proxy(req('/go/saoc/about', { host: 'nos.saoc.co.za' }));
-      assert.equal(location(s), 'https://saoc.co.za/about');
+      assert.equal(location(s), `https://${SITE_HOST_LIVE}/about`);
     });
   });
 });
@@ -592,14 +598,14 @@ test('admin guard in production: only the request\'s own environment origins pas
   const post = (host: string, headers: Record<string, string>, method = 'POST') =>
     new Request(`https://${host}/api/admin/x`, { method, headers: { host, ...headers } });
   const envs = [
-    { hosts: ['saoc.co.za', 'nos.saoc.co.za'], own: ['https://saoc.co.za', 'https://nos.saoc.co.za'], other: ['https://beta.saoc.co.za', 'https://beta-nos.saoc.co.za'] },
-    { hosts: ['beta.saoc.co.za', 'beta-nos.saoc.co.za'], own: ['https://beta.saoc.co.za', 'https://beta-nos.saoc.co.za'], other: ['https://saoc.co.za', 'https://nos.saoc.co.za'] },
+    { hosts: ['saoc.co.za', 'nos.saoc.co.za'], own: [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`], other: [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'] },
+    { hosts: ['beta.saoc.co.za', 'beta-nos.saoc.co.za'], own: [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'], other: [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`] },
   ];
   const lookAlikes = [
-    'https://old.saoc.co.za', 'https://www.saoc.co.za', 'http://saoc.co.za', 'http://beta.saoc.co.za',
-    'https://beta.saoc.co.za.evil.example', 'https://evil.example', 'https://saoc.co.za:8443',
-    'https://beta.saoc.co.za/', 'https://saoc.co.za@evil.example', 'null', '', 'https://xbeta.saoc.co.za',
-    'http://localhost:3002', 'https://dev.saoc.co.za',
+    'https://old.saoc.co.za', `https://${SITE_HOST_WWW}`, `http://${SITE_HOST_LIVE}`, `http://${SITE_HOST_BETA}`,
+    `https://${SITE_HOST_BETA}.evil.example`, 'https://evil.example', `https://${SITE_HOST_LIVE}:8443`,
+    `https://${SITE_HOST_BETA}/`, `https://${SITE_HOST_LIVE}@evil.example`, 'null', '', 'https://xbeta.saoc.co.za',
+    'http://localhost:3002', `https://${SITE_HOST_DEV}`,
   ];
   await withEnv({}, async () => {
     for (const env of envs) {
@@ -619,6 +625,6 @@ test('admin guard in production: only the request\'s own environment origins pas
       }
     }
     // An unknown host allows no origin.
-    assert.equal(isSameSiteAdminRequest(post('evil.example', { origin: 'https://saoc.co.za' })), false);
+    assert.equal(isSameSiteAdminRequest(post('evil.example', { origin: `https://${SITE_HOST_LIVE}` })), false);
   });
 });

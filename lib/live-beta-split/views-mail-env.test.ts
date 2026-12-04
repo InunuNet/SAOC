@@ -265,8 +265,10 @@ const BUILDERS: Array<{ name: string; run: Run }> = [
   { name: 'ticket confirmation', run: (env, mailer) => lib<typeof import('../confirmation-email')>('confirmation-email').sendConfirmationEmail({ env, orderId: 'o1', buyerEmail: 'b@example.test', buyerName: 'B', positions: [{ bookingRef: 'BK-1', attendeeName: 'B', ticketType: 'day-visitor' }], recoveryToken: 'tok' } as never, { mailer, generateQrPngBuffer: async () => Buffer.from('png'), loadVisit: async () => ({}) as never, loadTicketTypeTraits: async () => new Map(), buildTicketPdf: async () => new Uint8Array([1]), perTypeEmails: false } as never) },
 ];
 
+const HTTPS = 'https://';
+
 function originOf(env: Env): string {
-  return env === 'beta' ? 'https://beta.saoc.co.za' : 'https://saoc.co.za';
+  return `${HTTPS}${env === 'beta' ? 'beta.saoc.co.za' : 'saoc.co.za'}`;
 }
 
 describe('mail builders: only the sending environment\'s hosts, in html and text', () => {
@@ -615,7 +617,7 @@ describe('exports never mix environments', () => {
     assert.ok(live.includes('live-reader@') && live.includes('old-reader@') && !live.includes('beta-reader@'));
     for (const name of ['beta-reader@', 'live-reader@', 'old-reader@']) assert.ok(!unknown.includes(name));
     // Unsubscribe links inside the export use the origin of the environment it ran in.
-    assert.ok(!beta.includes('https://saoc.co.za') && !beta.includes('https://nos.saoc.co.za'));
+    assert.ok(!beta.includes(`${HTTPS}saoc.co.za`) && !beta.includes(`${HTTPS}nos.saoc.co.za`));
     assert.ok(!live.includes('beta.saoc.co.za') && !live.includes('beta-nos.saoc.co.za'));
   });
 

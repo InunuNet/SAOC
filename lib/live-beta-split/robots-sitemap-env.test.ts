@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import test from 'node:test';
 
+const SITE_HOST_LIVE = 'saoc.co.za';
+const SITE_HOST_NOS = 'nos.saoc.co.za';
+
 (globalThis as unknown as { AsyncLocalStorage: unknown }).AsyncLocalStorage = AsyncLocalStorage;
 
 const PLATFORM_HOST = 'saoc-prod-1.europe-west4.run.app';
@@ -74,10 +77,10 @@ test('robots: live is disallow-all until the exact flag, then allows and lists i
   }
   await withEnv({ SITE_PUBLIC_LAUNCH: 'true' }, async () => {
     const saoc = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'saoc.co.za' });
-    assert.equal(saoc.sitemap, 'https://saoc.co.za/sitemap.xml');
+    assert.equal(saoc.sitemap, `https://${SITE_HOST_LIVE}/sitemap.xml`);
     assert.deepEqual(rulesOf(saoc)[0], { userAgent: '*', allow: '/' });
     const nos = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'nos.saoc.co.za' });
-    assert.equal(nos.sitemap, 'https://nos.saoc.co.za/sitemap.xml');
+    assert.equal(nos.sitemap, `https://${SITE_HOST_NOS}/sitemap.xml`);
     // Launch on live does not open beta.
     const beta = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'beta-nos.saoc.co.za' });
     assert.deepEqual(rulesOf(beta), DISALLOW_ALL);
