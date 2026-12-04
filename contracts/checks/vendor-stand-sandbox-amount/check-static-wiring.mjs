@@ -106,7 +106,9 @@ if (shared) {
 // 'request-failed' on the server-confirm call. None of it touches the initiate amount, the
 // amountFormatted field or any Ozow sandbox logic, so the pin is safe. A later change fails here on
 // purpose: re-read the diff for amount/sandbox logic, then advance PAYFAST_REVIEWED_AT.
-const PAYFAST_REVIEWED_AT = '5fb1250d';
+// Advanced 2026-12-05 (live-beta-split F4): diff reviewed, key names now come from deploy-env and
+// live refuses every operation; no amount or sandbox-amount logic changed.
+const PAYFAST_REVIEWED_AT = 'df16d481';
 try { execFileSync('git', ['diff', '--quiet', PAYFAST_REVIEWED_AT, '--', 'lib/payments/payfast.ts'], { stdio: 'ignore' }); }
 catch { failures.push(`lib/payments/payfast.ts changed since reviewed commit ${PAYFAST_REVIEWED_AT}; review the diff for amount/sandbox logic, then advance PAYFAST_REVIEWED_AT.`); }
 
