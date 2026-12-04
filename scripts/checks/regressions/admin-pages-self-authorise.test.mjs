@@ -24,6 +24,7 @@ const PAGE_CAPABILITY = {
   'vendors/applications/page.tsx': 'review-vendor-applications',
   'payments/page.tsx': 'manage-payment-settings',
   'door/page.tsx': 'scan-checkin',
+  'plant-entries/page.tsx': 'view-plant-entries',
 };
 // Pages that predate the helper and check session plus capability inline; the first await must
 // still be that check and the capability must still be named.

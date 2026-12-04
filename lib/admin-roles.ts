@@ -16,6 +16,7 @@ export const CAPABILITIES = [
   'export-buyer-data',
   'review-vendor-applications',
   'manage-payment-settings',
+  'view-plant-entries',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -41,6 +42,7 @@ export const ROLE_TO_CAPABILITIES: Record<RoleName, ReadonlySet<Capability>> = {
     'issue-refund',
     'export-buyer-data',
     'review-vendor-applications',
+    'view-plant-entries',
   ]),
   // Derived from CAPABILITIES, not hand-listed: owner is defined semantically as "every
   // currently-defined capability, full stop" (spec §5.3). A hand-typed literal here would go

@@ -18,8 +18,7 @@
 // If lib/admin-roles.ts were deleted, the import below throws at module-load time and this
 // script exits non-zero before any assertion runs — the gate fails loudly, not silently.
 // If ROLE_TO_CAPABILITIES were emptied (each role mapped to an empty set), assertion 1
-// fails immediately: the union of three empty sets is empty, not the seven-member fixed
-// set. Both failure modes are caught structurally, not by a separate "does the file exist"
+// fails immediately: the union of three empty sets is empty, not the fixed set. Both failure modes are caught structurally, not by a separate "does the file exist"
 // check.
 //
 // Run as: node --import tsx/esm contracts/checks/ticketing-f3-admin-roles/check-fixed-set-coverage.mjs
@@ -28,9 +27,34 @@ import { CAPABILITIES, ROLE_NAMES, resolve } from '../../../lib/admin-roles.ts';
 
 const failures = [];
 
+// The exact fixed set, by name. Adding or removing any capability in lib/admin-roles.ts
+// must fail here until this list is deliberately updated (spec §5.2).
+const EXPECTED_CAPABILITIES = [
+  'view-admin-dashboard',
+  'scan-checkin',
+  'lookup-booking-ref',
+  'search-buyers',
+  'issue-comp',
+  'issue-refund',
+  'export-buyer-data',
+  'review-vendor-applications',
+  'manage-payment-settings',
+  'view-plant-entries',
+];
+
 const fixedSet = new Set(CAPABILITIES);
-if (fixedSet.size !== 8) {
-  failures.push(`CAPABILITIES has ${fixedSet.size} members, expected exactly 8 (spec §5.2).`);
+if (fixedSet.size !== CAPABILITIES.length) {
+  failures.push('CAPABILITIES contains a duplicate name.');
+}
+for (const name of EXPECTED_CAPABILITIES) {
+  if (!fixedSet.has(name)) {
+    failures.push(`Expected capability '${name}' is missing from CAPABILITIES (spec §5.2).`);
+  }
+}
+for (const name of fixedSet) {
+  if (!EXPECTED_CAPABILITIES.includes(name)) {
+    failures.push(`CAPABILITIES has '${name}', which this check does not list (spec §5.2).`);
+  }
 }
 
 const covered = new Set();

@@ -28,6 +28,9 @@ interface SearchableComboboxProps {
   closedDisplay?: (value: string) => string;
   wrapperClass?: string;
   listClass?: string;
+  /** Marks the input invalid and points it at the error message that explains why. */
+  invalid?: boolean;
+  describedBy?: string;
 }
 
 const optionClass = 'min-h-[44px] cursor-pointer px-3.5 py-2.5 font-sans text-[15px] text-ink';
@@ -60,6 +63,8 @@ export function SearchableCombobox({
   closedDisplay,
   wrapperClass = 'relative space-y-1.5',
   listClass = defaultListClass,
+  invalid = false,
+  describedBy,
 }: SearchableComboboxProps) {
   const listId = `${useId()}-listbox`;
   const [query, setQuery] = useState(value);
@@ -159,6 +164,8 @@ export function SearchableCombobox({
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
         aria-activedescendant={activeId}
         autoComplete="off"
         autoCapitalize="off"

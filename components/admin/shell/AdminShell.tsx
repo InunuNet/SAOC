@@ -12,6 +12,7 @@ interface AdminShellProps {
   email: string;
   canReviewVendors: boolean;
   canManagePaymentSettings: boolean;
+  canViewPlantEntries?: boolean;
   pendingCount: number | null;
   /** Used only by the flag-gated fixture route (app/admin-fixtures), which is not mounted
    *  under /admin and so cannot derive the active page from the URL. */
@@ -23,6 +24,7 @@ export function AdminShell({
   email,
   canReviewVendors,
   canManagePaymentSettings,
+  canViewPlantEntries,
   pendingCount,
   pathnameOverride,
   children,
@@ -32,7 +34,7 @@ export function AdminShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
-  const groups = visibleNavGroups({ canReviewVendors, canManagePaymentSettings });
+  const groups = visibleNavGroups({ canReviewVendors, canManagePaymentSettings, canViewPlantEntries });
   const sidebar = (onNavigate?: () => void) => (
     <SidebarContent
       groups={groups}

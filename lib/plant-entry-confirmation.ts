@@ -1,0 +1,38 @@
+import React from 'react';
+
+import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import PlantEntryConfirmation, {
+  type PlantEntryConfirmationProps,
+} from '@/emails/PlantEntryConfirmation';
+import { PLANT_ENTRY_EMAIL_HEADING } from '@/lib/plant-entry-copy';
+
+/**
+ * The grower's copy of the form (her term 1), sent to the address entered and nowhere else.
+ * Same injectable-mailer shape as lib/vendor-application-confirmation.ts. Contains no logging
+ * call: name, cell and email are personal data and must never reach a log line.
+ */
+
+export type PlantEntryConfirmationInput = PlantEntryConfirmationProps;
+
+export interface PlantEntryConfirmationMailer {
+  send(args: { to: string; subject: string; react: React.ReactElement }): Promise<void>;
+}
+
+export interface SendPlantEntryConfirmationDeps {
+  mailer?: PlantEntryConfirmationMailer;
+}
+
+export async function sendPlantEntryConfirmationEmail(
+  input: PlantEntryConfirmationInput,
+  deps: SendPlantEntryConfirmationDeps = {},
+): Promise<void> {
+  const mailer = deps.mailer ?? { send: sendEmail };
+
+  await mailer.send({
+    to: input.email,
+    subject: PLANT_ENTRY_EMAIL_HEADING,
+    react: React.createElement(PlantEntryConfirmation, input),
+    from: NOS_FORMS_FROM_ADDRESS,
+    site: 'nos',
+  });
+}

@@ -15,7 +15,10 @@ export type AdminNavIcon =
   | 'newsletter'
   | 'settings';
 
-export type AdminNavCapability = 'review-vendor-applications' | 'manage-payment-settings';
+export type AdminNavCapability =
+  | 'review-vendor-applications'
+  | 'manage-payment-settings'
+  | 'view-plant-entries';
 
 export interface AdminNavItem {
   id: string;
@@ -41,6 +44,14 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { id: 'dashboard', label: 'Dashboard', href: '/admin', icon: 'dashboard', available: true },
       { id: 'tickets', label: 'Tickets', href: '/admin/tickets', icon: 'tickets', available: true },
       { id: 'door', label: 'Door scanner', href: '/admin/door', icon: 'door', available: true },
+      {
+        id: 'plant-entries',
+        label: 'Plant entries',
+        href: '/admin/plant-entries',
+        icon: 'applications',
+        available: true,
+        capability: 'view-plant-entries',
+      },
     ],
   },
   {
@@ -106,12 +117,15 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
 export interface AdminNavCapabilities {
   canReviewVendors: boolean;
   canManagePaymentSettings: boolean;
+  /** Optional so a caller that predates the plant entry register compiles; absent hides it. */
+  canViewPlantEntries?: boolean;
 }
 
 function isItemVisible(item: AdminNavItem, caps: AdminNavCapabilities): boolean {
   if (!item.available) return false;
   if (item.capability === 'review-vendor-applications') return caps.canReviewVendors;
   if (item.capability === 'manage-payment-settings') return caps.canManagePaymentSettings;
+  if (item.capability === 'view-plant-entries') return caps.canViewPlantEntries === true;
   return true;
 }
 
