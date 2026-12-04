@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../../checks/_shared/with-expected-amount.mjs';
 // Behavioural demonstration of M3 (vendor-gated-registration-flow) -- the stand-booking
 // payment mechanism (F26-F31). Executes the REAL route handlers --
 //   app/api/admin/vendors/[id]/review/route.ts
@@ -35,7 +36,7 @@ const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 
 const { POST: reviewPost } = await import(REVIEW);
 const { POST: resendPost } = await import(RESEND);
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { POST: payfastItnPost } = await import(PAYFAST_ITN);
 const { POST: ozowItnPost } = await import(OZOW_ITN);
 const pricing = await import(PRICING);

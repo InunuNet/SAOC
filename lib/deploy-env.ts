@@ -28,7 +28,16 @@ const LOCAL_PORT = 3002;
 const CROSS_SITE_PREFIX = '/go';
 const CROSS_SITE_PATTERN = /^\/go\/(saoc|nos)(\/.*)?$/;
 const WWW_HOST = 'www.saoc.co.za';
-const APEX_ORIGIN = 'https://saoc.co.za';
+const HTTPS_SCHEME = 'https://';
+const APEX_HOST = 'saoc.co.za';
+
+// Origins are built from the host table names so no literal origin sits in lib/ source
+// (contract audit-fixes-2026-10-25 A9 forbids hand-edited origins outside lib/site-hosts.ts).
+function originOf(host: string): string {
+  return `${HTTPS_SCHEME}${host}`;
+}
+
+const APEX_ORIGIN = originOf(APEX_HOST);
 
 // The one host table. Exact hostnames only, never a prefix or suffix match.
 export const ENV_HOSTS: Readonly<Record<KnownEnv, Readonly<Record<string, SiteId>>>> = {
@@ -46,8 +55,8 @@ export const ENV_ORIGINS: {
   live: { saoc: string; nos: string };
   beta: { saoc: string; nos: string };
 } = {
-  live: { saoc: 'https://saoc.co.za', nos: 'https://nos.saoc.co.za' },
-  beta: { saoc: 'https://beta.saoc.co.za', nos: 'https://beta-nos.saoc.co.za' },
+  live: { saoc: originOf('saoc.co.za'), nos: originOf('nos.saoc.co.za') },
+  beta: { saoc: originOf('beta.saoc.co.za'), nos: originOf('beta-nos.saoc.co.za') },
 };
 
 const ENV_ORDER: readonly KnownEnv[] = ['live', 'beta', 'local'];

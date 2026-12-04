@@ -17,6 +17,11 @@ import {
   buildVendorStandOrderReference,
 } from '@/lib/vendor-stand-orders';
 import { deriveVendorStandEarlyBirdCutoffIso, resolveVendorStandPrice } from '@/lib/vendor-stand-pricing';
+import {
+  VENDOR_STAND_PRICE_CHANGED_CODE,
+  buildVendorStandPriceQuotes,
+  vendorStandAmountToCents,
+} from '@/lib/vendor-stand-price-quote';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { resolveProvider } from '@/lib/payments';
 import { PENDING_NOTICE_BODY, isPendingPaymentHoldActive } from '@/lib/payments/pending-hold';
@@ -40,9 +45,11 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
  * load-bearing and must not be reordered.
  *
  * `amount` is ALWAYS resolveVendorStandPrice()'s return -- the request body's boothSize is the
- * ONLY vendor-supplied input, and it is never itself trusted as a price; nothing in this route
- * reads a body-supplied amount/price/zar field, and if the client sent one it is ignored (same
- * posture as the ticket checkout route ignoring a client-sent providerId).
+ * ONLY vendor-supplied input that selects a price, and it is never itself trusted as one. The
+ * body's `expectedAmountCents` (the amount the page displayed) is only COMPARED with the
+ * server's price and never charged: a mismatch or absence is refused with 409 before any write.
+ * Any other client-sent amount/price/zar field is ignored (same posture as the ticket checkout
+ * route ignoring a client-sent providerId).
  */
 const GENERIC_TOKEN_MESSAGE = 'This payment link is no longer valid.';
 const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
@@ -65,10 +72,19 @@ function genericTokenRefusal(): NextResponse {
 interface InitiateRequestBody {
   token?: unknown;
   boothSize?: unknown;
+  expectedAmountCents?: unknown;
 }
 
 function isValidBoothSizeInput(value: unknown): value is 1 | 2 | 3 {
   return value === 1 || value === 2 || value === 3;
+}
+
+/** True only when the client echoed exactly the current price, in integer cents. */
+function isExpectedAmountCurrent(expectedAmountCents: unknown, amountRand: number): boolean {
+  return (
+    typeof expectedAmountCents === 'number' &&
+    expectedAmountCents === vendorStandAmountToCents(amountRand)
+  );
 }
 
 // Cap on the request body, counted as it streams in (the Content-Length header is not trusted).
@@ -191,6 +207,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
   const amount = priceResolution.amount;
   const tier = priceResolution.tier;
+
+  // The vendor must pay exactly the amount the page showed them. The page sent that figure back
+  // as expectedAmountCents; it is only ever COMPARED, never used as the charge (the charge stays
+  // `amount` above). If it differs (the early-bird cutoff passed while the page was open, or the
+  // client sent none), refuse here: no attempt id, no Firestore write, no gateway call, no
+  // redirect. The refusal carries the current server-computed quotes so the form can show them.
+  // This runs on the real price, BEFORE the Ozow Sandbox Test Mode substitution further down
+  // (resolveExpectedGatewayAmount / resolveOzowInitiateAmount), so the R0.01 test charge can
+  // never cause or mask a mismatch.
+  if (!isExpectedAmountCurrent(body.expectedAmountCents, amount)) {
+    return NextResponse.json(
+      { code: VENDOR_STAND_PRICE_CHANGED_CODE, quotes: buildVendorStandPriceQuotes(now, cutoffIso) },
+      { status: 409 },
+    );
+  }
 
   const activeGateway = await resolveActiveGateway();
   if (!activeGateway) {

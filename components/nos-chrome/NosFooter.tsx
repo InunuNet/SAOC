@@ -4,8 +4,6 @@
 // ground: the supplied full-colour reversed vertical lockup (links the NOS home), an "Explore" list from the show
 // nav, the SAOC credit (full-colour emblem, one link to the SAOC site: the organising body, its mark, name and
 // registration), the bulletin sign-up and the WOSA pointer, then the copyright and the legal row.
-// A server component: the credit's label placeholder is decided on the server
-// (withholdPlaceholderProse) and passed in.
 // r20 F3 (Codi): the footer follows the SAOC footer's layout (FOOTER_LAYOUT, shared with Footer.tsx).
 // ONE <picture> holds a width srcset of that one file, fetched lazily (the footer is below the
 // fold); the custom image loader maps it to its pre-built WebP candidates.
@@ -49,12 +47,8 @@ const LOCKUP_HEIGHT = 2876;
 // pixel-density list that stops at twice the box, which under-serves a 3x screen. The `sizes` below
 // gives a width srcset over the whole variant ladder, so a 3x screen picks a wide enough one (LG-1).
 const LOCKUP_BOX = 248;
-interface NosFooterProps {
-  /** True on the beta preview, where an unsupplied fact shows as a visible marker. */
-  showPlaceholders: boolean;
-}
 
-export function NosFooter({ showPlaceholders }: NosFooterProps) {
+export function NosFooter() {
   const { props: lockup } = getImageProps({
     src: LOCKUP_SRC,
     alt: LOCKUP_ALT,
@@ -143,7 +137,6 @@ export function NosFooter({ showPlaceholders }: NosFooterProps) {
           <p className="nf-text">{FOOTER_BULLETIN.blurb}</p>
           <NewsletterSignup
             site="nos"
-            showCopyGap={showPlaceholders}
             source="nos-footer"
             inputId="nf-email"
             formId="nf-signup"
@@ -153,7 +146,9 @@ export function NosFooter({ showPlaceholders }: NosFooterProps) {
             fieldsClassName="nf-form"
             labelClassName="sr-only"
             statusClassName="nf-text nf-signup-status"
-            errorClassName="nf-text"
+            errorBelowField
+            // Same alert as the topic error below it and the show forms: error-colour left rule, ivory text.
+            errorClassName="nf-field-error flex basis-full gap-2 border-l-2 border-error px-4 font-sans text-[14px] text-ivory"
             unsubscribeWrapClassName="nf-legal"
           />
         </div>
