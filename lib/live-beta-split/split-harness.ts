@@ -105,10 +105,22 @@ export class FakeStore {
   docs = new Map<string, Doc>();
   /** One entry per write that reached the store: "<kind> <path>". */
   writes: string[] = [];
+  /** Every document path read by id (a document get, in or out of a transaction). */
+  reads: string[] = [];
+  /** Every query that ran: the collection path and its where clauses as "field op value". An empty list is a whole-collection read. */
+  queries: Array<{ collection: string; wheres: string[] }> = [];
 
   reset(): void {
     this.docs.clear();
     this.writes = [];
+    this.reads = [];
+    this.queries = [];
+  }
+
+  /** Forgets what was read so far (keeps the documents), to assert on one operation. */
+  clearReads(): void {
+    this.reads = [];
+    this.queries = [];
   }
 
   seed(docPath: string, data: Doc): void {
@@ -162,6 +174,7 @@ class FakeDocRef {
     this.id = path.split('/').pop() ?? '';
   }
   async get(): Promise<FakeSnapshot> {
+    store.reads.push(this.path);
     return new FakeSnapshot(this.id, store.docs.get(this.path), this);
   }
   async set(data: Doc, options?: { merge?: boolean }): Promise<void> {
@@ -215,19 +228,21 @@ class FakeQuery {
     protected readonly collectionPath: string,
     private readonly filters: Filter[] = [],
     private readonly max: number | null = null,
+    private readonly wheres: string[] = [],
   ) {}
   where(field: string, op: string, value: unknown): FakeQuery {
     return new FakeQuery(
       this.collectionPath,
       [...this.filters, (data) => matches(op, fieldOf(data, field), value)],
       this.max,
+      [...this.wheres, `${field} ${op} ${String(value)}`],
     );
   }
   orderBy(): FakeQuery {
     return this;
   }
   limit(n: number): FakeQuery {
-    return new FakeQuery(this.collectionPath, this.filters, n);
+    return new FakeQuery(this.collectionPath, this.filters, n, this.wheres);
   }
   private rows(): FakeSnapshot[] {
     const prefix = `${this.collectionPath}/`;
@@ -241,6 +256,7 @@ class FakeQuery {
     return this.max === null ? out : out.slice(0, this.max);
   }
   async get(): Promise<{ docs: FakeSnapshot[]; empty: boolean; size: number }> {
+    store.queries.push({ collection: this.collectionPath, wheres: [...this.wheres] });
     const docs = this.rows();
     return { docs, empty: docs.length === 0, size: docs.length };
   }

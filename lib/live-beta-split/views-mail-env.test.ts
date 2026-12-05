@@ -535,33 +535,29 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
     );
   }
 
-  const betaId = `beta-${id}`;
+  // Binding rule (5 Dec): live = 'live-' + hash; beta and local = the bare hash. No 'beta-' id.
+  const betaId = id;
   const liveId = `live-${id}`;
-
-  // Re-pinned (F5 round 1 rule 2): live has its own prefixed id; the bare hash is legacy-only and is
-  // beta's, so an unstamped bare record is NOT a live record any more.
-  it('beta sign-up over a live record leaves it untouched and writes its own beta-id record', async () => {
+  it('beta sign-up over a live record leaves it untouched and writes its own bare-id record', async () => {
     store.seed(`newsletterSubscribers/${liveId}`, { ...SUBSCRIBER, email, status: 'unsubscribed', topics: [], deployEnv: 'live' });
     const liveBefore = JSON.stringify(store.get(`newsletterSubscribers/${liveId}`));
     const res = await subscribe('beta');
     assert.equal(res.status, 200);
     assert.equal(JSON.stringify(store.get(`newsletterSubscribers/${liveId}`)), liveBefore, 'live record unchanged');
-    assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta', 'beta record at beta-{hash}');
+    assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta', 'beta record at the bare hash');
   });
 
-  it('beta sign-up over an unstamped legacy record at the bare id manages that one record and creates no second one', async () => {
+  it('beta sign-up over an unstamped legacy record at the bare id updates that one record in place', async () => {
     store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, status: 'unsubscribed', topics: [] });
     const res = await subscribe('beta');
     assert.equal(res.status, 200);
     assert.equal(store.get(`newsletterSubscribers/${id}`)?.['status'], 'subscribed', 'the legacy record is the one re-subscribed');
-    assert.equal(store.get(`newsletterSubscribers/${betaId}`), undefined, 'no second beta record for one address');
     assert.equal(store.get(`newsletterSubscribers/${liveId}`), undefined, 'nothing at the live id');
   });
 
-  it('a fresh beta sign-up is stamped beta at beta-{hash} and writes nothing at the live or bare id', async () => {
+  it('a fresh beta sign-up is stamped beta at the bare hash and writes nothing at the live id', async () => {
     assert.equal((await subscribe('beta')).status, 200);
     assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta');
-    assert.equal(store.get(`newsletterSubscribers/${id}`), undefined);
     assert.equal(store.get(`newsletterSubscribers/${liveId}`), undefined);
   });
 
@@ -584,10 +580,10 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
     assert.equal((await subscribe('live')).status, 200);
     assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['deployEnv'], 'live');
     assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta');
-    assert.equal(store.get(`newsletterSubscribers/${id}`), undefined, 'neither writes the bare id');
+    assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['status'], 'subscribed', 'beta wrote its own bare-id record');
   });
 
-  it('a live sign-up beside a beta record an older build left at the bare id writes its own record and leaves the legacy one beta', async () => {
+  it('a live sign-up beside a beta record at the bare id writes its own record and leaves the beta one', async () => {
     store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, deployEnv: 'beta' });
     assert.equal((await subscribe('live')).status, 200);
     assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['deployEnv'], 'live');
@@ -636,7 +632,11 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
     assert.equal((await post('live', betaToken)).status, 200, 'a beta link opened on live acts on its own beta record');
     assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['status'], 'unsubscribed');
     assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['status'], 'unsubscribed');
-    assert.equal(store.get(`newsletterSubscribers/${id}`), undefined, 'no bare-id record is created');
+    assert.deepEqual(
+      Object.keys(store.snapshot()).filter((key) => key.startsWith('newsletterSubscribers/')).sort(),
+      [`newsletterSubscribers/${betaId}`, `newsletterSubscribers/${liveId}`].sort(),
+      'no third record is created',
+    );
   });
 
   it('a beta record an older build left at the bare id is still listed for beta and not for live', async () => {
