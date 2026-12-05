@@ -2261,6 +2261,90 @@ describe('replay across environments: an event id admitted at a beta door never 
     assert.deepEqual(conflicts(body), ['already-applied']);
   });
 
+  // A2: the first (beta) admission was ONLINE and its audit write never landed, so the event id is bound but not "spent" by an
+  // audit document. Without a shared replay decision the live upload skips the duplicate guard, decide() refuses, and the
+  // binding read turns that refusal into already-applied with a fresh audit.
+  const admitOnlineWithoutAudit = async (world: World, headers: Record<string, string>): Promise<void> => {
+    world.db.failDirectCreate = (collection) => collection === 'checkinAttempts';
+    const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, headers);
+    world.db.failDirectCreate = null;
+    assert.equal(first.status, 200, 'the first admission is a success');
+    assert.deepEqual(world.db.ids('checkinAttempts'), [], 'precondition: no audit document exists for the event id');
+    assert.ok(world.db.get('doorEventBindings', uuid(1)), 'precondition: the event id is bound');
+  };
+
+  for (const stamp of ['true', 'missing'] as const) {
+    test(`A2 (stamp ${stamp}): a test ticket admitted ONLINE at beta with no audit document, uploaded from a LIVE host, is duplicate-upload: not recorded, no audit created, nothing changed`, async () => {
+      const world = makeWorld();
+      seedBetaTicket(world, stamp);
+      await admitOnlineWithoutAudit(world, BETA);
+      const ticketBefore = snap(world.db.get('tickets', 't1'));
+      const bindingBefore = snap(world.db.get('doorEventBindings', uuid(1)));
+      const commitsBefore = world.db.commits.length;
+
+      const { status, body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+      assert.equal(status, 200);
+      // specs/offline-door-checkin/goldens/interfaces.md:182-184 (duplicate-upload first) and :204-212 (binding rules).
+      assert.deepEqual(results(body), [[false, 'duplicate-upload']], 'an already-bound event id is a duplicate-upload, never recorded, never already-applied');
+      assert.deepEqual(world.db.ids('checkinAttempts'), [], 'no audit document is created');
+      assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is untouched');
+      assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is untouched');
+      assert.equal(world.db.commits.length, commitsBefore, 'no write at all');
+    });
+  }
+
+  // A4: the fix must not widen. Same environment, event id bound with no audit: still the idempotent already-applied, writing nothing.
+  const sameEnvControl = (title: string, prepare: (world: World) => void, seed: (world: World) => void, headers: Record<string, string>, afterFirst?: (world: World) => void): void => {
+    test(`A4 control: ${title}`, async () => {
+      const world = makeWorld();
+      seed(world);
+      prepare(world);
+      await admitOnlineWithoutAudit(world, headers);
+      afterFirst?.(world);
+      const ticketBefore = snap(world.db.get('tickets', 't1'));
+      const bindingBefore = snap(world.db.get('doorEventBindings', uuid(1)));
+      const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]), headers);
+      assert.deepEqual(conflicts(body), ['already-applied']);
+      assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is not rewritten');
+      assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is not rewritten');
+    });
+  };
+  const noPrep = (): void => undefined;
+  sameEnvControl('a live ticket admitted online at the live door, uploaded at the live door', noPrep, (w) => seedTicket(w), {});
+  sameEnvControl('a test ticket admitted online at beta, uploaded at beta', noPrep, (w) => seedBetaTicket(w, 'true'), BETA);
+  sameEnvControl('the ticket was VOIDED after the first admission: the replay is still already-applied', noPrep, (w) => seedTicket(w), {},
+    (w) => w.db.patch('tickets', 't1', { voidedAt: new FakeTs(new Date('2027-09-24T13:00:00Z')) }));
+  sameEnvControl('the day has passed since the first admission: the replay is still already-applied', noPrep, (w) => seedTicket(w), {},
+    (w) => w.setNow('2027-09-26T10:00:00.000Z'));
+
+  // A5: a ticket of another show whose event id is already bound. The event id is spent, so the golden's reconcile order
+  // (interfaces.md:182-184, binding rules :204-212) answers duplicate-upload before any other refusal.
+  test('A5: an upload of an event id bound to a ticket of another show is duplicate-upload and writes nothing', async () => {
+    const world = makeWorld();
+    seedTicket(world, 't1', { showId: 'other-show' });
+    world.db.seed('doorEventBindings', uuid(1), { ticketPath: 'tickets/t1', day: FRI, firstAdmission: true });
+    const ticketBefore = snap(world.db.get('tickets', 't1'));
+    const commitsBefore = world.db.commits.length;
+    const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+    assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+    assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore);
+    assert.deepEqual(world.db.ids('checkinAttempts'), [], 'no audit document is created');
+    assert.equal(world.db.commits.length, commitsBefore);
+  });
+
+  // Static, deliberately narrow: behaviour is pinned by the rows above; this only keeps a second replay recognition from returning.
+  test('batch-process reads an event binding against a ticket path in exactly one function', () => {
+    const source = readFileSync(path.join(root, 'lib/door-offline/batch-process.ts'), 'utf8');
+    const sites: string[] = [];
+    for (const match of source.matchAll(/readEventBinding\(\s*transaction\s*,\s*db\s*,\s*[^,]+,\s*([^)]+?)\s*\)/g)) {
+      if (match[1] === "''") continue; // the "any binding is a conflict" probe with no ticket path
+      const before = source.slice(0, match.index);
+      const owner = [...before.matchAll(/(?:async\s+)?function\s+(\w+)/g)].pop()?.[1] ?? '(top level)';
+      sites.push(owner);
+    }
+    assert.equal(sites.length, 1, `a ticket-path binding read exists in one place only, found in: ${sites.join(', ')}`);
+  });
+
   test('wrong show before replay (online): a ticket of another show whose event id is already bound replays nothing', async () => {
     const world = makeWorld();
     seedTicket(world, 't1', { showId: 'other-show' });
