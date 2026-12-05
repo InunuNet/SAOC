@@ -20,7 +20,7 @@ delete process.env.SITE_PUBLIC_LAUNCH;
 const AUTH = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
 
 const SAOC_HOST = 'beta.saoc.co.za';
-const NOS_ORIGIN = 'https://beta-nos.saoc.co.za';
+const NOS_ORIGIN = 'https://beta.nos.saoc.co.za';
 const QUERY = '?ref=check&b=two';
 const SHOW_PATHS = ['/faq', '/plant-entry', '/tickets'];
 

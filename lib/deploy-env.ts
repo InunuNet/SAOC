@@ -42,7 +42,7 @@ const APEX_ORIGIN = originOf(APEX_HOST);
 // The one host table. Exact hostnames only, never a prefix or suffix match.
 export const ENV_HOSTS: Readonly<Record<KnownEnv, Readonly<Record<string, SiteId>>>> = {
   live: { 'saoc.co.za': 'saoc', 'www.saoc.co.za': 'saoc', 'nos.saoc.co.za': 'nos' },
-  beta: { 'beta.saoc.co.za': 'saoc', 'beta-nos.saoc.co.za': 'nos' },
+  beta: { 'beta.saoc.co.za': 'saoc', 'beta.nos.saoc.co.za': 'nos' },
   local: {
     localhost: 'saoc',
     '127.0.0.1': 'saoc',
@@ -56,7 +56,7 @@ export const ENV_ORIGINS: {
   beta: { saoc: string; nos: string };
 } = {
   live: { saoc: originOf('saoc.co.za'), nos: originOf('nos.saoc.co.za') },
-  beta: { saoc: originOf('beta.saoc.co.za'), nos: originOf('beta-nos.saoc.co.za') },
+  beta: { saoc: originOf('beta.saoc.co.za'), nos: originOf('beta.nos.saoc.co.za') },
 };
 
 const ENV_ORDER: readonly KnownEnv[] = ['live', 'beta', 'local'];

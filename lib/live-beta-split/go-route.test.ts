@@ -13,7 +13,7 @@ import type { KnownEnv } from '../../lib/deploy-env';
 
 const HOST_OF: Record<KnownEnv, Record<'saoc' | 'nos', string>> = {
   live: { saoc: 'saoc.co.za', nos: 'nos.saoc.co.za' },
-  beta: { saoc: 'beta.saoc.co.za', nos: 'beta-nos.saoc.co.za' },
+  beta: { saoc: 'beta.saoc.co.za', nos: 'beta.nos.saoc.co.za' },
   local: { saoc: 'localhost:3000', nos: 'nos.localhost:3000' },
 };
 const ENVS: KnownEnv[] = ['live', 'beta', 'local'];
@@ -113,7 +113,7 @@ test('resolver: the same vectors, called directly, never leave the table origin 
       }
     }
     // Non-vacuous: the plain forms do resolve.
-    assert.equal(resolveCrossSiteHop('/go/nos/tickets', '?a=1', 'beta'), 'https://beta-nos.saoc.co.za/tickets?a=1');
+    assert.equal(resolveCrossSiteHop('/go/nos/tickets', '?a=1', 'beta'), 'https://beta.nos.saoc.co.za/tickets?a=1');
     assert.equal(resolveCrossSiteHop('/go/saoc//x', '', 'live'), `${originsFor('live').saoc}/x`);
   });
 });
@@ -146,7 +146,7 @@ test('route: an unknown environment is 404 with no Location, whatever the path',
 
 test('route: a mismatching Host and X-Forwarded-Host never produces a hop (the target is never read from a host)', async () => {
   await withLocalEnv(() => {
-    for (const [host, xfh] of [['saoc.co.za', 'nos.saoc.co.za'], ['beta.saoc.co.za', 'beta-nos.saoc.co.za'], ['beta.saoc.co.za', 'saoc.co.za']]) {
+    for (const [host, xfh] of [['saoc.co.za', 'nos.saoc.co.za'], ['beta.saoc.co.za', 'beta.nos.saoc.co.za'], ['beta.saoc.co.za', 'saoc.co.za']]) {
       const res = goRoute.GET(routeRequest('/go/nos/tickets', host, { 'x-forwarded-host': xfh }));
       assert.equal(res.status === 404 || res.status === 308, true);
       if (res.status === 308) {
