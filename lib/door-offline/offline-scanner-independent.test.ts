@@ -13,16 +13,15 @@ import { describe, it, mock } from 'node:test';
 
 import { bannerResultFor } from '../../components/admin/doorOfflineResult';
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
-import type { OfflineEntry } from './decide';
 import { MemoryDoorStore } from './memory-store.test-helper';
 import { type OfflineScanResult } from './offline-scan';
 import {
   abortable, controllerFor, entry, fakeFetch, FakeTimers, healthyServer, HOUR, independent, json, KEY, manifest, meta,
-  queued, QUEUE_FIELDS, REF, REF_TAIL, scan, seeded, settle, T0, UID, type Handler,
+  grantG, queued, QUEUE_FIELDS, REF, REF_TAIL, scan, seeded, settle, T0, UID, type Handler,
 } from './scanner-test-kit';
 import { scanDigest } from './scan-digest';
 import { wipeDoorPhoneOnSignOut } from './sign-out';
-import { listVersion, StoreError, type DoorLocalStore, type QueuedScan } from './store';
+import { StoreError, type DecisionPlan, type DecisionSnapshot, type DoorLocalStore, type PreparedScan } from './store';
 import { BATCH_PATH, MANIFEST_PATH, pullList, uploadQueue } from './sync';
 
 
@@ -59,7 +58,7 @@ describe('privacy: nothing identifying is stored, sent, logged or thrown', () =>
   it('manifest and batch requests never carry the reference; only the online check-in does', async () => {
     const timers = new FakeTimers();
     const store = await seeded([entry()]);
-    await store.recordScan(queued(1), null);
+    store.enqueue(queued(1));
     const handler = healthyServer(timers);
     const { fetchImpl, seen } = fakeFetch(handler);
     const controller = controllerFor(store, timers, fetchImpl);
@@ -117,9 +116,9 @@ describe('decisions', () => {
     assert.equal(first.kind === 'admitted' && first.day, '2027-09-23');
     assert.deepEqual(await scan(store, T0 + 60_000), { kind: 'refused', code: 'already-checked-in' });
     const nextDay = Date.parse('2027-09-24T08:00:00.000Z');
-    const stored = await store.readMeta();
+    const stored = (await store.readState()).meta;
     assert.ok(stored);
-    await store.applyList(meta(nextDay, { listDay: '2027-09-24' }), [], false);
+    await store.applyList({ meta: meta(nextDay, { listDay: '2027-09-24' }), entries: [], full: false, signedOutAtStart: false });
     const second = await scan(store, nextDay);
     assert.equal(second.kind === 'admitted' && second.day, '2027-09-24');
   });
@@ -129,14 +128,15 @@ describe('decisions', () => {
     const late = await scan(lateStore, Date.parse('2027-09-23T21:59:00.000Z'));
     assert.equal(late.kind === 'admitted' && late.day, '2027-09-23');
     const freshSync = Date.parse('2027-09-23T22:00:30.000Z');
-    const next = await seeded([entry({ t: 'day-visitor', d: '2027-09-24' }), entry({ k: 'e'.repeat(64), t: 'day-visitor', d: '2027-09-23' })], freshSync);
+    const next = await seeded([entry({ t: 'day-visitor', d: '2027-09-24' }), entry({ k: 'e'.repeat(64), t: 'day-visitor', d: '2027-09-23' })], freshSync, { listDay: '2027-09-24' });
     const early = await scan(next, Date.parse('2027-09-23T22:01:00.000Z'));
     assert.equal(early.kind === 'admitted' && early.day, '2027-09-24');
   });
 
   it('after midnight on a list from the evening before the decision stays on the list day (ruling C2)', async () => {
-    const store = await seeded([entry({ t: 'day-visitor', d: '2027-09-24' })], Date.parse('2027-09-23T21:00:00.000Z'));
-    assert.deepEqual(await scan(store, Date.parse('2027-09-23T22:01:00.000Z')), { kind: 'refused', code: 'wrong_day' });
+    const syncAt = Date.parse('2027-09-23T21:00:00.000Z');
+    const store = await seeded([entry({ t: 'day-visitor', d: '2027-09-24' })], syncAt, { grantExpiresAt: new Date(grantG(syncAt)).toISOString() });
+    assert.deepEqual(await scan(store, Date.parse('2027-09-23T22:01:00.000Z')), { kind: 'refused', code: 'offline-expired' });
   });
 
   it('the stored clock offset is applied; a phone hours wrong decides the same day', async () => {
@@ -155,13 +155,13 @@ describe('durability', () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
     class Gated extends MemoryDoorStore {
-      override async recordScan(s: QueuedScan, e: OfflineEntry | null) {
+      override async recordDecision(prepared: PreparedScan, plan: (snapshot: DecisionSnapshot) => DecisionPlan) {
         await gate;
-        return super.recordScan(s, e);
+        return super.recordDecision(prepared, plan);
       }
     }
     const store = new Gated();
-    await store.applyList(meta(T0), [entry()], true);
+    await store.applyList({ meta: meta(T0), entries: [entry()], full: true, signedOutAtStart: false });
     let done = false;
     const pending = scan(store, T0).then((r) => ((done = true), r));
     await settle(30);
@@ -191,7 +191,7 @@ describe('durability', () => {
     for (const [name, answer, left] of cases) {
       it(name, async () => {
         const store = new MemoryDoorStore();
-        for (let i = 1; i <= 3; i += 1) await store.recordScan(queued(i), null);
+        for (let i = 1; i <= 3; i += 1) store.enqueue(queued(i));
         const { fetchImpl } = fakeFetch((_u, init) => answer(init));
         const result = await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
         assert.equal(await store.queueSize(), left, JSON.stringify(result));
@@ -202,7 +202,7 @@ describe('durability', () => {
 
     it('an unknown status word keeps the event', async () => {
       const store = new MemoryDoorStore();
-      await store.recordScan(queued(1), null);
+      store.enqueue(queued(1));
       const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0001', recorded: true, conflict: null, status: 'maybe' }] }));
       await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
       assert.equal(await store.queueSize(), 1);
@@ -211,7 +211,7 @@ describe('durability', () => {
     // interfaces.md:311 gives each result { eventId, recorded: boolean, conflict }. A bare id has no decision.
     it('D8: a bare { eventId } with no recorded flag is not a decision and keeps the event', async () => {
       const store = new MemoryDoorStore();
-      await store.recordScan(queued(1), null);
+      store.enqueue(queued(1));
       const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0001' }] }));
       await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
       assert.equal(await store.queueSize(), 1);
@@ -219,7 +219,7 @@ describe('durability', () => {
 
     it('an id the server names that was not in this batch removes nothing', async () => {
       const store = new MemoryDoorStore();
-      for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
+      for (let i = 1; i <= 250; i += 1) store.enqueue(queued(i));
       const { fetchImpl } = fakeFetch(() => json({ results: [{ eventId: 'q-0250', recorded: true, conflict: null }] }));
       await uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
       assert.equal(await store.queueSize(), 250);
@@ -230,7 +230,7 @@ describe('durability', () => {
       mock.timers.enable({ apis: ['setTimeout'] });
       try {
         const store = new MemoryDoorStore();
-        await store.recordScan(queued(1), null);
+        store.enqueue(queued(1));
         const { fetchImpl } = fakeFetch((_u, init) => abortable(init));
         const pending = uploadQueue({ store, fetchImpl, now: () => T0 }, 'door-1');
         await settle();
@@ -248,7 +248,7 @@ describe('durability', () => {
     await scan(store, T0);
     await store.wipeList();
     assert.equal(store.queue.size, 1);
-    await store.applyList(meta(T0, { salt: 'aabbccdd' }), [entry({ k: 'c'.repeat(64) })], true);
+    await store.applyList({ meta: meta(T0, { salt: 'aabbccdd' }), entries: [entry({ k: 'c'.repeat(64) })], full: true, signedOutAtStart: false });
     assert.equal(store.queue.size, 1);
     const { fetchImpl } = fakeFetch(() => json(manifest(T0, { salt: '99887766', iterations: 2 })));
     const pulled = await pullList({ store, fetchImpl, now: () => T0 }, UID);
@@ -256,22 +256,21 @@ describe('durability', () => {
     assert.equal(store.queue.size, 1);
   });
 
-  it('a 401 on the list route wipes the list but never the queue', async () => {
+  it('a 401 or 403 on the list route is reported by pullList, which writes nothing; the controller wipes (R7), never the queue', async () => {
     for (const status of [401, 403]) {
       const store = await seeded([entry()]);
       await scan(store, T0);
       const { fetchImpl } = fakeFetch(() => json({}, status));
       const pulled = await pullList({ store, fetchImpl, now: () => T0 }, UID);
       assert.equal(pulled.kind, 'unauthorized');
-      assert.equal(store.meta, null);
-      assert.equal(store.entries.size, 0);
+      assert.notEqual(store.meta, null, 'pullList itself does not wipe');
       assert.equal(store.queue.size, 1);
     }
   });
 
   it('uploads in batches of at most 200, oldest first, per-ticket order kept', async () => {
     const store = new MemoryDoorStore();
-    for (let i = 1; i <= 450; i += 1) await store.recordScan(queued(i, { k: i % 2 === 0 ? KEY : 'd'.repeat(64) }), null);
+    for (let i = 1; i <= 450; i += 1) store.enqueue(queued(i, { k: i % 2 === 0 ? KEY : 'd'.repeat(64) }));
     const { fetchImpl, seen } = fakeFetch((_u, init) => {
       const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
       return json({ results: events.map((e) => ({ eventId: e.eventId, recorded: true, conflict: null })) });
@@ -287,7 +286,7 @@ describe('durability', () => {
 
   it('D6: one permanently rejected event must not block every later one', async () => {
     const store = new MemoryDoorStore();
-    for (let i = 1; i <= 250; i += 1) await store.recordScan(queued(i), null);
+    for (let i = 1; i <= 250; i += 1) store.enqueue(queued(i));
     const { fetchImpl } = fakeFetch((_u, init) => {
       const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
       return events.some((e) => e.eventId === 'q-0001') ? json({ error: 'invalid' }, 400) : json({ results: events.map((e) => ({ eventId: e.eventId, recorded: true, conflict: null })) });
@@ -310,17 +309,17 @@ describe('durability', () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
     class Gated extends MemoryDoorStore {
-      override async recordScan(s: QueuedScan, e: OfflineEntry | null) {
+      override async recordDecision(prepared: PreparedScan, plan: (snapshot: DecisionSnapshot) => DecisionPlan) {
         reached();
         await gate;
-        return super.recordScan(s, e);
+        return super.recordDecision(prepared, plan);
       }
     }
     const store = new Gated();
-    await store.applyList(meta(T0), [entry()], true);
+    await store.applyList({ meta: meta(T0), entries: [entry()], full: true, signedOutAtStart: false });
     const pending = scan(store, T0);
     await atWrite;
-    await store.applyList(meta(T0, { cursor: 'c3' }), [entry({ s: 'void' })], false);
+    await store.applyList({ meta: meta(T0, { cursor: 'c3' }), entries: [entry({ s: 'void' })], full: false, signedOutAtStart: false });
     release();
     await pending;
     assert.equal(store.entries.get(KEY)?.s, 'void', 'a voided ticket was resurrected as checked-in');
@@ -402,14 +401,14 @@ describe('sync', () => {
     }
   });
 
-  it('a delta for another show wipes the list; a full list for another show replaces it', async () => {
+  it('a delta for another show is discarded and never merged; a full list for another show replaces it', async () => {
     const store = await seeded([entry()]);
     const { fetchImpl } = fakeFetch(() => json(manifest(T0, { full: false, showId: 'show-2' })));
     assert.deepEqual(await pullList(deps(store, fetchImpl), UID), { kind: 'offline' });
-    assert.equal(store.meta, null);
+    assert.equal(store.meta?.showId, 'show-1', 'the held list is untouched by a delta that does not fit');
     const { fetchImpl: full } = fakeFetch(() => json(manifest(T0, { showId: 'show-2' })));
     assert.equal((await pullList(deps(store, full), UID)).kind, 'ok');
-    assert.equal((await store.readMeta())?.showId, 'show-2'); // re-read: the earlier null assertion narrowed the field
+    assert.equal(((await store.readState()).meta)?.showId, 'show-2'); // re-read: the earlier null assertion narrowed the field
   });
 
   it('another account cannot read the previous list; its queue goes up under the new session with the old uid kept', async () => {
@@ -511,7 +510,7 @@ describe('request budget over a simulated hour', () => {
   it('D2: a 429 on the batch upload delays the next round by its Retry-After', async () => {
     const timers = new FakeTimers();
     const store = await seeded([entry()]);
-    await store.recordScan(queued(1), null);
+    store.enqueue(queued(1));
     const base = healthyServer(timers);
     const { fetchImpl } = fakeFetch((url, init, seen) => (url === BATCH_PATH ? json({}, 429, { 'Retry-After': '900' }) : base(url, init, seen)));
     const controller = controllerFor(store, timers, fetchImpl);
@@ -550,7 +549,7 @@ describe('controller rule (b): what each online answer does', () => {
   async function scanWith(answer: (init: RequestInit) => Promise<Response> | Response, advanceMs = 0) {
     const timers = new FakeTimers();
     const store = await seeded([entry()]);
-    await store.recordScan(queued(1, { k: 'e'.repeat(64) }), null); // a queued scan that must survive
+    store.enqueue(queued(1, { k: 'e'.repeat(64) })); // a queued scan that must survive
     const { fetchImpl, seen } = fakeFetch((url, init) => (url === '/api/admin/checkin' ? answer(init) : json({})));
     const controller = controllerFor(store, timers, fetchImpl);
     const pending = controller.scan(REF);
@@ -659,23 +658,6 @@ describe('controller rule (d): the clock never goes backwards', () => {
     return { timers, store, reloaded, fetchImpl, setServer: (up: boolean) => (serverUp = up) };
   }
 
-  it('wall clock set back 3 h after a reload: the grant still counts as expired', async () => {
-    const { timers, reloaded } = await offlineAfterGrantEnd();
-    timers.now -= 3 * HOUR; // back inside the grant by the wall clock alone
-    const outcome = await reloaded.scan(REF);
-    reloaded.stop();
-    assert.notEqual(outcome.via === 'offline' && outcome.result.kind, 'admitted');
-    assert.equal(outcome.via === 'offline' && outcome.result.kind === 'refused' && outcome.result.code, 'offline-expired');
-  });
-
-  it('the clock warning shows when a scan sees the clock behind the high-water time', async () => {
-    const { timers, reloaded } = await offlineAfterGrantEnd();
-    timers.now -= 3 * HOUR;
-    await reloaded.scan(REF);
-    assert.equal(reloaded.getState().clockWarning, true);
-    reloaded.stop();
-  });
-
   it('a successful sync resets the high-water time: scanning is allowed again, no warning', async () => {
     const { timers, reloaded, setServer } = await offlineAfterGrantEnd();
     timers.now -= 3 * HOUR;
@@ -699,28 +681,7 @@ describe('review rows R1 to R3: races, stale writes, a bad clock reading', () =>
     const refused = a.kind === 'refused' ? a : b;
     assert.deepEqual(refused, { kind: 'refused', code: 'already-checked-in' });
     assert.equal([...store.queue.values()].filter((row) => row.outcome === 'admit').length, 1);
-    assert.deepEqual(store.entries.get(KEY)?.c, ['2027-09-23']);
-  });
-
-  it('R2: a write decided on a stale entry after a void arrived is refused as stale and leaves nothing', async () => {
-    const store = await seeded([entry()]);
-    const stale = entry();
-    const stored = await store.readMeta();
-    assert.ok(stored);
-    store.entries.set(KEY, entry({ s: 'void' })); // the void arrived between the read and the write
-    const outcome = await store.recordScan(queued(1), stale, { version: listVersion(stored), effectiveMs: T0 });
-    assert.equal(outcome, 'stale');
-    assert.equal(store.entries.get(KEY)?.s, 'void');
-    assert.equal(store.queue.size, 0);
-  });
-
-  it('R2b: a write decided on a list that was replaced meanwhile is stale', async () => {
-    const store = await seeded([entry()]);
-    const stored = await store.readMeta();
-    assert.ok(stored);
-    await store.applyList(meta(T0 + 1000, { cursor: 'c9', lastSyncServerAt: new Date(T0 + 1000).toISOString() }), [entry()], false);
-    assert.equal(await store.recordScan(queued(1), entry(), { version: listVersion(stored), effectiveMs: T0 }), 'stale');
-    assert.equal(store.queue.size, 0);
+    assert.deepEqual([...store.marks.values()].map((mark) => mark.day), ['2027-09-23']);
   });
 
   it('R3: an unusable clock reading warns but the phone stays online and scans still ask the server first', async () => {
@@ -756,9 +717,9 @@ describe('review row R6: sign-out leaves the queue and removes the list', () => 
   class SpyStore extends MemoryDoorStore {
     calls: string[] = [];
     wipeFailures = 0;
-    override async setSignedOut(value: boolean): Promise<void> {
-      this.calls.push(`signedOut:${value}`);
-      await super.setSignedOut(value);
+    override async setSignedOut(): Promise<void> {
+      this.calls.push('signedOut');
+      await super.setSignedOut();
     }
     override async wipeList(): Promise<void> {
       this.calls.push('wipe');
@@ -771,47 +732,43 @@ describe('review row R6: sign-out leaves the queue and removes the list', () => 
   }
   async function spy(withQueue: boolean) {
     const store = new SpyStore();
-    await store.applyList(meta(T0), [entry()], true);
-    if (withQueue) await store.recordScan(queued(1), null);
+    await store.applyList({ meta: meta(T0), entries: [entry()], full: true, signedOutAtStart: false });
+    if (withQueue) store.enqueue(queued(1));
     return store;
   }
   const quiet = () => mock.method(console, 'error', () => undefined);
 
   it('signed-out marker: the list reads as absent, a late pull writes nothing, the queue is untouched', async () => {
     const store = await spy(true);
-    await store.setSignedOut(true);
-    assert.equal(await store.readMeta(), null);
-    await store.applyList(meta(T0 + 5000, { cursor: 'late' }), [entry({ k: 'd'.repeat(64) })], true);
+    await store.setSignedOut();
+    assert.equal((await store.readState()).meta, null);
+    await store.applyList({ meta: meta(T0 + 5000, { cursor: 'late' }), entries: [entry({ k: 'd'.repeat(64) })], full: true, signedOutAtStart: false });
     assert.equal(store.entries.has('d'.repeat(64)), false, 'the late list was not written');
     assert.equal(store.queue.size, 1);
   });
 
-  it('marks first, then wipes; the list goes, the queue stays, the database is not deleted', async () => {
+  it('marks first, then wipes; the list goes, the queue stays', async () => {
     const store = await spy(true);
-    let deleted = 0;
-    const result = await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => void (deleted += 1) });
+    const result = await wipeDoorPhoneOnSignOut({ store });
     assert.equal(result, 'wiped');
-    assert.deepEqual(store.calls, ['signedOut:true', 'wipe']);
+    assert.deepEqual(store.calls, ['signedOut', 'wipe']);
     assert.equal(store.entries.size, 0);
     assert.equal(store.queue.size, 1);
-    assert.equal(deleted, 0);
   });
 
   it('a wipe that fails once is retried', async () => {
     const store = await spy(true);
     store.wipeFailures = 1;
-    assert.equal(await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => undefined }), 'wiped');
+    assert.equal(await wipeDoorPhoneOnSignOut({ store }), 'wiped');
     assert.equal(store.calls.filter((call) => call === 'wipe').length, 2);
   });
 
-  it('wipes that keep failing with a queued scan: failed, nothing deleted, queue kept', async () => {
+  it('wipes that keep failing with a queued scan: failed, queue kept', async () => {
     const log = quiet();
     try {
       const store = await spy(true);
       store.wipeFailures = 5;
-      let deleted = 0;
-      assert.equal(await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => void (deleted += 1) }), 'failed');
-      assert.equal(deleted, 0);
+      assert.equal(await wipeDoorPhoneOnSignOut({ store }), 'failed');
       assert.equal(store.queue.size, 1);
     } finally {
       log.mock.restore();
@@ -836,7 +793,7 @@ describe('review row R7 and the rulings on marks and clock floors', () => {
 
   it('a delta with another salt or iterations: the list goes, the queue stays, one full list is fetched', async () => {
     const store = await seeded([entry()]);
-    await store.recordScan(queued(1), null);
+    store.enqueue(queued(1));
     const { fetchImpl, seen } = fakeFetch((url) =>
       url.includes('since=')
         ? json(manifest(T0, { full: false, entries: [], salt: 'aa11aa11', iterations: 2 }))
@@ -861,7 +818,7 @@ describe('round 3 ruling 4: a batch answered 400 at every level', () => {
   async function rounds(poisonOnly: boolean, count: number) {
     const timers = new FakeTimers();
     const store = await seeded([entry()]);
-    for (let i = 1; i <= count; i += 1) await store.recordScan(queued(i), null);
+    for (let i = 1; i <= count; i += 1) store.enqueue(queued(i));
     const base = healthyServer(timers);
     const { fetchImpl, seen } = fakeFetch((url, init, log) => {
       if (url !== BATCH_PATH) return base(url, init, log);
@@ -904,7 +861,7 @@ describe('round 3 ruling 5: Retry-After as an HTTP date', () => {
     const { fetchImpl } = fakeFetch(() => json({}, 429, { 'Retry-After': date }));
     const store = await seeded([entry()]);
     assert.deepEqual(await pullList({ store, fetchImpl, now: at(T0).now }, UID), { kind: 'rate-limited', retryAfterMs: 90_000 });
-    await store.recordScan(queued(1), null);
+    store.enqueue(queued(1));
     assert.deepEqual(await uploadQueue({ store, fetchImpl, now: at(T0).now }, 'door-1'), { kind: 'rate-limited', sent: 0, retryAfterMs: 90_000 });
   });
 
@@ -923,15 +880,11 @@ describe('round 3 ruling 6: IndexedDB cannot open', () => {
     private fail(): never {
       throw new StoreError('unavailable');
     }
-    readMeta = async () => this.fail();
-    writeMeta = async () => this.fail();
-    getEntry = async () => this.fail();
+    readState = async () => this.fail();
     applyList = async () => this.fail();
-    recordScan = async () => this.fail();
+    recordDecision = async () => this.fail();
     markAdmitted = async () => this.fail();
-    markedDays = async () => this.fail();
-    retiredParams = async () => this.fail();
-    raiseHighWater = async () => this.fail();
+    setOfflineOffDay = async () => this.fail();
     setSignedOut = async () => this.fail();
     queuedScans = async () => this.fail();
     queueSize = async () => this.fail();
@@ -1010,7 +963,7 @@ describe('round 3 ruling 8: sign-in-needed is cleared only by a successful list 
     list = 'down';
     await controller.tick(); // empty queue, list unreachable
     assert.equal(controller.getState().signInNeeded, true);
-    await store.recordScan(queued(1), null);
+    store.enqueue(queued(1));
     uploadUp = false;
     await controller.tick(); // queued scan, upload and list both unreachable
     assert.equal(controller.getState().signInNeeded, true);

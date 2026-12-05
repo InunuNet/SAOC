@@ -56,19 +56,20 @@ export function meta(syncAtMs: number, over: Partial<StoredListMeta> = {}): Stor
     listDay: '2027-09-23',
     lastSyncServerAt: new Date(syncAtMs).toISOString(),
     clockOffsetMs: 0,
+    lastSeenMs: syncAtMs,
     ...over,
   };
 }
 
 export async function seeded(entries: OfflineEntry[], syncAtMs = T0, over: Partial<StoredListMeta> = {}) {
   const store = new MemoryDoorStore();
-  await store.applyList(meta(syncAtMs, over), entries, true);
+  await v1(store).applyList({ meta: meta(syncAtMs, over), entries, full: true, signedOutAtStart: false });
   return store;
 }
 
 let eventCounter = 0;
 export function scan(store: MemoryDoorStore, nowMs: number, ref = REF, eventId = `ev-${(eventCounter += 1)}`) {
-  return scanOffline({ store, rawScan: ref, eventId, phoneNowMs: nowMs, sessionUid: UID });
+  return scanOffline({ store, rawScan: ref, eventId, phoneNowMs: nowMs, sessionUid: UID, offlineOffThisSession: false }); // the dev's input still requires it; the golden has none
 }
 
 export function queued(i: number, over: Partial<QueuedScan> = {}): QueuedScan {
@@ -181,7 +182,6 @@ export function controllerFor(store: MemoryDoorStore, timers: FakeTimers, fetchI
     now: () => timers.now,
     sessionUid: uid,
     newId: () => `id-${(id += 1)}`,
-    monotonic: () => timers.now - T0,
     setTimer: timers.setTimer,
     clearTimer: timers.clearTimer,
     requestPersistence: async () => true,
@@ -205,7 +205,7 @@ export function healthyServer(timers: FakeTimers): Handler {
 // The v1 store interface differs from the stand-in's pre-v1 type, so the rows reach it through this
 // one local type. Every name below is taken from the golden table, never from the dev's code.
 export interface V1State {
-  meta: (StoredListMeta & { lastSeenMs: number }) | null;
+  meta: StoredListMeta | null;
   signedOut: boolean;
   offlineOffDay: string | null;
 }
@@ -237,12 +237,12 @@ export function grantG(tMs: number): number {
 }
 
 /** Stored meta after applying a list served at tMs (offset 0), per the fixtures. */
-export function metaAt(tMs: number, over: Partial<StoredListMeta & { lastSeenMs: number }> = {}): StoredListMeta {
+export function metaAt(tMs: number, over: Partial<StoredListMeta> = {}): StoredListMeta {
   const base = meta(tMs, { listDay: sastDayOf(tMs), grantExpiresAt: new Date(grantG(tMs)).toISOString(), ...over });
-  return { ...base, lastSeenMs: over.lastSeenMs ?? tMs } as StoredListMeta; // lastSeenMs is a v1 field
+  return { ...base, lastSeenMs: over.lastSeenMs ?? tMs };
 }
 
-export async function applyAt(store: MemoryDoorStore, tMs: number, entries: OfflineEntry[], over: Partial<StoredListMeta & { lastSeenMs: number }> = {}, full = true) {
+export async function applyAt(store: MemoryDoorStore, tMs: number, entries: OfflineEntry[], over: Partial<StoredListMeta> = {}, full = true) {
   return v1(store).applyList({ meta: metaAt(tMs, over), entries, full, signedOutAtStart: false });
 }
 

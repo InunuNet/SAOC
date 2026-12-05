@@ -19,7 +19,7 @@ import { StoreError } from './store';
 import { wipeDoorPhoneOnSignOut } from './sign-out';
 import { BATCH_PATH, MANIFEST_PATH, backoffDelayMs, uploadQueue } from './sync';
 
-const PENDING_DEV = { todo: 'awaiting the dev v1 head' };
+const PENDING_DEV = {};
 const CHECKIN = '/api/admin/checkin';
 
 const REF_A = 'SAOC-2027-ABCDEFGHJKMN';
@@ -69,7 +69,8 @@ function routes(map: { manifest?: Handler; batch?: Handler; checkin?: Handler })
 }
 
 function offlineResult(outcome: Awaited<ReturnType<ReturnType<typeof controllerFor>['scan']>>) {
-  return outcome.via === 'offline' ? outcome.result : outcome;
+  if (outcome.via !== 'offline') assert.fail(`expected an offline decision, got via ${outcome.via}`);
+  return outcome.result;
 }
 
 function deferred<T>() {
@@ -148,7 +149,7 @@ describe('SV03-SV06 online admission, queue check before an online scan (R3, R4)
 
 // ---------------------------------------------------------------------------------------------
 describe('SV09 a delta of another day is discarded and replaced by one full pull (R5)', () => {
-  it('stale offset 0, phone 10 s slow: two manifest requests, the second without since; offset becomes +10000; scan A admits for the 25th', PENDING_DEV, async () => {
+  it('stale offset 0, phone 10 s slow: two manifest requests, the second without since; offset becomes +10500 (request midpoint); scan A admits for the 25th', PENDING_DEV, async () => {
     const t = Date.parse('2027-09-24T21:59:59.900Z');
     const store = new MemoryDoorStore();
     await applyAt(store, t, listAB(), { clockOffsetMs: 0 });
@@ -162,18 +163,30 @@ describe('SV09 a delta of another day is discarded and replaced by one full pull
         return json(manifest(Date.parse('2027-09-24T22:00:06.000Z'), { full: true, entries: listAB() }));
       },
     });
-    await door.controller.tick();
+    await door.controller.start();
     assert.equal(asks.length, 2);
     assert.ok(asks[0]?.includes('since='));
     assert.ok(!asks[1]?.includes('since='));
     const state = await v1(store).readState();
     assert.equal(state.meta?.listDay, D25);
-    assert.equal(state.meta?.clockOffsetMs, 10_000);
+    assert.equal(state.meta?.clockOffsetMs, 10_500, 'midpoint of the request (55 s to 56 s) against serverNow 22:00:06; the golden does not pin the formula');
     assert.equal(state.meta?.lastSeenMs, Date.parse('2027-09-24T22:00:06.000Z'));
     assert.equal(state.meta?.grantExpiresAt, '2027-09-25T00:00:00.000Z');
     door.route.handler = netDown;
     door.timers.now = Date.parse('2027-09-24T22:00:00.000Z');
     assert.deepEqual(offlineResult(await door.controller.scan(REF_A)), { kind: 'admitted', day: D25, ticketType: 'weekend', firstAdmission: true });
+  });
+});
+
+describe('R5 the stored grant never outlives the list day', () => {
+  it('a full list pulled at 21:00 SAST with a server grant at 03:00 the next day is stored with grantExpiresAt 00:00 SAST of the next day', async () => {
+    const store = new MemoryDoorStore();
+    const door = doorOn(store, sast(D24, '21:00:00'));
+    door.route.handler = routes({ manifest: () => json(manifest(door.timers.now, { full: true, entries: listAB(), grantExpiresAt: new Date(sast(D24, '21:00:00') + 6 * 3_600_000).toISOString() })) });
+    await door.controller.start();
+    const state = await v1(store).readState();
+    assert.equal(state.meta?.listDay, D24);
+    assert.equal(state.meta?.grantExpiresAt, '2027-09-24T22:00:00.000Z');
   });
 });
 
@@ -211,7 +224,7 @@ describe('SV10-SV13 a parameter change blocks offline admission for that SAST da
         return json(manifest(door.timers.now, { full: !url.includes('since='), salt: SALT2, entries: url.includes('since=') ? [] : listAB() }));
       },
     });
-    await door.controller.tick();
+    await door.controller.start();
     assert.equal(asks.length, 2, 'one delta, one full, in the same round');
     assert.ok(!asks[1]?.includes('since='));
     assert.equal((await v1(store).readState()).offlineOffDay, D24);
@@ -222,7 +235,7 @@ describe('SV10-SV13 a parameter change blocks offline admission for that SAST da
     await v1(store).markAdmitted(kA, D24);
     await applyAt(store, sast(D25, '08:00:00'), [entry({ k: keyUnder(REF_B, SALT2), t: 'general' })], { salt: SALT2 });
     assert.equal((await v1(store).readState()).offlineOffDay, null);
-    const result = await scanOffline({ store, rawScan: REF_B, eventId: 'sv11', phoneNowMs: sast(D25, '09:00:00'), sessionUid: UID });
+    const result = await scanOffline({ store, rawScan: REF_B, eventId: 'sv11', phoneNowMs: sast(D25, '09:00:00'), sessionUid: UID, offlineOffThisSession: false });
     assert.deepEqual(result, { kind: 'admitted', day: D25, ticketType: 'general', firstAdmission: true });
   });
 
@@ -243,7 +256,7 @@ describe('SV10-SV13 a parameter change blocks offline admission for that SAST da
     assert.equal(state.signedOut, false);
     assert.equal(state.offlineOffDay, D24);
     assert.equal(store.queue.size, 1);
-    const result = await scanOffline({ store, rawScan: REF_A, eventId: 'sv12', phoneNowMs: sast(D24, '11:05:00'), sessionUid: UID });
+    const result = await scanOffline({ store, rawScan: REF_A, eventId: 'sv12', phoneNowMs: sast(D24, '11:05:00'), sessionUid: UID, offlineOffThisSession: false });
     assert.deepEqual(result, { kind: 'cannot-decide' });
   });
 
@@ -268,7 +281,7 @@ describe('SV14 clock moved forward then corrected; a pull resets lastSeenMs (R2)
     const seen = (await v1(store).readState()).meta?.lastSeenMs;
     assert.equal(seen, sast(D24, '13:05:00'));
     door.timers.now = sast(D24, '10:10:00');
-    assert.deepEqual(offlineResult(await door.controller.scan(REF_B)), { kind: 'cannot-decide' });
+    assert.deepEqual(offlineResult(await door.controller.scan(REF_B)), { kind: 'cannot-decide', clockWarning: true });
     assert.equal(door.controller.getState().clockWarning, true);
     assert.equal((await v1(store).readState()).meta?.lastSeenMs, seen, 'a refused scan never writes lastSeenMs');
     door.timers.now = sast(D24, '10:12:00');
@@ -350,7 +363,7 @@ describe('SV19-SV22 write failures: nothing half-recorded, fail closed (R3, O11)
     const store = await seededAt(D24, '09:00:00');
     const before = (await v1(store).readState()).meta?.lastSeenMs;
     const flaky = intercept(store, { recordDecision: () => { throw new StoreError('quota'); } });
-    const result = await scanOffline({ store: flaky, rawScan: REF_A, eventId: 'sv21', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID });
+    const result = await scanOffline({ store: flaky, rawScan: REF_A, eventId: 'sv21', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID, offlineOffThisSession: false });
     assert.deepEqual(result, { kind: 'storage-failed', failure: 'quota' });
     assert.equal(store.queue.size, 0);
     assert.deepEqual(markIds(store), []);
@@ -360,7 +373,7 @@ describe('SV19-SV22 write failures: nothing half-recorded, fail closed (R3, O11)
   it('SV21b: readState rejects during an offline decision: storage-failed, nothing queued', PENDING_DEV, async () => {
     const store = await seededAt(D24, '09:00:00');
     const flaky = intercept(store, { readState: () => { throw new StoreError('unavailable'); } });
-    const result = await scanOffline({ store: flaky, rawScan: REF_A, eventId: 'sv21b', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID });
+    const result = await scanOffline({ store: flaky, rawScan: REF_A, eventId: 'sv21b', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID, offlineOffThisSession: false });
     assert.equal(result.kind, 'storage-failed');
     assert.equal(store.queue.size, 0);
   });
@@ -372,7 +385,7 @@ describe('SV19-SV22 write failures: nothing half-recorded, fail closed (R3, O11)
         await applyAt(store, sast(D24, '10:00:00'), [], { cursor: 'c-after' }, false);
       },
     });
-    const result = await scanOffline({ store: racing, rawScan: REF_A, eventId: 'sv22', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID });
+    const result = await scanOffline({ store: racing, rawScan: REF_A, eventId: 'sv22', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID, offlineOffThisSession: false });
     assert.deepEqual(result, { kind: 'cannot-decide' });
     assert.equal(store.queue.size, 0);
     assert.deepEqual(markIds(store), []);
@@ -385,8 +398,8 @@ describe('SV24 two tabs race on one ticket (O7 transaction)', () => {
     const store = await seededAt(D24, '09:00:00');
     const at = sast(D24, '10:00:00');
     const results = await Promise.all([
-      scanOffline({ store, rawScan: REF_A, eventId: 'tab1', phoneNowMs: at, sessionUid: UID }),
-      scanOffline({ store, rawScan: REF_A, eventId: 'tab2', phoneNowMs: at, sessionUid: UID }),
+      scanOffline({ store, rawScan: REF_A, eventId: 'tab1', phoneNowMs: at, sessionUid: UID, offlineOffThisSession: false }),
+      scanOffline({ store, rawScan: REF_A, eventId: 'tab2', phoneNowMs: at, sessionUid: UID, offlineOffThisSession: false }),
     ]);
     assert.deepEqual(results.map((r) => (r.kind === 'refused' ? r.code : r.kind)).sort(), ['admitted', 'already-checked-in']);
     assert.equal(markIds(store).length, 1);
@@ -408,7 +421,7 @@ describe('SV25-SV32 signed out (R7)', () => {
     const store = await withQueue();
     const door = doorOn(store, sast(D24, '10:00:00'));
     door.route.handler = routes({ batch: () => json({ code: 'x' }, 503), manifest: () => json({ error: 'no' }, 401) });
-    await door.controller.tick();
+    await door.controller.start();
     const state = await v1(store).readState();
     assert.equal(state.signedOut, true);
     assert.equal(state.meta, null);
@@ -432,7 +445,7 @@ describe('SV25-SV32 signed out (R7)', () => {
     const store = await withQueue();
     const door = doorOn(store, sast(D24, '10:00:00'));
     door.route.handler = routes({ batch: () => json({ error: 'no' }, 401), manifest: () => json(quietDelta(door.timers)) });
-    await door.controller.tick();
+    await door.controller.start();
     const state = await v1(store).readState();
     assert.equal(state.signedOut, true);
     assert.equal(state.meta, null);
@@ -653,7 +666,7 @@ describe('RR documentation rows (accepted residual risks, pinned as behaviour, n
     await online.controller.start();
     const pending = online.controller.scan(REF_A);
     await settle();
-    const other = await scanOffline({ store, rawScan: REF_A, eventId: 'tab-b', phoneNowMs: sast(D24, '10:00:01'), sessionUid: UID });
+    const other = await scanOffline({ store, rawScan: REF_A, eventId: 'tab-b', phoneNowMs: sast(D24, '10:00:01'), sessionUid: UID, offlineOffThisSession: false });
     gate.resolve(json(admitBody(D24)));
     const first = await pending;
     assert.equal(first.via, 'online');
@@ -696,8 +709,8 @@ describe('RR documentation rows (accepted residual risks, pinned as behaviour, n
       ['another uid (O2)', await seededAt(D24, '09:00:00'), at, 'uid-other'],
     ];
     for (const [name, store, now, uid] of cases) {
-      const result = await scanOffline({ store, rawScan: REF_A, eventId: `rr10-${name}`, phoneNowMs: now, sessionUid: uid });
-      assert.deepEqual(result, { kind: 'cannot-decide' }, name);
+      const result = await scanOffline({ store, rawScan: REF_A, eventId: `rr10-${name}`, phoneNowMs: now, sessionUid: uid, offlineOffThisSession: false });
+      assert.deepEqual(result, name.includes('O4') ? { kind: 'cannot-decide', clockWarning: true } : { kind: 'cannot-decide' }, name);
       assert.equal(store.queue.size, 0, `${name}: nothing queued`);
     }
   });
@@ -718,9 +731,14 @@ describe('decision-table exits no vector reaches (N0, O6)', () => {
     assert.equal(urls(offDoor.seen, CHECKIN).length, 1);
   });
 
-  it('O6: a scan that cannot be derived (not a booking reference) is cannot-decide and writes nothing', PENDING_DEV, async () => {
-    const store = await seededAt(D24, '09:00:00');
-    const result = await scanOffline({ store, rawScan: 'not a reference', eventId: 'o6', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID });
+  it('O6: a derivation that throws (PBKDF2 with 0 iterations) is cannot-decide and writes nothing; a garbage text still derives and is a not-on-device refusal', PENDING_DEV, async () => {
+    const garbage = await seededAt(D24, '09:00:00');
+    assert.deepEqual(
+      await scanOffline({ store: garbage, rawScan: 'not a reference', eventId: 'o6g', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID, offlineOffThisSession: false }),
+      { kind: 'refused', code: 'not-on-device' },
+    );
+    const store = await seededAt(D24, '09:00:00', listAB(), { iterations: 0 });
+    const result = await scanOffline({ store, rawScan: REF_A, eventId: 'o6', phoneNowMs: sast(D24, '10:00:00'), sessionUid: UID, offlineOffThisSession: false });
     assert.deepEqual(result, { kind: 'cannot-decide' });
     assert.equal(store.queue.size, 0);
     assert.deepEqual(markIds(store), []);

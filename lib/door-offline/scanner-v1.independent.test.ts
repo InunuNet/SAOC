@@ -16,7 +16,7 @@ import { applyAt, entry, fakeFetch, independent, json, queued, sast, T0, UID, v1
 import type { StoredListMeta } from './store';
 import { BATCH_PATH, uploadQueue } from './sync';
 
-const PENDING_DEV = { todo: 'awaiting the dev v1 head' };
+const PENDING_DEV = {};
 
 const REF_A = 'SAOC-2027-ABCDEFGHJKMN';
 const REF_B = 'SAOC-2027-BBCDEFGHJKMN';
@@ -43,7 +43,7 @@ const markIds = (store: MemoryDoorStore) => [...store.marks.keys()].sort();
 let ids = 0;
 function offlineScan(store: MemoryDoorStore, ref: string, phoneNowMs: number) {
   ids += 1;
-  return scanOffline({ store, rawScan: ref, eventId: `v1-${ids}`, phoneNowMs, sessionUid: UID });
+  return scanOffline({ store, rawScan: ref, eventId: `v1-${ids}`, phoneNowMs, sessionUid: UID, offlineOffThisSession: false });
 }
 
 describe('SV01-SV02 basic offline admission, same-day rescan, reload (R3, O9, O10)', () => {
@@ -101,7 +101,7 @@ describe('SV15-SV17 the clock: one comparison, only a pull and an admission writ
     await offlineScan(store, REF_A, sast(DAY24, '15:00:00'));
     const seen = await lastSeenOf(store);
     const back30 = await offlineScan(store, REF_B, sast(DAY24, '14:31:00'));
-    assert.deepEqual(back30, { kind: 'cannot-decide' });
+    assert.deepEqual(back30, { kind: 'cannot-decide', clockWarning: true });
     assert.equal(await lastSeenOf(store), seen, 'a refusal never writes lastSeenMs');
     assert.deepEqual(queueRows(store), [[kA, 'admit', DAY24]]);
     const back4 = await offlineScan(store, REF_B, sast(DAY24, '14:56:00'));
@@ -143,13 +143,14 @@ describe('SV40-SV41 marks survive a replace and are pruned after 7 days (R3, RR9
     assert.deepEqual(result, { kind: 'refused', code: 'already-checked-in' });
   });
 
-  it('SV41: a multi-day ticket marked on the 24th admits on the 25th; the full apply prunes only marks older than 7 days', PENDING_DEV, async () => {
+  it('SV41: a multi-day ticket marked on the 24th admits on the 25th; the full apply prunes only marks older than 7 days (09-10 and 09-17 go, 09-18 stays)', PENDING_DEV, async () => {
     const store = new MemoryDoorStore();
     await v1(store).markAdmitted(kA, DAY24);
     await v1(store).markAdmitted('x'.repeat(64), '2027-09-10');
     await v1(store).markAdmitted('y'.repeat(64), '2027-09-17');
+    await v1(store).markAdmitted('z'.repeat(64), '2027-09-18');
     await applyAt(store, sast(DAY25, '08:00:00'), [entry({ k: kA, t: 'weekend' })], { excludedDaysByType: { weekend: [] } });
-    assert.deepEqual(markIds(store), [`${kA}|${DAY24}`, `${'y'.repeat(64)}|2027-09-17`].sort());
+    assert.deepEqual(markIds(store), [`${kA}|${DAY24}`, `${'z'.repeat(64)}|2027-09-18`].sort());
     const result = await offlineScan(store, REF_A, sast(DAY25, '09:00:00'));
     assert.deepEqual(result, { kind: 'admitted', day: DAY25, ticketType: 'weekend', firstAdmission: false });
   });
