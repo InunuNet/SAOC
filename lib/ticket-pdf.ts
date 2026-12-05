@@ -410,18 +410,18 @@ function drawHeader(ctx: Ctx, index: number, total: number): void {
   });
   drawText(ctx, 'ADMIT ONE', {
     x: RIGHT_X,
-    y: 18.6,
+    y: 20,
     font: ctx.fonts.bold,
-    size: 7.5,
+    size: 10,
     color: BAND_TEXT,
     tracking: BAND_TRACKING,
     align: 'right',
   });
   drawText(ctx, `Ticket ${index + 1} of ${total}`, {
     x: RIGHT_X,
-    y: 24.4,
+    y: 26.5,
     font: ctx.fonts.body,
-    size: 8.5,
+    size: 12,
     color: BAND_TEXT,
     align: 'right',
   });
