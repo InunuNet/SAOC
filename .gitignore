@@ -200,7 +200,6 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/buy-path-live-reads.json
 !.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/live-reads-behaviour.json
 !.agent/memory/project/specs/conference-workshop-tickets/goldens/f1-early-bird-remaining-cases.json
-!.agent/memory/project/specs/conference-workshop-tickets/goldens/f2-admission-evening-figures.golden.json
 !.agent/memory/project/specs/launch-weekend/goldens/f18/tokens.json
 !.agent/memory/project/specs/launch-weekend/goldens/f8/placeholder-sections.json
 !.agent/memory/project/specs/menu-system-layout4/goldens/f1-nav-hrefs.json
@@ -209,10 +208,7 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-pending-nos-routes.json
 !.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/pending-routes-empty-fixture.json
 !.agent/memory/project/specs/nos-design-system/goldens/m7/scrim-baseline.json
-!.agent/memory/project/specs/registration-forms/goldens/registration-fields.json
 !.agent/memory/project/specs/saoc-inner-heroes/checks/check-static.mjs
-!.agent/memory/project/specs/site-content-alignment/goldens/fixtures/f1-coverage-map.json
-!.agent/memory/project/specs/ticketing-complete/goldens/f2-provisional-figures-decisions.json
 !.agent/memory/project/specs/ticketing-complete/goldens/f7-nav-targets.json
 !.agent/memory/project/specs/vendor-flow-fixes/goldens/f2/resume-state-matrix.json
 !.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/copy-strings.json
