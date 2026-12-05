@@ -27,10 +27,9 @@
 // `import type`), so it must resolve without the alias -- see lib/show-window-lookup.ts's
 // top-of-file comment for the same constraint on the same class of import.
 import { isWithinEarlyBirdWindow } from './checkout-reservation';
+import { VENDOR_STAND_BOOTH_SIZES, type VendorStandBoothSizeValue } from './vendor-stand-booth-sizes';
 
-export const VENDOR_STAND_BOOTH_SIZES = [1, 2, 3] as const;
-
-export type VendorStandBoothSizeValue = (typeof VENDOR_STAND_BOOTH_SIZES)[number];
+export { VENDOR_STAND_BOOTH_SIZES, type VendorStandBoothSizeValue };
 
 export type VendorStandPricingTier = 'earlyBird' | 'regular';
 

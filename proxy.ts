@@ -26,11 +26,13 @@ import { getSecret } from '@/lib/secrets';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
+import { ADMIN_PATH_HEADER } from '@/lib/admin-login-redirect';
 import { isBetaWallConfigured } from '@/lib/beta-public-launch';
 import {
   canonicalRedirectOrigin,
   classifyHostname,
   hostContext,
+  isHostedHostRuntime,
   isPlatformHostname,
   normaliseHostname,
   originsFor,
@@ -331,8 +333,19 @@ function routeSaocHost(request: NextRequest, origins: Origins): Response {
   return NextResponse.next();
 }
 
+// Hands the layouts the requested path so a signed-out /admin visit can come back to it after
+// sign-in. Always overwritten, so a client-supplied value never reaches a layout; the layout still
+// validates it (lib/admin-login-redirect.ts).
+function passThrough(request: NextRequest): Response {
+  const { pathname } = request.nextUrl;
+  if (pathname !== '/admin' && !pathname.startsWith('/admin/')) return NextResponse.next();
+  const headers = new Headers(request.headers);
+  headers.set(ADMIN_PATH_HEADER, pathname);
+  return NextResponse.next({ request: { headers } });
+}
+
 function routeByHost(request: NextRequest, site: SiteId, env: KnownEnv): Response {
-  if (isHostNeutralPath(request.nextUrl.pathname)) return NextResponse.next();
+  if (isHostNeutralPath(request.nextUrl.pathname)) return passThrough(request);
   const origins = originsFor(env);
   return site === 'nos' ? routeNosHost(request, origins) : routeSaocHost(request, origins);
 }
@@ -343,7 +356,7 @@ function hostContextOfRequest(request: NextRequest): HostContext {
   return hostContext({
     host: request.headers.get('host'),
     forwardedHost: request.headers.get('x-forwarded-host'),
-    hostedRuntime: Boolean(process.env.K_SERVICE),
+    hostedRuntime: isHostedHostRuntime(),
   });
 }
 
@@ -416,7 +429,7 @@ function unauthorised(): Response {
 // *.hosted.app, which payment providers' proxies and Cloud Scheduler present). A malformed
 // name, or a well-formed name that is neither, is 401 even here; so is a request naming no host.
 function exemptHostAllowed(request: NextRequest): boolean {
-  const hostedRuntime = Boolean(process.env.K_SERVICE);
+  const hostedRuntime = isHostedHostRuntime();
   const names: string[] = [];
   const host = request.headers.get('host');
   if (host !== null) names.push(host);

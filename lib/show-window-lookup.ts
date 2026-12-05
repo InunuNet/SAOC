@@ -33,6 +33,15 @@ export type ShowWindowSource = () => Promise<ShowWindow | null>;
  *  (read), so a caller that skips ensureFresh can never see an arbitrarily stale window. */
 export const SHOW_WINDOW_CACHE_TTL_MS = 60_000;
 
+/** A window kept through a failed refresh stops being served this long after the show's last
+ *  instant (7 x 24 hours, inclusive of that instant), the same grace as SHOW_ROLE_GRACE_MS. */
+export const SHOW_WINDOW_STALE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** True while a stored window may still be served: `now` is at or before endDate + grace. */
+export function windowStillValid(window: ShowWindow, now: Date): boolean {
+  return now.getTime() <= window.endDate.getTime() + SHOW_WINDOW_STALE_GRACE_MS;
+}
+
 interface ShowWindowCacheEntry {
   window: ShowWindow | null;
   fetchedAt: Date;
@@ -83,11 +92,15 @@ export class ShowWindowCache {
       // 1. Capability checks use the non-throwing lookup and fail closed: on a cold cache with
       //    a failed read, a show-scoped door-staff account gets 403 until a read succeeds.
       //    Deliberate (permissions never fail open) and predates this change.
-      // 2. After one good read, a failed refresh keeps serving the last good window with no
-      //    maximum age, so the door stays open through a content-system outage. The window's
-      //    own start and end dates still bound admission.
-      // Open for the owner: the wording of that 403, and whether to cap stale age.
-      if (this.entry?.window) this.entry = { window: this.entry.window, fetchedAt: now };
+      // 2. After one good read, a failed refresh keeps serving the last good window, so the door
+      //    stays open through a content-system outage, until 7 days after the show's last day.
+      // Open for the owner: the wording of that 403.
+      // The kept window expires 7 days after the show's last day (boundary inclusive).
+      if (this.entry?.window && windowStillValid(this.entry.window, now)) {
+        this.entry = { window: this.entry.window, fetchedAt: now };
+      } else {
+        this.entry = null;
+      }
       return;
     }
 
@@ -108,6 +121,8 @@ export class ShowWindowCache {
   read(now: Date): ShowWindow | null {
     if (!this.entry) return null;
     if (now.getTime() - this.entry.fetchedAt.getTime() >= this.ttlMs) return null;
+    // A window kept through failed refreshes still expires 7 days after the show ends.
+    if (this.entry.window && !windowStillValid(this.entry.window, now)) return null;
     return this.entry.window;
   }
 }

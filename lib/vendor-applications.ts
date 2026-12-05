@@ -17,6 +17,7 @@
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { isValidPhone } from './phone.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
+import { VENDOR_STAND_BOOTH_SIZES } from './vendor-stand-booth-sizes.ts';
 import { EMAIL_PATTERN } from './vendor-submissions.ts';
 import type {
   VendorApplication,
@@ -100,7 +101,7 @@ export function validateVendorApplicationInput(input: unknown): {
 
   validateOptionalStringMaxLength(record, 'tradingName', errors, FIELD_MAX_LENGTHS.tradingName);
   validateVendorApplicationCategory(record.vendorCategory, errors);
-  validatePositiveInteger(record.indicativeBoothCount, 'indicativeBoothCount', errors);
+  validateBoothCount(record.indicativeBoothCount, errors);
 
   return { valid: errors.length === 0, errors };
 }
@@ -160,9 +161,15 @@ function validateVendorApplicationCategory(value: unknown, errors: string[]): vo
   }
 }
 
-function validatePositiveInteger(value: unknown, field: string, errors: string[]): void {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
-    errors.push(`${field} is required and must be a positive integer`);
+/** The stand count must be exactly one of the closed booth-size set (1, 2 or 3 booths). */
+export const VENDOR_BOOTH_COUNT_ERROR = 'indicativeBoothCount must be 1, 2 or 3';
+
+function validateBoothCount(value: unknown, errors: string[]): void {
+  if (
+    typeof value !== 'number' ||
+    !(VENDOR_STAND_BOOTH_SIZES as readonly number[]).includes(value)
+  ) {
+    errors.push(VENDOR_BOOTH_COUNT_ERROR);
   }
 }
 
