@@ -33,14 +33,14 @@ export function SocietyDropdown({ id, value, error, disabled, onChange }: {
       <button ref={button} id={id} type="button" disabled={disabled} aria-expanded={open} aria-controls={panelId}
         aria-labelledby={`${labelId} ${id}-value`} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
         onClick={() => setOpen(!open)} onKeyDown={(event) => { if (event.key === 'Escape') { setOpen(false); button.current?.focus(); } }}
-        className="w-full min-h-11 rounded-sm border border-rule bg-ivory px-3.5 py-2.5 pr-10 text-left font-sans text-[15px] text-ink">
+        className="w-full min-h-11 rounded-sm border border-muted bg-ivory px-3.5 py-2.5 pr-10 text-left font-sans text-[15px] text-ink focus:border-ink aria-invalid:border-error">
         <span id={`${id}-value`}>{value.length === 0 ? 'Select all that apply' : value.length === 1 ? value[0] : `${value.length} selected`}</span>
       </button>
       <SelectChevron />
     </div>
     {open ? <div id={panelId} role="group" aria-labelledby={labelId} onKeyDown={(event) => {
       if (event.key === 'Escape') { event.preventDefault(); setOpen(false); button.current?.focus(); }
-    }} className="max-h-72 overflow-y-auto border border-rule bg-ivory px-3.5">
+    }} className="max-h-72 overflow-y-auto border border-muted bg-ivory px-3.5">
       {REGISTRATION_OPTIONS.society.map((option) => {
         const optionId = `${id}-${option.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
         return <label key={option} htmlFor={optionId} className={LABEL_CLASS}>

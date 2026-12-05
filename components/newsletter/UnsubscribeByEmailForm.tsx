@@ -113,7 +113,7 @@ export function UnsubscribeByEmailForm({ site }: { site: 'saoc' | 'nos' }) {
         onChange={(event) => setEmail(event.target.value)}
         aria-invalid={error === '' ? undefined : 'true'}
         aria-describedby={error === '' ? undefined : ERROR_ID}
-        className="mt-2 block min-h-11 w-full rounded-sm border border-rule bg-ivory px-3 py-2 font-sans text-[16px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-ivory"
+        className="mt-2 block min-h-11 w-full rounded-sm border border-muted aria-invalid:border-error bg-ivory px-3 py-2 font-sans text-[16px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-ivory"
       />
       {error === '' ? null : (
         <p id={ERROR_ID} role="alert" className="mt-2 flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] px-4 py-3 font-sans text-[16px] leading-[1.55] font-medium text-[var(--status-error)]">
