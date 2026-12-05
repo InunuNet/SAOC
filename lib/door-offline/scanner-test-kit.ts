@@ -69,7 +69,7 @@ export async function seeded(entries: OfflineEntry[], syncAtMs = T0, over: Parti
 
 let eventCounter = 0;
 export function scan(store: MemoryDoorStore, nowMs: number, ref = REF, eventId = `ev-${(eventCounter += 1)}`) {
-  return scanOffline({ store, rawScan: ref, eventId, phoneNowMs: nowMs, sessionUid: UID, offlineOffThisSession: false }); // the dev's input still requires it; the golden has none
+  return scanOffline({ store, rawScan: ref, eventId, phoneNowMs: nowMs, sessionUid: UID });
 }
 
 export function queued(i: number, over: Partial<QueuedScan> = {}): QueuedScan {

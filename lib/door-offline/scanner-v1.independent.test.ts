@@ -43,7 +43,7 @@ const markIds = (store: MemoryDoorStore) => [...store.marks.keys()].sort();
 let ids = 0;
 function offlineScan(store: MemoryDoorStore, ref: string, phoneNowMs: number) {
   ids += 1;
-  return scanOffline({ store, rawScan: ref, eventId: `v1-${ids}`, phoneNowMs, sessionUid: UID, offlineOffThisSession: false });
+  return scanOffline({ store, rawScan: ref, eventId: `v1-${ids}`, phoneNowMs, sessionUid: UID });
 }
 
 describe('SV01-SV02 basic offline admission, same-day rescan, reload (R3, O9, O10)', () => {
