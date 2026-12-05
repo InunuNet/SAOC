@@ -103,7 +103,7 @@ describe('newsletter has no beta- subscriber id', () => {
       const plantedOther = path.join(dir, 'lib', 'other.ts');
       writeFileSync(plantedOther, 'const d = legacyBetaSubscriberId(x);\n');
       const clean = path.join(dir, 'lib', 'plant-entry-store.ts');
-      writeFileSync(clean, ['const e = `beta-${code}`;', 'const f = `beta-${token}`;', "const g = 'beta-nos.saoc.co.za';"].join('\n'));
+      writeFileSync(clean, ['const e = `beta-${code}`;', 'const f = `beta-${token}`;', "const g = 'beta.nos.saoc.co.za';"].join('\n'));
       const offences = scanFiles([planted, plantedOther, clean], dir);
       assert.deepEqual(
         offences.map((o) => `${o.file}:${o.line}`).sort(),

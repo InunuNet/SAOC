@@ -227,7 +227,7 @@ describe('check 3: IsTest disagreeing with the stamp', () => {
 describe('check 4: the stamp decides, whichever host the notice arrives on', () => {
   const hosts: Array<[string, string | undefined]> = [
     ['beta.saoc.co.za', undefined],
-    ['beta-nos.saoc.co.za', undefined],
+    ['beta.nos.saoc.co.za', undefined],
     ['saoc.co.za', undefined],
     ['nos.saoc.co.za', undefined],
     ['unknown.example.invalid', undefined],
@@ -405,7 +405,7 @@ describe('post-commit links follow the order, not the request host', () => {
     const { mailOriginsFor } = require('../mail-origins') as typeof import('../mail-origins'); // eslint-disable-line @typescript-eslint/no-require-imports
     // Spelled by scheme + host so the no-literal-origin source scan (A9) does not read them as site config.
     const https = (host: string): string => `https://${host}`;
-    const betaOrigins = { saoc: https('beta.saoc.co.za'), nos: https('beta-nos.saoc.co.za') };
+    const betaOrigins = { saoc: https('beta.saoc.co.za'), nos: https('beta.nos.saoc.co.za') };
     const liveOrigins = { saoc: https('saoc.co.za'), nos: https('nos.saoc.co.za') };
 
     seedOrder(true);
@@ -418,11 +418,11 @@ describe('post-commit links follow the order, not the request host', () => {
     assert.deepEqual(mailOriginsFor((betaReceipt['input'] as Json)['env'] as 'beta'), betaOrigins);
     assert.equal((betaAdmin['input'] as Json)['adminUrl'], `${betaOrigins.saoc}/admin/tickets`);
     const betaText = JSON.stringify(state.mail);
-    assert.doesNotMatch(betaText.replaceAll('beta-nos.saoc.co.za', '').replaceAll('beta.saoc.co.za', ''), /saoc\.co\.za/);
+    assert.doesNotMatch(betaText.replaceAll('beta.nos.saoc.co.za', '').replaceAll('beta.saoc.co.za', ''), /saoc\.co\.za/);
 
     resetState();
     seedOrder(false);
-    await deliver(notice({ signedWith: LIVE_KEY, isTest: 'false' }), 'beta.saoc.co.za', 'beta-nos.saoc.co.za');
+    await deliver(notice({ signedWith: LIVE_KEY, isTest: 'false' }), 'beta.saoc.co.za', 'beta.nos.saoc.co.za');
     const liveReceipt = state.mail.find((mail) => mail['kind'] === 'receipt');
     const liveAdmin = state.mail.find((mail) => mail['kind'] === 'admin');
     assert.ok(liveReceipt && liveAdmin, 'both mails sent for the live order');

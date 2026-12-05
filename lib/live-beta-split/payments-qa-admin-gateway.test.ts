@@ -127,7 +127,7 @@ describe('check 11b: a PUT from a live or unknown host is refused with 403', () 
   });
 
   test('a beta nos host may change the setting', async () => {
-    state.headers = { host: 'beta-nos.saoc.co.za' };
+    state.headers = { host: 'beta.nos.saoc.co.za' };
     const response = await put({ gateway: 'payfast' });
     assert.equal(response.status, 200);
   });

@@ -82,9 +82,9 @@ describe('ticket PDF by reference is environment-blind (spec.md:212-213)', () =>
   });
 
   for (const [orderEnv, reference, requestHost, printedHost] of [
-    ['beta', BETA_REF, LIVE_HOST, 'beta-nos.saoc.co.za'],
+    ['beta', BETA_REF, LIVE_HOST, 'beta.nos.saoc.co.za'],
     ['live', LIVE_REF, BETA_HOST, 'nos.saoc.co.za'],
-    ['beta', BETA_REF, BETA_HOST, 'beta-nos.saoc.co.za'],
+    ['beta', BETA_REF, BETA_HOST, 'beta.nos.saoc.co.za'],
     ['live', LIVE_REF, LIVE_HOST, 'nos.saoc.co.za'],
   ] as const) {
     test(`a ${orderEnv} order's PDF requested on ${requestHost} is served, printing the ${orderEnv} show host ${printedHost}`, async () => {

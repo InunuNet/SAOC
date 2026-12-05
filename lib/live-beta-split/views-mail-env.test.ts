@@ -218,7 +218,7 @@ interface Captured {
 const SAOC_HOST = /(?<![@\w.-])((?:[a-z0-9-]+\.)*saoc\.co\.za)\b/gi;
 const KNOWN_FOOTER_LINE = 'South African Orchid Council — saoc.co.za';
 const BETA_ONLY_FORBIDDEN = ['saoc.co.za', 'www.saoc.co.za', 'nos.saoc.co.za'];
-const LIVE_ONLY_FORBIDDEN_PATTERNS = [/(?<![@\w.-])beta\.saoc\.co\.za/i, /beta-nos\.saoc\.co\.za/i, /localhost/i, /\.hosted\.app/i, /\.run\.app/i];
+const LIVE_ONLY_FORBIDDEN_PATTERNS = [/(?<![@\w.-])beta\.saoc\.co\.za/i, /beta\.nos\.saoc\.co\.za/i, /localhost/i, /\.hosted\.app/i, /\.run\.app/i];
 
 function plainText(html: string): string {
   return html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&');
@@ -694,7 +694,7 @@ describe('exports never mix environments', () => {
     for (const name of ['beta-reader@', 'live-reader@', 'old-reader@']) assert.ok(!unknown.includes(name));
     // Unsubscribe links inside the export use the origin of the environment it ran in.
     assert.ok(!beta.includes(`${HTTPS}saoc.co.za`) && !beta.includes(`${HTTPS}nos.saoc.co.za`));
-    assert.ok(!live.includes('beta.saoc.co.za') && !live.includes('beta-nos.saoc.co.za'));
+    assert.ok(!live.includes('beta.saoc.co.za') && !live.includes('beta.nos.saoc.co.za'));
   });
 
   it('plant register export', async () => {

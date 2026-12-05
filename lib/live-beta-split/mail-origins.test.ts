@@ -21,7 +21,7 @@ const ROOT = process.cwd();
 // A typed value, so the shell's children are not passed inline to createElement.
 const SHELL_PROPS: ComponentProps<typeof EmailShell> = { family: 'A', preview: 'x', children: 'body' };
 const LIVE_HOSTS = ['saoc.co.za', 'nos.saoc.co.za'];
-const BETA_HOSTS = ['beta.saoc.co.za', 'beta-nos.saoc.co.za'];
+const BETA_HOSTS = ['beta.saoc.co.za', 'beta.nos.saoc.co.za'];
 
 interface Sent {
   react: ReactElement;

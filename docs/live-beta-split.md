@@ -12,7 +12,7 @@ behaviour.
 | saoc.co.za (and www.saoc.co.za) | live | SAOC |
 | nos.saoc.co.za | live | National Show |
 | beta.saoc.co.za | beta | SAOC |
-| beta-nos.saoc.co.za | beta | National Show |
+| beta.nos.saoc.co.za | beta | National Show |
 
 ## The host table
 
@@ -21,7 +21,7 @@ behaviour.
 | saoc.co.za, www.saoc.co.za | live | saoc |
 | nos.saoc.co.za | live | nos |
 | beta.saoc.co.za | beta | saoc |
-| beta-nos.saoc.co.za | beta | nos |
+| beta.nos.saoc.co.za | beta | nos |
 | localhost, 127.0.0.1, dev.saoc.co.za / nos.localhost | local (never on App Hosting) | saoc / nos |
 | anything else, nothing, or names that disagree | unknown | none |
 

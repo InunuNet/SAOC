@@ -110,9 +110,9 @@ test('HR2 beta with credentials passes, noindex, wall cookie, x-site saoc', asyn
   });
 });
 
-test('HR3 beta-nos with credentials is the show site, noindex', async () => {
+test('HR3 beta.nos with credentials is the show site, noindex', async () => {
   await withEnv({}, async () => {
-    const response = await proxy(get('beta-nos.saoc.co.za', '/', { authorization: CREDS }));
+    const response = await proxy(get('beta.nos.saoc.co.za', '/', { authorization: CREDS }));
     assert.equal(response.headers.get('x-site'), 'nos');
     assert.equal(noindex(response), true);
     assert.match(response.headers.get('x-middleware-rewrite') ?? '', /\/national-show$/);
@@ -199,7 +199,7 @@ test('HR9 the six exempt webhook paths pass on a platform-only host', async () =
 test('HR26 exempt paths: table and platform hosts pass; foreign or malformed hosts get 401', async () => {
   await withEnv({}, async () => {
     for (const webhookPath of EXEMPT_WEBHOOKS) {
-      for (const host of ['saoc.co.za', 'nos.saoc.co.za', 'beta.saoc.co.za', 'beta-nos.saoc.co.za']) {
+      for (const host of ['saoc.co.za', 'nos.saoc.co.za', 'beta.saoc.co.za', 'beta.nos.saoc.co.za']) {
         const ok = await proxy(get(host, webhookPath, {}, 'POST'));
         assert.notEqual(ok.status, 401, `${host} ${webhookPath}`);
       }
@@ -268,7 +268,7 @@ test('HR11 a hop from beta lands on the beta show origin', async () => {
   await withEnv({}, async () => {
     const response = await followHop('beta.saoc.co.za', '/go/nos/tickets', { authorization: CREDS });
     assert.equal(response.status, 308);
-    assert.equal(response.headers.get('location'), 'https://beta-nos.saoc.co.za/tickets');
+    assert.equal(response.headers.get('location'), 'https://beta.nos.saoc.co.za/tickets');
   });
 });
 
@@ -288,9 +288,9 @@ test('HR13 the hop runs after the wall', async () => {
   });
 });
 
-test('HR14 beta-nos non-show path goes to the SAME environment SAOC host', async () => {
+test('HR14 beta.nos non-show path goes to the SAME environment SAOC host', async () => {
   await withEnv({}, async () => {
-    const response = await proxy(get('beta-nos.saoc.co.za', '/societies', { authorization: CREDS }));
+    const response = await proxy(get('beta.nos.saoc.co.za', '/societies', { authorization: CREDS }));
     assert.equal(response.status, 308);
     assert.equal(response.headers.get('location'), `https://${SITE_HOST_BETA}/societies`);
   });
@@ -302,7 +302,7 @@ test('HR15 beta SAOC host sends a show path to the beta show host', async () => 
       get('beta.saoc.co.za', '/national-show/visit', { authorization: CREDS }),
     );
     assert.equal(response.status, 308);
-    assert.match(response.headers.get('location') ?? '', /^https:\/\/beta-nos\.saoc\.co\.za\//);
+    assert.match(response.headers.get('location') ?? '', /^https:\/\/beta\.nos\.saoc\.co\.za\//);
   });
 });
 
@@ -318,7 +318,7 @@ test('HR15b hop targets never come from the request: open-redirect shapes stay o
       const response = await proxy(get('beta.saoc.co.za', hostile, { authorization: CREDS }));
       const location = response.headers.get('location');
       if (location !== null) {
-        assert.equal(new URL(location).origin, 'https://beta-nos.saoc.co.za', hostile);
+        assert.equal(new URL(location).origin, 'https://beta.nos.saoc.co.za', hostile);
       }
     }
   });
@@ -339,9 +339,9 @@ test('HR19 sitemap decision: each environment lists its own origin, unknown list
   assert.equal(hostContext({ host: 'x.example', hostedRuntime: false }).env, 'unknown');
 });
 
-test('HR24 beta-nos /about is the show page: rewrite, x-site nos, no redirect', async () => {
+test('HR24 beta.nos /about is the show page: rewrite, x-site nos, no redirect', async () => {
   await withEnv({}, async () => {
-    const response = await proxy(get('beta-nos.saoc.co.za', '/about', { authorization: CREDS }));
+    const response = await proxy(get('beta.nos.saoc.co.za', '/about', { authorization: CREDS }));
     assert.equal(response.headers.get('location'), null);
     assert.equal(response.headers.get('x-site'), 'nos');
     assert.match(response.headers.get('x-middleware-rewrite') ?? '', /\/national-show\/about$/);
@@ -364,12 +364,12 @@ function adminPost(origin: string, host = 'saoc.co.za', secFetchSite?: string): 
 test('HR20 admin POST origins: only the two origins of the request environment pass', async () => {
   await withEnv({}, async () => {
     const liveOrigins = [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`];
-    const betaOrigins = [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'];
+    const betaOrigins = [`https://${SITE_HOST_BETA}`, 'https://beta.nos.saoc.co.za'];
     const hosts: Array<[string, string[]]> = [
       ['saoc.co.za', liveOrigins],
       ['nos.saoc.co.za', liveOrigins],
       ['beta.saoc.co.za', betaOrigins],
-      ['beta-nos.saoc.co.za', betaOrigins],
+      ['beta.nos.saoc.co.za', betaOrigins],
     ];
     for (const [host, own] of hosts) {
       for (const origin of [...liveOrigins, ...betaOrigins]) {
@@ -424,13 +424,13 @@ test('HR22 mail links point at the sending environment', () => {
   const pay = '/vendors/payment?token=t';
   assert.equal(
     requestSiteUrl(beta, 'nos', pay),
-    'https://beta-nos.saoc.co.za/vendors/payment?token=t',
+    'https://beta.nos.saoc.co.za/vendors/payment?token=t',
   );
   assert.equal(requestSiteUrl(live, 'nos', pay), `https://${SITE_HOST_NOS}/vendors/payment?token=t`);
   // Admin hosts: the review links go to the same environment's NOS host.
   assert.equal(
     requestSiteUrl(beta, 'nos', '/admin/vendors'),
-    'https://beta-nos.saoc.co.za/admin/vendors',
+    'https://beta.nos.saoc.co.za/admin/vendors',
   );
 });
 
@@ -472,8 +472,8 @@ test('HR-ROOT-FOLLOW a root hop is one 308 to the other site of the same environ
   await withEnv({}, async () => {
     const toNos = await followHop(SITE_HOST_BETA, crossSiteHref('nos', '/'), beta);
     assert.equal(toNos.status, 308);
-    assert.equal(toNos.headers.get('location'), 'https://beta-nos.saoc.co.za/');
-    const toSaoc = await followHop('beta-nos.saoc.co.za', crossSiteHref('saoc', '/'), beta);
+    assert.equal(toNos.headers.get('location'), 'https://beta.nos.saoc.co.za/');
+    const toSaoc = await followHop('beta.nos.saoc.co.za', crossSiteHref('saoc', '/'), beta);
     assert.equal(toSaoc.status, 308);
     assert.equal(toSaoc.headers.get('location'), `https://${SITE_HOST_BETA}/`);
   });
