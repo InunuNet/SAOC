@@ -84,8 +84,8 @@ const HEADER_LOGO_HEIGHT = 137;
 // readable. It is hidden inline (Outlook desktop and clients that drop the <style> keep the
 // horizontal logo) and revealed by the <=620 media query, which hides the horizontal one.
 const STACK_LOGO_MAX_WIDTH = 360;
-const STACK_LOGO_WIDTH = 1200;
-const STACK_LOGO_HEIGHT = 1029;
+const STACK_LOGO_WIDTH = STACK_LOGO_MAX_WIDTH;
+const STACK_LOGO_HEIGHT = 309; // 360 * 1029 / 1200, rounded
 const NARROW_HEADER_PAD = '24px 16px';
 const FOOTER_MARK_HEIGHT = 48;
 // 48px tall at the vertical mark's 109:96 aspect; an explicit width keeps Outlook from guessing.
