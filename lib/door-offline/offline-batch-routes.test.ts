@@ -2392,3 +2392,98 @@ describe('replay across environments: an event id admitted at a beta door never 
     assert.equal(world.db.commits.length, commitsBefore);
   });
 });
+
+// R1-R3: the ticket itself carries the event id (checkinEventIds) but there is NO binding document and NO audit document.
+// The pure reconciles recognise that replay before the environment decision (golden-pinned), so the guard is the one in
+// bindEvent: no already-applied leaves processQueuedEvent for a ticket this door refuses outright.
+describe('free binding: an event id the ticket carries is never already-applied for a ticket this door refuses', () => {
+  const LIVE = { 'x-forwarded-host': 'saoc.co.za' };
+  const BETA_HOST = { 'x-forwarded-host': 'beta.saoc.co.za' };
+  const snapAll = (world: World, collection: string, id: string): string => JSON.stringify([world.db.get(collection, id), world.db.get('doorEventBindings', uuid(1))], (_k, v: unknown) => (v instanceof FakeTs ? v.date.toISOString() : v));
+  const carriesEvent: Rec = {
+    status: 'checked-in',
+    checkedInAt: new FakeTs(new Date('2027-09-24T08:00:00Z')),
+    checkIns: { [FRI]: new FakeTs(new Date('2027-09-24T08:00:00Z')) },
+    checkinEventIds: { [FRI]: uuid(1) },
+  };
+  const seedReal = (world: World, kind: 'true' | 'missing' | 'other-show' | 'live'): void => {
+    seedTicket(world, 't1', carriesEvent);
+    if (kind === 'true') world.db.patch('tickets', 't1', { issuedInTestMode: true });
+    if (kind === 'other-show') world.db.patch('tickets', 't1', { showId: 'another-show' });
+    if (kind === 'missing') {
+      world.db.seed('tickets', 't1', {
+        bookingRef: REF, showId: SHOW_ID, doorKey: KEY_A, orderId: 'order-1', ticketType: 'weekend-pass', chosenDay: null,
+        attendeeName: 'Guest Person', attendeeEmail: 'guest.person@example.invalid', amount: 45000, m_payment_id: 'mp-secret-1',
+        pf_payment_id: 'pf-secret-1', purchasedAt: new FakeTs(new Date('2027-01-01T00:00:00Z')), ...carriesEvent,
+      });
+    }
+  };
+
+  for (const kind of ['true', 'missing'] as const) {
+    test(`R1 (stamp ${kind}): a real test ticket carrying the event id, uploaded from a LIVE host with no binding and no audit, is duplicate-upload: recorded false, no audit, ticket untouched`, async () => {
+      const world = makeWorld();
+      seedReal(world, kind);
+      const before = snapAll(world, 'tickets', 't1');
+      const commitsBefore = world.db.commits.length;
+      const { body } = await world.batch(batchOf([ev({ k: KEY_A })]), LIVE);
+      assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+      assert.deepEqual(world.db.ids('checkinAttempts'), [], 'no audit created');
+      assert.equal(snapAll(world, 'tickets', 't1'), before, 'ticket untouched, no binding created');
+      assert.equal(world.db.commits.length, commitsBefore, 'nothing written');
+    });
+
+    test(`R3 control (stamp ${kind}): the same state uploaded from the BETA host is still already-applied, audit written, ticket untouched`, async () => {
+      const world = makeWorld();
+      seedReal(world, kind);
+      const before = snapAll(world, 'tickets', 't1');
+      const { body } = await world.batch(batchOf([ev({ k: KEY_A })]), BETA_HOST);
+      assert.deepEqual(results(body), [[true, 'already-applied']]);
+      assert.equal(world.db.get('checkinAttempts', uuid(1))?.['conflict'], 'already-applied');
+      assert.equal(snapAll(world, 'tickets', 't1'), before);
+    });
+  }
+
+  test('R1 (other show): a real ticket of another show carrying the event id, no binding, no audit, is never already-applied: the reconcile order answers wrong-show-at-sync first, ticket untouched', async () => {
+    const world = makeWorld();
+    seedReal(world, 'other-show');
+    const before = snapAll(world, 'tickets', 't1');
+    const { body } = await world.batch(batchOf([ev({ k: KEY_A })]), LIVE);
+    assert.notDeepEqual(conflicts(body), ['already-applied']);
+    assert.deepEqual(conflicts(body), ['wrong-show-at-sync'], 'reconcile.ts decideTicket tests the show before the carried event id');
+    assert.equal(snapAll(world, 'tickets', 't1'), before);
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in');
+  });
+
+  test('R3 control (live ticket): a live ticket carrying the event id on a live host is still already-applied (B5)', async () => {
+    const world = makeWorld();
+    seedReal(world, 'live');
+    const { body } = await world.batch(batchOf([ev({ k: KEY_A })]), LIVE);
+    assert.deepEqual(results(body), [[true, 'already-applied']]);
+  });
+
+  const seedCarryingTestTicket = (world: World): void =>
+    seedTestTicket(world, { status: 'checked-in', checkedInAt: new FakeTs(new Date('2027-06-10T08:00:00Z')), checkIns: { '2027-06-10': new FakeTs(new Date('2027-06-10T08:00:00Z')) }, checkinEventIds: { '2027-06-10': uuid(1) } });
+  const testBatchOf = (): Rec => batchOf([ev({ k: KEY_T, deviceScannedAt: '2027-06-10T10:00:00.000Z', stampAt: '2027-06-10T09:30:00.000Z', day: '2027-06-10' })]);
+
+  test('R2: a beta door-test ticket carrying the event id, uploaded from LIVE with testing on, no binding and no audit, is duplicate-upload: recorded false, no audit, ticket untouched', async () => {
+    const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+    seedCarryingTestTicket(world);
+    const before = snapAll(world, 'doorTestTickets', 'tt1');
+    const commitsBefore = world.db.commits.length;
+    const { body } = await world.batch(testBatchOf(), LIVE);
+    assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+    assert.deepEqual(world.db.ids('doorTestAttempts'), [], 'no audit created');
+    assert.deepEqual(world.db.ids('checkinAttempts'), []);
+    assert.equal(snapAll(world, 'doorTestTickets', 'tt1'), before);
+    assert.equal(world.db.commits.length, commitsBefore);
+  });
+
+  test('R3 control: the same door-test state uploaded from the ticket\'s OWN environment (beta) is still already-applied', async () => {
+    const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+    seedCarryingTestTicket(world);
+    const before = snapAll(world, 'doorTestTickets', 'tt1');
+    const { body } = await world.batch(testBatchOf(), BETA_HOST);
+    assert.deepEqual(results(body), [[true, 'already-applied']]);
+    assert.equal(snapAll(world, 'doorTestTickets', 'tt1'), before);
+  });
+});
