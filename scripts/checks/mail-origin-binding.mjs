@@ -35,6 +35,19 @@ function matchParen(text, open) {
   return -1;
 }
 
+const RENDERER_MODULES = /from\s+['"](?:react-dom\/server(?:\.\w+)?|@react-email\/render)['"]/;
+const RENDER_SPECIFIER = /\b(?:render|renderAsync|renderToStaticMarkup|renderToString|renderToPipeableStream)\b/;
+
+/** True when the module imports a renderer, under whatever local name (`render as r` included). */
+function importsARenderer(text) {
+  if (RENDERER_MODULES.test(text) || /require\(\s*['"](?:react-dom\/server|@react-email\/render)['"]\s*\)/.test(text)) {
+    return true;
+  }
+  // The components barrel also exports render: only a render specifier from it counts.
+  return [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@react-email\/components['"]/g)]
+    .some((m) => RENDER_SPECIFIER.test(m[1]));
+}
+
 const problems = [];
 
 for (const dir of ['emails', 'lib']) {
@@ -45,6 +58,9 @@ for (const dir of ['emails', 'lib']) {
     const rel = relative(ROOT, file);
     if (rel !== 'lib/email.ts' && !TEST_FILE.test(file) && /(?<![.\w])(render|renderAsync)\s*\(/.test(text)) {
       problems.push(`${rel}: render( outside lib/email.ts sendEmail`);
+    }
+    if (rel !== 'lib/email.ts' && !TEST_FILE.test(file) && importsARenderer(text)) {
+      problems.push(`${rel}: imports a renderer (react-dom/server or react-email render) outside lib/email.ts`);
     }
     if (/\.run\s*\(/.test(text) && /new AsyncLocalStorage/.test(text)
         && !file.endsWith('emails/_shared/email-origins.tsx')) {
