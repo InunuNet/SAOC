@@ -139,7 +139,10 @@ export function canonicalRedirectOrigin(hostname: string): string | null {
 }
 
 export function crossSiteHref(target: SiteId, path: string): string {
-  return `${CROSS_SITE_PREFIX}/${target}${path.startsWith('/') ? path : `/${path}`}`;
+  const rooted = path.startsWith('/') ? path : `/${path}`;
+  // The site root has no trailing slash: Next strips it with a 308 of its own, so
+  // '/go/nos/' would cost a second redirect before the hop to the show origin.
+  return `${CROSS_SITE_PREFIX}/${target}${rooted === '/' ? '' : rooted}`;
 }
 
 export function resolveCrossSiteHop(
