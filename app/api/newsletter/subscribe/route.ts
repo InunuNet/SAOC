@@ -48,9 +48,8 @@ export async function POST(request: NextRequest) {
     // The read-decide-write runs inside one transaction so two concurrent submits of the same
     // address cannot both create a document with a different unsubscribe token.
     const result = await getFirestore().runTransaction((tx) => {
-      // The record the write lands on comes from the store's one resolver: live its own `live-`
-      // id only; beta the legacy bare record when one exists (updated in place, so no second
-      // record appears for the address), otherwise its `beta-` id. Reset per attempt.
+      // One id per address per environment (live `live-` hash, beta/local the bare hash); the
+      // store's resolver reads it and blocks a record of another stamp. Reset per attempt.
       const ntx = newsletterTx(tx);
       let writeId: string | null = null;
       // A record already at this environment's own id but of another stamp is left alone.
