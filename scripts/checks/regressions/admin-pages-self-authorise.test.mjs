@@ -80,7 +80,7 @@ test('each page guards with its exact capability as the first await', () => {
 // show-window lookup and Next's redirect/notFound.
 const ADMIN_EMAIL = 'staff@example.test';
 
-function loadGuard({ token }) {
+function loadGuard({ token, adminPath = null }) {
   const stubs = {
     'next/navigation': {
       redirect: (target) => {
@@ -90,7 +90,11 @@ function loadGuard({ token }) {
         throw new Error('NOT_FOUND');
       },
     },
-    'next/headers': { cookies: async () => ({ get: () => (token ? { value: 'cookie' } : undefined) }) },
+    'next/headers': {
+      cookies: async () => ({ get: () => (token ? { value: 'cookie' } : undefined) }),
+      // The proxy's requested-path header, read on the signed-out redirect only.
+      headers: async () => new Headers(adminPath === null ? {} : { 'x-saoc-admin-path': adminPath }),
+    },
     'firebase-admin/auth': { getAuth: () => ({ verifySessionCookie: async () => token }) },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/secrets': { getSecret: () => ADMIN_EMAIL },
@@ -167,7 +171,17 @@ test('decision: exhaustive, no input reaches a redirect to a page that denies it
 
 test('guard: no session redirects to login', async () => {
   const { requireAdminPage } = loadGuard({ token: null });
-  await assert.rejects(requireAdminPage('scan-checkin'), /REDIRECT:\/admin\/login/);
+  await assert.rejects(requireAdminPage('scan-checkin'), /^Error: REDIRECT:\/admin\/login$/);
+});
+
+test('guard: an expired session on the door keeps next=/admin/door; a spoofed path does not', async () => {
+  const door = loadGuard({ token: null, adminPath: '/admin/door' });
+  await assert.rejects(
+    door.requireAdminPage('scan-checkin'),
+    /^Error: REDIRECT:\/admin\/login\?next=%2Fadmin%2Fdoor$/,
+  );
+  const spoofed = loadGuard({ token: null, adminPath: '//evil.example/admin/door' });
+  await assert.rejects(spoofed.requireAdminPage('scan-checkin'), /^Error: REDIRECT:\/admin\/login$/);
 });
 
 test('guard: door-staff denied the dashboard or buyers go to /admin/door, never /admin', async () => {

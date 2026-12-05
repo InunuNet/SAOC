@@ -84,6 +84,8 @@ const nextConfig: NextConfig = {
     // ticket-pdf: fonts and logos are read from disk at runtime by lib/ticket-pdf.ts (the route and
     // the ITN email attachment); an untraced file would crash on App Hosting.
     '/api/tickets/**': ['lib/ticket-pdf-assets/**'],
+    // Media kit files live outside public/ and are streamed from disk by the admin-gated route.
+    '/api/admin/media-kit/**': ['private/media-kit/**'],
     // firebase-admin/auth reaches semver through jsonwebtoken; the trace kept semver/index.js
     // but dropped most of semver/functions/*, so those routes crashed with
     // "Cannot find module './functions/valid'" on App Hosting.

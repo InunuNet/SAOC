@@ -52,8 +52,28 @@ test('application: an unsafe booth count is refused', () => {
     ...APPLICATION_BASE,
     indicativeBoothCount: UNSAFE_INTEGER,
   });
-  assert.ok(result.errors.includes('indicativeBoothCount is required and must be a positive integer'));
+  assert.ok(result.errors.includes('indicativeBoothCount must be 1, 2 or 3'));
 });
+
+for (const bad of [0, 4, 1e9, 2.5, '2', 'abc', null, undefined, NaN, -1]) {
+  test(`application: booth count ${String(bad)} is refused`, () => {
+    const result = validateVendorApplicationInput({
+      ...APPLICATION_BASE,
+      indicativeBoothCount: bad,
+    });
+    assert.ok(result.errors.includes('indicativeBoothCount must be 1, 2 or 3'));
+  });
+}
+
+for (const good of [1, 2, 3]) {
+  test(`application: booth count ${good} is accepted`, () => {
+    const result = validateVendorApplicationInput({
+      ...APPLICATION_BASE,
+      indicativeBoothCount: good,
+    });
+    assert.deepEqual(result.errors, []);
+  });
+}
 
 for (const field of REQUIRED_SUBMISSION_FIELDS) {
   test(`submission: whitespace-only ${field} is refused`, () => {

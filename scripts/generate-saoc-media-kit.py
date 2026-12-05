@@ -41,11 +41,11 @@ EMBLEM_SOURCE = REPO / "public/images/Eulophia-speciosa-emblem.png"
 NOS_LOGO_DIR = REPO / "branding/National Show 2027/Logo"
 NOS_EMBLEM_DIR = REPO / "branding/National Show 2027/emblem"
 TEXT_RENDERER = REPO / "scripts/render-media-kit-text.mjs"
-DEFAULT_OUT = REPO / "public/downloads/media-kit"
+DEFAULT_OUT = REPO / "private/media-kit"
 DEFAULT_MANIFEST = REPO / "lib/data/media-kit-manifest.json"
 DEFAULT_USAGE_DIR = REPO / "public/images/media-kit"
 SANDBOX_ROOT = REPO / ".tmp/sandbox"
-HREF_PREFIX = "/downloads/media-kit/"
+HREF_PREFIX = "/api/admin/media-kit/"
 
 # Approved recolour constants (generate-saoc-emblem-web-assets.py: LUMINANCE_*, CONTRAST_*).
 LUMINANCE_WEIGHTS = np.array([0.3, 0.59, 0.11])
