@@ -18,3 +18,15 @@ export const PUBLIC_ERROR_COPY = {
   referenceLabel: 'reference',
   pageTitle: 'Something went wrong',
 } as const;
+
+// The 404 strings of both sites, moved here unchanged from SaocNotFound.tsx and
+// app/(nos)/national-show/not-found.tsx. The NOS lede drops the SAOC lede's second sentence, which
+// points at SAOC society links the NOS page does not carry (R63). The status line reuses
+// PUBLIC_ERROR_COPY.codeLabel, so a 404 reads "Error 404" where a 500 reads "Error 500".
+export const PUBLIC_NOT_FOUND_COPY = {
+  heading: 'This orchid has left the bench.',
+  saocLede:
+    'The page you’re looking for doesn’t exist or may have moved. Start from the home page or find a society near you.',
+  nosLede: 'The page you’re looking for doesn’t exist or may have moved.',
+  statusCode: 404,
+} as const;
