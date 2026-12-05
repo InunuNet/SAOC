@@ -198,6 +198,17 @@ describe('check 3: IsTest disagreeing with the stamp', () => {
     });
   }
 
+  test('3c: a notice signed with the other mode key writes nothing at all, on a settled or reserved order', async () => {
+    for (const extra of [{}, { status: 'paid', gatewayPaymentId: 'gw-1' }]) {
+      resetState();
+      seedOrder(true, extra);
+      await deliver(notice({ signedWith: LIVE_KEY, isTest: 'false' }));
+      await deliver(notice({ signedWith: LIVE_KEY, isTest: 'true' }));
+      assert.equal(state.store.writes.length, 0, JSON.stringify(extra));
+      assert.equal(mismatchWrites(), 0);
+    }
+  });
+
   test('3b: a mismatch is recorded for an order in any status, changing nothing else', async () => {
     seedOrder(true, { status: 'paid', gatewayPaymentId: 'gw-1' });
     const before = JSON.stringify({ ...order(), paymentModeMismatch: undefined });
@@ -242,6 +253,15 @@ describe('check 4: the stamp decides, whichever host the notice arrives on', () 
       assert.equal(settled(), true, 'live-signed accepted on any host');
     });
   }
+
+  test('4c: a live order settled on a beta host stays live-stamped on the order and the ticket', async () => {
+    seedOrder(false);
+    await deliver(notice({ signedWith: LIVE_KEY, isTest: 'false' }), 'beta.saoc.co.za');
+    assert.equal(settled(), true);
+    assert.equal(order()['issuedInTestMode'], false);
+    assert.equal(position()['status'], 'paid');
+    assert.notEqual(position()['issuedInTestMode'], true, 'the ticket is never turned into a test ticket');
+  });
 
   test('4b: a malformed stamp is refused before any key name is read', async () => {
     for (const bad of ['true', 'false', 1, 0, 'yes', {}, []] as unknown as Stamp[]) {
