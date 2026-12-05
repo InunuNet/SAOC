@@ -35,6 +35,7 @@ const TRAITS: ReadonlyMap<string, TicketTypeTraits> = new Map(
 function orderOf(...ticketTypes: string[]): ConfirmedOrderDisplay {
   return {
     reference: 'ORDER-REF',
+    env: 'beta',
     positions: ticketTypes.map((ticketType, index) => ({
       bookingRef: `BK-${index}`,
       attendeeName: `Attendee ${index}`,

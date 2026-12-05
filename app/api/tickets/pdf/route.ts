@@ -56,10 +56,10 @@ export async function GET(request: Request): Promise<NextResponse> {
     });
   }
 
-  // An unknown environment never reaches the loader (the origin helper throws on it): it gets the
-  // same not-found answer as a ticket that does not exist.
-  const { env } = hostContextOfHeaders(request.headers);
-  if (env === 'unknown') return notFound();
+  // A request from an unknown host gets the same not-found answer as a ticket that does not
+  // exist. The ticket lookup itself is environment-blind, and the show host printed on the PDF
+  // comes from the ORDER's own environment (access.env), never from the request.
+  if (hostContextOfHeaders(request.headers).env === 'unknown') return notFound();
 
   const url = new URL(request.url);
   const ref = url.searchParams.get('ref');
@@ -73,7 +73,7 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   try {
     const [visit, traits] = await Promise.all([
-      loadTicketPdfVisit(env),
+      loadTicketPdfVisit(access.env),
       loadTicketTypeTraits(),
     ]);
     const bytes = await buildTicketPdf({

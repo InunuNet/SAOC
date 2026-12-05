@@ -10,6 +10,7 @@ import EmailShell from '../../emails/_shared/EmailShell';
 import { withMailOrigins } from '../email';
 import { sendConfirmationEmail } from '../confirmation-email';
 import { mailOriginsFor } from '../mail-origins';
+import { authoriseTicketPdfRequest } from '../ticket-pdf-access';
 import { buildTicketPdfVisit } from '../ticket-pdf-data';
 import { buildVendorRegistrationLink } from '../vendor-registration-link';
 import { sendVendorPaymentConfirmationEmail } from '../vendor-payment-confirmation';
@@ -163,4 +164,21 @@ test('no mail builder defaults to a build-time origin', () => {
     const source = readFileSync(path.join(ROOT, file), 'utf8');
     assert.doesNotMatch(source, /\b(nosUrl|saocUrl|nosOrigin|saocOrigin)\(/, file);
   }
+});
+
+test('ticket PDF origin follows the order, not the request: a live order stays live', async () => {
+  const position = { bookingRef: 'BK-1' };
+  for (const env of ['live', 'beta'] as const) {
+    const result = await authoriseTicketPdfRequest(
+      { ref: 'ORDER-REF', position: null },
+      { getConfirmedOrder: async () => ({ reference: 'ORDER-REF', positions: [position], env }) },
+    );
+    assert.ok(result.ok);
+    assert.equal(result.env, env);
+  }
+});
+
+test('ticket PDF route takes its print origin from the order and never from the request env', () => {
+  const source = readFileSync(path.join(ROOT, 'app/api/tickets/pdf/route.ts'), 'utf8');
+  assert.match(source, /loadTicketPdfVisit\(access\.env\)/);
 });

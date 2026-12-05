@@ -3,6 +3,7 @@ import { getFirestore, Timestamp, type DocumentData, type Transaction } from 'fi
 import { envOfFormRecord, formRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
+  legacyBetaSubscriberId,
   NEWSLETTER_REMOVAL_VIAS,
   NEWSLETTER_TOPICS,
   subscriberTopics,
@@ -132,18 +133,50 @@ export function newsletterTx(tx: Transaction): NewsletterTx {
   return { tx, docs: new Map() };
 }
 
-/**
- * Reads a subscriber once per transaction. With `env`, a record the environment may not see (the
- * other one's, or an unknown stamp) reads as absent, so no write ever lands on it.
- */
-async function readDoc(ntx: NewsletterTx, id: string, env?: DeployEnv): Promise<DocumentData | null> {
+/** Reads a subscriber once per transaction, whatever environment its stamp names. */
+async function rawDoc(ntx: NewsletterTx, id: string): Promise<DocumentData | null> {
   if (!ntx.docs.has(id)) {
     const snapshot = await ntx.tx.get(subscriberRef(id));
     ntx.docs.set(id, snapshot.exists ? (snapshot.data() ?? {}) : null);
   }
-  const data = ntx.docs.get(id) ?? null;
-  if (data === null || env === undefined) return data;
-  return formRecordVisibleIn(env, data['deployEnv']) ? data : null;
+  return ntx.docs.get(id) ?? null;
+}
+
+export interface ResolvedSubscriber {
+  /** The document this address's record lives at (or would be created at). */
+  id: string;
+  /** The record, or null when the address has none in this environment. */
+  data: DocumentData | null;
+  /** A record sits at the id but carries a stamp this environment may not touch. */
+  blocked: boolean;
+}
+
+/**
+ * The ONE place that answers "which record is this address's, in this environment". Every
+ * operation (subscribe, preferences, unsubscribe by email, admin unsubscribe) goes through it
+ * inside the transaction where it writes, so an address has one record per environment.
+ * Live: its own `live-` id only, never a bare id. Beta and local: the legacy bare-hash record
+ * when one exists (an older build's, updated in place), otherwise the `beta-` id.
+ */
+export async function resolveSubscriber(
+  ntx: NewsletterTx,
+  id: string,
+  env: DeployEnv,
+): Promise<ResolvedSubscriber> {
+  if (env === 'unknown') return { id, data: null, blocked: true };
+  if (env !== 'live') {
+    const legacyId = legacyBetaSubscriberId(id);
+    if (legacyId !== null) {
+      const legacy = await rawDoc(ntx, legacyId);
+      if (legacy !== null && formRecordVisibleIn(env, legacy['deployEnv'])) {
+        return { id: legacyId, data: legacy, blocked: false };
+      }
+    }
+  }
+  const own = await rawDoc(ntx, id);
+  if (own === null) return { id, data: null, blocked: false };
+  if (formRecordVisibleIn(env, own['deployEnv'])) return { id, data: own, blocked: false };
+  return { id, data: null, blocked: true };
 }
 
 function stagePatch(ntx: NewsletterTx, id: string, current: DocumentData, patch: TopicPatch): void {
@@ -212,9 +245,9 @@ export async function findSubscriberById(
   env: DeployEnv,
 ): Promise<{ status: 'subscribed' | 'unsubscribed'; topics: NewsletterTopic[] } | null> {
   // A subscriber the admin list would not show in this environment is not found.
-  const data = await readDoc(ntx, id, env);
-  if (data === null) return null;
-  const subscriber = toSubscriber(id, data);
+  const resolved = await resolveSubscriber(ntx, id, env);
+  if (resolved.data === null) return null;
+  const subscriber = toSubscriber(resolved.id, resolved.data);
   return { status: subscriber.status, topics: subscriber.topics };
 }
 
@@ -230,32 +263,10 @@ export async function removeSubscriberTopics(
   ntx: NewsletterTx,
   env: DeployEnv,
 ): Promise<void> {
-  const data = await readDoc(ntx, id, env);
+  const { id: recordId, data } = await resolveSubscriber(ntx, id, env);
   if (data === null) return;
   const patch = applyTopicRemoval(toTopicDoc(data), remove, audit);
-  if (patch) stagePatch(ntx, id, data, patch);
-}
-
-/**
- * Removes topics from several records of one address (its own id and a legacy bare one). Every
- * read happens first and every write after, as a Firestore transaction requires.
- */
-export async function removeSubscriberTopicsAtIds(
-  ids: readonly string[],
-  remove: readonly NewsletterTopic[] | 'all',
-  audit: RemovalAudit,
-  ntx: NewsletterTx,
-  env: DeployEnv,
-): Promise<void> {
-  const found: Array<{ id: string; data: DocumentData }> = [];
-  for (const id of ids) {
-    const data = await readDoc(ntx, id, env);
-    if (data !== null) found.push({ id, data });
-  }
-  for (const { id, data } of found) {
-    const patch = applyTopicRemoval(toTopicDoc(data), remove, audit);
-    if (patch) stagePatch(ntx, id, data, patch);
-  }
+  if (patch) stagePatch(ntx, recordId, data, patch);
 }
 
 /** Puts back topics the address held before; never creates a subscription out of nothing. */
@@ -265,29 +276,39 @@ export async function addSubscriberTopics(
   ntx: NewsletterTx,
   env: DeployEnv,
 ): Promise<void> {
-  const data = await readDoc(ntx, id, env);
+  const { id: recordId, data } = await resolveSubscriber(ntx, id, env);
   if (data === null) return;
   const patch = applyTopicAdd(toTopicDoc(data), add);
-  if (patch) stagePatch(ntx, id, data, patch);
+  if (patch) stagePatch(ntx, recordId, data, patch);
 }
 
 /** "Subscribe again": the topics held just before the last one went. */
 export async function restoreSubscriber(id: string, ntx: NewsletterTx, env: DeployEnv): Promise<void> {
-  const data = await readDoc(ntx, id, env);
+  const { id: recordId, data } = await resolveSubscriber(ntx, id, env);
   if (data === null) return;
   const patch = applyRestore(toTopicDoc(data));
-  if (patch) stagePatch(ntx, id, data, patch);
+  if (patch) stagePatch(ntx, recordId, data, patch);
 }
 
 /**
- * One environment's subscribers, never a mix (split F5). A legacy bare-id record that a prefixed
- * beta record of the same address shadows is left out, so an address is listed once.
+ * One environment's subscribers, never a mix, one per address. On beta and local a legacy bare
+ * record wins over a `beta-` one of the same address, as the resolver does, so list, export and
+ * dashboard count always agree with what a write would touch.
  */
 export async function listAllSubscribers(env: DeployEnv): Promise<NewsletterSubscriber[]> {
   const snapshot = await collection().get();
   const visible = snapshot.docs.filter((doc) => formRecordVisibleIn(env, doc.data()['deployEnv']));
   const ids = new Set(visible.map((doc) => doc.id));
   return visible
-    .filter((doc) => !ids.has(`beta-${doc.id}`))
+    .filter((doc) => {
+      const legacyId = legacyBetaSubscriberId(doc.id);
+      return legacyId === null || !ids.has(legacyId);
+    })
     .map((doc) => toSubscriber(doc.id, doc.data()));
+}
+
+/** The subscribed count the dashboard shows beta and local: exactly the rows the list shows. */
+export async function countSubscribedSubscribers(env: DeployEnv): Promise<number> {
+  const subscribers = await listAllSubscribers(env);
+  return subscribers.filter((subscriber) => subscriber.status === 'subscribed').length;
 }

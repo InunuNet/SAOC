@@ -9,11 +9,10 @@ import {
   NEWSLETTER_MIN_SUCCESS_RESPONSE_MS,
 } from '@/lib/newsletter-handler';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
-import { legacyBetaSubscriberId } from '@/lib/newsletter';
 import { padToFloor, toNewsletterResponse } from '@/lib/newsletter-http';
 import { scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { sharedNewsletterAttempts, sharedNewsletterRateLimitKey } from '@/lib/newsletter-rate-shared';
-import { newsletterTx, removeSubscriberTopicsAtIds } from '@/lib/newsletter-store';
+import { newsletterTx, removeSubscriberTopics } from '@/lib/newsletter-store';
 import { requestSite } from '@/lib/request-site';
 
 const HTTP_SERVER_ERROR = 500;
@@ -53,11 +52,8 @@ export async function POST(request: NextRequest) {
           recordAttempt: requestAttempts.recordAttempt,
           removeTopicByEmailId: async (id, topic, now) => {
             const audit = { via: 'self-service-form', by: null, now } as const;
-            // A beta address an older build stored at the bare hash is still beta's. Both reads
-            // happen before either write; live never touches the bare id.
-            const legacyId = legacyBetaSubscriberId(id);
-            const ids = legacyId === null ? [id] : [id, legacyId];
-            await removeSubscriberTopicsAtIds(ids, [topic], audit, ntx, formEnv.env);
+            // The store resolves the address's one record for this environment.
+            await removeSubscriberTopics(id, [topic], audit, ntx, formEnv.env);
           },
           logError,
         },

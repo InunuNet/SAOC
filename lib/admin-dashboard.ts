@@ -1,11 +1,12 @@
 // Server-only data for the admin dashboard and the sidebar pending badge. Counts use
 // Firestore count() aggregations, never full-collection reads. A failed count degrades to
 // null (the card shows an em dash, the badge hides) instead of taking the whole shell down.
-import { getFirestore, type Query } from 'firebase-admin/firestore';
+import { getFirestore, type Firestore, type Query } from 'firebase-admin/firestore';
 
 import { isNewsletterAvailable } from '@/lib/admin-nav-config';
 import { formRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { countSubscribedSubscribers } from '@/lib/newsletter-store';
 import { ORDERS_COLLECTION } from '@/lib/orders';
 import { serializeVendorApplication } from '@/lib/firestore-serialization';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
@@ -65,6 +66,30 @@ async function liveOrRestCountOf(
   if (env === 'live') return live;
   const all = await countOf(label, base);
   return live === null || all === null ? null : all - live;
+}
+
+/**
+ * Live counts by equality (its records sit only at `live-` ids). Beta and local count the very
+ * rows the subscriber list shows, so the dashboard and the list never disagree.
+ */
+async function newsletterCountOf(env: DeployEnv, db: Firestore): Promise<number | null> {
+  if (env === 'live') {
+    return formCountOf(
+      'newsletter-subscribers',
+      env,
+      db.collection(NEWSLETTER_SUBSCRIBERS_COLLECTION).where('status', '==', 'subscribed'),
+    );
+  }
+  if (env === 'unknown') return 0;
+  try {
+    return await countSubscribedSubscribers(env);
+  } catch (error) {
+    console.error('[admin-dashboard] count failed', {
+      operation: 'newsletter-subscribers',
+      exceptionType: error instanceof Error ? error.name : typeof error,
+    });
+    return null;
+  }
 }
 
 async function countOf(label: string, query: Query): Promise<number | null> {
@@ -137,11 +162,7 @@ export async function fetchDashboardData(
         db.collection(VENDOR_APPLICATIONS_COLLECTION).where('status', '==', 'approved'),
       ),
       isNewsletterAvailable()
-        ? formCountOf(
-            'newsletter-subscribers',
-            env,
-            db.collection(NEWSLETTER_SUBSCRIBERS_COLLECTION).where('status', '==', 'subscribed'),
-          )
+        ? newsletterCountOf(env, db)
         : Promise.resolve(null),
       fetchNeedsAttention(env),
     ]);

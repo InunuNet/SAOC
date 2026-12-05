@@ -12,6 +12,7 @@ import { beforeEach, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
 
 import { generateUnsubscribeToken, legacyBetaSubscriberId, newsletterDocId, newsletterDocIdFor } from '../newsletter';
+import { countSubscribedSubscribers, listAllSubscribers } from '../newsletter-store';
 import { resetWorld, store } from './split-harness';
 
 type Side = 'beta' | 'live';
@@ -185,8 +186,10 @@ describe('newsletter ids', { timeout: FLOOR_MS * 20 }, () => {
     assert.equal(at(BARE_ID)?.status, 'subscribed');
     store.seed(`${COLLECTION}/${BETA_ID}`, subscriber('beta', 'beta-token'));
     assert.equal(await unsubscribeByEmail('beta'), HTTP_OK);
+    // One resolver: the legacy record is the beta record for this address, so it is the one
+    // acted on; the stray prefixed copy (only ever from emulated runs) is not touched.
     assert.equal(at(BARE_ID)?.status, 'unsubscribed');
-    assert.equal(at(BETA_ID)?.status, 'unsubscribed');
+    assert.equal(at(BETA_ID)?.status, 'subscribed');
   });
 
   it('NI10 an unsubscribe link acts on the record it was issued for, on either host', async () => {
@@ -215,5 +218,17 @@ describe('newsletter ids', { timeout: FLOOR_MS * 20 }, () => {
     assert.equal(await adminUnsubscribe('live', BARE_ID), HTTP_NOT_FOUND);
     assert.equal(await adminUnsubscribe('beta', BARE_ID), HTTP_OK);
     assert.equal(at(BARE_ID)?.status, 'unsubscribed');
+  });
+
+  it('NI13 one address is one row on beta even with a stray prefixed copy; count equals list', async () => {
+    store.seed(`${COLLECTION}/${BARE_ID}`, subscriber(undefined, 'old-beta-token'));
+    store.seed(`${COLLECTION}/${BETA_ID}`, subscriber('beta', 'beta-token'));
+    store.seed(`${COLLECTION}/${LIVE_ID}`, subscriber('live', 'live-token'));
+    const betaRows = await listAllSubscribers('beta');
+    assert.deepEqual(betaRows.map((row) => row.id), [BARE_ID]);
+    assert.equal(await countSubscribedSubscribers('beta'), betaRows.length);
+    const liveRows = await listAllSubscribers('live');
+    assert.deepEqual(liveRows.map((row) => row.id), [LIVE_ID]);
+    assert.equal(await countSubscribedSubscribers('live'), liveRows.length);
   });
 });

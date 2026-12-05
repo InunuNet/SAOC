@@ -16,6 +16,8 @@ const MAX_REF_LENGTH = 64;
 export interface ConfirmedOrderLike<P extends { bookingRef: string }> {
   reference: string;
   positions: P[];
+  /** The order's own environment; the printed show host follows it, never the request. */
+  env: 'live' | 'beta';
 }
 
 export interface TicketPdfAccessDeps<P extends { bookingRef: string }> {
@@ -28,7 +30,7 @@ export interface TicketPdfAccessParams {
 }
 
 export type TicketPdfAccessResult<P extends { bookingRef: string }> =
-  | { ok: true; orderReference: string; positions: P[]; single: boolean }
+  | { ok: true; orderReference: string; positions: P[]; single: boolean; env: 'live' | 'beta' }
   | { ok: false; status: 404 };
 
 const DENIED = Object.freeze({ ok: false, status: 404 } as const);
@@ -58,11 +60,11 @@ export async function authoriseTicketPdfRequest<P extends { bookingRef: string }
   if (!order || order.positions.length === 0) return DENIED;
 
   if (params.position === null) {
-    return { ok: true, orderReference: order.reference, positions: order.positions, single: false };
+    return { ok: true, orderReference: order.reference, positions: order.positions, single: false, env: order.env };
   }
 
   const wanted = params.position.trim();
   const match = order.positions.find((candidate) => candidate.bookingRef === wanted);
   if (!match) return DENIED;
-  return { ok: true, orderReference: order.reference, positions: [match], single: true };
+  return { ok: true, orderReference: order.reference, positions: [match], single: true, env: order.env };
 }

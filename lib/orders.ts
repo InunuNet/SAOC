@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { isLookupableRef } from '@/lib/booking-ref';
+import { envOfPaymentRecord } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { PENDING_PAYMENT_HOLD_MINUTES } from '@/lib/payments/pending-hold';
 import type { PaymentStatus } from '@/lib/payments/types';
@@ -748,6 +749,14 @@ export interface ConfirmedOrderDisplay {
   /** Every PAID (or checked-in) position belonging to the order, reusing the existing
    *  per-position ConfirmedTicketDisplay shape unchanged. */
   positions: ConfirmedTicketDisplay[];
+  /** The order's own environment (split F5): live only when it was issued outside test mode;
+   *  an order with no stamp is beta. Links printed for it follow this, never the request host. */
+  env: 'live' | 'beta';
+}
+
+/** The environment an order belongs to, from its own stamp. */
+function orderEnvOf(order: Partial<Order> | undefined): 'live' | 'beta' {
+  return envOfPaymentRecord(order?.issuedInTestMode) === 'live' ? 'live' : 'beta';
 }
 
 /**
@@ -819,7 +828,7 @@ export async function getConfirmedOrderForDisplay(
     return null;
   }
 
-  return { reference, positions: confirmedPositions };
+  return { reference, positions: confirmedPositions, env: orderEnvOf(order) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -915,5 +924,5 @@ export async function getConfirmedOrderByOrderId(
     return null;
   }
 
-  return { reference: order.m_payment_id ?? '', positions: confirmedPositions };
+  return { reference: order.m_payment_id ?? '', positions: confirmedPositions, env: orderEnvOf(order) };
 }
