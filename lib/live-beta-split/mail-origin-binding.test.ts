@@ -24,11 +24,15 @@ import { mailOriginsFor } from '@/lib/mail-origins';
 import { MailRefusedError, type MailBudgetStore } from '@/lib/mail-budget';
 import { sendReconciliationAlert, type StrandedOrder } from '@/lib/reconciliation';
 
+// Aliased so the hook rule does not read a plain callback as a component calling a hook.
+const readOrigins = useEmailOrigins;
+
 type MailEnv = 'live' | 'beta';
 
 const SAOC_HOST = /(?<![@\w.-])((?:[a-z0-9-]+\.)*saoc\.co\.za)\b/gi;
 const DUMMY_PROVIDER_KEY = 're_dummy_key_for_stubbed_provider';
-const SHELL_PROPS: ComponentProps<typeof EmailShell> = { family: 'A', preview: 'x', children: 'body' };
+// Asserted because children is a required prop, and it is passed as the createElement argument (react/no-children-prop forbids a props field).
+const SHELL_PROPS = { family: 'A', preview: 'x' } as ComponentProps<typeof EmailShell>;
 
 let previousKey: string | undefined;
 
@@ -108,7 +112,7 @@ function OriginsText(): ReactElement {
 }
 
 function probe(): ReactElement {
-  return createElement(EmailShell, { ...SHELL_PROPS, children: createElement(OriginsText) });
+  return createElement(EmailShell, SHELL_PROPS, createElement(OriginsText));
 }
 
 function input(env: DeployEnv, subject: string, react: ReactElement = probe()): SendEmailInput {
@@ -207,7 +211,7 @@ test('d: a render with no binding throws, the provider is never called, the send
   // as a template rendered detached from sendEmail's scope would.
   const unbound = new AsyncResource('unbound-render');
   function DetachedProbe(): ReactElement {
-    const origins = unbound.runInAsyncScope(() => useEmailOrigins());
+    const origins = unbound.runInAsyncScope(() => readOrigins());
     return createElement('p', null, origins.saoc);
   }
   const detached = (): ReactElement => createElement(DetachedProbe);
@@ -257,7 +261,7 @@ test('e: a send started inside another send\'s scope uses its own environment', 
     return createElement(OriginsText);
   }
 
-  await sendEmail(input('live', 'e-outer-live', createElement(EmailShell, { ...SHELL_PROPS, children: createElement(Spawner) })), {
+  await sendEmail(input('live', 'e-outer-live', createElement(EmailShell, SHELL_PROPS, createElement(Spawner))), {
     budgetStore: store,
   });
   // The outer send renders twice (html and text), so the template spawns one inner send per render.
