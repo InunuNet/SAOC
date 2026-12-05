@@ -16,6 +16,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const NOS_TO = ['brad@inunu.net', '2027national@gmail.com'];
 const SAOC_TO = ['brad@inunu.net', 'info@saoc.co.za'];
 const EVERYONE = ['brad@inunu.net', '2027national@gmail.com', 'info@saoc.co.za'];
+// Signature change (F5): the resolver takes the request environment. These rows asserted the full
+// list, which is the live behaviour, so they pass live.
+const LIVE = { env: 'live' };
 
 // [file, export, input override (or null), expected recipients]
 const ADMIN_NOTICE_SENDERS = [
@@ -121,7 +124,7 @@ function makeLoader({ allowlist, extraStubs = {}, realOverrides = {}, env = {}, 
 }
 
 const genericInput = new Proxy(
-  { positions: [], submittedAt: new Date(0), total: 0, quantity: 1 },
+  { positions: [], submittedAt: new Date(0), total: 0, quantity: 1, env: 'live' },
   { get: (target, key) => (key in target ? target[key] : 'x') },
 );
 
@@ -131,7 +134,7 @@ test('shared resolver always includes the required addresses of the site', () =>
     const { load } = makeLoader({ allowlist });
     const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
     for (const [site, required] of cases) {
-      const result = resolveAdminNoticeRecipients(site);
+      const result = resolveAdminNoticeRecipients(site, [], LIVE);
       for (const address of required) assert.ok(result.includes(address), `${address} missing for ${site}`);
       assert.equal(new Set(result).size, result.length, 'recipients must be deduplicated');
     }
@@ -141,23 +144,23 @@ test('shared resolver always includes the required addresses of the site', () =>
 test('a NOS notice never reaches the SAOC inbox and a SAOC notice never reaches the NOS inbox', () => {
   const { load } = makeLoader({ allowlist: undefined });
   const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
-  assert.deepEqual([...resolveAdminNoticeRecipients('nos')], NOS_TO);
-  assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], SAOC_TO);
+  assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], LIVE)], NOS_TO);
+  assert.deepEqual([...resolveAdminNoticeRecipients('saoc', [], LIVE)], SAOC_TO);
 });
 
 test('an unrecognised site fails safe to every required address', () => {
   const { load } = makeLoader({ allowlist: undefined });
   const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
   for (const site of ['spoofed', undefined, null, '']) {
-    assert.deepEqual([...resolveAdminNoticeRecipients(site)], EVERYONE);
+    assert.deepEqual([...resolveAdminNoticeRecipients(site, [], LIVE)], EVERYONE);
   }
 });
 
 test('the ADMIN_EMAIL_ALLOWLIST override still adds recipients', () => {
   const { load } = makeLoader({ allowlist: 'Extra@Example.com' });
   const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
-  assert.deepEqual([...resolveAdminNoticeRecipients('nos')], [...NOS_TO, 'extra@example.com']);
-  assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], [...SAOC_TO, 'extra@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], LIVE)], [...NOS_TO, 'extra@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('saoc', [], LIVE)], [...SAOC_TO, 'extra@example.com']);
 });
 
 test('a request host only counts as NOS when it is exactly the configured NOS host', () => {
@@ -220,11 +223,11 @@ test('a forwarded host list that mixes in an unknown or a second site selects no
 test('the allowlist can never put the other site\'s Lee-Ann address on a notice', () => {
   const { load } = makeLoader({ allowlist: '2027national@gmail.com, INFO@saoc.co.za, extra@example.com' });
   const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
-  assert.deepEqual([...resolveAdminNoticeRecipients('nos')], [...NOS_TO, 'extra@example.com']);
-  assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], [...SAOC_TO, 'extra@example.com']);
-  assert.deepEqual([...resolveAdminNoticeRecipients('both')], [...EVERYONE, 'extra@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], LIVE)], [...NOS_TO, 'extra@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('saoc', [], LIVE)], [...SAOC_TO, 'extra@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('both', [], LIVE)], [...EVERYONE, 'extra@example.com']);
   assert.deepEqual(
-    [...resolveAdminNoticeRecipients('nos', ['info@saoc.co.za'])],
+    [...resolveAdminNoticeRecipients('nos', ['info@saoc.co.za'], LIVE)],
     [...NOS_TO, 'extra@example.com'],
   );
 });
@@ -234,7 +237,9 @@ test('contact and sponsor routes derive the site from the forwarded host, never 
   const contact = readFileSync(path.join(ROOT, 'app/api/contact/route.ts'), 'utf8');
   assert.match(contact, HOST_EXPR);
   assert.match(contact, /const site = siteForHost/);
-  assert.match(contact, /sendContactSubmissionAdminNotice\(\{[^}]*\bsite,?\s*\}\)/s);
+  // Re-pinned (F5): the same property, that `site` is passed as the derived local, now followed by the
+  // request environment `env: formEnv.env`. Mutation: `site: 'nos',` (a literal) no longer matches.
+  assert.match(contact, /sendContactSubmissionAdminNotice\(\{[^}]*\bsite,\s*env:\s*formEnv\.env,?\s*\}\)/s);
   assert.doesNotMatch(contact, /site:\s*['"](nos|saoc)['"]/);
   assert.doesNotMatch(contact, /body\.site|value\.site|validation\.value\.site/);
   const sponsor = readFileSync(path.join(ROOT, 'app/api/sponsors/enquire/route.ts'), 'utf8');
@@ -267,11 +272,64 @@ test('reconciliation alert goes to Brad and the NOS Lee-Ann address', async () =
     },
   });
   const { sendReconciliationAlert } = load('lib/reconciliation.ts');
+  // Signature change (F5): alerts are grouped by the ORDER's environment; this row asserted the live
+  // recipients, so its order is stamped live (issuedInTestMode false).
   await sendReconciliationAlert([
-    { orderId: 'o1', buyerName: 'n', buyerEmail: 'b@example.com', amount: 1, m_payment_id: 'm' },
+    { orderId: 'o1', buyerName: 'n', buyerEmail: 'b@example.com', amount: 1, m_payment_id: 'm', issuedInTestMode: false },
   ]);
   assert.equal(sent.length, 1, 'one send for all recipients');
   assert.deepEqual([...sent[0].to].sort(), [...NOS_TO].sort());
+});
+
+test('reconciliation alert for a beta or unstamped order goes to Brad only, one send per environment', async () => {
+  const { load, sent } = makeLoader({
+    allowlist: undefined,
+    extraStubs: {
+      'firebase-admin/firestore': {},
+      '@/lib/firebase-admin': {},
+      '@/emails/ReconciliationAlert': { __esModule: true, default: () => null },
+      '@/lib/orders': { ORDERS_COLLECTION: 'orders' },
+    },
+  });
+  const { sendReconciliationAlert } = load('lib/reconciliation.ts');
+  const base = { buyerName: 'n', buyerEmail: 'b@example.com', amount: 1, m_payment_id: 'm' };
+  await sendReconciliationAlert([
+    { ...base, orderId: 'b1', issuedInTestMode: true },
+    { ...base, orderId: 'b2' },
+  ]);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([...sent[0].to], ['brad@inunu.net']);
+  sent.length = 0;
+  await sendReconciliationAlert([
+    { ...base, orderId: 'l1', issuedInTestMode: false },
+    { ...base, orderId: 'b1', issuedInTestMode: true },
+  ]);
+  assert.equal(sent.length, 2, 'live and beta orders are never in one mail');
+});
+
+test('resolver: beta and local get Brad only, unknown gets nobody, whatever the list and extras', () => {
+  const { load } = makeLoader({ allowlist: 'extra@example.com, 2027national@gmail.com' });
+  const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
+  for (const site of ['nos', 'saoc', 'both', 'spoofed']) {
+    for (const env of ['beta', 'local']) {
+      assert.deepEqual([...resolveAdminNoticeRecipients(site, ['info@saoc.co.za'], { env })], ['brad@inunu.net'], `${site}/${env}`);
+    }
+    assert.deepEqual([...resolveAdminNoticeRecipients(site, ['info@saoc.co.za'], { env: 'unknown' })], [], site);
+  }
+});
+
+test('resolver: a call with no environment never defaults to live', () => {
+  const { load } = makeLoader({ allowlist: undefined });
+  const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
+  for (const options of [undefined, {}, { env: undefined }, { env: 'LIVE' }, { env: 'production' }]) {
+    let result;
+    try {
+      result = [...resolveAdminNoticeRecipients('nos', [], options)];
+    } catch {
+      continue; // throwing is a refusal
+    }
+    assert.ok(!result.includes('2027national@gmail.com'), JSON.stringify(options));
+  }
 });
 
 function loadReissueRoute({ sendFails = false, updateFails = false, contactEmail = 'vendor@example.com' } = {}) {
@@ -390,7 +448,7 @@ test('a vendor with no contact email is reported as not emailed', async () => {
 test('a malformed allowlist entry is dropped from the recipients', () => {
   const { load } = makeLoader({ allowlist: 'not-an-email, ok@example.com, a@b' });
   const { resolveAdminNoticeRecipients } = load('lib/admin-recipients.ts');
-  assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], [...SAOC_TO, 'ok@example.com']);
+  assert.deepEqual([...resolveAdminNoticeRecipients('saoc', [], LIVE)], [...SAOC_TO, 'ok@example.com']);
 });
 
 test('one failing extra address does not fail the notice, a failing required one does', async () => {

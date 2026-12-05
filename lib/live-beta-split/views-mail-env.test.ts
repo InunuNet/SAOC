@@ -89,7 +89,13 @@ const BY_ID_ROUTES: ByIdRoute[] = [
 // [record stamp, requesting side]: every pair where the record must NOT be visible.
 const CROSS: Array<{ label: string; stamp: Record<string, unknown>; side: Side }> = [
   { label: 'live record from the beta host', stamp: { deployEnv: 'live' }, side: 'beta' },
-  { label: 'unstamped (legacy = live) record from the beta host', stamp: {}, side: 'beta' },
+  // Re-pinned (F5 round 1 rule 1, one classification): a record is live only if its stamp is exactly
+  // 'live'; an unstamped legacy record is beta test data, so it is hidden from the LIVE host (and from
+  // unknown), and visible to beta (see the positive controls).
+  { label: 'unstamped (legacy = beta) record from the live host', stamp: {}, side: 'live' },
+  { label: 'unstamped (legacy = beta) record from an unknown host', stamp: {}, side: 'unknown' },
+  { label: 'malformed-stamped record (\'LIVE\') from the live host', stamp: { deployEnv: 'LIVE' }, side: 'live' },
+  { label: 'malformed-stamped record (a number) from the live host', stamp: { deployEnv: 1 }, side: 'live' },
   { label: 'beta record from the live host', stamp: { deployEnv: 'beta' }, side: 'live' },
   { label: 'live record from an unknown host', stamp: { deployEnv: 'live' }, side: 'unknown' },
   { label: 'beta record from an unknown host', stamp: { deployEnv: 'beta' }, side: 'unknown' },
@@ -121,6 +127,12 @@ describe('by-id admin routes: a cross-environment id is not found, writes nothin
           const res = await load(route.file).POST(request(side, 'POST', '/api/x', route.body), ctx('rec1'));
           assert.notEqual(res.status, 404, `${env} record from ${side} host wrongly 404`);
         }
+      });
+
+      it('positive control: an unstamped legacy record is a beta record, found from the beta host', async () => {
+        store.seed(`${route.collection}/rec1`, { ...route.record });
+        const res = await load(route.file).POST(request('beta', 'POST', '/api/x', route.body), ctx('rec1'));
+        assert.notEqual(res.status, 404, 'legacy record wrongly 404 from beta');
       });
 
       it('a missing id is 404 too (the control for the not-found shape)', async () => {
@@ -166,6 +178,13 @@ describe('newsletter admin unsubscribe: subscriber by email hash', () => {
       assert.deepEqual(store.writes, []);
     });
   }
+
+  it('positive control: an unstamped legacy subscriber is beta, managed from the beta host', async () => {
+    store.seed(`newsletterSubscribers/${HASH}`, { ...SUBSCRIBER });
+    const res = await unsub('beta');
+    assert.equal(res.status, 200);
+    assert.ok(store.writes.length > 0, 'the removal was not written');
+  });
 
   it('positive control: the same environment unsubscribes the topic', async () => {
     for (const env of ['beta', 'live'] as const) {
@@ -323,14 +342,19 @@ describe('mail footer text (approved copy, ruled not a defect by team-lead)', ()
   // emails/_shared/EmailShell.tsx:88 `const FOOTER_LINE = 'South African Orchid Council — saoc.co.za'`
   // is printed as plain text in EVERY mail, so a beta mail names the live host. Reproduce: render
   // any template inside withMailOrigins(msg, 'beta'), e.g. sendPlantEntryAdminNoticeEmail({env:'beta'}).
-  // Pinned: the footer is approved organisation copy, never a link; every other host or href
-  // in a beta mail is still checked by the builder rows.
-  it('the footer line is the approved text and no live href appears in a beta mail', async () => {
+  // Re-pinned (F5 round 1 ruling 8): the footer's displayed host is the SAOC host of the mail's own
+  // environment, so a beta mail shows beta.saoc.co.za and no live host anywhere, and a live mail
+  // still shows saoc.co.za. The organisation name is unchanged.
+  it('the footer line takes its host from the mail environment and no live href appears in a beta mail', async () => {
     process.env['ADMIN_EMAIL_ALLOWLIST'] = 'admin@example.test';
     const { sent, mailer } = capturingMailer();
     await lib<typeof import('../plant-entry-admin-notice')>('plant-entry-admin-notice').sendPlantEntryAdminNoticeEmail({ env: 'beta', growerCode: 'G1' }, { mailer });
     const html = renderMail(sent[0], 'beta');
-    assert.ok(html.includes(KNOWN_FOOTER_LINE), 'footer text unchanged');
+    assert.ok(html.includes('South African Orchid Council — beta.saoc.co.za'), 'beta footer names the beta host');
+    assert.ok(!html.includes(KNOWN_FOOTER_LINE), 'beta footer never names the live host');
+    const liveHtml = renderMail(sent[0], 'live');
+    assert.ok(liveHtml.includes(KNOWN_FOOTER_LINE), 'live footer unchanged');
+    assert.ok(!liveHtml.includes('beta.saoc.co.za'), 'live footer never names the beta host');
     const hrefs = [...html.matchAll(/href="([^"]*)"/gi)].map((m) => m[1].toLowerCase());
     for (const href of hrefs) {
       assert.ok(!/^https?:\/\/(www\.|nos\.)?saoc\.co\.za/.test(href), `live href in beta mail: ${href}`);
@@ -388,39 +412,52 @@ describe('plant entry counters', () => {
 
   it('token records are per environment: the other environment\'s token is new and its record is unchanged', async () => {
     const live = await commit('live', TOKEN_1);
-    const liveRecord = JSON.stringify(store.get(`plantEntrySubmissions/${TOKEN_1}`));
-    assert.ok(liveRecord !== 'undefined', 'the live token record exists at the bare token id');
+    const liveRecord = JSON.stringify(store.get(`plantEntrySubmissions/live-${TOKEN_1}`));
+    assert.ok(liveRecord !== undefined, 'the live token record exists at live-{token}');
+    assert.equal(store.get(`plantEntrySubmissions/${TOKEN_1}`), undefined, 'live never writes the bare token id');
     const fromBeta = await commit('beta', TOKEN_1);
     assert.equal(fromBeta.replayed, false);
     assert.equal(fromBeta.sameContent, true);
     assert.notEqual(String(fromBeta.growerCode), '');
-    assert.equal(JSON.stringify(store.get(`plantEntrySubmissions/${TOKEN_1}`)), liveRecord, 'live token record untouched');
+    assert.equal(JSON.stringify(store.get(`plantEntrySubmissions/live-${TOKEN_1}`)), liveRecord, 'live token record untouched');
     assert.ok(store.get(`plantEntrySubmissions/beta-${TOKEN_1}`), 'beta record at beta-{token}');
     assert.deepEqual(store.get('plantEntryCounters/growerNumber'), { last: 1 });
     assert.deepEqual(store.get('plantEntryCounters/growerNumber-beta'), { last: 1 });
     assert.ok(live.growerCode);
   });
 
-  it('a token record with an unknown stamp is answered as a replay with different content and writes nothing', async () => {
+  // Re-pinned (F5 round 1 rule 3): the bare token id is legacy-only and belongs to beta, whatever its
+  // stamp (not exactly live means not live). Live never reads it, so a record there can never block or
+  // replay a live token; beta finds it and issues no second entry.
+  it('a bare token record with a malformed stamp is beta\'s legacy record: live ignores it, beta replays it, nothing is rewritten', async () => {
     store.seed(`plantEntrySubmissions/${TOKEN_1}`, { growerCode: 'ZZ9-XX', plantIds: ['ZZ9-XX-1'], digest: 'd', deployEnv: 'staging' });
-    const before = store.snapshot();
-    store.writes = [];
-    const out = await commit('live', TOKEN_1);
-    assert.equal(out.replayed, true);
-    assert.equal(out.sameContent, false);
-    assert.equal(out.growerCode, '');
-    assert.deepEqual(store.writes, []);
-    assert.deepEqual(store.snapshot(), before);
-  });
-
-  it('a beta record an older build left at the bare token id still answers a beta replay, and a live token replaces it', async () => {
-    store.seed(`plantEntrySubmissions/${TOKEN_1}`, { growerCode: 'OLD-BT', plantIds: ['OLD-BT-1'], digest: 'other', deployEnv: 'beta' });
-    const beta = await commit('beta', TOKEN_1);
-    assert.equal(beta.replayed, true);
-    assert.equal(beta.growerCode, 'OLD-BT');
+    const bareBefore = JSON.stringify(store.get(`plantEntrySubmissions/${TOKEN_1}`));
     const live = await commit('live', TOKEN_1);
     assert.equal(live.replayed, false);
-    assert.equal((store.get(`plantEntrySubmissions/${TOKEN_1}`) as Record<string, unknown>)['deployEnv'], 'live');
+    assert.notEqual(live.growerCode, 'ZZ9-XX');
+    assert.equal(JSON.stringify(store.get(`plantEntrySubmissions/${TOKEN_1}`)), bareBefore, 'live left the bare record alone');
+    resetWorld();
+    store.seed(`plantEntrySubmissions/${TOKEN_1}`, { growerCode: 'ZZ9-XX', plantIds: ['ZZ9-XX-1'], digest: 'd', deployEnv: 'staging' });
+    const beta = await commit('beta', TOKEN_1);
+    assert.equal(beta.replayed, true);
+    assert.equal(beta.growerCode, 'ZZ9-XX');
+    assert.equal(store.get('plantEntryCounters/growerNumber-beta'), undefined, 'no second entry was numbered');
+  });
+
+  it('an unstamped or beta record an older build left at the bare token id answers a beta replay (no second entry); a live token writes its own record and leaves it', async () => {
+    for (const stamp of [{ deployEnv: 'beta' }, {}]) {
+      resetWorld();
+      store.seed(`plantEntrySubmissions/${TOKEN_1}`, { growerCode: 'OLD-BT', plantIds: ['OLD-BT-1'], digest: 'other', ...stamp });
+      const bareBefore = JSON.stringify(store.get(`plantEntrySubmissions/${TOKEN_1}`));
+      const beta = await commit('beta', TOKEN_1);
+      assert.equal(beta.replayed, true, JSON.stringify(stamp));
+      assert.equal(beta.growerCode, 'OLD-BT', JSON.stringify(stamp));
+      assert.equal(store.get(`plantEntrySubmissions/beta-${TOKEN_1}`), undefined, 'no second token record');
+      const live = await commit('live', TOKEN_1);
+      assert.equal(live.replayed, false, JSON.stringify(stamp));
+      assert.equal((store.get(`plantEntrySubmissions/live-${TOKEN_1}`) as Record<string, unknown>)['deployEnv'], 'live');
+      assert.equal(JSON.stringify(store.get(`plantEntrySubmissions/${TOKEN_1}`)), bareBefore, 'the bare record is untouched');
+    }
   });
 
   it('the same environment replays its own token with the code', async () => {
@@ -486,23 +523,42 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
   }
 
   const betaId = `beta-${id}`;
+  const liveId = `live-${id}`;
 
-  it('beta sign-up over a live (and over an unstamped) record leaves it untouched and writes its own beta-id record', async () => {
-    for (const stamp of [{ deployEnv: 'live' }, {}]) {
-      resetWorld();
-      store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, status: 'unsubscribed', topics: [], ...stamp });
-      const liveBefore = JSON.stringify(store.get(`newsletterSubscribers/${id}`));
-      const res = await subscribe('beta');
-      assert.equal(res.status, 200);
-      assert.equal(JSON.stringify(store.get(`newsletterSubscribers/${id}`)), liveBefore, 'live record unchanged');
-      assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta', 'beta record at beta-{hash}');
-    }
+  // Re-pinned (F5 round 1 rule 2): live has its own prefixed id; the bare hash is legacy-only and is
+  // beta's, so an unstamped bare record is NOT a live record any more.
+  it('beta sign-up over a live record leaves it untouched and writes its own beta-id record', async () => {
+    store.seed(`newsletterSubscribers/${liveId}`, { ...SUBSCRIBER, email, status: 'unsubscribed', topics: [], deployEnv: 'live' });
+    const liveBefore = JSON.stringify(store.get(`newsletterSubscribers/${liveId}`));
+    const res = await subscribe('beta');
+    assert.equal(res.status, 200);
+    assert.equal(JSON.stringify(store.get(`newsletterSubscribers/${liveId}`)), liveBefore, 'live record unchanged');
+    assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta', 'beta record at beta-{hash}');
   });
 
-  it('a fresh beta sign-up is stamped beta at beta-{hash} and writes nothing at the live id', async () => {
+  it('beta sign-up over an unstamped legacy record at the bare id manages that one record and creates no second one', async () => {
+    store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, status: 'unsubscribed', topics: [] });
+    const res = await subscribe('beta');
+    assert.equal(res.status, 200);
+    assert.equal(store.get(`newsletterSubscribers/${id}`)?.['status'], 'subscribed', 'the legacy record is the one re-subscribed');
+    assert.equal(store.get(`newsletterSubscribers/${betaId}`), undefined, 'no second beta record for one address');
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`), undefined, 'nothing at the live id');
+  });
+
+  it('a fresh beta sign-up is stamped beta at beta-{hash} and writes nothing at the live or bare id', async () => {
     assert.equal((await subscribe('beta')).status, 200);
     assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta');
     assert.equal(store.get(`newsletterSubscribers/${id}`), undefined);
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`), undefined);
+  });
+
+  it('a live sign-up never reads or writes a bare legacy record and writes its own live-{hash} record', async () => {
+    store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, status: 'unsubscribed', topics: [] });
+    const bareBefore = JSON.stringify(store.get(`newsletterSubscribers/${id}`));
+    assert.equal((await subscribe('live')).status, 200);
+    assert.equal(JSON.stringify(store.get(`newsletterSubscribers/${id}`)), bareBefore, 'bare record untouched by live');
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['deployEnv'], 'live');
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['status'], 'subscribed');
   });
 
   // DEFECT (expected failure): app/api/newsletter/subscribe/route.ts:60 only stamps on a write,
@@ -513,14 +569,16 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
   it('a live sign-up over a beta record writes a live record at the live id; beta keeps its own', async () => {
     assert.equal((await subscribe('beta')).status, 200);
     assert.equal((await subscribe('live')).status, 200);
-    assert.equal(store.get(`newsletterSubscribers/${id}`)?.['deployEnv'], 'live');
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['deployEnv'], 'live');
     assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['deployEnv'], 'beta');
+    assert.equal(store.get(`newsletterSubscribers/${id}`), undefined, 'neither writes the bare id');
   });
 
-  it('a live sign-up replaces a beta record an older build left at the live id', async () => {
+  it('a live sign-up beside a beta record an older build left at the bare id writes its own record and leaves the legacy one beta', async () => {
     store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, deployEnv: 'beta' });
     assert.equal((await subscribe('live')).status, 200);
-    assert.equal(store.get(`newsletterSubscribers/${id}`)?.['deployEnv'], 'live');
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['deployEnv'], 'live');
+    assert.equal(store.get(`newsletterSubscribers/${id}`)?.['deployEnv'], 'beta');
   });
 
   it('after live over beta the address shows in the live export and nothing of it in the beta export beyond its own record', async () => {
@@ -537,7 +595,7 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
   it('after live over beta the live dashboard count includes it and beta counts only its own', async () => {
     assert.equal((await subscribe('beta')).status, 200);
     assert.equal((await subscribe('live')).status, 200);
-    const live = store.get(`newsletterSubscribers/${id}`);
+    const live = store.get(`newsletterSubscribers/${liveId}`);
     const beta = store.get(`newsletterSubscribers/${betaId}`);
     assert.equal(live?.['status'], 'subscribed');
     assert.equal(beta?.['status'], 'subscribed');
@@ -552,19 +610,20 @@ describe('newsletter subscribe: a beta sign-up never changes a live record', () 
   it('an unsubscribe link works on its own environment only, under the new ids', async () => {
     const liveToken = generateUnsubscribeTokenForTest();
     const betaToken = generateUnsubscribeTokenForTest();
-    store.seed(`newsletterSubscribers/${id}`, { ...SUBSCRIBER, email, deployEnv: 'live', unsubscribeToken: liveToken });
+    store.seed(`newsletterSubscribers/${liveId}`, { ...SUBSCRIBER, email, deployEnv: 'live', unsubscribeToken: liveToken });
     store.seed(`newsletterSubscribers/${betaId}`, { ...SUBSCRIBER, email, deployEnv: 'beta', unsubscribeToken: betaToken });
     const route = load('app/api/newsletter/unsubscribe/route') as unknown as { POST(r: NextRequest): Promise<Response> };
     const post = (side: Side, token: string): Promise<Response> => route.POST(request(side, 'POST', '/api/newsletter/unsubscribe', { token }));
-    assert.equal((await post('beta', liveToken)).status, 400, 'a live link on beta finds nothing');
-    assert.equal((await post('live', betaToken)).status, 400, 'a beta link on live finds nothing');
-    assert.equal(store.get(`newsletterSubscribers/${id}`)?.['status'], 'subscribed');
-    assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['status'], 'subscribed');
-    assert.equal((await post('beta', betaToken)).status, 200);
+    // Re-pinned (route contract: "a link acts on the record it was issued for, in that record's own
+    // environment"): the unguessable token is the capability, so a link opened on either host acts
+    // on its own record only and never touches the other environment's record for the same address.
+    assert.equal((await post('beta', liveToken)).status, 200, 'a live link opened on beta still acts on its own live record');
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['status'], 'unsubscribed');
+    assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['status'], 'subscribed', 'beta record untouched by a live link');
+    assert.equal((await post('live', betaToken)).status, 200, 'a beta link opened on live acts on its own beta record');
     assert.equal(store.get(`newsletterSubscribers/${betaId}`)?.['status'], 'unsubscribed');
-    assert.equal(store.get(`newsletterSubscribers/${id}`)?.['status'], 'subscribed', 'live untouched by a beta unsubscribe');
-    assert.equal((await post('live', liveToken)).status, 200);
-    assert.equal(store.get(`newsletterSubscribers/${id}`)?.['status'], 'unsubscribed');
+    assert.equal(store.get(`newsletterSubscribers/${liveId}`)?.['status'], 'unsubscribed');
+    assert.equal(store.get(`newsletterSubscribers/${id}`), undefined, 'no bare-id record is created');
   });
 
   it('a beta record an older build left at the bare id is still listed for beta and not for live', async () => {
@@ -606,15 +665,16 @@ describe('exports never mix environments', () => {
   });
 
   it('newsletter export-csv', async () => {
-    store.seed('newsletterSubscribers/' + 'a'.repeat(64), { ...SUBSCRIBER, email: 'live-reader@example.test', deployEnv: 'live' });
+    store.seed('newsletterSubscribers/live-' + 'a'.repeat(64), { ...SUBSCRIBER, email: 'live-reader@example.test', deployEnv: 'live' });
     store.seed('newsletterSubscribers/' + 'b'.repeat(64), { ...SUBSCRIBER, email: 'old-reader@example.test' });
     store.seed('newsletterSubscribers/' + 'c'.repeat(64), { ...SUBSCRIBER, email: 'beta-reader@example.test', deployEnv: 'beta' });
     const route = load('app/api/admin/newsletter/export-csv/route') as unknown as { GET(r: NextRequest): Promise<Response> };
     const beta = await (await route.GET(get('beta', '/api/admin/newsletter/export-csv'))).text();
     const live = await (await route.GET(get('live', '/api/admin/newsletter/export-csv'))).text();
     const unknown = await (await route.GET(get('unknown', '/api/admin/newsletter/export-csv'))).text();
-    assert.ok(beta.includes('beta-reader@') && !beta.includes('live-reader@') && !beta.includes('old-reader@'));
-    assert.ok(live.includes('live-reader@') && live.includes('old-reader@') && !live.includes('beta-reader@'));
+    // Re-pinned (rule 1): an unstamped legacy record is beta's, so it is in the beta export only.
+    assert.ok(beta.includes('beta-reader@') && beta.includes('old-reader@') && !beta.includes('live-reader@'));
+    assert.ok(live.includes('live-reader@') && !live.includes('old-reader@') && !live.includes('beta-reader@'));
     for (const name of ['beta-reader@', 'live-reader@', 'old-reader@']) assert.ok(!unknown.includes(name));
     // Unsubscribe links inside the export use the origin of the environment it ran in.
     assert.ok(!beta.includes(`${HTTPS}saoc.co.za`) && !beta.includes(`${HTTPS}nos.saoc.co.za`));
@@ -648,8 +708,9 @@ describe('exports never mix environments', () => {
       const fromBeta = await (await route.GET(get('beta', url))).text();
       const fromLive = await (await route.GET(get('live', url))).text();
       const fromUnknown = await (await route.GET(get('unknown', url))).text();
-      assert.ok(fromBeta.includes('BetaBiz') && !fromBeta.includes('LiveBiz') && !fromBeta.includes('LegacyBiz'));
-      assert.ok(fromLive.includes('LiveBiz') && fromLive.includes('LegacyBiz') && !fromLive.includes('BetaBiz'));
+      // Re-pinned (rule 1): an unstamped legacy record is beta's.
+      assert.ok(fromBeta.includes('BetaBiz') && fromBeta.includes('LegacyBiz') && !fromBeta.includes('LiveBiz'));
+      assert.ok(fromLive.includes('LiveBiz') && !fromLive.includes('LegacyBiz') && !fromLive.includes('BetaBiz'));
       for (const biz of ['BetaBiz', 'LiveBiz', 'LegacyBiz']) assert.ok(!fromUnknown.includes(biz));
     });
   }
@@ -670,11 +731,12 @@ describe('dashboard counts are per environment', () => {
     store.seed('tickets/d', { status: 'checked-in', issuedInTestMode: false });
   }
 
-  it('pending applications: beta 2, live 3, unknown 0', async () => {
+  // Re-pinned (rule 1): p4 and p5 carry no stamp, so they are beta's; live is the one stamped live.
+  it('pending applications: beta 4, live 1, unknown 0', async () => {
     seedCounts();
     const { fetchPendingApplicationCount } = lib<typeof import('../admin-dashboard')>('admin-dashboard');
-    assert.equal(await fetchPendingApplicationCount('beta'), 2);
-    assert.equal(await fetchPendingApplicationCount('live'), 3);
+    assert.equal(await fetchPendingApplicationCount('beta'), 4);
+    assert.equal(await fetchPendingApplicationCount('live'), 1);
     assert.equal(await fetchPendingApplicationCount('unknown'), 0);
   });
 
@@ -691,7 +753,7 @@ describe('dashboard counts are per environment', () => {
     const { fetchDashboardData } = lib<typeof import('../admin-dashboard')>('admin-dashboard');
     const beta = await fetchDashboardData('paid' as never, 'beta');
     const live = await fetchDashboardData('paid' as never, 'live');
-    assert.deepEqual(beta.needsAttention.map((a) => a.id).sort(), ['p1', 'p2']);
-    assert.deepEqual(live.needsAttention.map((a) => a.id).sort(), ['p3', 'p4', 'p5']);
+    assert.deepEqual(beta.needsAttention.map((a) => a.id).sort(), ['p1', 'p2', 'p4', 'p5']);
+    assert.deepEqual(live.needsAttention.map((a) => a.id).sort(), ['p3']);
   });
 });

@@ -111,13 +111,19 @@ const ROUTES = {
   },
 };
 
-async function upload(routeName, status, id = SUBMISSION_ID) {
+// The fixture document carries no environment stamp, so it is a legacy beta record (by-id rule,
+// BI2/BI3): the request must come from the beta host for the route to see it. `host` null sends none.
+async function upload(routeName, status, id = SUBMISSION_ID, host = 'beta.saoc.co.za') {
   const world = fakeWorld(status);
   const route = ROUTES[routeName];
   const { POST } = world.load(path.join(ROOT, route.file));
   const request = new Request(`http://localhost/api/vendors/${id}/${routeName}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.7' },
+    headers: {
+      'content-type': 'application/json',
+      'x-forwarded-for': '203.0.113.7',
+      ...(host === null ? {} : { host }),
+    },
     body: JSON.stringify(route.body),
   });
   const response = await POST(request, { params: Promise.resolve({ id }) });
@@ -142,6 +148,16 @@ for (const routeName of Object.keys(ROUTES)) {
       assert.deepEqual(result.body, { accepted: true }, status);
       assert.equal(result.state.saved.length, 1, `${status}: file stored`);
       assert.equal(result.state.updates.length, 1, `${status}: submission updated`);
+    }
+  });
+
+  test(`${routeName}: an unstamped (legacy beta) record is missing to a live host and to a request with no host (BI2/BI3/BI4)`, async () => {
+    for (const host of ['saoc.co.za', null]) {
+      const result = await upload(routeName, 'submitted', SUBMISSION_ID, host);
+      assert.equal(result.status, 202, String(host));
+      assert.deepEqual(result.body, { accepted: true }, String(host));
+      assert.equal(result.state.saved.length, 0, `${host}: nothing may be stored`);
+      assert.equal(result.state.updates.length, 0, `${host}: nothing may be written`);
     }
   });
 
