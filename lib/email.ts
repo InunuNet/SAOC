@@ -1,8 +1,9 @@
 import { getSecret } from './secrets';
 import { Resend } from 'resend';
-import { createElement, type ComponentProps, JSX } from 'react';
+import { render } from '@react-email/components';
+import type { JSX } from 'react';
 
-import { EmailOriginsProvider } from '@/emails/_shared/email-origins';
+import { runWithOrigins } from '@/emails/_shared/email-origins';
 import type { DeployEnv } from '@/lib/deploy-env';
 import { reserveMailSlot } from '@/lib/mail-budget';
 import type { MailBudgetStore } from '@/lib/mail-budget';
@@ -106,17 +107,14 @@ export interface SendEmailDeps {
 }
 
 /**
- * Wraps the message's template in the origins of the environment that sends it, so the shell's
- * logo URLs and any origin a template shows come from that environment and never from a
- * build-time default. A known environment is guaranteed here: reserveMailSlot refuses unknown.
+ * Runs a render of a template with the origins of `env` bound for exactly that render, so the
+ * shell's logo URLs and any origin a template shows come from that environment and never from a
+ * build-time default. This is the ONLY way origins are bound: the binding ends when the render
+ * ends, so a later render with no binding throws instead of reusing this mail's origins.
+ * A known environment is guaranteed at the send site: reserveMailSlot refuses unknown.
  */
-export function withMailOrigins<T extends { react: JSX.Element }>(message: T, env: DeployEnv): T {
-  // Props built as a typed value: the provider's children are this message's own element.
-  const providerProps: ComponentProps<typeof EmailOriginsProvider> = {
-    origins: mailOriginsFor(env),
-    children: message.react,
-  };
-  return { ...message, react: createElement(EmailOriginsProvider, providerProps) };
+export function renderWithMailOrigins<T>(env: DeployEnv, render: () => T): T {
+  return runWithOrigins(mailOriginsFor(env), render);
 }
 
 export async function sendEmail(
@@ -125,7 +123,13 @@ export async function sendEmail(
 ): Promise<void> {
   // Before Resend is even constructed: a refused or unreadable slot sends nothing.
   await reserveMailSlot(env, { store: deps.budgetStore, now: deps.now });
-  const { error } = await getResend().emails.send(buildEmailPayload(withMailOrigins(message, env)));
+  const { react, ...fields } = buildEmailPayload(message);
+  // Rendered here, inside the binding, so Resend receives finished html and text; a template
+  // that finds no binding throws and the send fails before anything is sent.
+  const [html, text] = await renderWithMailOrigins(env, () =>
+    Promise.all([render(react), render(react, { plainText: true })]),
+  );
+  const { error } = await getResend().emails.send({ ...fields, html, text });
   if (error) throw new Error(`Resend send failed: ${error.message}`);
 }
 

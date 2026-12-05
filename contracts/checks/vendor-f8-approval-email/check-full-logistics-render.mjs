@@ -24,7 +24,7 @@
 // Run as: npx tsx contracts/checks/vendor-f8-approval-email/check-full-logistics-render.mjs
 
 import { render } from '@react-email/components';
-import { withMailOrigins } from '../../../lib/email.ts';
+import { renderWithMailOrigins } from '../../../lib/email.ts';
 import { sendVendorApprovalConfirmationEmail } from '../../../lib/vendor-approval-confirmation.ts';
 
 const failures = [];
@@ -40,7 +40,7 @@ async function captureRenderedHtml(input) {
   if (!captured) {
     throw new Error('fixture mailer was never called — sendVendorApprovalConfirmationEmail did not send.');
   }
-  return render(withMailOrigins({ react: captured }, 'live').react);
+  return renderWithMailOrigins('live', () => render(captured));
 }
 
 const html = await captureRenderedHtml({

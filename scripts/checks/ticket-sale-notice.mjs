@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { deliverConfirmationEmailAfterCommit } from '../../lib/confirmation-email.ts';
-import { withMailOrigins } from '../../lib/email.ts';
+import { renderWithMailOrigins } from '../../lib/email.ts';
 import {
   buildTicketSaleLines,
   sendTicketSaleAdminNotice,
@@ -51,7 +51,7 @@ check(
   'recipients are the lowercased allowlist',
   mailer.sent.map((m) => m.to).join() === 'brad@inunu.net,2027national@gmail.com',
 );
-const html = renderToStaticMarkup(withMailOrigins(mailer.sent[0], 'live').react);
+const html = renderWithMailOrigins('live', () => renderToStaticMarkup(mailer.sent[0].react));
 for (const [label, needle] of [
   ['order reference', 'ORD-TEST-1'],
   ['buyer name', 'Test Buyer'],
