@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
+import { AsideCard, AsideCta, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { RouteHero } from '@/components/ui/RouteHero';
 import { ContentGap } from '@/components/ui/ContentGap';
@@ -77,21 +78,17 @@ export default async function SponsorsPage() {
 
       <DocumentLayout
         aside={
-          <>
-            <h2 className="doc-aside-heading">Become a sponsor</h2>
+          <AsideCard heading="Become a sponsor">
             {withhold ? null : (
-              <div data-placeholder="true" className="flex flex-col items-start">
-                <p className="font-sans text-[16px] leading-[1.55] text-ink/70">{SPONSOR_CTA_BODY}</p>
-                <PlaceholderMarker />
-              </div>
+              <AsideProse>
+                <div data-placeholder="true" className="flex flex-col items-start">
+                  <p>{SPONSOR_CTA_BODY}</p>
+                  <PlaceholderMarker />
+                </div>
+              </AsideProse>
             )}
-            <Link
-              href="#enquire"
-              className="mt-6 inline-flex min-h-11 items-center rounded-[length:var(--radius-1)] bg-accent px-6 py-3 font-sans text-[14px] font-medium text-ink transition-colors duration-150 hover:bg-accent-soft outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
-            >
-              {ENQUIRY_CTA_LABEL}
-            </Link>
-          </>
+            <AsideCta site="saoc" href="#enquire" label={ENQUIRY_CTA_LABEL} />
+          </AsideCard>
         }
       >
         {hasSponsors ? (

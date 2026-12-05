@@ -7,6 +7,7 @@ import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { PresenterSection } from '@/components/nos/PresenterSection';
 import { NOS_ROUTE_HEROES } from '@/components/nos/nos-route-heroes';
 import { TicketCard } from '@/components/tickets/keepsake';
+import { AsideCard, AsideTicket } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { FAQ_SECTIONS } from '@/lib/data/faq-sections';
@@ -34,6 +35,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 60;
 
 const EVENT = 'wosa-conference';
+const TICKETS_HEADING = 'Tickets';
 const FAQ_HEADING = 'Frequently asked questions';
 const FAQ_IDS = [
   'showFaq-q46',
@@ -103,22 +105,25 @@ export default async function WosaConferencePage() {
       <DocumentLayout
         aside={
           card ? (
-            <div className="nk-grid">
-              <div className="nk-wrap">
-                <TicketCard
-                  headingLevel="p"
-                  productId="wosa"
-                  vm={card}
-                  name={card.name}
-                  partnerName={null}
-                  showProvisional={!withholdPlaceholderProse()}
-                />
-              </div>
-            </div>
+            <AsideCard heading={TICKETS_HEADING}>
+              <AsideTicket>
+                <div className="nk-grid">
+                  <div className="nk-wrap">
+                    <TicketCard
+                      headingLevel="p"
+                      productId="wosa"
+                      vm={card}
+                      name={card.name}
+                      partnerName={null}
+                      showProvisional={!withholdPlaceholderProse()}
+                    />
+                  </div>
+                </div>
+              </AsideTicket>
+            </AsideCard>
           ) : undefined
         }
         asideFirst
-        asideBare
       >
         <div className="nos-ev-main">
           <p className="doc-standfirst">{STANDFIRST}</p>

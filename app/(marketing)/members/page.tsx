@@ -5,6 +5,7 @@ import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { RouteHero } from '@/components/ui/RouteHero';
 import { buildPageMetadata } from '@/lib/seo';
 import { CTASection } from '@/components/ui/CTASection';
+import { AsideCard, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { DraftNotice } from '@/components/ui/DraftNotice';
 import { SuggestionForm } from '@/components/members/SuggestionForm';
@@ -33,13 +34,14 @@ export default function MembersPage() {
 
       <DocumentLayout
         aside={
-          <p className="font-sans text-[16px] leading-[1.55] text-ink/80">
-            Have a question about the Members Portal, or how to become a paid-up member?{' '}
-            <Link href="/contact" className="text-ink underline underline-offset-2">
-              Contact SAOC
-            </Link>
-            .
-          </p>
+          <AsideCard heading="Get in touch with SAOC">
+            <AsideProse>
+              <p>
+                Have a question about the Members Portal, or how to become a paid-up member?{' '}
+                <Link href="/contact">Contact SAOC</Link>.
+              </p>
+            </AsideProse>
+          </AsideCard>
         }
       >
         <section className="doc-section">
