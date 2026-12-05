@@ -153,6 +153,14 @@ async function adminUnsubscribe(side: AnySide, id: string): Promise<number> {
   return response.status;
 }
 
+const MISSING_ID = newsletterDocId('nobody@example.test');
+
+async function adminBody(side: AnySide, id: string): Promise<unknown> {
+  const route = load('app/api/admin/newsletter/unsubscribe/route');
+  const response = await route.POST(post(side, '/api/admin/newsletter/unsubscribe', { id, topics: ['saoc'] }));
+  return { status: response.status, body: await response.text() };
+}
+
 describe('newsletter ids', { timeout: FLOOR_MS * 20 }, () => {
   beforeEach(() => resetWorld());
 
@@ -283,7 +291,7 @@ describe('newsletter blocked records', { timeout: FLOOR_MS * 20 }, () => {
     it(`B2 live unsubscribe by email over a live- record stamped ${label} changes nothing`, async () => {
       seed(LIVE_ID, subscriber(stamp, 'blocked-token'));
       const before = store.snapshot();
-      await unsubscribeByEmail('live');
+      assert.equal(await unsubscribeByEmail('live'), HTTP_OK, 'email form answers a blocked record as it does an unknown address');
       assert.deepEqual(store.snapshot(), before);
       assert.deepEqual(store.writes, []);
     });
@@ -294,6 +302,26 @@ describe('newsletter blocked records', { timeout: FLOOR_MS * 20 }, () => {
       assert.equal(await adminUnsubscribe('live', LIVE_ID), HTTP_NOT_FOUND);
       assert.deepEqual(store.snapshot(), before);
       assert.deepEqual(store.writes, []);
+      assert.deepEqual(await adminBody('live', LIVE_ID), await adminBody('live', MISSING_ID), 'a misfiled record answers exactly as an id that does not exist');
+    });
+
+    it(`B9 a live- record stamped ${label} is in neither list, neither count, and the beta side never reads it`, async () => {
+      seed(LIVE_ID, subscriber(stamp, 'blocked-token'));
+      assert.deepEqual((await listAllSubscribers('live')).map((row) => row.id), []);
+      assert.deepEqual((await listAllSubscribers('beta')).map((row) => row.id), []);
+      assert.deepEqual((await listAllSubscribers('local')).map((row) => row.id), []);
+      assert.equal(await countSubscribedSubscribers('live'), 0);
+      assert.equal(await countSubscribedSubscribers('beta'), 0);
+    });
+
+    it(`B10 the token of a live- record stamped ${label} still finds its own document and acts on it only`, async () => {
+      const misfiledToken = generateUnsubscribeToken();
+      seed(LIVE_ID, subscriber(stamp, misfiledToken));
+      store.writes.length = 0;
+      // The classification (envOfFormRecord) gives this document the environment 'beta': it is acted on, and nothing else is.
+      assert.equal(await unsubscribeByToken('live', misfiledToken), HTTP_OK);
+      assert.equal(at(LIVE_ID)?.status, 'unsubscribed');
+      assert.deepEqual(ids(), [LIVE_ID]);
     });
   }
 
@@ -308,7 +336,7 @@ describe('newsletter blocked records', { timeout: FLOOR_MS * 20 }, () => {
   it('B5 beta unsubscribe by email over a bare record stamped live changes nothing', async () => {
     seed(BARE_ID, subscriber('live', 'live-owned-token'));
     const before = store.snapshot();
-    await unsubscribeByEmail('beta');
+    assert.equal(await unsubscribeByEmail('beta'), HTTP_OK);
     assert.deepEqual(store.snapshot(), before);
     assert.deepEqual(store.writes, []);
   });
@@ -319,6 +347,17 @@ describe('newsletter blocked records', { timeout: FLOOR_MS * 20 }, () => {
     assert.equal(await adminUnsubscribe('beta', BARE_ID), HTTP_NOT_FOUND);
     assert.deepEqual(store.snapshot(), before);
     assert.deepEqual(store.writes, []);
+    assert.deepEqual(await adminBody('beta', BARE_ID), await adminBody('beta', MISSING_ID), 'answers exactly as an id that does not exist');
+  });
+
+  it('B6b a bare record stamped live is in neither list and neither count', async () => {
+    seed(BARE_ID, subscriber('live', 'stray-token'));
+    store.clearReads();
+    assert.deepEqual((await listAllSubscribers('live')).map((row) => row.id), [], 'live listed a bare-id document');
+    assert.ok(queriesRun().some((query) => query.wheres.includes('deployEnv == live')), 'the live stamp query was not issued');
+    assert.deepEqual((await listAllSubscribers('beta')).map((row) => row.id), []);
+    assert.equal(await countSubscribedSubscribers('live'), 0);
+    assert.equal(await countSubscribedSubscribers('beta'), 0);
   });
 
   it('B7 a live sign-up still gets its own live- record beside a bare record stamped live', async () => {
@@ -339,11 +378,9 @@ describe('newsletter blocked records', { timeout: FLOOR_MS * 20 }, () => {
     store.writes.length = 0;
     assert.equal(await subscribe('unknown'), HTTP_FORBIDDEN);
     assert.equal(await unsubscribeByEmail('unknown'), HTTP_FORBIDDEN);
-    // The admin route refuses an unknown host with its own refusal; only "not a success" is pinned.
-    for (const id of [BARE_ID, LIVE_ID]) {
-      const status = await adminUnsubscribe('unknown', id);
-      assert.ok(status === HTTP_FORBIDDEN || status === HTTP_NOT_FOUND, `admin unsubscribe on an unknown host answered ${status}`);
-    }
+    // Observed today: the admin route's own refusal for a host it does not know is 403 as well.
+    assert.equal(await adminUnsubscribe('unknown', BARE_ID), HTTP_FORBIDDEN);
+    assert.equal(await adminUnsubscribe('unknown', LIVE_ID), HTTP_FORBIDDEN);
     assert.deepEqual(idsRead(), [], 'an unknown environment read a subscriber document');
     assert.deepEqual(queriesRun(), [], 'an unknown environment queried the subscriber collection');
     assert.deepEqual(store.writes, []);
@@ -473,6 +510,10 @@ describe('newsletter lists and counts', { timeout: FLOOR_MS * 20 }, () => {
     ];
     const notLiveIds = notLive.map(([address]) => idFor(address));
     notLive.forEach(([address, stamp], index) => seed(notLiveIds[index], subscriber(stamp, generateUnsubscribeToken(), ['saoc'], address)));
+    // Misfiled: shown in neither list. A live- id with a non-live stamp, and a bare id stamped live.
+    seed(`live-${idFor('m1@example.test')}`, subscriber('beta', generateUnsubscribeToken(), ['saoc'], 'm1@example.test'));
+    seed(`live-${idFor('m2@example.test')}`, subscriber(undefined, generateUnsubscribeToken(), ['saoc'], 'm2@example.test'));
+    seed(idFor('m3@example.test'), subscriber('live', generateUnsubscribeToken(), ['saoc'], 'm3@example.test'));
     return { liveIds, notLiveIds };
   }
 
