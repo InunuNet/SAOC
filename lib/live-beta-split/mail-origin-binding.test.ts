@@ -21,6 +21,7 @@ import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import type { DeployEnv } from '@/lib/deploy-env';
 import { renderWithMailOrigins, sendEmail, type SendEmailInput } from '@/lib/email';
 import { mailOriginsFor } from '@/lib/mail-origins';
+import { withTestSubjectPrefix } from '@/lib/mail-test-marker';
 import { MailRefusedError, type MailBudgetStore } from '@/lib/mail-budget';
 import { sendReconciliationAlert, type StrandedOrder } from '@/lib/reconciliation';
 
@@ -80,7 +81,10 @@ function stubProvider(t: TestContext): ProviderCall[] {
 }
 
 function callFor(calls: ProviderCall[], subject: string): ProviderCall {
-  const found = calls.filter((call) => call.subject === subject);
+  // Beta mail carries the test-mail subject prefix (lib/mail-test-marker.ts).
+  const found = calls.filter(
+    (call) => call.subject === subject || call.subject === withTestSubjectPrefix(subject),
+  );
   assert.equal(found.length, 1, `expected exactly one provider call for "${subject}", got ${found.length}`);
   return found[0];
 }
@@ -269,7 +273,7 @@ test('e: a send started inside another send\'s scope uses its own environment', 
   await Promise.all(inner);
 
   assertOnlyEnv(callFor(calls, 'e-outer-live'), 'live', 'outer');
-  const innerCalls = calls.filter((call) => call.subject === 'e-inner-beta');
+  const innerCalls = calls.filter((call) => call.subject === withTestSubjectPrefix('e-inner-beta'));
   assert.equal(innerCalls.length, inner.length);
   for (const call of innerCalls) assertOnlyEnv(call, 'beta', 'inner');
   assert.equal(calls.length, 1 + inner.length);

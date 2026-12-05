@@ -7,6 +7,7 @@ import { runWithOrigins } from '@/emails/_shared/email-origins';
 import type { DeployEnv } from '@/lib/deploy-env';
 import { reserveMailSlot } from '@/lib/mail-budget';
 import type { MailBudgetStore } from '@/lib/mail-budget';
+import { subjectForEnv } from '@/lib/mail-test-marker';
 import { mailOriginsFor } from '@/lib/mail-origins';
 import { readHeaderEnv, resolveReplyTo as resolveReplyToAddress } from '@/lib/reply-to';
 import type { Site } from '@/lib/site-hosts';
@@ -123,7 +124,10 @@ export async function sendEmail(
 ): Promise<void> {
   // Before Resend is even constructed: a refused or unreadable slot sends nothing.
   await reserveMailSlot(env, { store: deps.budgetStore, now: deps.now });
-  const { react, ...fields } = buildEmailPayload(message);
+  const { react, ...fields } = buildEmailPayload({
+    ...message,
+    subject: subjectForEnv(env, message.subject),
+  });
   // Rendered here, inside the binding, so Resend receives finished html and text; a template
   // that finds no binding throws and the send fails before anything is sent.
   const [html, text] = await renderWithMailOrigins(env, () =>
