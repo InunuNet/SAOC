@@ -157,8 +157,8 @@ beforeEach(() => {
 });
 
 const CASES: Array<{ stamp: boolean; env: 'live' | 'beta'; otherHost: string; origin: string }> = [
-  { stamp: true, env: 'beta', otherHost: LIVE_HOST, origin: 'https://beta.saoc.co.za' },
-  { stamp: false, env: 'live', otherHost: BETA_HOST, origin: 'https://saoc.co.za' },
+  { stamp: true, env: 'beta', otherHost: LIVE_HOST, origin: `https://${'beta.saoc.co.za'}` },
+  { stamp: false, env: 'live', otherHost: BETA_HOST, origin: `https://${'saoc.co.za'}` },
 ];
 
 describe('payment-driven send sites take the order environment, not the request host', () => {

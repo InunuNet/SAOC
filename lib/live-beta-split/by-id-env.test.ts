@@ -184,5 +184,8 @@ test('BI7 public id and code lookups are scoped to the request environment', () 
     assert.match(source, /formRecordVisibleToRequest\(request, snapshot\.data\(\)\)/, route);
   }
   const initiate = read('app', 'api', 'vendors', 'stand-payment', 'initiate', 'route.ts');
-  assert.match(initiate, /formRecordVisibleToRequest\(request, submissionSnapshot\.data\(\)\)/);
+  // The route decides from the SAME `env` its payment mode came from (requestHostContext), so a
+  // submission of the other environment gets the generic refusal. Behaviour is pinned in
+  // payments-qa-stand.test.ts (live-host rows and the unstamped-403 row).
+  assert.match(initiate, /formRecordVisibleIn\(env, submissionData\.deployEnv\)/);
 });
