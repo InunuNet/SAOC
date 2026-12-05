@@ -133,7 +133,7 @@ export async function markOnlineAdmission(
   rawScan: string,
   day: string,
   sessionUid: string
-): Promise<'marked' | 'skipped' | 'failed'> {
+): Promise<'marked' | 'skipped' | StoreFailureKind> {
   if (!DAY_SHAPE.test(day)) return 'skipped';
   try {
     const { meta } = await store.readState();
@@ -141,7 +141,7 @@ export async function markOnlineAdmission(
     const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
     await store.markAdmitted(k, day);
     return 'marked';
-  } catch {
-    return 'failed';
+  } catch (error) {
+    return error instanceof StoreError ? error.kind : 'failed';
   }
 }

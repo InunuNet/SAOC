@@ -373,8 +373,8 @@ export class DoorController {
     const day = admittedDay(body);
     if (day === null) return;
     const marked = await markOnlineAdmission(this.deps.store, rawScan, day, this.deps.sessionUid);
-    if (marked !== 'failed') return;
-    this.update({ storageFailure: 'failed' });
+    if (marked === 'marked' || marked === 'skipped') return;
+    this.update({ storageFailure: marked });
     try {
       await this.deps.store.setOfflineOffDay(day);
     } catch {
