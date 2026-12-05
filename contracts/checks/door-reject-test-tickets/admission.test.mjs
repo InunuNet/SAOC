@@ -22,7 +22,7 @@ const showWindow = { startDate: new Date(`${today}T07:00:00.000Z`), endDate: new
 function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid: 'staff' } }, events = [], audits = [] } = {}) {
   const cache = new Map();
   const stubs = {
-    'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => stamp, fromDate: (date) => ({ seconds: Math.floor(date.getTime() / 1000), nanoseconds: 0, toDate: () => new Date(date) }) } },
+    'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ sentinel: 'serverTimestamp' }) }, Timestamp: { now: () => stamp, fromDate: (date) => ({ seconds: Math.floor(date.getTime() / 1000), nanoseconds: 0, toDate: () => new Date(date) }) } },
     // Mock schedule dependencies; the real context and day policy still execute.
     '@/sanity/lib/client': { client: { fetch: async () => [] } },
     '@/sanity/queries': { ticketTypeScheduleTraitsQuery: 'fixture schedule traits' },
@@ -34,6 +34,8 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // The request's environment, from the strict host resolver; these rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live' }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
     '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
@@ -43,8 +45,14 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     'react/jsx-runtime': require('react/jsx-runtime'),
+    // The route's door-test and event-id collaborators read next/headers and Firestore: stubbed at the
+    // boundary with the testing switch OFF, and any test-reference scan that reaches them fails loudly.
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw Error('door-test audit is outside this harness'); } },
+    '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw Error('door-test path is outside this harness'); } },
+    '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => 'created' },
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts', 'lib/checkin-testing/env.ts', 'lib/deploy-env.ts', 'lib/fixture-route-guard.ts', 'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -58,7 +66,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       if (!/\.tsx?$/.test(target)) target += '.ts';
       return load(target);
     };
-    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, console, Date }, { filename: relative, timeout: 5000 });
+    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, console, Date, process: { env: { K_SERVICE: 'hosted-harness' } } }, { filename: relative, timeout: 5000 });
     if (relative === 'lib/checkin-test-ticket-guard.ts') {
       const decide = loadedModule.exports.decideTestTicketAdmission;
       loadedModule.exports.decideTestTicketAdmission = (input) => { events.push({ kind: 'guard', input }); return decide(input); };

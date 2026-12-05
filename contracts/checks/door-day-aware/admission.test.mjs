@@ -31,6 +31,8 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
   const stubs = {
     'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP }, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // The request's environment, from the strict host resolver; these rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live' }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
     '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
@@ -57,7 +59,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
   // shape (F5), imported by lib/checkin.ts; offline-audit.ts: pure id validators the route uses. None reads a
   // network or Firestore beyond the stubbed SDK. lib/phone.ts and its two data tables: imported by lib/registration.ts since
   // #280; pure, no I/O. Neither can reach the door decision or any network, which is what this list guards.
-  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts', 'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts', 'lib/checkin-testing/env.ts', 'lib/deploy-env.ts', 'lib/fixture-route-guard.ts', 'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -71,7 +73,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       if (!/\.tsx?$/.test(target)) target += '.ts';
       return load(target);
     };
-    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, console: { ...console, error: () => {} }, Date: relative === 'app/api/admin/checkin/route.ts' ? Date : class extends Date { constructor(...args) { if (!args.length) throw Error('Inject the clock'); super(...args); } static now() { throw Error('Inject the clock'); } static [Symbol.hasInstance](value) { return value instanceof Date; } } }, { filename: relative, timeout: 5000 });
+    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, process: { env: { K_SERVICE: 'hosted-harness' } }, console: { ...console, error: () => {} }, Date: relative === 'app/api/admin/checkin/route.ts' ? Date : class extends Date { constructor(...args) { if (!args.length) throw Error('Inject the clock'); super(...args); } static now() { throw Error('Inject the clock'); } static [Symbol.hasInstance](value) { return value instanceof Date; } } }, { filename: relative, timeout: 5000 });
     if (relative === 'lib/checkin-test-ticket-guard.ts') {
       const decide = loadedModule.exports.decideTestTicketAdmission;
       loadedModule.exports.decideTestTicketAdmission = (input) => { events.push({ kind: 'guard', input }); return decide(input); };

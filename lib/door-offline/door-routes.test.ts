@@ -32,8 +32,8 @@ const ALLOWED = new Set([
   // outside the process, so loading them adds no network, Firestore or server surface to the harness.
   'lib/door-offline/list-stamp.ts', 'lib/newsletter-rate-limit.ts', 'lib/newsletter-rate-store.ts',
   'lib/resend-rate-limit.ts',
-  'lib/booking-ref-normalize.ts', 'lib/show-days.ts',
-  'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/deploy-env.ts', 'lib/site-hosts.ts',
+  'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/show-days.ts',
+  'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
   'lib/checkin-context.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts',
   'lib/tickets-constants.ts', 'sanity/queries.ts',
   // Only to prove the manifest route refuses exactly as the existing door route does.
@@ -202,9 +202,11 @@ interface Options {
   windowFails?: boolean;
   /** Mutable signed-in uid, so one loader (one set of rate counters) can serve several accounts. */
   uidRef?: { uid: string };
+  /** The environment the strict host resolver reports for the request; the default is the live site. */
+  hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
-function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false, traits = [], windowFails = false, uidRef }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false, traits = [], windowFails = false, uidRef, hostEnv = 'live' }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
@@ -215,8 +217,8 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
       getFirestore: () => db, Timestamp: FakeTimestamp, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    // The request's environment, from the strict host resolver; these rows run as the live site.
-    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live' }) },
+    // The request's environment, from the strict host resolver; the default rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/admin-auth': {
       getAdminSession: async () => session ?? { ok: true, decodedToken },
@@ -225,7 +227,7 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
     },
     // Stubbed, not allowed: on the door-test branch this module reads next/headers and the Firestore-backed
     // switch resolver, so it is not pure. The manifest tests run with check-in testing off (the real default).
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => 'unknown' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => hostEnv },
     // The door-test audit and test check-in write to Firestore; outside this harness, so they throw if reached.
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit is outside this harness'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test path is outside this harness'); } },
@@ -264,7 +266,7 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
     };
     vm.runInNewContext(code, {
       module: loaded, exports: loaded.exports, require: resolve, console: Object.fromEntries(['log', 'info', 'debug', 'warn', 'error'].map((m) => [m, (...args: unknown[]) => { fake.logs.push(args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack ?? ''}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' ')); }])),
-      Date: PinnedDate, process: { env: { NODE_ENV: 'test' } }, URL, TextEncoder, Uint8Array, Buffer, crypto: globalThis.crypto,
+      Date: PinnedDate, process: { env: { NODE_ENV: 'test', K_SERVICE: 'hosted-harness' } }, URL, TextEncoder, Uint8Array, Buffer, crypto: globalThis.crypto,
     }, { filename: relative, timeout: 20_000 });
     return loaded.exports;
   }

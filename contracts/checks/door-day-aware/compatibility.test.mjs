@@ -45,12 +45,22 @@ function contextLoader({ traits = [], window = null, available = true, fail = fa
     // computeShowDays is only imported (never called) by the real checkin-day-policy loaded below.
     '@/lib/show-window-lookup': { computeShowDays: () => [], resolveShowWindowLookupStrict: async (id, now) => { assert.equal(id, 'show'); assert.equal(now.toISOString(), '2027-09-24T10:00:00.000Z'); events.push('window'); return (showId) => { assert.equal(showId, 'show'); return window; }; } },
   };
+  let showDays;
+  const loadShowDays = () => {
+    if (showDays) return showDays.exports;
+    showDays = { exports: {} };
+    const daysCode = ts.transpileModule(read('lib/show-days.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    vm.runInNewContext(daysCode, { module: showDays, exports: showDays.exports, Intl, Date, require(name) { throw Error(`Unapproved dependency ${name}`); } }, { timeout: 1000 });
+    return showDays.exports;
+  };
   let policy;
   const loadPolicy = () => {
     if (policy) return policy.exports;
     policy = { exports: {} };
     const policyCode = ts.transpileModule(read('lib/checkin-day-policy.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     vm.runInNewContext(policyCode, { module: policy, exports: policy.exports, Intl, require(name) {
+      // lib/show-days.ts: pure (no imports at runtime, no I/O); the policy's one real day source.
+      if (name === '@/lib/show-days') return loadShowDays();
       assert.equal(name, '@/lib/show-window-lookup', `Unapproved dependency ${name}`); return stubs[name];
     } }, { timeout: 1000 });
     return policy.exports;

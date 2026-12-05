@@ -49,3 +49,13 @@ export function normalizeManualBookingRef(input: string): string {
   if (hasPrefix || mapped.length === RANDOM_SEGMENT_LENGTH) return `${BOOKING_REF_PREFIX}${mapped}`;
   return upper;
 }
+
+/**
+ * The scan router's single decision: the normalised test reference when the scanned or typed value
+ * is a door-test reference after the same normalisation the real lookup applies, else null (the
+ * real path). The two paths are mutually exclusive because both use `normalizeManualBookingRef`.
+ */
+export function testScanReference(input: string): string | null {
+  const normalized = normalizeManualBookingRef(input);
+  return isTestBookingRef(normalized) ? normalized : null;
+}

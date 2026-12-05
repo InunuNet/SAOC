@@ -1476,6 +1476,14 @@
   {
    "contract": "contracts/checks/launch-guards/contract.yaml",
    "id": "LG1"
+  },
+  {
+   "contract": "contracts/contract-live-beta-split-static.yaml",
+   "id": "W1"
+  },
+  {
+   "contract": "contracts/contract-live-beta-split-static.yaml",
+   "id": "W2"
   }
  ]
 }

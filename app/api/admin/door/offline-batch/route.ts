@@ -11,6 +11,7 @@ import { checkinEnvFor } from '@/lib/deploy-env';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
+import { doorRefusesEnvironment } from '@/lib/deploy-env';
 import { parseOfflineBatch } from '@/lib/door-offline/batch-parse';
 import { loadDoorVerifiers, processQueuedEvent, type BatchContext, type DoorVerifiers, type EventResult } from '@/lib/door-offline/batch-process';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
@@ -94,6 +95,16 @@ export async function POST(request: Request) {
     return refuseNotAuthorized(request, 403);
   }
 
+  // First decision after authentication: an unknown environment decides, writes and purges
+  // nothing, so the phone keeps its whole queue and retries (before any read or parse).
+  const env = deployEnvForHeaders(request.headers);
+  if (doorRefusesEnvironment(env)) {
+    console.error('[admin/door/offline-batch] Unknown deploy environment:', {
+      operation: 'resolve deploy environment',
+    });
+    return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
+  }
+
   const limited = rateLimited(session.decodedToken.uid, new Date());
   if (limited) return limited;
 
@@ -126,7 +137,6 @@ export async function POST(request: Request) {
     return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
   }
 
-  const env = deployEnvForHeaders(request.headers);
   const ctx: BatchContext = {
     context,
     showId: NATIONAL_SHOW_ID,

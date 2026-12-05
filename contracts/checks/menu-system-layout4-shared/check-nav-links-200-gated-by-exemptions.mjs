@@ -187,6 +187,8 @@ function collectAllNavHrefs(items) {
 // by href elsewhere) or withheld. Show-internal hrefs go to the NOS host at their clean path.
 function fetchUrlFor(href, baseUrl, nosBaseUrl) {
   if (/^https?:\/\//.test(href)) return null;
+  // A cross-site hop (/go/nos/..., /go/saoc/...) answers a redirect to the other site, not a 200.
+  if (/^\/go\/(saoc|nos)(\/|$)/.test(href)) return null;
   if (href === PAST_SHOWS_HREF) return null;
   if (href === NOS_INTERNAL_PREFIX) return `${nosBaseUrl}/`;
   if (href.startsWith(`${NOS_INTERNAL_PREFIX}/`)) {
@@ -246,6 +248,33 @@ async function main() {
   const SOFT_404_SIGNAL = '<meta name="robots" content="noindex"';
   const failures = [];
   for (const href of hrefs) {
+    // A cross-site hop is followed one step: it must answer 308 to the other site's origin with the
+    // path and query kept, and that destination must answer 200 (not a soft-404).
+    const hop = /^\/go\/(saoc|nos)(\/.*)?$/.exec(href);
+    if (hop) {
+      const wantOrigin = new URL(hop[1] === 'nos' ? nosBaseUrl : baseUrl).origin;
+      const wantPath = `/${(hop[2] ?? '').replace(/^\/+/, '')}`;
+      let reason = null;
+      try {
+        const first = await fetch(`${baseUrl}${href}`, { redirect: 'manual' });
+        const location = first.headers.get('location') ?? '';
+        const dest = location ? new URL(location, baseUrl) : null;
+        if (first.status !== 308) reason = `hop answered ${first.status}, not 308`;
+        else if (!dest || dest.origin !== wantOrigin) reason = `hop went to ${location}, not ${wantOrigin}`;
+        else if (dest.pathname + dest.search !== wantPath) reason = `hop lost its path: ${location}`;
+        else {
+          const landed = await fetch(dest, { redirect: 'manual' });
+          const body = await landed.text();
+          if (landed.status !== 200) reason = `destination answered ${landed.status}`;
+          else if (body.includes(SOFT_404_SIGNAL)) reason = 'destination is a soft-404 (noindex)';
+        }
+      } catch (err) {
+        reason = `unreachable (${err.message})`;
+      }
+      console.log(`${reason === null ? 'PASS' : 'FAIL'} ${href}: ${reason ?? 'hop 308, destination 200'}`);
+      if (reason !== null) failures.push(`${href} (${reason})`);
+      continue;
+    }
     const target = fetchUrlFor(href, baseUrl, nosBaseUrl);
     if (target === null) {
       console.log(`SKIP ${href}: absolute cross-site link or withheld route, not fetched here`);

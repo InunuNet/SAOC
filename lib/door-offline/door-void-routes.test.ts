@@ -24,8 +24,8 @@ type Json = Record<string, unknown>;
 
 const ALLOWED = new Set([
   'app/api/admin/tickets/void/route.ts', 'lib/ticket-void.ts', 'lib/admin-page-guard.ts',
-  'lib/admin-roles.ts', 'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/deploy-env.ts', 'lib/site-hosts.ts',
-  'lib/admin-json-body.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/tickets-constants.ts',
+  'lib/admin-roles.ts', 'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
+  'lib/admin-json-body.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/tickets-constants.ts',
   // The online door, to prove it refuses a voided ticket in the right place.
   'app/api/admin/checkin/route.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts',
   'lib/checkin-audit.ts', 'components/admin/DoorResultBanner.tsx', 'lib/show-days.ts',
@@ -109,9 +109,11 @@ interface Options {
   /** Role names on the token (real role table). Empty array is a legacy no-roles admin. */
   roles?: string[];
   liveMode?: boolean;
+  /** The environment the strict host resolver reports for the request; the default is the live site. */
+  hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
-function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['manager'], liveMode = true, hostEnv = 'live' }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
@@ -121,11 +123,11 @@ function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Opt
       getFirestore: () => db, Timestamp: FakeTimestamp, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    // The request's environment, from the strict host resolver; these rows run as the live site.
-    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live' }) },
+    // The request's environment, from the strict host resolver; the default rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => !liveMode },
     // The door-testing switch is outside these tests: the capability gate reads it, and it is always off here.
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => hostEnv },
     // Door-test tickets are outside these tests; a call into either would mean the route took the test path.
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit reached from a void test'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test admit reached from a void test'); } },
@@ -172,7 +174,7 @@ function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Opt
     }
     vm.runInNewContext(code, {
       module: loaded, exports: loaded.exports, require: resolve, console: { ...console, error: process.env.DEBUG_VOID ? console.error : () => undefined },
-      Date: PinnedDate, process: { env: { NODE_ENV: 'test' } }, URL, TextEncoder, Uint8Array,
+      Date: PinnedDate, process: { env: { NODE_ENV: 'test', K_SERVICE: 'hosted-harness' } }, URL, TextEncoder, Uint8Array,
     }, { filename: relative, timeout: 10_000 });
     if (relative === 'lib/show-window-lookup.ts') {
       // The window comes from the fixture, not Sanity; computeShowDays stays the real function.

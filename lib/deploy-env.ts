@@ -139,7 +139,10 @@ export function canonicalRedirectOrigin(hostname: string): string | null {
 }
 
 export function crossSiteHref(target: SiteId, path: string): string {
-  return `${CROSS_SITE_PREFIX}/${target}${path.startsWith('/') ? path : `/${path}`}`;
+  const rooted = path.startsWith('/') ? path : `/${path}`;
+  // The site root has no trailing slash: Next strips it with a 308 of its own, so
+  // '/go/nos/' would cost a second redirect before the hop to the show origin.
+  return `${CROSS_SITE_PREFIX}/${target}${rooted === '/' ? '' : rooted}`;
 }
 
 export function resolveCrossSiteHop(
@@ -268,6 +271,15 @@ export function formRecordVisibleIn(env: DeployEnv, deployEnv: unknown): boolean
 // The door has its own unknown state: the identity mapping.
 export function checkinEnvFor(env: DeployEnv): DeployEnv {
   return env;
+}
+
+/**
+ * True when the door must decide nothing for this request environment: online check-in, the door
+ * list and the offline upload all refuse an unknown environment before any read or write
+ * (goldens/interfaces.md F3 "Amended 5 Dec"). The one place the three routes ask.
+ */
+export function doorRefusesEnvironment(env: DeployEnv): env is 'unknown' {
+  return checkinEnvFor(env) === 'unknown';
 }
 
 export function adminNoticeAudience(env: DeployEnv): 'full' | 'owner' | 'none' {
