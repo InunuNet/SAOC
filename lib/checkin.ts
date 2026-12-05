@@ -13,7 +13,7 @@ import {
   type EventBinding,
 } from '@/lib/door-offline/admit-write';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
-import { checkinEnvFor, type DeployEnv } from '@/lib/deploy-env';
+import { doorIsLiveMode, type DeployEnv } from '@/lib/deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import type { Ticket, TicketStatus, TicketType } from '@/types/index';
 
@@ -140,7 +140,7 @@ async function admit(
   if (decideTestTicketAdmission({
     issuedInTestMode: data['issuedInTestMode'],
     // live-beta-split F4: only a beta door admits test tickets; live rejects them.
-    liveMode: checkinEnvFor(env) !== 'beta',
+    liveMode: doorIsLiveMode(env),
   }) === 'reject_test_ticket') return refuse('test_ticket');
 
   // Door plan F6: a voided ticket (voidedAt set by POST /api/admin/tickets/void) is refused after
@@ -194,11 +194,6 @@ export async function checkInByBookingRef(
   if (typeof bookingRef !== 'string' || bookingRef.trim().length === 0) {
     return refuse('bad-request');
   }
-
-  // live-beta-split F4: an unknown environment admits nothing and writes nothing. It refuses
-  // with the existing 403 'wrong-show' sentence. Wording gap (spec section: door, unknown
-  // environment): no dedicated sentence exists, and the test-ticket one would be untrue.
-  if (checkinEnvFor(env) === 'unknown') return refuse('wrong-show');
 
   const now = deps?.now?.() ?? new Date();
   let context: CheckinContext | null = null;

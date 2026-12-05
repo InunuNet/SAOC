@@ -7,6 +7,7 @@ import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
+import { doorIsLiveMode } from '@/lib/deploy-env';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { parseOfflineBatch } from '@/lib/door-offline/batch-parse';
@@ -128,7 +129,7 @@ export async function POST(request: Request) {
     context,
     showId: NATIONAL_SHOW_ID,
     // live-beta-split F4: only a beta door admits test tickets, same rule as lib/checkin.ts.
-    liveMode: env !== 'beta',
+    liveMode: doorIsLiveMode(env),
     env,
     testing: await getCheckinTestingState(env, uploadServerNow),
     uploadServerNow,

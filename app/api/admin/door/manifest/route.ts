@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { refuseCrossSiteAdminReadRequest } from '@/lib/admin-request-guard';
-import { checkinEnvFor } from '@/lib/deploy-env';
+import { doorIsLiveMode } from '@/lib/deploy-env';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
@@ -167,7 +167,7 @@ export async function GET(request: Request) {
       since,
       // live-beta-split F4: only a beta door lists test tickets as admissible; every other
       // environment (live, local, unknown) is live mode, the stricter side.
-      liveMode: checkinEnvFor((await requestHostContext()).env) !== 'beta',
+      liveMode: doorIsLiveMode((await requestHostContext()).env),
       uid,
     });
     return json(manifest, 200);
