@@ -17,7 +17,7 @@
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { isValidPhone } from './phone.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
-import { VENDOR_STAND_BOOTH_SIZES } from './vendor-stand-pricing.ts';
+import { VENDOR_STAND_BOOTH_SIZES } from './vendor-stand-booth-sizes.ts';
 import { EMAIL_PATTERN } from './vendor-submissions.ts';
 import type {
   VendorApplication,

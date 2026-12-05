@@ -1,7 +1,7 @@
 import { isValidPhone } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 import { humaniseFieldError } from '@/lib/vendor-register-response';
-import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-pricing';
+import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-booth-sizes';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
