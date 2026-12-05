@@ -475,9 +475,16 @@ export async function proxy(request: NextRequest): Promise<Response> {
   if (!allowed || context.env === 'unknown' || context.site === null) return unauthorised();
 
   const cacheControl = wallCacheControlFor(pathname, true, isProduction);
+  // A hop is made by app/go/[...path]/route.ts: a redirect built here is relativised by Next
+  // when its target origin equals the server's own (a local show host hopping to localhost).
   const hop = resolveCrossSiteHop(pathname, search, context.env);
   if (hop !== null) {
-    return withEnvironmentHeaders(redirectTo(hop), context, policy.noindex, WALL_CACHE_CONTROL);
+    return withEnvironmentHeaders(
+      NextResponse.next(),
+      context,
+      policy.noindex,
+      WALL_CACHE_CONTROL,
+    );
   }
   return withEnvironmentHeaders(
     routeByHost(request, context.site, context.env),

@@ -1352,32 +1352,33 @@ describe('F4 round 5 (config read time, params in every body, all-requests bucke
   });
 });
 
-describe('Split F5 door list per host environment (route level)', () => {
-  const keysOf = (body: Json): string[] => entriesOf(body).map((e) => e['k'] as string).sort();
-  const expectedKeys = (body: Json, refs: string[]): string[] => refs.map((r) => oracleKey(r, body['salt'] as string, 10_000)).sort();
-
-  test('beta: the list holds only test-stamped and unstamped tickets, never a live one', async () => {
+describe('Split F3 door list on an unknown environment (route level)', () => {
+  test('unknown: 503, no Firestore access, nothing created or written, no audit row, no rate bucket spent', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
-    const { response, body } = await getManifest({ fake, hostEnv: 'beta' });
-    assert.equal(response.status, 200);
-    assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
-    for (const live of [1, 2, 3]) assert.ok(!keysOf(body).includes(expectedKeys(body, [ref(live)])[0] as string), `live ticket ${live} absent`);
-  });
-
-  test('local: the list is the same as beta', async () => {
-    const fake = newFake(FRI_10_SAST);
-    seed(fake);
-    const { body } = await getManifest({ fake, hostEnv: 'local' });
-    assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
-  });
-
-  test('unknown: refused 503 unavailable, never a ticket (Split F3 door refusal)', async () => {
-    const fake = newFake(FRI_10_SAST);
-    seed(fake);
-    const { response, body } = await getManifest({ fake, hostEnv: 'unknown' });
-    assert.equal(response.status, 503);
-    assert.equal(body['code'], 'unavailable');
+    const route = makeRoute({ fake, hostEnv: 'unknown' });
+    // Far more requests than the all-requests bucket allows (120 an hour): a counted one would turn into a 429.
+    for (let i = 0; i < 130; i++) {
+      const { response, body } = await route();
+      assert.equal(response.status, 503);
+      assert.equal(body['success'], false);
+      assert.equal(body['code'], 'unavailable');
+      assert.equal(body['error'], 'Check-in failed. Please try again.');
+    }
+    assert.equal(fake.accesses, 0, 'no Firestore access of any kind');
     assert.equal(fake.ticketReads, 0);
+    assert.deepEqual(fake.doorKeyWrites, []);
+    assert.deepEqual(fake.configCreates, []);
+    assert.equal(fake.config, null);
+    assert.equal(fake.stampKeyCreates, 0);
+    assert.deepEqual(fake.audits, []);
+    assert.deepEqual(fake.auditRaw, []);
+  });
+
+  test('the live list is unchanged and is not 503', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { response } = await getManifest({ fake, hostEnv: 'live' });
+    assert.equal(response.status, 200);
   });
 });

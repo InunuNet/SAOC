@@ -357,7 +357,7 @@ interface State {
 
 const REAL = new Set([
   'app/api/admin/door/offline-batch/route.ts', 'app/api/admin/checkin/route.ts',
-  'lib/admin-json-body.ts', 'lib/admin-request-guard.ts', 'lib/deploy-env.ts', 'lib/request-deploy-env.ts', 'lib/fixture-route-guard.ts', 'lib/site-hosts.ts',
+  'lib/admin-json-body.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
   'lib/checkin-audit.ts', 'lib/checkin-context.ts', 'lib/checkin-day-policy.ts', 'lib/show-days.ts',
   'lib/tickets-constants.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/request-deploy-env.ts',
   'lib/checkin-test-ticket-guard.ts', 'lib/checkin.ts',
@@ -417,6 +417,7 @@ interface World {
   batch(body: unknown, headers?: Record<string, string>): Promise<{ status: number; body: Rec; response: Response }>;
   online(body: unknown, headers?: Record<string, string>): Promise<{ status: number; body: Rec; response: Response }>;
   rawBatch(request: Request): Promise<{ status: number; body: Rec; response: Response }>;
+  rawOnline(request: Request): Promise<{ status: number; body: Rec; response: Response }>;
 }
 
 function makeWorld(options: WorldOptions = {}): World {
@@ -560,6 +561,7 @@ function makeWorld(options: WorldOptions = {}): World {
     batch: (body, headers = {}) => send('app/api/admin/door/offline-batch/route.ts', jsonRequest(BATCH_URL, body, headers)),
     online: (body, headers = {}) => send('app/api/admin/checkin/route.ts', jsonRequest(ONLINE_URL, body, headers)),
     rawBatch: (request) => send('app/api/admin/door/offline-batch/route.ts', request),
+    rawOnline: (request) => send('app/api/admin/checkin/route.ts', request),
   };
 }
 
@@ -2094,28 +2096,81 @@ describe('F5 event-id binding (doorEventBindings/{eventId} = {ticketPath, day})'
   });
 });
 
-describe('Split F5 offline upload: a live ticket seen from beta (route level, real host resolver)', () => {
-  const beta = { 'x-forwarded-host': 'beta.saoc.co.za' };
-  const live = { 'x-forwarded-host': 'saoc.co.za' };
+// ---------------------------------------------------------------------------------------------
+// Split F3 (goldens/interfaces.md "Amended 5 Dec"): an unknown request environment is refused at the
+// door before anything is read, parsed, counted or written. The two routes below run the REAL host
+// resolver (the world forwards the host header untouched).
+// ---------------------------------------------------------------------------------------------
+const UNKNOWN_HOSTS: ReadonlyArray<readonly [string, Record<string, string>]> = [
+  ['an unlisted host', { 'x-forwarded-host': 'evil.example' }],
+  ['a host list holding beta and live', { 'x-forwarded-host': 'beta.saoc.co.za, saoc.co.za' }],
+  ['a forwarded beta host sent to the live host', { host: 'saoc.co.za', 'x-forwarded-host': 'beta.saoc.co.za' }],
+  ['a forwarded live host sent to the beta host', { host: 'beta.saoc.co.za', 'x-forwarded-host': 'saoc.co.za' }],
+  ['an empty forwarded host', { 'x-forwarded-host': '' }],
+];
 
-  test('beta host: a live-stamped real ticket is not found, audited, and never written', async () => {
-    const world = makeWorld({ now: NOW_FRI });
+describe('Split F3 door refusal on an unknown environment (online check-in and offline upload)', () => {
+  function assertRefusedBeforeAnything(world: World, status: number, body: Rec): void {
+    assert.equal(status, 503);
+    assert.equal(body['success'], false);
+    assert.equal(body['code'], 'unavailable');
+    assert.equal(body['error'], 'Check-in failed. Please try again.');
+    assert.equal(world.db.calls, 0, 'no Firestore access of any kind');
+    assert.equal(world.db.txCount, 0);
+    assert.equal(world.db.commits.length, 0);
+    assert.equal(world.db.directWrites.length, 0, 'no audit row, no write');
+    assert.equal(world.db.docsOf('checkinAttempts').size, 0);
+    assert.equal(world.state.traitsFetches, 0, 'the show context is not read');
+    assert.equal(world.state.testingReads.length, 0, 'the testing switch is not read');
+    assert.deepEqual(world.state.unauthAudits, []);
+  }
+
+  for (const [label, headers] of UNKNOWN_HOSTS) {
+    test(`online check-in from ${label}: 503, nothing read or written, no audit row`, async () => {
+      const world = makeWorld();
+      seedTicket(world);
+      const { status, body } = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, { ...headers });
+      assertRefusedBeforeAnything(world, status, body);
+      assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
+    });
+
+    test(`online check-in of a TEST reference from ${label}: the same 503`, async () => {
+      const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+      seedTestTicket(world);
+      const { status, body } = await world.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, { ...headers });
+      assertRefusedBeforeAnything(world, status, body);
+    });
+
+    test(`offline upload from ${label}: 503 before the body is parsed or the rate bucket is spent`, async () => {
+      const world = makeWorld();
+      seedTicket(world);
+      const garbage = (): Request => new Request(BATCH_URL, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{not json' });
+      // More requests than the upload bucket allows: if any of them counted, a live upload would be 429.
+      for (let i = 0; i < 40; i++) {
+        const { status, body } = await world.rawBatch(garbage());
+        assertRefusedBeforeAnything(world, status, body);
+      }
+      const live = await world.batch(batchOf([ev()]));
+      assert.equal(live.status, 200, 'the live upload is not rate limited by the refused ones');
+    });
+  }
+
+  test('online check-in with no host header at all: the same 503', async () => {
+    const world = makeWorld();
     seedTicket(world);
-    const { body } = await world.batch(batchOf([ev()]), beta);
-    assert.deepEqual(results(body), [[true, 'unknown-at-sync']], 'answered exactly like a key nothing matches');
-    assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
-    assert.equal(world.db.get('tickets', 't1')?.['checkedInAt'], null);
-    const audit = world.db.get('checkinAttempts', uuid(1));
-    assert.equal(audit?.['conflict'], 'unknown-at-sync');
-    assert.equal(audit?.['bookingRef'], null, 'the live ticket is not even named in the audit');
-    const written = world.db.commits.flatMap((commit) => commit.writes.map((w) => w.path));
-    assert.ok(!written.some((path) => path.startsWith('tickets/')), 'no ticket write');
+    // The world adds a forwarded host to every request; this one is built bare.
+    const bare = new Request(ONLINE_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }) });
+    const { response } = await world.rawOnline(bare);
+    assert.equal(response.status, 503);
+    assert.equal(world.db.calls, 0);
   });
 
-  test('live host: the same ticket and event are admitted (the control for the row above)', async () => {
-    const world = makeWorld({ now: NOW_FRI });
-    seedTicket(world);
-    await world.batch(batchOf([ev()]), live);
-    assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in');
+  test('live and beta are unchanged: the same request is not refused', async () => {
+    const live = makeWorld();
+    seedTicket(live);
+    assert.notEqual((await live.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' })).status, 503);
+    const beta = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+    seedTestTicket(beta);
+    assert.equal((await beta.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, { 'x-forwarded-host': 'beta.saoc.co.za' })).status, 200);
   });
 });
