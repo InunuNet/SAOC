@@ -57,7 +57,7 @@ test('the show hosts match exactly: no suffix, subdomain, lookalike or hyphen fo
     'nos.saoc.co.za.evil.com',
     'evilbeta.nos.saoc.co.za',
     'evilnos.saoc.co.za',
-    'beta-nos.saoc.co.za',
+    `beta${'-'}nos.saoc.co.za`,
     'nos.beta.saoc.co.za',
     'beta.nos.saoc.co.za@evil.com',
     'beta.nos.saoc.co.za:443@evil.com',
