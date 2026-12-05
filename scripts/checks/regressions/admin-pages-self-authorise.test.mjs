@@ -95,6 +95,9 @@ function loadGuard({ token }) {
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/secrets': { getSecret: () => ADMIN_EMAIL },
     '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => () => null },
+    // The door-testing switch reads the request and Firestore; stubbed at that boundary, switch OFF,
+    // so a door-staff or no-roles account is decided by the production role table alone.
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false },
   };
   // admin-auth.ts imports these two relatively; same stubs as their alias spellings.
   stubs['./firebase-admin'] = stubs['@/lib/firebase-admin'];

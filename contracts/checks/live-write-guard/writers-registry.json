@@ -580,6 +580,11 @@
    ],
    "target": "Sanity ticketType docs; without SANITY_API_TOKEN it is a dry run"
   },
+  "scripts/ops/backfill-door-keys.mts": {
+   "class": "REAL_FIRESTORE",
+   "note": "dry run by default (reads tickets and doorConfig, writes nothing); --apply creates doorConfig/{showId} when absent and writes only the doorKey field on tickets; the lead applies it after review, never a contract",
+   "target": "Firestore tickets (doorKey) and doorConfig/nationalShow"
+  },
   "scripts/ops/patch-ticket-valid-days.mts": {
    "class": "REAL_SANITY",
    "note": "writes only with --apply and SANITY_API_TOKEN (a bare run is a read-only dry run); the lead applies it after review, never a contract",

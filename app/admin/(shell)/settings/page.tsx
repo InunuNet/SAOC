@@ -1,7 +1,13 @@
+import { CheckinTestingPanel } from '@/components/admin/CheckinTestingPanel';
+import { DoorTestTicketsPanel, type DoorTestTicketTypeChoice } from '@/components/admin/DoorTestTicketsPanel';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { SettingsProfile } from '@/components/admin/SettingsProfile';
 import { SettingsSignOut } from '@/components/admin/SettingsSignOut';
-import { requireAdminPage } from '@/lib/admin-page-guard';
+import { requireAdminPage, strictCapabilityAllowed } from '@/lib/admin-page-guard';
+import { loadActiveTestTicketTypes } from '@/lib/checkin-testing/active-types';
+import { currentDeployEnv } from '@/lib/checkin-testing/request';
+import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
+import { isCheckinTestingOn } from '@/lib/checkin-testing/switch';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Settings' };
@@ -39,10 +45,41 @@ export default async function AdminSettingsPage() {
   const provider = token.firebase?.sign_in_provider;
   const name = typeof token.name === 'string' && token.name !== '' ? token.name : null;
 
+  // Owner only (capability manage-checkin-testing, strict); the route enforces it again.
+  const canManageCheckinTesting = await strictCapabilityAllowed(token, 'manage-checkin-testing');
+  let testingOn = false;
+  let testingEndsAt: string | null = null;
+  let testTicketTypes: DoorTestTicketTypeChoice[] = [];
+  if (canManageCheckinTesting) {
+    const now = new Date();
+    const state = await getCheckinTestingState(await currentDeployEnv(), now);
+    testingOn = isCheckinTestingOn(state, now);
+    testingEndsAt = testingOn && state ? state.endsAt.toISOString() : null;
+    try {
+      const types = await loadActiveTestTicketTypes();
+      testTicketTypes = [...types].map(([slug, info]) => ({
+        slug,
+        name: info.title,
+        requiresDaySelection: info.requiresDaySelection,
+      }));
+    } catch (error) {
+      console.error('[admin/settings] ticket types unavailable:', {
+        operation: 'load active ticket types',
+        exceptionType: error instanceof Error ? error.name : typeof error,
+      });
+    }
+  }
+
   return (
     <PageShell>
       <PageHeader title="Settings" />
       <div className="flex max-w-[520px] flex-col gap-4">
+        {canManageCheckinTesting ? (
+          <CheckinTestingPanel initialOn={testingOn} initialEndsAt={testingEndsAt} />
+        ) : null}
+        {canManageCheckinTesting && testingOn && testTicketTypes.length > 0 ? (
+          <DoorTestTicketsPanel ticketTypes={testTicketTypes} />
+        ) : null}
         <SettingsProfile
           name={name}
           email={token.email ?? null}

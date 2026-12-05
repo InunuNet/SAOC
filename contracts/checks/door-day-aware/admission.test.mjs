@@ -21,13 +21,15 @@ const context = { window: { startDate: new Date(windowFields.startDate), endDate
 const nowDefault = '2027-09-24T10:00:00Z';
 function timestamp(value) { return { seconds: Math.floor(new Date(value).getTime() / 1000), nanoseconds: 0, toDate: () => new Date(value) }; }
 const stamp = { seconds: 1, nanoseconds: 0 };
+// FieldValue.serverTimestamp() sentinel: lib/checkin.ts writes doorUpdatedAt with it on admit (door plan F4).
+const SERVER_TIMESTAMP = Object.freeze({ sentinel: 'serverTimestamp' });
 
 // Transpile real source in memory. Only named dependencies can load: no SDK, secrets,
 // process, network, dynamic imports, or application initialisation enter this sandbox.
 function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid: 'staff' } }, events = [], audits = [], now = nowDefault, contextValue = context, auditFails = false } = {}) {
   const cache = new Map();
   const stubs = {
-    'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
+    'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP }, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
@@ -41,11 +43,21 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     '../sanity/lib/client': { client: null },
     '../sanity/queries': {},
     'react/jsx-runtime': require('react/jsx-runtime'),
+    // The capability gate (allowed above) and the check-in route import these door-test and testing-switch
+    // modules. They read Firestore and next/headers, so they are stubbed, never loaded. The door-test
+    // path is covered by lib/checkin-testing/test-checkin.test.ts; here any test-reference scan fails loudly.
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw Error('door-test audit is outside this harness'); } },
+    '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw Error('door-test path is outside this harness'); } },
+    '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => 'created' },
   };
   // lib/admin-capability-gate.ts: imported by the route since #227; its two collaborators are the
-  // admin-auth stub above. lib/phone.ts and its two data tables: imported by lib/registration.ts since
+  // admin-auth stub above. lib/show-days.ts and lib/booking-ref-normalize.ts: pure modules the day policy and
+  // booking-ref moved onto in the door plan (F4). lib/door-offline/admit-write.ts: the one shared admission write
+  // shape (F5), imported by lib/checkin.ts; offline-audit.ts: pure id validators the route uses. None reads a
+  // network or Firestore beyond the stubbed SDK. lib/phone.ts and its two data tables: imported by lib/registration.ts since
   // #280; pure, no I/O. Neither can reach the door decision or any network, which is what this list guards.
-  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts', 'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts', 'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -59,7 +71,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       if (!/\.tsx?$/.test(target)) target += '.ts';
       return load(target);
     };
-    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, console: { ...console, error: () => {} }, Date: relative === 'app/api/admin/checkin/route.ts' ? Date : class extends Date { constructor(...args) { if (!args.length) throw Error('Inject the clock'); super(...args); } static now() { throw Error('Inject the clock'); } } }, { filename: relative, timeout: 5000 });
+    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, console: { ...console, error: () => {} }, Date: relative === 'app/api/admin/checkin/route.ts' ? Date : class extends Date { constructor(...args) { if (!args.length) throw Error('Inject the clock'); super(...args); } static now() { throw Error('Inject the clock'); } static [Symbol.hasInstance](value) { return value instanceof Date; } } }, { filename: relative, timeout: 5000 });
     if (relative === 'lib/checkin-test-ticket-guard.ts') {
       const decide = loadedModule.exports.decideTestTicketAdmission;
       loadedModule.exports.decideTestTicketAdmission = (input) => { events.push({ kind: 'guard', input }); return decide(input); };
@@ -109,6 +121,8 @@ async function scan({ ticket = {}, now = nowDefault, liveMode = false, auth = tr
   const events = [], audits = [], writes = [];
   const data = { bookingRef: 'ref', showId: 'national-show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', ticketType: 'vip', status: 'paid', amount: 100, purchasedAt: stamp, checkedInAt: null, orderId: 'order', issuedInTestMode: false, ...ticket };
   if (typeof data.checkedInAt === 'string') data.checkedInAt = timestamp(data.checkedInAt);
+  // Production stores Timestamps in the day map too, so the route's instant comparison sees real ones.
+  if (data.checkIns && typeof data.checkIns === 'object') data.checkIns = Object.fromEntries(Object.entries(data.checkIns).map(([day, value]) => [day, typeof value === 'string' ? timestamp(value) : value]));
   const query = { where: () => query, limit: () => query };
   const db = {
     collection: () => { assert.ok(auth, 'auth must precede ticket access'); return query; },
@@ -143,6 +157,7 @@ function refusal(result, status, code, error, outcome = code) {
   assert.equal(result.body.code, code);
   assert.equal(result.body.error, error);
   assert.equal(result.writes.length, 0);
+  assert.ok(!result.writes.some((patch) => Object.hasOwn(patch, 'doorUpdatedAt')), 'a refused scan must not write doorUpdatedAt');
   assert.equal(result.audits.length, 1);
   assert.equal(result.audits[0].outcome, outcome);
   assert.equal(result.audits[0].refusalReason, error);
@@ -168,19 +183,24 @@ test('route: entire golden table through real POST and real service', async () =
       assert.equal(result.audits[0].outcome, 'admit');
       const patch = result.writes[0];
       assert.equal(patch.status, 'checked-in');
-      assert.equal(result.body.ticket.status, 'checked-in');
-      assert.equal(result.body.ticket.checkedInAt.seconds, patch.checkedInAt.seconds);
-      if (Object.hasOwn(input.ticket, 'chosenDay')) assert.equal(result.body.ticket.chosenDay, input.ticket.chosenDay);
-      if (patch.checkIns) assert.deepEqual(result.body.ticket.checkIns, JSON.parse(JSON.stringify(patch.checkIns)));
+      // The delta cursor is written in the SAME update as the admission, from the server clock (spec B1).
+      assert.equal(patch.doorUpdatedAt, SERVER_TIMESTAMP, `${row.id}: doorUpdatedAt in the admitting update`);
+      // C2 (door plan F5): the success body is trimmed to what the scanner shows plus the server clock.
+      assert.deepEqual(Object.keys(result.body).sort(), ['firstAdmission', 'serverNow', 'success', 'ticket'], row.id);
+      assert.deepEqual(Object.keys(result.body.ticket).sort(), ['attendeeName', 'bookingRef', 'checkInDays', 'day', 'ticketType'], row.id);
+      assert.equal(result.body.ticket.day, row.expected.day, row.id);
+      assert.deepEqual(result.body.ticket.checkInDays, Object.keys(patch.checkIns).sort(), row.id);
       const first = row.input.ticket.checkedInAt;
       assert.equal(patch.checkedInAt.seconds, timestamp(first || row.input.now).seconds, row.id);
       if (['weekend-pass', 'weekend-pass-early-bird'].includes(input.ticket.ticketType)) {
         if (first) {
           const firstDay = new Date(new Date(first).getTime() + 7200000).toISOString().slice(0, 10);
-          if (!Object.hasOwn(input.ticket.checkIns || {}, firstDay)) assert.equal(patch.checkIns[firstDay].seconds, timestamp(first).seconds);
+          const firstStored = Object.values(input.ticket.checkIns || {}).some((v) => new Date(v).getTime() === new Date(first).getTime());
+          if (!firstStored && !Object.hasOwn(input.ticket.checkIns || {}, firstDay)) assert.equal(patch.checkIns[firstDay].seconds, timestamp(first).seconds, row.id);
+          else if (!Object.hasOwn(input.ticket.checkIns || {}, firstDay) && firstDay !== row.expected.day) assert.ok(!Object.hasOwn(patch.checkIns, firstDay), `${row.id}: no phantom first-day backfill`);
         }
         assert.equal(patch.checkIns[row.expected.day].seconds, timestamp(row.input.now).seconds, row.id);
-        for (const [day, previous] of Object.entries(input.ticket.checkIns || {})) assert.deepEqual(patch.checkIns[day], previous, row.id);
+        for (const [day, previous] of Object.entries(input.ticket.checkIns || {})) assert.equal(patch.checkIns[day].seconds, timestamp(previous).seconds, row.id);
       }
     }
   }

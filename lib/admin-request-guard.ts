@@ -62,7 +62,11 @@ function isAllowedOrigin(origin: string, request: Request): boolean {
 /** True when the request may reach a state-changing admin handler. */
 export function isSameSiteAdminRequest(request: Request): boolean {
   if (!GUARDED_METHODS.has(request.method.toUpperCase())) return true;
+  return passesSiteCheck(request);
+}
 
+/** The site check itself, whatever the method. */
+function passesSiteCheck(request: Request): boolean {
   const fetchSite = request.headers.get('sec-fetch-site');
   if (fetchSite !== null) return fetchSite.trim().toLowerCase() === SAME_ORIGIN;
 
@@ -89,4 +93,19 @@ export function refuseCrossSiteAdminRequest(request: Request): NextResponse | nu
     origin: request.headers.get('origin'),
   });
   return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+}
+
+/**
+ * The same refusal for a GET that returns door data (the door list download): a cross-site
+ * read of the list is refused even though it is not state-changing. A request with neither
+ * header is a non-browser client and passes, exactly as for the write routes.
+ */
+export function refuseCrossSiteAdminReadRequest(request: Request): NextResponse | null {
+  if (passesSiteCheck(request)) return null;
+  console.warn('[admin] refused cross-site admin read request', {
+    method: request.method,
+    secFetchSite: request.headers.get('sec-fetch-site'),
+    origin: request.headers.get('origin'),
+  });
+  return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
 }
