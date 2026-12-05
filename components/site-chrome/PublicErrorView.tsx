@@ -2,15 +2,14 @@
 
 // =============================================================
 // components/site-chrome/PublicErrorView.tsx
-// The public error state for SAOC and the National Orchid Show. A client component (an error
-// boundary must be one), so it cannot import the server-only heroes. It renders the NOS DOM and
-// classes of NosHero's typographic variant; the SAOC one is a left-aligned container section on the
-// light bone token (the PageHero's two-column layout leaves its left half empty and its sage matches
-// the footer). Only handoff tokens are used.
+// The public error state for SAOC and the National Orchid Show: one layout (standard body
+// background, h2 heading size, left-aligned in the page container) with per-site buttons. Colours
+// and fonts switch by the `.nos-theme` scope, so the same tokens re-skin on NOS. A client component
+// (an error boundary must be one), so it cannot import the server-only heroes.
 // Shows only PUBLIC_ERROR_COPY: never the error message, stack or digest.
 // =============================================================
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
 
 import { Button } from '@/components/nos/Button';
 import { PUBLIC_ERROR_COPY } from '@/lib/public-error-copy';
@@ -58,51 +57,43 @@ function useResolvedSite(site: ErrorSite | 'auto'): ErrorSite {
   return site === 'auto' ? detected : site;
 }
 
-function SaocErrorSection({ reset }: { reset: () => void }) {
+function ErrorLayout({ children }: { children: ReactNode }) {
   return (
-    <section data-saoc-error className="bg-bone">
-      <div className="mx-auto flex max-w-[var(--container-max)] flex-col items-start px-[var(--container-pad)] py-20 text-left lg:py-28">
-        <h1 className="max-w-3xl font-serif text-[clamp(36px,5vw,64px)] font-light leading-[1.05] tracking-[-0.015em] text-ink">
-          {PUBLIC_ERROR_COPY.heading}
-        </h1>
-        <p className="mt-5 max-w-2xl font-sans text-[16px] leading-[1.55] text-ink text-pretty">
+    <section data-public-error className="bg-parchment">
+      <div className="mx-auto flex max-w-[var(--container-max)] flex-col items-start px-[var(--container-pad)] py-16 text-left lg:py-24">
+        <h1 className="h2 max-w-3xl">{PUBLIC_ERROR_COPY.heading}</h1>
+        <p className="mt-4 max-w-2xl font-sans text-[16px] leading-[1.55] text-ink text-pretty">
           {PUBLIC_ERROR_COPY.lede}
         </p>
-        <div className="mt-10 flex flex-wrap gap-4">
-          <button type="button" onClick={reset} className={PRIMARY_CLASS}>
-            {PUBLIC_ERROR_COPY.retryLabel}
-          </button>
-          <a href={PUBLIC_ERROR_COPY.homeHref} className={SECONDARY_CLASS}>
-            {PUBLIC_ERROR_COPY.homeLabel}
-          </a>
-        </div>
+        <div className="mt-8 flex flex-wrap gap-4">{children}</div>
       </div>
     </section>
   );
 }
 
-function NosErrorSection({ reset }: { reset: () => void }) {
+function SaocActions({ reset }: { reset: () => void }) {
   return (
-    <section
-      data-nos-hero="inner"
-      data-nos-hero-variant="type"
-      className="nos-on-dark nos-hero nos-hero-inner nos-hero-type"
-    >
-      <div className="nos-hero-copy">
-        <h1 className="nos-hero-title">{PUBLIC_ERROR_COPY.heading}</h1>
-        <p data-nos-hero-lede="" data-nos-hero-text="lede" className="nos-hero-lede">
-          {PUBLIC_ERROR_COPY.lede}
-        </p>
-        <div className="nos-hero-actions">
-          <Button type="button" variant="on-dark" onClick={reset}>
-            {PUBLIC_ERROR_COPY.retryLabel}
-          </Button>
-          <Button as="a" href={PUBLIC_ERROR_COPY.homeHref} variant="ghost-on-dark">
-            {PUBLIC_ERROR_COPY.homeLabel}
-          </Button>
-        </div>
-      </div>
-    </section>
+    <>
+      <button type="button" onClick={reset} className={PRIMARY_CLASS}>
+        {PUBLIC_ERROR_COPY.retryLabel}
+      </button>
+      <a href={PUBLIC_ERROR_COPY.homeHref} className={SECONDARY_CLASS}>
+        {PUBLIC_ERROR_COPY.homeLabel}
+      </a>
+    </>
+  );
+}
+
+function NosActions({ reset }: { reset: () => void }) {
+  return (
+    <>
+      <Button type="button" variant="primary" onClick={reset}>
+        {PUBLIC_ERROR_COPY.retryLabel}
+      </Button>
+      <Button as="a" href={PUBLIC_ERROR_COPY.homeHref} variant="ghost">
+        {PUBLIC_ERROR_COPY.homeLabel}
+      </Button>
+    </>
   );
 }
 
@@ -114,5 +105,9 @@ export function PublicErrorView({ error, reset, site }: PublicErrorViewProps) {
   }, [error]);
 
   const resolved = useResolvedSite(site);
-  return resolved === 'nos' ? <NosErrorSection reset={reset} /> : <SaocErrorSection reset={reset} />;
+  return (
+    <ErrorLayout>
+      {resolved === 'nos' ? <NosActions reset={reset} /> : <SaocActions reset={reset} />}
+    </ErrorLayout>
+  );
 }
