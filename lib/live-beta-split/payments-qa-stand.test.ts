@@ -150,7 +150,7 @@ describe('check 12: stand payment initiate', () => {
     assert.equal(state.store.writes.length, 0);
   });
 
-  for (const stamp of [true, undefined, 'false', 0]) {
+  for (const stamp of [true, undefined]) {
     test(`live treats a paid order stamped ${String(stamp)} as absent and replaces it`, async () => {
       process.env['LIVE_PAYMENTS_ENABLED'] = 'true';
       state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: stamp, attemptId: 'sandbox-attempt' });
@@ -169,4 +169,25 @@ describe('check 12: stand payment initiate', () => {
     assert.equal((await initiate()).status, 409);
     assert.equal(order()?.['status'], 'paid');
   });
+
+  for (const [label, flag, host] of [
+    ['beta', undefined, 'beta.saoc.co.za'],
+    ['live', 'true', 'saoc.co.za'],
+  ] as const) {
+    for (const status of ['pending', 'paid']) {
+      for (const stamp of [null, 'false', 'true', 0, 1, {}, []]) {
+        test(`${label}: a ${status} stand order with the malformed stamp ${JSON.stringify(stamp)} is nobody's: refused, nothing written`, async () => {
+          if (flag === undefined) delete process.env['LIVE_PAYMENTS_ENABLED'];
+          else process.env['LIVE_PAYMENTS_ENABLED'] = flag;
+          state.store.seed('vendorStandOrders', SUB, { status, issuedInTestMode: stamp, attemptId: 'old-attempt', gatewayPending: null });
+          const before = JSON.stringify(order());
+          setHost(host);
+          const response = await initiate();
+          assert.equal(response.status, 403, 'the existing generic refusal');
+          assert.equal(state.store.writes.length, 0);
+          assert.equal(JSON.stringify(order()), before);
+        });
+      }
+    }
+  }
 });
