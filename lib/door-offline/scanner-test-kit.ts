@@ -260,3 +260,10 @@ export function intercept(store: MemoryDoorStore, hooks: Record<string, (...args
     },
   });
 }
+
+export const SALT2 = '11ee11ee00ff00ff';
+
+/** The ticket key for a reference under a given salt (independent of the code under test). */
+export function keyUnder(ref: string, salt: string): string {
+  return pbkdf2Sync(normalizeManualBookingRef(ref), Buffer.from(salt, 'hex'), ITER, 64, 'sha256').subarray(0, 32).toString('hex');
+}
