@@ -2174,3 +2174,29 @@ describe('Split F3 door refusal on an unknown environment (online check-in and o
     assert.equal((await beta.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, { 'x-forwarded-host': 'beta.saoc.co.za' })).status, 200);
   });
 });
+
+describe('Split F5 offline upload: a live ticket seen from beta (route level, real host resolver)', () => {
+  const beta = { 'x-forwarded-host': 'beta.saoc.co.za' };
+  const live = { 'x-forwarded-host': 'saoc.co.za' };
+
+  test('beta host: a live-stamped real ticket is not found, audited, and never written', async () => {
+    const world = makeWorld({ now: NOW_FRI });
+    seedTicket(world);
+    const { body } = await world.batch(batchOf([ev()]), beta);
+    assert.deepEqual(results(body), [[true, 'unknown-at-sync']], 'answered exactly like a key nothing matches');
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
+    assert.equal(world.db.get('tickets', 't1')?.['checkedInAt'], null);
+    const audit = world.db.get('checkinAttempts', uuid(1));
+    assert.equal(audit?.['conflict'], 'unknown-at-sync');
+    assert.equal(audit?.['bookingRef'], null, 'the live ticket is not even named in the audit');
+    const written = world.db.commits.flatMap((commit) => commit.writes.map((w) => w.path));
+    assert.ok(!written.some((path) => path.startsWith('tickets/')), 'no ticket write');
+  });
+
+  test('live host: the same ticket and event are admitted (the control for the row above)', async () => {
+    const world = makeWorld({ now: NOW_FRI });
+    seedTicket(world);
+    await world.batch(batchOf([ev()]), live);
+    assert.equal(world.db.get('tickets', 't1')?.['status'], 'checked-in');
+  });
+});
