@@ -14,11 +14,9 @@ import {
   OFFLINE_PROBE_MS,
   UPLOAD_HOLD_MS,
   backoffDelayMs,
-  newUploadState,
   pullList,
   uploadQueue,
   type SyncDeps,
-  type UploadState,
 } from './sync';
 import { StoreError, type StoreFailureKind } from './store';
 
@@ -117,7 +115,7 @@ export class DoorController {
   private busy = false;
   /** An online mark could not be stored and neither could `offlineOffDay`: off until the page reloads. */
   private offlineOffThisSession = false;
-  private readonly uploadState: UploadState = newUploadState();
+  private readonly rejectedThisSession = new Set<string>();
   private probeSoon = false;
   /** Phone-clock time before which no request may be made (Retry-After, backoff): never shortened. */
   private holdUntilMs = 0;
@@ -268,7 +266,7 @@ export class DoorController {
     const deviceId = await this.ensureDeviceId();
     let uploadWaitMs = 0;
     if (deviceId !== null) {
-      const upload = await uploadQueue(this.deps, deviceId, this.uploadState);
+      const upload = await uploadQueue(this.deps, deviceId, this.rejectedThisSession);
       if (upload.kind === 'sign-in-needed' || upload.kind === 'forbidden') {
         await this.enterSignedOut();
         return OFFLINE_PROBE_MS;

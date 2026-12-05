@@ -10,7 +10,6 @@ import { listVersion, type QueuedScan, type StoredListMeta } from '@/lib/door-of
 import {
   BATCH_PATH,
   MANIFEST_PATH,
-  newUploadState,
   pullList,
   uploadQueue,
 } from '@/lib/door-offline/sync';
@@ -377,37 +376,59 @@ function ackAll(urlSeen: number[]): typeof fetch {
   };
 }
 
-test('R6: after a 400 the next round probes with size 1, doubling per good request', async () => {
+function poisonRoute(poison: string, sent: string[][]): typeof fetch {
+  return async (_url, init) => {
+    const { events } = JSON.parse(String(init?.body)) as { events: { eventId: string }[] };
+    const ids = events.map((event) => event.eventId);
+    sent.push(ids);
+    if (ids.includes(poison)) return jsonResponse({}, 400);
+    return jsonResponse({ results: ids.map((eventId) => ({ eventId, recorded: true, conflict: null })) });
+  };
+}
+
+async function queueOf(count: number): Promise<MemoryDoorStore> {
   const store = await loadedStore();
   const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
-  for (let index = 0; index < 8; index += 1) {
-    store.enqueue(queuedRow(`aaaaaaaa-0000-4000-8000-00000000000${index}`, k, { deviceScannedAt: new Date(NOW_MS + index).toISOString() }));
+  for (let index = 1; index <= count; index += 1) {
+    store.enqueue(queuedRow(`e${index}`, k, { deviceScannedAt: new Date(NOW_MS + index).toISOString() }));
   }
-  const state = newUploadState();
-  const rejected = await uploadQueue(depsWith(store, async () => jsonResponse({}, 400)), 'door-1', state);
-  assert.deepEqual(rejected, { kind: 'capped', sent: 0 });
-  assert.equal(state.size, 1);
-  assert.equal(state.rejectedThisSession.size, 0, 'a rejection above size 1 isolates nothing');
-  const sizes: number[] = [];
-  const done = await uploadQueue(depsWith(store, ackAll(sizes)), 'door-1', state);
-  assert.deepEqual(sizes, [1, 2, 4, 1]);
-  assert.deepEqual(done, { kind: 'done', sent: 8 });
-  assert.equal(await store.queueSize(), 0);
+  return store;
+}
+
+test('R6: one poison event among five: exactly eight requests, it alone stays, the next round skips it', async () => {
+  const store = await queueOf(5);
+  const sent: string[][] = [];
+  const rejected = new Set<string>();
+  const first = await uploadQueue(depsWith(store, poisonRoute('e3', sent)), 'door-1', rejected);
+  assert.deepEqual(sent, [['e1', 'e2', 'e3', 'e4', 'e5'], ['e1'], ['e2', 'e3'], ['e2'], ['e3', 'e4'], ['e3'], ['e4'], ['e5']]);
+  assert.equal(first.kind, 'capped');
+  assert.deepEqual([...store.queue.keys()], ['e3']);
+  assert.deepEqual([...rejected], ['e3']);
+  const next: string[][] = [];
+  assert.deepEqual(await uploadQueue(depsWith(store, poisonRoute('e3', next)), 'door-1', rejected), { kind: 'done', sent: 0 });
+  assert.deepEqual(next, [], 'a session-rejected event is not re-sent');
 });
 
-test('R6: a 413 at size 1 puts that event in rejectedThisSession; it stays queued and is not re-sent', async () => {
-  const store = await loadedStore();
-  const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
-  store.enqueue(queuedRow(EVENT_A, k));
-  const state = newUploadState();
-  state.size = 1;
-  const first = await uploadQueue(depsWith(store, async () => jsonResponse({}, 413)), 'door-1', state);
-  assert.equal(first.kind, 'capped');
-  assert.deepEqual([...state.rejectedThisSession], [EVENT_A]);
-  assert.equal(await store.queueSize(), 1);
-  const calls: number[] = [];
-  assert.deepEqual(await uploadQueue(depsWith(store, ackAll(calls)), 'door-1', state), { kind: 'done', sent: 0 });
-  assert.deepEqual(calls, []);
+test('R6: 200 events with e1 poison: the round is 200,1,1,2,4,8,16,32 and removes 63; the next starts normal', async () => {
+  const store = await queueOf(200);
+  const sent: string[][] = [];
+  const rejected = new Set<string>();
+  await uploadQueue(depsWith(store, poisonRoute('e1', sent)), 'door-1', rejected);
+  assert.deepEqual(sent.map((batch) => batch.length), [200, 1, 1, 2, 4, 8, 16, 32]);
+  assert.equal(store.queue.size, 137);
+  const second: string[][] = [];
+  await uploadQueue(depsWith(store, poisonRoute('e1', second)), 'door-1', rejected);
+  assert.equal(second.length, 1);
+  assert.equal(second[0]?.length, 136, 'normal mode again, e1 skipped');
+});
+
+test('R6: after a reload (empty set) the poison event is tried again and rejected again; it stays queued', async () => {
+  const store = await queueOf(1);
+  const sent: string[][] = [];
+  const result = await uploadQueue(depsWith(store, poisonRoute('e1', sent)), 'door-1');
+  assert.deepEqual(sent, [['e1'], ['e1']]);
+  assert.equal(result.kind, 'capped');
+  assert.equal(store.queue.size, 1);
 });
 
 test('R6: Retry-After is honoured and a 401 or 403 is reported', async () => {

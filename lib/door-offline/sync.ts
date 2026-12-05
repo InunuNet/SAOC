@@ -68,20 +68,6 @@ export type UploadResult =
   | { kind: 'rate-limited'; sent: number; retryAfterMs: number };
 
 /**
- * The only thing that survives between upload rounds (R6): the batch size of probe mode and the
- * ids the server rejected on their own. Memory only; a reload starts normal and finds them again.
- */
-export interface UploadState {
-  /** UPLOAD_BATCH_SIZE normally; 1 after a rejected batch, doubling back up on every good request. */
-  size: number;
-  rejectedThisSession: Set<string>;
-}
-
-export function newUploadState(): UploadState {
-  return { size: UPLOAD_BATCH_SIZE, rejectedThisSession: new Set() };
-}
-
-/**
  * Wait after `consecutiveFailures` failed pulls. With a list the first failure is probed again
  * quickly (a blip at the venue); from the second on it is the normal interval, doubling up to the
  * cap of what the failing request is allowed per hour (deltas 60, full lists 6). Never below the
@@ -323,31 +309,28 @@ function acknowledgedIds(body: unknown, sent: Set<string>): string[] {
   return ids;
 }
 
-/** Doubles the probe size after a good request, back up to the normal batch size (R6). */
-function growProbe(state: UploadState): void {
-  state.size = Math.min(state.size * 2, UPLOAD_BATCH_SIZE);
-}
-
 /**
- * One upload round (R6): at most MAX_UPLOAD_REQUESTS_PER_ROUND requests, oldest first, in batches
- * of `state.size`. A queued scan is removed only when the server named its eventId in `results`
- * with a decided outcome (spec B8). A batch the server rejects as a whole (400, 413) puts the next
- * rounds in probe mode: size 1, doubling back to 200; a rejection AT size 1 isolates that event in
- * `rejectedThisSession` (it stays on the phone, is not re-sent this session and never blocks the
- * good events). After a rejection or a cap hit the result is `capped`: the caller waits
- * UPLOAD_HOLD_MS before the next round.
+ * One upload round (R6): stateless apart from `rejectedThisSession` (ids the server rejected on
+ * their own; memory only, never persisted, never used to delete). At most
+ * MAX_UPLOAD_REQUESTS_PER_ROUND requests, oldest first. Normal mode sends batches of 200. After a
+ * 400 or 413 the round probes the oldest remaining rows: size 1, doubling on every answered
+ * request (cap 200); a rejection above size 1 returns the size to 1; a rejection AT size 1 isolates
+ * that event in `rejectedThisSession`. The next round starts in normal mode again. A queued scan
+ * is removed only when the server named its eventId in `results` (spec B8). A round that saw a
+ * rejection or hit the cap is `capped`: the caller waits UPLOAD_HOLD_MS before the next round.
  */
 export async function uploadQueue(
   deps: SyncDeps,
   deviceId: string,
-  state: UploadState = newUploadState()
+  rejectedThisSession: Set<string> = new Set()
 ): Promise<UploadResult> {
   let sent = 0;
+  let size = UPLOAD_BATCH_SIZE;
+  let sawRejection = false;
   for (let requests = 0; requests < MAX_UPLOAD_REQUESTS_PER_ROUND; requests += 1) {
-    const rejected = state.rejectedThisSession;
-    const waiting = await deps.store.queuedScans(state.size + rejected.size);
-    const batch = waiting.filter((scan) => !rejected.has(scan.eventId)).slice(0, state.size);
-    if (batch.length === 0) return { kind: 'done', sent };
+    const waiting = await deps.store.queuedScans(size + rejectedThisSession.size);
+    const batch = waiting.filter((scan) => !rejectedThisSession.has(scan.eventId)).slice(0, size);
+    if (batch.length === 0) return sawRejection ? { kind: 'capped', sent } : { kind: 'done', sent };
     const answer = await timedRequest(
       deps.fetchImpl,
       BATCH_PATH,
@@ -366,9 +349,10 @@ export async function uploadQueue(
     if (response.status === 403) return { kind: 'forbidden', sent };
     if (response.status === 429) return { kind: 'rate-limited', sent, retryAfterMs: retryAfterMs(response, deps.now()) };
     if (BATCH_REJECTED_STATUSES.includes(response.status)) {
-      if (batch.length === 1) rejected.add(batch[0].eventId);
-      state.size = 1;
-      return { kind: 'capped', sent };
+      if (size === 1 && batch.length === 1) rejectedThisSession.add(batch[0].eventId);
+      size = 1;
+      sawRejection = true;
+      continue;
     }
     const acknowledged = acknowledgedIds(body, new Set(batch.map((scan) => scan.eventId)));
     if (acknowledged.length > 0) {
@@ -377,7 +361,7 @@ export async function uploadQueue(
     }
     // A 5xx may still carry the results of the events processed before the fault (kept above).
     if (response.status !== 200 || acknowledged.length < batch.length) return { kind: 'offline', sent };
-    growProbe(state);
+    if (sawRejection) size = Math.min(size * 2, UPLOAD_BATCH_SIZE);
   }
   return { kind: 'capped', sent };
 }
