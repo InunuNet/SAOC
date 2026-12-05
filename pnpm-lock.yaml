@@ -124,6 +124,9 @@ importers:
       eslint-config-prettier:
         specifier: ^9.1.2
         version: 9.1.2(eslint@9.39.5(jiti@2.7.0))
+      fake-indexeddb:
+        specifier: 6.2.9
+        version: 6.2.9
       groq-js:
         specifier: 1.30.2
         version: 1.30.2
@@ -4557,6 +4560,10 @@ packages:
 
   extend@3.0.2:
     resolution: {integrity: sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==}
+
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
+    engines: {node: '>=18'}
 
   farmhash-modern@1.1.0:
     resolution: {integrity: sha512-6ypT4XfgqJk/F3Yuv4SX26I3doUjt0GTG4a+JgWxXQpxXzTBq8fPUeGHfcYMMDPHJHm3yPOSjaeBwBGAHWXCdA==}
@@ -12389,6 +12396,8 @@ snapshots:
   exif-component@1.0.1: {}
 
   extend@3.0.2: {}
+
+  fake-indexeddb@6.2.9: {}
 
   farmhash-modern@1.1.0: {}
 

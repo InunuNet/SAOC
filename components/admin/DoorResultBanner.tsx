@@ -5,6 +5,8 @@ export type CheckInResult =
       success: true;
       /** Door-test admission (offline-door-checkin T3): set only by the test path. */
       test?: true;
+      /** Admitted on this phone without the server (spec G6): no name or reference exists. */
+      offline?: { day: string };
       firstAdmission: boolean;
       ticket: {
         attendeeName: string;
@@ -12,7 +14,7 @@ export type CheckInResult =
         bookingRef: string;
       };
     }
-  | { success: false; error: string };
+  | { success: false; error: string; offline?: true };
 
 // lib/checkin.ts's refusal copy for a repeat scan (server-only module, so mirrored here).
 // A second scan of a used ticket is "already used", not "invalid": the door staff reads them
@@ -73,7 +75,9 @@ export function DoorResultBanner({ result }: DoorResultBannerProps) {
       // W6 gap (spec T4): the test mark is wordless, a dashed border; the TEST- reference below
       // is the existing text. A designer check decides whether this stays.
       className={`${BANNER_BASE} ${BANNER_STYLES[kind]} ${
-        result.success && result.test ? BANNER_MARK_BORDER[kind] : BANNER_BORDER[kind]
+        (result.success ? Boolean(result.test || result.offline) : result.offline === true)
+          ? BANNER_MARK_BORDER[kind]
+          : BANNER_BORDER[kind]
       }`}
     >
       <span className="text-[32px] leading-none" aria-hidden="true">
@@ -81,12 +85,26 @@ export function DoorResultBanner({ result }: DoorResultBannerProps) {
       </span>
       {result.success ? (
         <div className="min-w-0">
-          <p className="break-words font-sans text-[18px] font-bold leading-tight">
-            {result.ticket.attendeeName}
-          </p>
-          <p className="mt-0.5 break-words font-mono text-[13px] tracking-[0.04em]">
-            Checked in · {result.ticket.ticketType} · {result.ticket.bookingRef}
-          </p>
+          {result.offline ? (
+            // G6: day and ticket type only; the existing "Checked in" words, no name, no reference.
+            <>
+              <p className="break-words font-sans text-[18px] font-bold leading-tight">
+                {result.offline.day}
+              </p>
+              <p className="mt-0.5 break-words font-mono text-[13px] tracking-[0.04em]">
+                Checked in · {result.ticket.ticketType}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="break-words font-sans text-[18px] font-bold leading-tight">
+                {result.ticket.attendeeName}
+              </p>
+              <p className="mt-0.5 break-words font-mono text-[13px] tracking-[0.04em]">
+                Checked in · {result.ticket.ticketType} · {result.ticket.bookingRef}
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <div className="min-w-0">

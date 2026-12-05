@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, type CameraCapabilities } from 'html5-qrcode';
 
 import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorResultBanner';
+import { DoorStatusStrip } from '@/components/admin/DoorStatusStrip';
+import { bannerResultFor } from '@/components/admin/doorOfflineResult';
+import { useDoorOffline } from '@/components/admin/useDoorOffline';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
 import { qrBoxForViewfinder } from '@/lib/door-qrbox';
@@ -14,6 +17,7 @@ import {
   releaseScanner,
 } from '@/lib/door-scanner-lifecycle';
 import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
+import { scanDigest } from '@/lib/door-offline/scan-digest';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 type TorchFeature = ReturnType<CameraCapabilities['torchFeature']>;
@@ -54,10 +58,17 @@ const CAMERA_STATUS_MESSAGE: Record<Exclude<CameraStatus, 'starting' | 'running'
 interface DoorScannerClientProps {
   /** Tickets already checked in when the page loaded; null hides the counter. */
   initialCheckedInCount: number | null;
+  /** The signed-in staff uid; without it the page stays online-only (fixture pages). */
+  sessionUid?: string;
 }
 
-export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientProps) {
+export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorScannerClientProps) {
   const hydrated = useHydrated();
+  const offline = useDoorOffline(sessionUid ?? null);
+  const offlineScanRef = useRef(offline.scan);
+  useEffect(() => {
+    offlineScanRef.current = offline.scan;
+  }, [offline.scan]);
   const [result, setResult] = useState<CheckInResult | null>(null);
   const [manualRef, setManualRef] = useState('');
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('starting');
@@ -151,21 +162,34 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
     };
   }, []);
 
+  // Online first; the offline controller falls back to this phone's list when the server does not
+  // answer in time (spec B5). Without a controller this is the original online-only request.
+  async function checkInOnce(bookingRef: string): Promise<CheckInResult> {
+    const scanWithController = offlineScanRef.current;
+    if (scanWithController !== null) {
+      const outcome = await scanWithController(bookingRef);
+      if (outcome !== null) return bannerResultFor(outcome);
+    }
+    const res = await fetch('/api/admin/checkin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookingRef }),
+    });
+    return (await res.json()) as CheckInResult; // route contract: { success, ... } (app/api/admin/checkin)
+  }
+
   async function handleCheckIn(bookingRef: string, fromCamera = false): Promise<void> {
     if (scanningRef.current) return;
     const trimmed = bookingRef.trim();
     if (!trimmed) return;
-    if (fromCamera && isRepeatOfAdmitted(lastAdmittedRef.current, trimmed, Date.now())) return;
 
     scanningRef.current = true;
     try {
-      const res = await fetch('/api/admin/checkin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingRef: trimmed }),
-      });
-      const data = (await res.json()) as CheckInResult;
-      if (data.success) lastAdmittedRef.current = { code: trimmed, at: Date.now() };
+      // Only a one-way digest of the code is kept for the repeat guard, never the reference.
+      const digest = await scanDigest(trimmed);
+      if (fromCamera && isRepeatOfAdmitted(lastAdmittedRef.current, digest, Date.now())) return;
+      const data = await checkInOnce(trimmed);
+      if (data.success) lastAdmittedRef.current = { code: digest, at: Date.now() };
       applyResult(data);
     } catch {
       applyResult({ success: false, error: 'Network error — try again' });
@@ -286,6 +310,8 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
             {torchOn ? 'Turn off torch' : 'Turn on torch'}
           </button>
         )}
+
+        {sessionUid !== undefined && <DoorStatusStrip state={offline.state} />}
 
         <div className="mt-4 min-h-[72px]">{result && <DoorResultBanner result={result} />}</div>
 
