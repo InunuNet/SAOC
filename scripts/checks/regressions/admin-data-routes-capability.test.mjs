@@ -29,6 +29,8 @@ function capabilityGate(granted, asked) {
 const PURE_MODULES = {
   '@/lib/booking-ref-normalize': 'lib/booking-ref-normalize.ts',
   '@/lib/door-offline/offline-audit': 'lib/door-offline/offline-audit.ts',
+  // No imports; its only process.env read sits inside originsFor('local'), which no route here calls.
+  '@/lib/deploy-env': 'lib/deploy-env.ts',
 };
 
 function loadRoute(file, stubs) {

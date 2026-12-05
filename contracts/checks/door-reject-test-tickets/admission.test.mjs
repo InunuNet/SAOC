@@ -34,6 +34,8 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // The request's environment, from the strict host resolver; these rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live' }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
     '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },

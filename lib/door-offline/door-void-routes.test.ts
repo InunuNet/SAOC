@@ -109,9 +109,11 @@ interface Options {
   /** Role names on the token (real role table). Empty array is a legacy no-roles admin. */
   roles?: string[];
   liveMode?: boolean;
+  /** The environment the strict host resolver reports for the request; the default is the live site. */
+  hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
-function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['manager'], liveMode = true, hostEnv = 'live' }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
@@ -121,9 +123,11 @@ function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Opt
       getFirestore: () => db, Timestamp: FakeTimestamp, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // The request's environment, from the strict host resolver; the default rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => !liveMode },
     // The door-testing switch is outside these tests: the capability gate reads it, and it is always off here.
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => hostEnv },
     // Door-test tickets are outside these tests; a call into either would mean the route took the test path.
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit reached from a void test'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test admit reached from a void test'); } },

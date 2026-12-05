@@ -41,6 +41,8 @@ interface LoaderOptions {
   now: string;
   traits?: unknown[];
   traitsFail?: boolean;
+  /** The environment the strict host resolver reports for the request; the default is the live site. */
+  hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
 const ALLOWED = new Set([
@@ -53,19 +55,21 @@ const ALLOWED = new Set([
 ]);
 
 // Returns a module loader over the real repo source. Only ALLOWED files and the stubs below load.
-function makeLoader({ db, audits = [], now, traits = [], traitsFail = false }: LoaderOptions): (relative: string) => Json {
+function makeLoader({ db, audits = [], now, traits = [], traitsFail = false, hostEnv = 'live' }: LoaderOptions): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const stubs: Record<string, unknown> = {
     'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ sentinel: 'serverTimestamp' }) }, Timestamp: { now: () => stamp(now), fromDate: (d: Date) => stamp(d.toISOString()) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
+    // The request's environment, from the strict host resolver; the default rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => true },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => true },
     '@/lib/admin-auth': { getAdminSession: async () => ({ ok: true, decodedToken: { uid: 'staff' } }), isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record: Json) => { audits.push(record); return { id: 'audit' }; } }) },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => true },
     // The testing switch is door-test territory (F3); these rows are about the real-ticket rules, so it is off.
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => hostEnv },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test path is outside these rows'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test path is outside these rows'); } },
     'node:crypto': nodeRequire('node:crypto'),
