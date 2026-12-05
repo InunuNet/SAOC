@@ -29,7 +29,7 @@ const RESERVED_STATUS = 'reserved';
  * verdict on the order AND on each of its position docs (never touching `status`), so this count
  * reads it straight off the ticket docs it already loads: no extra read per ticket or per order.
  */
-const DEAD_HOLD_VERDICTS: ReadonlySet<string> = new Set(['cancelled', 'failed', 'abandoned']);
+export const DEAD_HOLD_VERDICTS: ReadonlySet<string> = new Set(['cancelled', 'failed', 'abandoned']);
 
 /**
  * An abandoned checkout must not hold its seat forever (S1). Expiry is LAZY: a
@@ -50,7 +50,7 @@ const DEAD_HOLD_VERDICTS: ReadonlySet<string> = new Set(['cancelled', 'failed', 
  * Filtered in memory, not with `.where('expiresAt', '>', now)`: a range filter alongside
  * the two existing equality filters needs a composite index this project does not deploy.
  */
-function stillHoldsSeat(data: FirebaseFirestore.DocumentData): boolean {
+export function stillHoldsSeat(data: FirebaseFirestore.DocumentData): boolean {
   if (data['status'] !== RESERVED_STATUS) return true;
   const verdict = data['gatewayReportedStatus'];
   if (typeof verdict === 'string' && DEAD_HOLD_VERDICTS.has(verdict)) return false;

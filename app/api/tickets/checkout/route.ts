@@ -51,7 +51,12 @@ import {
   ticketTypesByPoolQuery,
   ticketsPageQuery,
 } from '@/sanity/queries';
-import { getSoldCountsByTicketType, getSoldCountsByTicketTypeAndDay } from '@/lib/data/tickets';
+import {
+  DEAD_HOLD_VERDICTS,
+  getSoldCountsByTicketType,
+  getSoldCountsByTicketTypeAndDay,
+  stillHoldsSeat,
+} from '@/lib/data/tickets';
 import {
   DAY_VISITOR_DAY_CAP_POOL_KEY,
   DAY_VISITOR_SHAPED_SLUGS,
@@ -77,7 +82,6 @@ import {
   SPEAKERS_PARTNER_FIXED_QUANTITY,
 } from '@/lib/speakers-partner';
 import {
-  HELD_SEAT_CAP_PER_ACTOR,
   MAX_LINE_ITEMS,
   NATIONAL_SHOW_ID,
   RESERVATION_TTL_MINUTES,
@@ -1327,6 +1331,13 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         if (orderExpiresAt instanceof Timestamp && orderExpiresAt.toMillis() <= Date.now()) {
           return { kind: 'key-not-payable', reason: 'expired' };
         }
+        // A cancelled / failed / abandoned verdict has already released this seat for resale
+        // (lib/data/tickets.ts stillHoldsSeat), so a replay must not re-sign a payment for it: the
+        // buyer starts afresh and goes through capacity, exactly as for an expired hold.
+        const orderVerdict = orderData['gatewayReportedStatus'];
+        if (typeof orderVerdict === 'string' && DEAD_HOLD_VERDICTS.has(orderVerdict)) {
+          return { kind: 'key-not-payable', reason: 'expired' };
+        }
 
         // Rule 3 (Codex GPT-5.5 review, 2026-08-22): the ORIGINAL stored order.gateway wins,
         // never the new request's providerId. Without this, a retry that resubmits with a
@@ -1445,14 +1456,19 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         normaliseHoldEmail(input.lineItems[0].attendeeEmail)
       );
       const requestedSeats = input.lineItems.length;
-      const activeHoldsOf = (field: string, value: string) =>
-        transaction.get(
+      // A hold whose gateway verdict is cancelled / failed / abandoned no longer counts (same rule
+      // as the seat count, stillHoldsSeat), so the results are filtered in memory: no new index.
+      // No `.limit()`: a limit applied before the filter could be filled by dead holds and hide
+      // live ones, undercounting the cap. The read is bounded by the actor's unexpired holds.
+      const activeHoldsOf = async (field: string, value: string) => {
+        const snapshot = await transaction.get(
           tickets
             .where('status', '==', RESERVED_STATUS)
             .where(field, '==', value)
             .where('expiresAt', '>', Timestamp.now())
-            .limit(HELD_SEAT_CAP_PER_ACTOR + 1)
         );
+        return { size: snapshot.docs.filter((doc) => stillHoldsSeat(doc.data())).length };
+      };
       const overCap = await isOverHeldSeatCap(
         {
           ip: holdIpHash ? () => activeHoldsOf(HOLD_IP_FIELD, holdIpHash) : null,

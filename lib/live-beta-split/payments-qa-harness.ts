@@ -25,6 +25,22 @@ interface DocRecord {
 
 let autoIdCounter = 0;
 
+function millisOf(value: unknown): number | null {
+  const toMillis = (value as { toMillis?: () => number } | null)?.toMillis;
+  return typeof toMillis === 'function' ? toMillis.call(value) : null;
+}
+
+/** Equality plus the range operators a Timestamp filter needs; any other operator is equality. */
+function matchesFilter(actual: unknown, op: string, expected: unknown): boolean {
+  if (op === '>' || op === '>=' || op === '<' || op === '<=') {
+    const a = millisOf(actual);
+    const b = millisOf(expected);
+    if (a === null || b === null) return false;
+    return op === '>' ? a > b : op === '>=' ? a >= b : op === '<' ? a < b : a <= b;
+  }
+  return actual === expected;
+}
+
 export class FakeStore {
   readonly collections = new Map<string, Map<string, Json>>();
   readonly writes: Array<{ collection: string; id: string; op: string; patch: Json }> = [];
@@ -77,13 +93,16 @@ export class FakeStore {
     };
   }
 
-  private query(collection: string, filters: Array<[string, unknown]>, max: number | null) {
+  /** Set to fail the next batch commit, atomically (nothing from that batch is applied). */
+  failNextBatchCommit = false;
+
+  private query(collection: string, filters: Array<[string, string, unknown]>, max: number | null) {
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- the in-memory store is captured by the ref objects it hands out
     const store = this;
     const run = (): DocRecord[] => {
       const rows = store
         .all(collection)
-        .filter((row) => filters.every(([field, value]) => row.data[field] === value));
+        .filter((row) => filters.every(([field, op, value]) => matchesFilter(row.data[field], op, value)));
       return max === null ? rows : rows.slice(0, max);
     };
     const snapshot = () => {
@@ -101,7 +120,7 @@ export class FakeStore {
       };
     };
     return {
-      where: (field: string, _op: string, value: unknown) => store.query(collection, [...filters, [field, value]], max),
+      where: (field: string, op: string, value: unknown) => store.query(collection, [...filters, [field, op, value]], max),
       limit: (n: number) => store.query(collection, filters, n),
       async get() {
         return snapshot();
@@ -118,8 +137,29 @@ export class FakeStore {
       collection(name: string) {
         return {
           doc: (id?: string) => store.docRef(name, id ?? `auto-${++autoIdCounter}`),
-          where: (field: string, op: string, value: unknown) => store.query(name, [[field, value]], null),
+          where: (field: string, op: string, value: unknown) => store.query(name, [[field, op, value]], null),
           limit: (n: number) => store.query(name, [], n),
+        };
+      },
+      batch() {
+        const pending: Array<() => void> = [];
+        return {
+          update(ref: { path: string; id: string }, patch: Json) {
+            const [collection, id] = ref.path.split('/');
+            pending.push(() => {
+              const data = store.get(collection, id);
+              if (!data) throw new Error(`NOT_FOUND ${collection}/${id}`);
+              Object.assign(data, patch);
+              store.writes.push({ collection, id, op: 'update', patch });
+            });
+          },
+          async commit() {
+            if (store.failNextBatchCommit) {
+              store.failNextBatchCommit = false;
+              throw new Error('QA harness: batch commit failed');
+            }
+            for (const apply of pending) apply();
+          },
         };
       },
       // Transactions are serialised, so two deliveries cannot interleave a read and a write.

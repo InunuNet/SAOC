@@ -105,4 +105,60 @@ describe('release the seat when the buyer cancels at the gateway', () => {
     await report('cancelled');
     assert.equal(await pool.getPoolRemaining(args), 1);
   });
+
+  test('a failed batch commit writes nothing, and the replay repairs the whole order', async () => {
+    seedOrderWithSeat();
+    state.store.seed('tickets', 't-2', {
+      showId: SHOW,
+      orderId: ORDER,
+      status: 'reserved',
+      ticketType: TYPE,
+      chosenDay: null,
+      expiresAt: timestampIn(25 * 60_000),
+    });
+    state.store.failNextBatchCommit = true;
+    await assert.rejects(report('cancelled'));
+    assert.equal(state.store.get('orders', ORDER)?.['gatewayReportedStatus'], null);
+    assert.equal(state.store.get('tickets', 't-1')?.['gatewayReportedStatus'], undefined);
+    assert.equal(await sold(), 2);
+
+    // The gateway retries; the order was never marked, so the full verdict is written again.
+    assert.deepEqual(await report('cancelled'), { recorded: true, orderId: ORDER });
+    assert.equal(await sold(), 0);
+  });
+
+  test('an already-recorded replay re-stamps a position the first delivery missed', async () => {
+    seedOrderWithSeat();
+    state.store.get('orders', ORDER)!['gatewayReportedStatus'] = 'cancelled';
+    const replay = await orders.markOrderGatewayVerdictByPaymentId(
+      {
+        orderId: ORDER,
+        status: 'cancelled',
+        now: NOW,
+        expectedGateway: 'ozow',
+        known: { gateway: 'ozow', gatewayReportedStatus: 'cancelled' },
+      },
+      { db: state.store.db() as unknown as import('../orders').OrdersFirestoreRwLike }
+    );
+    assert.deepEqual(replay, { recorded: false, reason: 'already-recorded' });
+    assert.equal(state.store.get('tickets', 't-1')?.['gatewayReportedStatus'], 'cancelled');
+    assert.equal(await sold(), 0);
+  });
+
+  test('an already-recorded replay with every position stamped writes nothing', async () => {
+    seedOrderWithSeat({ gatewayReportedStatus: 'cancelled' });
+    state.store.get('orders', ORDER)!['gatewayReportedStatus'] = 'cancelled';
+    const before = state.store.writes.length;
+    await orders.markOrderGatewayVerdictByPaymentId(
+      {
+        orderId: ORDER,
+        status: 'cancelled',
+        now: NOW,
+        expectedGateway: 'ozow',
+        known: { gateway: 'ozow', gatewayReportedStatus: 'cancelled' },
+      },
+      { db: state.store.db() as unknown as import('../orders').OrdersFirestoreRwLike }
+    );
+    assert.equal(state.store.writes.length, before);
+  });
 });
