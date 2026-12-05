@@ -103,3 +103,30 @@ test('leaving the gate sets the opt-out flag and re-entering clears it', () => {
   applyAnalyticsGate(target, true);
   assert.equal(target['ga-disable-G-HY8N215P91'], false);
 });
+
+test('excluded routes are excluded in browser and internal form on both hosts', () => {
+  const excluded = [
+    '/vendors/register',
+    '/vendors/payment',
+    '/vendors/payment/status',
+    '/vendors/photos',
+    '/vsp',
+    '/tickets/confirmation',
+    '/tickets/recover',
+    '/tickets/order',
+    '/tickets/cancelled',
+    '/unsubscribe',
+    '/newsletter/unsubscribe',
+    '/national-show/vendors/register',
+    '/national-show/vendors/payment',
+    '/national-show/vendors/payment/status',
+    '/national-show/vendors/photos',
+  ];
+  for (const host of ['nos.saoc.co.za', 'saoc.co.za', 'www.saoc.co.za']) {
+    for (const path of excluded) {
+      assert.equal(shouldLoadAnalytics(host, path), false, `${host}${path}`);
+    }
+  }
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/vendors'), true);
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/vendors/apply'), true);
+});

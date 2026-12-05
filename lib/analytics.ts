@@ -6,16 +6,17 @@
 // never beta, dev or local, and never on the admin, studio or door surfaces.
 
 import { ENV_HOSTS, normaliseHostname } from '@/lib/deploy-env';
+import { nosPath } from '@/lib/nos-paths';
 
 // A GA4 measurement ID is public by design (it ships in every page's HTML), not a secret.
 export const GA_MEASUREMENT_ID = 'G-HY8N215P91';
 
 // Never analysed: non-public surfaces, and pages whose URL carries a booking reference, recovery
 // or payment token, or an unsubscribe token in the query (page_location would send it to Google).
-const NON_PUBLIC_PREFIXES: readonly string[] = [
-  '/admin',
-  '/studio',
-  '/door',
+// The NOS host serves /national-show/* at clean paths (lib/nos-paths.ts) and usePathname() returns
+// the browser path, so every internal /national-show/... entry is excluded in both forms, on both
+// hosts. /vsp is the short return alias of /national-show/vendors/payment/status.
+const INTERNAL_EXCLUDED_PREFIXES: readonly string[] = [
   '/tickets/confirmation',
   '/tickets/recover',
   '/tickets/order',
@@ -25,6 +26,15 @@ const NON_PUBLIC_PREFIXES: readonly string[] = [
   '/national-show/vendors/photos',
   '/unsubscribe',
   '/newsletter/unsubscribe',
+];
+
+const NON_PUBLIC_PREFIXES: readonly string[] = [
+  '/admin',
+  '/studio',
+  '/door',
+  '/vsp',
+  ...INTERNAL_EXCLUDED_PREFIXES,
+  ...INTERNAL_EXCLUDED_PREFIXES.map((prefix) => nosPath(prefix)),
 ];
 
 // gtag honours window['ga-disable-<ID>'] = true by sending nothing, including Enhanced

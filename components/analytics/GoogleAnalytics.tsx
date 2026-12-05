@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
 import { applyAnalyticsGate, shouldLoadAnalytics } from '@/lib/analytics';
@@ -21,7 +21,9 @@ export function GoogleAnalytics() {
 
   // Next keeps the injected script and gtag after a client navigation, so leaving the gate must
   // switch sending off (and entering it again back on).
-  useEffect(() => {
+  // Layout effect: runs in the commit that follows the navigation, before paint, so the flag flips
+  // as early as React allows after history.pushState.
+  useLayoutEffect(() => {
     if (hostname === null) return;
     // cast: Window has no index signature and gtag's global opt-out flag is not in lib.dom
     applyAnalyticsGate(window as unknown as Record<string, unknown>, allowed);
