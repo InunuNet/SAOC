@@ -3,7 +3,6 @@ import { getFirestore, Timestamp, type DocumentData, type Transaction } from 'fi
 import { envOfFormRecord, formRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
-  legacyBetaSubscriberId,
   NEWSLETTER_REMOVAL_VIAS,
   NEWSLETTER_TOPICS,
   subscriberTopics,
@@ -154,9 +153,9 @@ export interface ResolvedSubscriber {
 /**
  * The ONE place that answers "which record is this address's, in this environment". Every
  * operation (subscribe, preferences, unsubscribe by email, admin unsubscribe) goes through it
- * inside the transaction where it writes, so an address has one record per environment.
- * Live: its own `live-` id only, never a bare id. Beta and local: the legacy bare-hash record
- * when one exists (an older build's, updated in place), otherwise the `beta-` id.
+ * inside the transaction where it writes. One id per address per environment: the caller passes
+ * that id; a record there whose stamp this environment may not see is blocked, never read as
+ * its own and never overwritten.
  */
 export async function resolveSubscriber(
   ntx: NewsletterTx,
@@ -164,15 +163,6 @@ export async function resolveSubscriber(
   env: DeployEnv,
 ): Promise<ResolvedSubscriber> {
   if (env === 'unknown') return { id, data: null, blocked: true };
-  if (env !== 'live') {
-    const legacyId = legacyBetaSubscriberId(id);
-    if (legacyId !== null) {
-      const legacy = await rawDoc(ntx, legacyId);
-      if (legacy !== null && formRecordVisibleIn(env, legacy['deployEnv'])) {
-        return { id: legacyId, data: legacy, blocked: false };
-      }
-    }
-  }
   const own = await rawDoc(ntx, id);
   if (own === null) return { id, data: null, blocked: false };
   if (formRecordVisibleIn(env, own['deployEnv'])) return { id, data: own, blocked: false };
@@ -252,32 +242,10 @@ export async function findSubscriberById(
 }
 
 /**
- * Every copy of an address this environment may touch, read before any write. Beta and local can
- * hold a legacy bare record AND a `beta-` one for one address (defensive: real data should not);
- * an address operation must reach both so no mailable copy is left. Live has its own id only.
- */
-async function copiesOf(
-  ntx: NewsletterTx,
-  id: string,
-  env: DeployEnv,
-): Promise<Array<{ id: string; data: DocumentData }>> {
-  if (env === 'unknown') return [];
-  const candidates = [id];
-  const legacyId = env === 'live' ? null : legacyBetaSubscriberId(id);
-  if (legacyId !== null) candidates.unshift(legacyId);
-  const copies: Array<{ id: string; data: DocumentData }> = [];
-  for (const candidate of candidates) {
-    const data = await rawDoc(ntx, candidate);
-    if (data !== null && formRecordVisibleIn(env, data['deployEnv'])) copies.push({ id: candidate, data });
-  }
-  return copies;
-}
-
-/**
  * The one writer of `topicRemovals` and of `status: 'unsubscribed'` for an operation that starts
- * from an ADDRESS (unsubscribe by email form, admin control). Reads every copy of the address in
- * this environment inside the transaction, then updates each, or writes nothing when none holds
- * the topics (an absent document is a no-op too).
+ * from an ADDRESS (unsubscribe by email form, admin control). Reads the address's one record in
+ * this environment inside the transaction and updates it, or writes nothing when it is absent,
+ * not visible here, or does not hold the topics.
  */
 export async function removeSubscriberTopics(
   id: string,
@@ -286,11 +254,10 @@ export async function removeSubscriberTopics(
   ntx: NewsletterTx,
   env: DeployEnv,
 ): Promise<void> {
-  const copies = await copiesOf(ntx, id, env);
-  for (const copy of copies) {
-    const patch = applyTopicRemoval(toTopicDoc(copy.data), remove, audit);
-    if (patch) stagePatch(ntx, copy.id, copy.data, patch);
-  }
+  const resolved = await resolveSubscriber(ntx, id, env);
+  if (resolved.data === null) return;
+  const patch = applyTopicRemoval(toTopicDoc(resolved.data), remove, audit);
+  if (patch) stagePatch(ntx, resolved.id, resolved.data, patch);
 }
 
 /**
@@ -334,31 +301,17 @@ export async function restoreRecord(recordId: string, ntx: NewsletterTx): Promis
 }
 
 /**
- * One environment's subscribers, never a mix, one per address. On beta and local a legacy bare
- * record and a `beta-` one of the same address count once: the subscribed copy wins (a still
- * subscribed copy is never hidden behind an unsubscribed one), the legacy record on a tie.
+ * One environment's subscribers, never a mix, one row per document. Live is a Firestore query on
+ * its stamp (the visibility function stays as a second guard); beta and local read the collection
+ * and keep every document the one classification function calls not-live.
  */
 export async function listAllSubscribers(env: DeployEnv): Promise<NewsletterSubscriber[]> {
-  const snapshot = await collection().get();
-  const byAddress = new Map<string, NewsletterSubscriber>();
-  for (const doc of snapshot.docs) {
-    if (!formRecordVisibleIn(env, doc.data()['deployEnv'])) continue;
-    const row = toSubscriber(doc.id, doc.data());
-    const address = legacyBetaSubscriberId(doc.id) ?? doc.id;
-    const held = byAddress.get(address);
-    byAddress.set(address, held === undefined ? row : preferredCopy(held, row, address));
-  }
-  return [...byAddress.values()];
-}
-
-/** Of two copies of one address: the subscribed one, the legacy bare record on a tie. */
-function preferredCopy(
-  a: NewsletterSubscriber,
-  b: NewsletterSubscriber,
-  address: string,
-): NewsletterSubscriber {
-  if (a.status !== b.status) return a.status === 'subscribed' ? a : b;
-  return a.id === address ? a : b;
+  if (env === 'unknown') return [];
+  const source = env === 'live' ? collection().where('deployEnv', '==', 'live') : collection();
+  const snapshot = await source.get();
+  return snapshot.docs
+    .filter((doc) => formRecordVisibleIn(env, doc.data()['deployEnv']))
+    .map((doc) => toSubscriber(doc.id, doc.data()));
 }
 
 /** The subscribed count the dashboard shows beta and local: exactly the rows the list shows. */
