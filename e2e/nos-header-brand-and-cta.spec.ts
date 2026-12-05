@@ -179,7 +179,7 @@ test.describe('chrome scope — each site wears only its own chrome', () => {
     await expect(showLink).toHaveAttribute('rel', /noopener/);
     // The link is a hop (crossSiteHref), answered by a redirect to the NOS origin of this environment.
     const href = (await showLink.getAttribute('href')) ?? '';
-    expect(href).toBe('/go/nos/');
+    expect(href).toBe('/go/nos');
     await expectHopFollows(request, page.url(), href, {
       origin: new URL(nosBase(baseURL!)).origin,
       pathname: '/',

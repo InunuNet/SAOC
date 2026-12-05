@@ -231,7 +231,7 @@ for (const width of [390, 320] as const) {
       await expect(credit).toHaveAttribute('rel', /noopener/);
       await expect(credit.locator('.sr-only')).toHaveText(NEW_TAB_CUE_PATTERN);
       const creditHref = (await credit.getAttribute('href')) ?? '';
-      expect(creditHref).toBe('/go/saoc/');
+      expect(creditHref).toBe('/go/saoc');
       await expectHopFollows(request, page.url(), creditHref, {
         origin: new URL(baseURL!).origin,
         pathname: '/',

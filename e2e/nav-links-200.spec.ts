@@ -63,8 +63,8 @@ test.describe('nav links return 200', () => {
       request,
       baseURL,
     }) => {
-      expect(href.startsWith('/go/nos/'), `${href} is not a hop to the NOS site`).toBe(true);
-      const { pathname, search } = new URL(href.slice('/go/nos'.length), 'http://x.invalid');
+      expect(/^\/go\/nos(\/|$)/.test(href), `${href} is not a hop to the NOS site`).toBe(true);
+      const { pathname, search } = new URL(href.slice('/go/nos'.length) || '/', 'http://x.invalid');
       await expectHopFollows(request, baseURL!, href, {
         origin: new URL(nosBase(baseURL!)).origin,
         pathname,

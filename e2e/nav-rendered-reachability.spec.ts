@@ -221,7 +221,7 @@ test.describe('NOS nav hrefs are reachable from the rendered NOS header', () => 
     const credit = page.getByRole('navigation', { name: 'Main menu' }).locator('.nd-credit a');
 
     const creditHref = (await credit.getAttribute('href')) ?? '';
-    expect(creditHref).toBe('/go/saoc/');
+    expect(creditHref).toBe('/go/saoc');
     await expectHopFollows(request, page.url(), creditHref, {
       origin: new URL(baseURL!).origin,
       pathname: '/',
