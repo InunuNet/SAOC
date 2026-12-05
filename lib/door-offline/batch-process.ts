@@ -287,8 +287,10 @@ async function replayStateForDoor(
 ): Promise<EventBindingState> {
   const state = await readEventBinding(transaction, db, eventId, ticketRef.path);
   if (state.kind !== 'replay') return state;
-  // Door-test tickets live in their own collection and are judged by reconcileTestEvent.
-  if (!ticketRef.path.startsWith(`${TICKETS_COLLECTION}/`)) return state;
+  if (!ticketRef.path.startsWith(`${TICKETS_COLLECTION}/`)) {
+    // A door-test ticket bound in another environment is never a replay here (decideTestTicketDoorAdmission: other-env).
+    return ticketData['env'] === ctx.env ? state : { kind: 'conflict' };
+  }
   const wrongShow = strOrNull(ticketData['showId']) !== ctx.showId;
   const refused = decideTestTicketAdmission({
     issuedInTestMode: ticketData['issuedInTestMode'],
