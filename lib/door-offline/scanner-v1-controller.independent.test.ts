@@ -169,7 +169,7 @@ describe('SV09 a delta of another day is discarded and replaced by one full pull
     assert.ok(!asks[1]?.includes('since='));
     const state = await v1(store).readState();
     assert.equal(state.meta?.listDay, D25);
-    assert.equal(state.meta?.clockOffsetMs, 10_500, 'midpoint of the request (55 s to 56 s) against serverNow 22:00:06; the golden does not pin the formula');
+    assert.equal(state.meta?.clockOffsetMs, 10_500, 'OPEN ARCHITECT RULING: the golden does not yet pin the offset formula. 10500 is the dev midpoint of the request (55 s to 56 s) against serverNow 22:00:06; change this value only when the golden states the formula');
     assert.equal(state.meta?.lastSeenMs, Date.parse('2027-09-24T22:00:06.000Z'));
     assert.equal(state.meta?.grantExpiresAt, '2027-09-25T00:00:00.000Z');
     door.route.handler = netDown;
