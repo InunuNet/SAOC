@@ -82,6 +82,18 @@ jobs:
       - name: Secret bundle loader tests
         run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts
 
+      # The door unit suites. Each loads real route and library source in a sandbox with stubbed
+      # boundaries (no Firestore, no server, no network, no build). Directory globs, so a new test
+      # file is picked up without editing this workflow. A file cannot be skipped silently here.
+      - name: Door offline unit tests
+        run: pnpm exec tsx --test --experimental-test-module-mocks lib/door-offline/*.test.ts
+
+      - name: Door check-in testing unit tests
+        run: pnpm exec tsx --test --experimental-test-module-mocks lib/checkin-testing/*.test.ts
+
+      - name: Door contract suites (day-aware, reject-test-tickets)
+        run: pnpm exec tsx --test --experimental-test-module-mocks contracts/checks/door-day-aware/*.test.mjs contracts/checks/door-reject-test-tickets/*.test.mjs
+
       # These import .ts/.tsx and mock modules, so they need tsx; plain node cannot load them.
       - name: Checkout terms consent tests
         run: pnpm exec tsx --test --experimental-test-module-mocks scripts/checks/checkout-terms/*.test.mjs
