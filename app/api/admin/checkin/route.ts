@@ -3,7 +3,9 @@ import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { requestHostContext } from '@/lib/request-deploy-env';
-import { checkInByBookingRef, REFUSALS, type CheckinRefusalCode } from '@/lib/checkin';
+import { checkInByBookingRef, type CheckinRefusalCode } from '@/lib/checkin';
+import type { DeployEnv } from '@/lib/checkin-testing/env';
+import { doorRefusesEnvironment } from '@/lib/deploy-env';
 import {
   logAuditWriteFailure,
   recordCheckinAttempt,
@@ -13,7 +15,6 @@ import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { testScanReference } from '@/lib/booking-ref-normalize';
 import { recordDoorTestAttempt } from '@/lib/checkin-testing/test-audit';
 import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
-import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -91,6 +92,17 @@ export async function POST(request: Request) {
     return refuseNotAuthorized(request, 403);
   }
 
+  // First decision after authentication: an unknown environment admits nothing and writes nothing
+  // (no audit row), for a real reference and a test reference alike.
+  const env = deployEnvForHeaders(request.headers);
+  if (doorRefusesEnvironment(env)) {
+    console.error('[admin/checkin] Unknown deploy environment:', { operation: 'resolve deploy environment' });
+    return NextResponse.json(
+      { success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' },
+      { status: 503 }
+    );
+  }
+
   const scannedByUid = session.decodedToken.uid;
   const store = createFirestoreCheckinAttemptsStore();
 
@@ -154,7 +166,7 @@ export async function POST(request: Request) {
   // two paths are mutually exclusive: what normalises to the test form is only ever a test scan.
   // The event id rides along so the door-test path audits and deduplicates under it (main's side).
   const testRef = bookingRef === null ? null : testScanReference(bookingRef);
-  if (testRef !== null) return handleTestScan(request, testRef, scannedByUid, eventId);
+  if (testRef !== null) return handleTestScan(env, testRef, scannedByUid, eventId);
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
@@ -218,20 +230,11 @@ export async function POST(request: Request) {
 }
 
 async function handleTestScan(
-  request: Request,
+  env: DeployEnv,
   bookingRef: string,
   scannedByUid: string,
   eventId: string | null
 ): Promise<NextResponse> {
-  const env = deployEnvForHeaders(request.headers);
-  if (!isStoredEnv(env)) {
-    // An unknown environment scans nothing and writes nothing (not even an audit row).
-    const refusal = REFUSALS.test_ticket;
-    return NextResponse.json(
-      { success: false, code: 'test_ticket', error: refusal.error },
-      { status: refusal.httpStatus }
-    );
-  }
   const now = new Date();
   try {
     const result = await checkInTestTicket(bookingRef, env, now, { eventId });

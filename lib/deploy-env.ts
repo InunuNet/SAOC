@@ -283,6 +283,15 @@ export function doorIsLiveMode(env: DeployEnv): boolean {
   return doorEnv !== 'beta' && doorEnv !== 'local';
 }
 
+/**
+ * True when the door must decide nothing for this request environment: online check-in, the door
+ * list and the offline upload all refuse an unknown environment before any read or write
+ * (goldens/interfaces.md F3 "Amended 5 Dec"). The one place the three routes ask.
+ */
+export function doorRefusesEnvironment(env: DeployEnv): env is 'unknown' {
+  return checkinEnvFor(env) === 'unknown';
+}
+
 export function adminNoticeAudience(env: DeployEnv): 'full' | 'owner' | 'none' {
   if (env === 'live') return 'full';
   return env === 'unknown' ? 'none' : 'owner';

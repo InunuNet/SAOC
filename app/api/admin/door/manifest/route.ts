@@ -3,9 +3,10 @@ import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { refuseCrossSiteAdminReadRequest } from '@/lib/admin-request-guard';
-import { doorIsLiveMode } from '@/lib/deploy-env';
+import { doorIsLiveMode, doorRefusesEnvironment } from '@/lib/deploy-env';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
+import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { buildManifest, planManifest } from '@/lib/door-offline/manifest-build';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
@@ -124,6 +125,13 @@ export async function GET(request: Request) {
   }
   if (!(await adminHasCapability(session.decodedToken, 'scan-checkin'))) {
     return refuseNotAuthorized(request, 403);
+  }
+
+  // First decision after authentication: an unknown environment serves no list and reads nothing,
+  // so the phone keeps the list it already holds.
+  if (doorRefusesEnvironment(deployEnvForHeaders(request.headers))) {
+    console.error('[admin/door/manifest] Unknown deploy environment:', { operation: 'resolve deploy environment' });
+    return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
   }
 
   const serverNow = new Date();
