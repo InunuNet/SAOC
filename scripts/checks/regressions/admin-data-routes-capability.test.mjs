@@ -31,6 +31,8 @@ const PURE_MODULES = {
   '@/lib/door-offline/offline-audit': 'lib/door-offline/offline-audit.ts',
   // No imports; its only process.env read sits inside originsFor('local'), which no route here calls.
   '@/lib/deploy-env': 'lib/deploy-env.ts',
+  // No imports, no I/O: the derivation of the admin ticket label from stored fields.
+  '@/lib/admin-ticket-status': 'lib/admin-ticket-status.ts',
 };
 
 function loadRoute(file, stubs) {
@@ -85,6 +87,11 @@ test('export-csv: 403 without export-buyer-data, 200 with it', async () => {
     '@/lib/csv-field': { csvField: (value) => value, CSV_BYTE_ORDER_MARK: '\uFEFF' },
     '@/lib/admin-format': { formatAdminDateTime: (value) => String(value) },
     '@/lib/registration': { formatDietary: () => '' },
+    // The order lookup is Firestore I/O, stubbed at the boundary: no verdicts, stored status kept.
+    '@/lib/admin-ticket-status-server': {
+      fetchOrderVerdicts: async () => new Map(),
+      displayStatusForTicket: (data) => ({ state: data.status, label: data.status, reason: null }),
+    },
   });
   const asked = [];
   const denied = loadRoute('app/api/admin/export-csv/route.ts', stubs(capabilityGate([], asked)));

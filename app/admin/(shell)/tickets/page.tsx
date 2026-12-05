@@ -6,6 +6,7 @@ import {
   type TicketRegistrationView,
   type TicketRow,
 } from '@/components/admin/TicketsTable';
+import { displayStatusForTicket, fetchOrderVerdicts } from '@/lib/admin-ticket-status-server';
 import { requireAdminPage, strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -77,14 +78,18 @@ async function fetchTickets(env: DeployEnv): Promise<TicketRow[]> {
   const db = getFirestore(initAdmin());
   const snapshot = await db.collection('tickets').orderBy('purchasedAt', 'desc').get();
   const mismatchByOrder = await fetchMismatchByOrder();
+  const visibleDocs = snapshot.docs.filter((doc) =>
+    paymentRecordVisibleIn(env, doc.data()['issuedInTestMode']),
+  );
+  const verdicts = await fetchOrderVerdicts(visibleDocs.map((doc) => doc.data()));
+  const nowMs = Date.now();
 
-  return snapshot.docs
-    .filter((doc) => paymentRecordVisibleIn(env, doc.data()['issuedInTestMode']))
-    .map((doc) => {
+  return visibleDocs.map((doc) => {
     const data = doc.data();
     // DocumentData is untyped; purchasedAt is written as a Timestamp or null (lib/orders.ts).
     const purchasedAt = data['purchasedAt'] as Timestamp | null | undefined;
     const voidedAt = data['voidedAt'] as Timestamp | null | undefined; // written by lib/ticket-void.ts
+    const display = displayStatusForTicket(data, verdicts, nowMs);
     return {
       id: doc.id,
       bookingRef: data['bookingRef'] as string,
@@ -92,11 +97,14 @@ async function fetchTickets(env: DeployEnv): Promise<TicketRow[]> {
       attendeeEmail: data['attendeeEmail'] as string,
       ticketType: data['ticketType'] as string,
       status: data['status'] as string,
+      displayState: display.state,
+      displayLabel: display.label,
+      displayReason: display.reason,
       purchasedAt: purchasedAt ? new Date(purchasedAt.toMillis()).toISOString() : null,
       voidedAt: voidedAt ? new Date(voidedAt.toMillis()).toISOString() : null,
       registration: registrationView(data['registration']),
       paymentModeMismatch:
         typeof data['orderId'] === 'string' ? (mismatchByOrder.get(data['orderId']) ?? null) : null,
     };
-    });
+  });
 }
