@@ -52,7 +52,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     return NextResponse.json({ env, on: false, startedAt: null, endsAt: null });
   }
   const now = new Date();
-  const state = await getCheckinTestingState(env, now);
+  const state = await getCheckinTestingState(env, now, undefined, { fresh: true });
   const on = isCheckinTestingOn(state, now);
   return NextResponse.json({
     env,

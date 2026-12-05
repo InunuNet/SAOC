@@ -55,16 +55,19 @@ function toPeriod(data: StoredDoc, env: DeployEnv): CheckinTestingPeriod | null 
 /**
  * The stored period for `env`, or null when it is off, missing or unreadable. The caller passes
  * the result to `isCheckinTestingOn(state, now)`, which also enforces the end time and the
- * 14-day ceiling. `readDoc` is injectable for tests.
+ * 14-day ceiling. `readDoc` is injectable for tests. `fresh` skips the per-instance cache read
+ * (and refreshes it): the owner's settings page and switch route use it, because the instance
+ * that handled the write is not always the instance that serves the next page load.
  */
 export async function getCheckinTestingState(
   env: DeployEnv,
   now: Date,
   readDoc: CheckinTestingDocReader = readFromFirestore,
+  options: { fresh?: boolean } = {},
 ): Promise<CheckinTestingPeriod | null> {
   const nowMs = now.getTime();
   const cached = cache.get(env);
-  if (cached && nowMs >= cached.readAt && nowMs - cached.readAt < CHECKIN_TESTING_CACHE_MS) {
+  if (!options.fresh && cached && nowMs >= cached.readAt && nowMs - cached.readAt < CHECKIN_TESTING_CACHE_MS) {
     return cached.state;
   }
   try {

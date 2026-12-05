@@ -99,7 +99,10 @@ export async function checkInTestTicket(
   deps: TestCheckinDeps = {},
 ): Promise<TestCheckinResult> {
   const context = await (deps.getContext ?? getCheckinContext)(now);
-  const testing = await (deps.readTesting ?? getCheckinTestingState)(env, now);
+  // A test ticket scan is rare, so it reads fresh: a stale cache must never turn a test QR away.
+  const testing = await (
+    deps.readTesting ?? ((e, n) => getCheckinTestingState(e, n, undefined, { fresh: true }))
+  )(env, now);
   const db = deps.db ?? getFirestore(initAdmin());
 
   return db.runTransaction(async (transaction): Promise<TestCheckinResult> => {
