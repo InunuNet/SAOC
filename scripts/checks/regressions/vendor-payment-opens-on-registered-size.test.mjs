@@ -58,7 +58,7 @@ function runModule(file, stubs, extraGlobals = {}) {
 function loadPricing(globals) {
   const checkout = runModule(
     'lib/checkout-reservation.ts',
-    { '@/lib/registration': {}, '@/lib/ticket-issuance-mode': {} },
+    { '@/lib/registration': {} },
     globals,
   );
   const pricing = runModule(
@@ -407,6 +407,8 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       return { ok: true, processUrl: 'https://gateway.invalid/pay', fields: { reference: args.reference } };
     },
   };
+  const deployEnv = runModule('lib/deploy-env.ts', {});
+  const pendingHold = { PENDING_NOTICE_BODY: 'pending body', isPendingPaymentHoldActive: () => false };
   const exportsOf = runModule(
     ROUTE_FILE,
     {
@@ -427,7 +429,13 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       '@/lib/client-ip': { rateLimitKeyFromHeaders: () => 'ip' },
       '@/lib/newsletter-rate-limit': { consumeRateLimit: () => ({ allowed: true }) },
       '@/lib/newsletter-rate-store': { createAttemptStore: noop, scopeAttemptsToRequest: noop },
-      '@/lib/ticket-issuance-mode': { isIssuanceTestMode: ({ ozowSandboxTestMode }) => ozowSandboxTestMode },
+      // live-beta-split F4: the real (pure, import-free) mode rules; the request is served from the beta host.
+      '@/lib/deploy-env': deployEnv,
+      // The launch flag is read inside request-deploy-env (not in the route); it is unset here, and the beta host is sandbox regardless.
+      '@/lib/request-deploy-env': {
+        requestHostContext: async () => ({ env: 'beta' }),
+        currentPaymentMode: (env) => deployEnv.paymentModeFor(env, undefined),
+      },
       'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => 'ts' } },
       '@/lib/firebase-admin': { initAdmin: noop },
       '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
@@ -438,13 +446,15 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
         verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: SUBMISSION_ID }),
       },
       '@/lib/payments': { resolveProvider: () => provider },
-      '@/lib/payments/pending-hold': {
-        PENDING_NOTICE_BODY: 'pending body',
-        isPendingPaymentHoldActive: () => false,
-      },
+      '@/lib/payments/pending-hold': pendingHold,
+      // live-beta-split F4: the real (pure) stand-order decision, over the real deploy-env rules.
+      '@/lib/stand-order-standing': runModule('lib/stand-order-standing.ts', {
+        '@/lib/deploy-env': deployEnv,
+        '@/lib/payments/pending-hold': pendingHold,
+      }),
       '@/lib/payments/gateway-field-limits': limits,
       '@/lib/vendor-stand-return': returns,
-      '@/lib/payments/active-gateway': { resolveActiveGateway: async () => 'ozow' },
+      '@/lib/payments/active-gateway': { resolveGatewayForMode: async () => 'ozow' },
       '@/lib/ozow-sandbox-test-mode': {
         ...sandbox,
         isOzowSandboxTestModeEnabled: async () => testMode,

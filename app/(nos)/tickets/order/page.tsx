@@ -27,7 +27,7 @@ import { buildShowWindow, computeShowDays } from '@/lib/show-window-lookup';
 import { resolveActiveShow } from '@/lib/show-resolution';
 import { isRestrictedTicketSlug } from '@/lib/speakers-partner';
 import { isTicketOnSale, qaFixturesAllowed } from '@/lib/ticket-on-sale';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { requestPaymentsLive } from '@/lib/request-deploy-env';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import { activeShowWindowQuery, nationalShowSalesQuery } from '@/sanity/queries';
 
@@ -119,9 +119,10 @@ export default async function TicketOrderPage({ searchParams }: Props) {
   const allDays = showWindow ? computeShowDays(showWindow) : [];
   const salesOpen = salesState?.salesOpen === true;
 
+  const paymentsLive = await requestPaymentsLive();
   const found = items.flatMap((item, index) => {
     const doc = docs[index];
-    return doc && !isHiddenDemoProduct(doc) && !isRestrictedTicketSlug(doc.slug)
+    return doc && !isHiddenDemoProduct(doc, paymentsLive) && !isRestrictedTicketSlug(doc.slug)
       ? [{ item, doc }]
       : [];
   });
@@ -147,7 +148,7 @@ export default async function TicketOrderPage({ searchParams }: Props) {
       salesOpen,
       soldOut,
       now: new Date(),
-      qaFixturesAllowed: qaFixturesAllowed(process.env, !isTicketingTestMode()),
+      qaFixturesAllowed: qaFixturesAllowed(process.env, paymentsLive),
     }).onSale;
     if (!onSale) {
       if (soldOut) dropped.push({ name: doc.name, message: TICKET_COPY.soldOutLine });

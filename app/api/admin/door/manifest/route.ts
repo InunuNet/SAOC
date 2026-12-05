@@ -3,19 +3,16 @@ import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { refuseCrossSiteAdminReadRequest } from '@/lib/admin-request-guard';
+import { doorIsLiveMode, doorRefusesEnvironment } from '@/lib/deploy-env';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
-import { doorRefusesEnvironment } from '@/lib/deploy-env';
 import { buildManifest, planManifest } from '@/lib/door-offline/manifest-build';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, type AttemptStore } from '@/lib/newsletter-rate-store';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
-import { checkinEnvFor } from '@/lib/deploy-env';
-import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 
 /**
  * Door list download: the ticket list a door phone keeps so check-in works when the venue
@@ -131,7 +128,8 @@ export async function GET(request: Request) {
 
   // First decision after authentication: an unknown environment serves no list and reads nothing,
   // so the phone keeps the list it already holds.
-  if (doorRefusesEnvironment(deployEnvForHeaders(request.headers))) {
+  const env = deployEnvForHeaders(request.headers);
+  if (doorRefusesEnvironment(env)) {
     console.error('[admin/door/manifest] Unknown deploy environment:', { operation: 'resolve deploy environment' });
     return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
   }
@@ -175,8 +173,10 @@ export async function GET(request: Request) {
       showId: NATIONAL_SHOW_ID,
       serverNow,
       since,
-      liveMode: !isTicketingTestMode(),
-      env: checkinEnvFor(hostContextOfHeaders(request.headers).env),
+      // live-beta-split F4: a beta or local door lists test tickets as admissible; live and unknown
+      // are live mode, the stricter side (unknown is refused with 503 before this point).
+      liveMode: doorIsLiveMode(env),
+      env,
       uid,
     });
     return json(manifest, 200);

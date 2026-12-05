@@ -224,8 +224,8 @@ function checkinCalls() {
     '@/lib/admin-capability-gate': capabilityGate(['scan-checkin'], []),
     '@/lib/checkin': {
       REFUSALS: { test_ticket: { error: 'refused', httpStatus: 409 } },
-      checkInByBookingRef: async (ref, options) => {
-        calls.real.push({ ref, options });
+      checkInByBookingRef: async (ref, env, options) => {
+        calls.real.push({ ref, env, options });
         return { ok: true, firstAdmission: true, day: '2027-09-24', ticket: { bookingRef: ref, showId: 'show', orderId: 'order' } };
       },
     },
@@ -270,7 +270,7 @@ test('checkin merge, routing side: a test reference is normalised and decided on
 test('checkin merge, event id side: the phone event id is carried into the real path and the test path', async () => {
   const real = checkinCalls();
   assert.equal((await real.route.POST(scanBody({ bookingRef: 'SAOC-2027-ABCDEFGHJKMN', eventId: EVENT_ID }))).status, 200);
-  assert.deepEqual(JSON.parse(JSON.stringify(real.calls.real.map((call) => call.options))), [{ eventId: EVENT_ID, env: 'beta' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(real.calls.real.map((call) => ({ ...call.options, env: call.env })))), [{ eventId: EVENT_ID, env: 'beta' }]);
   assert.equal(real.calls.test.length, 0);
 
   const test_ = checkinCalls();

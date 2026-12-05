@@ -46,6 +46,18 @@ const REAL_ENV = {
   OZOW_SANDBOX_API_KEY: 'test-api-key-abc123',
 };
 
+// REPAIRED (live-beta-split F4): the provider is built for one gateway mode and the mode, not the
+// notice's raw.IsTest, decides the query parameter. A sandbox provider always asks for IsTest=true
+// (whatever the notice carries: absent, '1', 'yes' and '' included); a live provider never does, even
+// when a notice claims IsTest='true' (such a notice is rejected earlier by the mode-mismatch rule in
+// verifyNotification). Every case below states the mode it exercises; the Status, reference,
+// casing and fail-closed assertions are unchanged.
+const LIVE_ENV = {
+  OZOW_SITE_CODE: 'LIVESITE001',
+  OZOW_PRIVATE_KEY: 'not-used-by-confirm',
+  OZOW_API_KEY: 'live-api-key-abc123',
+};
+
 function jsonResponse(body, ok = true, status = 200) {
   return {
     ok,
@@ -76,7 +88,8 @@ async function runCase(label, { notification, fetchImpl, expect }) {
     calls.push({ url, init });
     return fetchImpl(url, init);
   };
-  const provider = createOzowProvider({ env: REAL_ENV, fetch: wrappedFetch });
+  const mode = expect.sendsIsTestTrue ? 'sandbox' : 'live';
+  const provider = createOzowProvider({ env: mode === 'live' ? LIVE_ENV : REAL_ENV, fetch: wrappedFetch, mode });
   const result = await provider.confirmNotification(notification);
 
   if (expect.confirmed !== undefined && result.confirmed !== expect.confirmed) {
@@ -141,6 +154,22 @@ await runCase('IsTest absent, real transaction, status API 404s -> confirmed:fal
   fetchImpl: async () => jsonResponse({}, false, 404),
   expect: { confirmed: false, reason: 'not-valid', sendsIsTestTrue: false },
 });
+
+// Case 2d — the mode decides, never the notice: a live provider sends no IsTest even when the
+// notice claims IsTest='true', and a sandbox provider sends IsTest=true even when the notice says
+// 'false' or carries nothing.
+{
+  const seen = [];
+  const row = [{ TransactionReference: 'SAOC-2027-74NG1P6W9RKK', Status: 'Complete', Amount: '0.01' }];
+  const fetchSpy = async (url) => { seen.push(String(url)); return jsonResponse(row); };
+  await createOzowProvider({ env: LIVE_ENV, fetch: fetchSpy, mode: 'live' }).confirmNotification(notificationWith('true'));
+  await createOzowProvider({ env: REAL_ENV, fetch: fetchSpy, mode: 'sandbox' }).confirmNotification(notificationWith('false'));
+  await createOzowProvider({ env: REAL_ENV, fetch: fetchSpy, mode: 'sandbox' }).confirmNotification(notificationWith(undefined));
+  if (/IsTest=/.test(seen[0] ?? '')) fail(`live provider sent an IsTest param because the notice claimed it: ${seen[0]}`);
+  if (!/[?&]IsTest=true(&|$)/.test(seen[1] ?? '')) fail(`sandbox provider omitted IsTest=true for a notice saying false: ${seen[1]}`);
+  if (!/[?&]IsTest=true(&|$)/.test(seen[2] ?? '')) fail(`sandbox provider omitted IsTest=true for a notice with no IsTest: ${seen[2]}`);
+  if (!/siteCode=LIVESITE001/.test(seen[0] ?? '')) fail('live provider did not use the live site code');
+}
 
 // Case 3 — IsTest=true but the matched row's Status is NOT Complete -> the IsTest fix never
 // bypasses the existing Status check.

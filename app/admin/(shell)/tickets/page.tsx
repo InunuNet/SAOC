@@ -53,11 +53,30 @@ function registrationView(raw: unknown): TicketRegistrationView | null {
   };
 }
 
+// Orders that recorded a paymentModeMismatch (valid signature, disagreeing IsTest), keyed by
+// order id, as mode/provider/IsTest. The record is only ever written on an unsettled order.
+async function fetchMismatchByOrder(): Promise<Map<string, string>> {
+  const db = getFirestore(initAdmin());
+  const snapshot = await db
+    .collection('orders')
+    .where('paymentModeMismatch.mode', 'in', ['live', 'sandbox'])
+    .get();
+  const byOrder = new Map<string, string>();
+  for (const doc of snapshot.docs) {
+    const mismatch = doc.get('paymentModeMismatch') as
+      | { mode: string; provider: string; isTest: string }
+      | undefined; // written by lib/payment-mode-mismatch.ts in exactly this shape
+    if (mismatch) byOrder.set(doc.id, `${mismatch.mode}/${mismatch.provider}/${mismatch.isTest}`);
+  }
+  return byOrder;
+}
+
 // Newest purchase first, ordered by Firestore: an unordered .get() returns auto-ID order, which
 // is how a fresh record ends up buried. The table never re-sorts.
 async function fetchTickets(env: DeployEnv): Promise<TicketRow[]> {
   const db = getFirestore(initAdmin());
   const snapshot = await db.collection('tickets').orderBy('purchasedAt', 'desc').get();
+  const mismatchByOrder = await fetchMismatchByOrder();
 
   return snapshot.docs
     .filter((doc) => paymentRecordVisibleIn(env, doc.data()['issuedInTestMode']))
@@ -76,6 +95,8 @@ async function fetchTickets(env: DeployEnv): Promise<TicketRow[]> {
       purchasedAt: purchasedAt ? new Date(purchasedAt.toMillis()).toISOString() : null,
       voidedAt: voidedAt ? new Date(voidedAt.toMillis()).toISOString() : null,
       registration: registrationView(data['registration']),
+      paymentModeMismatch:
+        typeof data['orderId'] === 'string' ? (mismatchByOrder.get(data['orderId']) ?? null) : null,
     };
     });
 }

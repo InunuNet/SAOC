@@ -7,18 +7,15 @@ import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
-import { checkinEnvFor } from '@/lib/deploy-env';
-import { hostContextOfHeaders } from '@/lib/request-deploy-env';
+import { doorIsLiveMode, doorRefusesEnvironment } from '@/lib/deploy-env';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
-import { doorRefusesEnvironment } from '@/lib/deploy-env';
 import { parseOfflineBatch } from '@/lib/door-offline/batch-parse';
 import { loadDoorVerifiers, processQueuedEvent, type BatchContext, type DoorVerifiers, type EventResult } from '@/lib/door-offline/batch-process';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 
 /**
  * Door phone upload of admissions queued while offline (docs/door-offline-batch.md). Same gate as
@@ -140,9 +137,11 @@ export async function POST(request: Request) {
   const ctx: BatchContext = {
     context,
     showId: NATIONAL_SHOW_ID,
-    liveMode: !isTicketingTestMode(),
+    // live-beta-split F4: only a beta door admits test tickets, same rule as lib/checkin.ts.
+    liveMode: doorIsLiveMode(env),
     env,
-    ticketEnv: checkinEnvFor(hostContextOfHeaders(request.headers).env),
+    // The same single derivation as `env` above: the host-resolved environment, unknown refused first.
+    ticketEnv: env,
     testing: await getCheckinTestingState(env, uploadServerNow),
     uploadServerNow,
     uploaderUid: session.decodedToken.uid,

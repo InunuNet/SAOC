@@ -1,7 +1,6 @@
 import { FieldValue, getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 
 import { normalizeManualBookingRef } from '@/lib/booking-ref';
-import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { decideTestTicketAdmission } from '@/lib/checkin-test-ticket-guard';
 import { decideDayAdmission } from '@/lib/checkin-day-policy';
@@ -14,7 +13,7 @@ import {
   type EventBinding,
 } from '@/lib/door-offline/admit-write';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { doorIsLiveMode, paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import type { Ticket, TicketStatus, TicketType } from '@/types/index';
 
@@ -111,8 +110,8 @@ async function admit(
   now: Date,
   context: CheckinContext | null,
   contextError: unknown,
-  eventId: string | null,
-  env: DeployEnv | null
+  env: DeployEnv,
+  eventId: string | null
 ): Promise<CheckinResult> {
   const db = getFirestore(initAdmin());
   const snapshot = await transaction.get(
@@ -130,27 +129,33 @@ async function admit(
   const doc = snapshot.docs[0];
   const data = doc.data();
 
+  // Every decision that depends on the request's environment comes BEFORE the binding read and the
+  // replay return, so a replay can never hand an admitted answer to a door whose environment would
+  // refuse or not see the ticket (a ticket admitted on one host, replayed with the same event id
+  // from the other). A refused scan reads no binding and writes nothing.
+  //
   // Split F5, DR4: a door that is not live (beta or local; unknown too, if it ever got here) never
   // sees a live ticket (or an unclassifiable one): it reads as not found, before any other reason.
   // An unknown request does not reach this point: the route refuses it first
-  // (doorRefusesEnvironment, 503, nothing read or written). The live door keeps its own test_ticket
-  // refusal below for a beta ticket (the spec).
-  if (env !== null && env !== 'live' && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
+  // (doorRefusesEnvironment, 503, nothing read or written). The live door refuses a beta ticket
+  // with its own test_ticket answer below.
+  if (env !== 'live' && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
     return refuse('not-found');
   }
+
+  if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
+
+  if (decideTestTicketAdmission({
+    issuedInTestMode: data['issuedInTestMode'],
+    // live-beta-split F4: only a beta door admits test tickets; live rejects them.
+    liveMode: doorIsLiveMode(env),
+  }) === 'reject_test_ticket') return refuse('test_ticket');
 
   // The event id is bound to ONE ticket inside this transaction (door-offline/event-binding.ts): the
   // same ticket is an idempotent replay with its first answer, any other ticket is refused.
   const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
   if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
   if (binding?.kind === 'replay') return replayResult(doc.id, data, binding.binding);
-
-  if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
-
-  if (decideTestTicketAdmission({
-    issuedInTestMode: data['issuedInTestMode'],
-    liveMode: !isTicketingTestMode(),
-  }) === 'reject_test_ticket') return refuse('test_ticket');
 
   // Door plan F6: a voided ticket (voidedAt set by POST /api/admin/tickets/void) is refused after
   // the test-ticket check and before the day rules, whatever its status or days.
@@ -197,12 +202,8 @@ async function admit(
  */
 export async function checkInByBookingRef(
   bookingRef: unknown,
-  deps?: {
-    now?: () => Date;
-    getContext?: (now: Date) => Promise<CheckinContext>;
-    eventId?: string | null;
-    env?: DeployEnv;
-  }
+  env: DeployEnv,
+  deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext>; eventId?: string | null }
 ): Promise<CheckinResult> {
   if (typeof bookingRef !== 'string' || bookingRef.trim().length === 0) {
     return refuse('bad-request');
@@ -218,8 +219,7 @@ export async function checkInByBookingRef(
   }
   const db = getFirestore(initAdmin());
   const eventId = deps?.eventId ?? null;
-  const env = deps?.env ?? null;
   return db.runTransaction((transaction) =>
-    admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError, eventId, env)
+    admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError, env, eventId)
   );
 }

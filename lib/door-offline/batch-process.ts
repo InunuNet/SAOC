@@ -14,6 +14,7 @@ import {
 } from 'firebase-admin/firestore';
 
 import { CHECKIN_ATTEMPTS_COLLECTION } from '../checkin-audit';
+import { decideTestTicketAdmission } from '../checkin-test-ticket-guard';
 import type { CheckinContext } from '../checkin-context';
 import type { DeployEnv } from '../checkin-testing/env';
 import { paymentRecordVisibleIn, type DeployEnv as TicketEnv } from '../deploy-env';
@@ -25,6 +26,7 @@ import { auditSpendsEventId } from './decided-outcome';
 import {
   buildAdmitFields,
   readEventBinding,
+  type EventBindingState,
   readEventIds,
   storedInstant,
   writeEventBinding,
@@ -293,22 +295,79 @@ function writeOutcome(
 }
 
 /**
+ * The door's outright, environment-dependent refusals, the same ones the online door applies before any
+ * replay answer. A real ticket: another show, a test stamp this door refuses (decideTestTicketAdmission
+ * with ctx.liveMode), or a ticket the door's environment does not see (paymentRecordVisibleIn with
+ * ctx.ticketEnv). A door-test ticket: issued in another environment (decideTestTicketDoorAdmission:
+ * other-env). Void and day rules are deliberately not here.
+ */
+function doorRefusesTicketOutright(
+  ticketRef: FirebaseFirestore.DocumentReference,
+  ticketData: DocumentData,
+  ctx: BatchContext
+): boolean {
+  if (!ticketRef.path.startsWith(`${TICKETS_COLLECTION}/`)) return ticketData['env'] !== ctx.env;
+  const wrongShow = strOrNull(ticketData['showId']) !== ctx.showId;
+  const refused = decideTestTicketAdmission({
+    issuedInTestMode: ticketData['issuedInTestMode'],
+    liveMode: ctx.liveMode,
+  }) === 'reject_test_ticket';
+  // Split F5: a ticket this door's environment does not see (a live ticket on a beta or local door,
+  // any ticket on an unknown one) is outside the door whatever the test stamp rule says.
+  const unseen = !paymentRecordVisibleIn(ctx.ticketEnv, ticketData['issuedInTestMode']);
+  return wrongShow || refused || unseen;
+}
+
+/**
+ * The ONE place the offline path recognises a same-ticket binding as a replay. The door's outright
+ * refusals come first, in the order the online door applies them: another show, then a test stamp on
+ * a live door. A binding for this ticket that the door refuses is a conflict (duplicate-upload,
+ * nothing applied, no audit), so a replay never crosses environments. Other refusals (void, day)
+ * do not gate it: a legitimate same-environment replay answers already-applied as before.
+ */
+async function replayStateForDoor(
+  transaction: Transaction,
+  db: Firestore,
+  eventId: string,
+  ticketRef: FirebaseFirestore.DocumentReference,
+  ticketData: DocumentData,
+  ctx: BatchContext
+): Promise<EventBindingState> {
+  const state = await readEventBinding(transaction, db, eventId, ticketRef.path);
+  if (state.kind !== 'replay') return state;
+  return doorRefusesTicketOutright(ticketRef, ticketData, ctx) ? { kind: 'conflict' } : state;
+}
+
+/**
  * Binds the event id to the ticket it was decided against (admit-write.ts), the same record the
  * online scan writes. An id that admitted another ticket is a duplicate-upload, nothing applied
  * or written; an id this ticket already
  * holds is a replay. Reads only here: the binding itself is created in writeOutcome.
  */
-async function bindEvent(db: Firestore, transaction: Transaction, event: QueuedEvent, decided: Decided): Promise<Decided> {
+async function bindEvent(
+  db: Firestore,
+  transaction: Transaction,
+  event: QueuedEvent,
+  decided: Decided,
+  ctx: BatchContext
+): Promise<Decided> {
   if (decided.result.conflict === 'duplicate-upload') return decided;
-  if (!decided.ticketRef) {
+  if (!decided.ticketRef || !decided.ticketData) {
     // No ticket was resolved (a refusal, or a key nothing matches), so nothing here would be applied;
     // but a binding means this id already admitted a ticket and is spent for every kind of event.
     // No ticket path equals '', so any binding reads as a conflict. One extra read.
     const bound = await readEventBinding(transaction, db, event.eventId, '');
     return bound.kind === 'free' ? decided : { ...decided, result: { ...decided.result, apply: null, conflict: 'duplicate-upload' } };
   }
-  const state = await readEventBinding(transaction, db, event.eventId, decided.ticketRef.path);
-  if (state.kind === 'free') return decided;
+  const state = await replayStateForDoor(transaction, db, event.eventId, decided.ticketRef, decided.ticketData, ctx);
+  if (state.kind === 'free') {
+    // The pure reconciles recognise a replay from checkinEventIds before the environment decision; whatever
+    // recognised it, no already-applied leaves for a ticket this door refuses outright.
+    if (decided.result.conflict !== 'already-applied' || !doorRefusesTicketOutright(decided.ticketRef, decided.ticketData, ctx)) {
+      return decided;
+    }
+    return { ...decided, result: { ...decided.result, apply: null, conflict: 'duplicate-upload' } };
+  }
   const conflict = state.kind === 'conflict' ? 'duplicate-upload' : 'already-applied';
   return { ...decided, result: { ...decided.result, apply: null, conflict } };
 }
@@ -316,13 +375,19 @@ async function bindEvent(db: Firestore, transaction: Transaction, event: QueuedE
 /**
  * A repeat of an admit whose event id is bound to the very real ticket its key finds: an idempotent replay
  * that answers already-applied and writes nothing, so the first audit is never rewritten. Any other
- * repeat (a refusal, another ticket, no binding, an unreadable one) stays a duplicate-upload.
+ * repeat (a refusal, another ticket, no binding, an unreadable one, a ticket this door refuses) stays a
+ * duplicate-upload.
  */
-async function isSameTicketReplay(db: Firestore, transaction: Transaction, event: QueuedEvent, env: TicketEnv): Promise<boolean> {
+async function isSameTicketReplay(
+  db: Firestore,
+  transaction: Transaction,
+  event: QueuedEvent,
+  ctx: BatchContext
+): Promise<boolean> {
   // Real tickets only: a replayed door-test event stays a duplicate-upload (author row, test audit collection).
-  const found = await findRealTicket(db, transaction, event.k, env);
+  const found = await findRealTicket(db, transaction, event.k, ctx.ticketEnv);
   if (found === null) return false;
-  return (await readEventBinding(transaction, db, event.eventId, found.ref.path)).kind === 'replay';
+  return (await replayStateForDoor(transaction, db, event.eventId, found.ref, found.data(), ctx)).kind === 'replay';
 }
 
 /** Reconciles one queued event in its own transaction. Never rejects an upload for a conflict. */
@@ -332,10 +397,10 @@ export async function processQueuedEvent(rawEvent: QueuedEvent, ctx: BatchContex
     const realAudit = await transaction.get(db.collection(CHECKIN_ATTEMPTS_COLLECTION).doc(event.eventId));
     const testAudit = await transaction.get(db.collection(DOOR_TEST_ATTEMPTS_COLLECTION).doc(event.eventId));
     const spent = auditSpendsEventId(realAudit.exists, realAudit.data()) || auditSpendsEventId(testAudit.exists, testAudit.data());
-    if (spent && event.outcome === 'admit' && (await isSameTicketReplay(db, transaction, event, ctx.ticketEnv))) {
+    if (spent && event.outcome === 'admit' && (await isSameTicketReplay(db, transaction, event, ctx))) {
       return { eventId: event.eventId, recorded: false, conflict: 'already-applied' };
     }
-    const decided = await bindEvent(db, transaction, event, await decide(db, transaction, event, ctx, spent));
+    const decided = await bindEvent(db, transaction, event, await decide(db, transaction, event, ctx, spent), ctx);
     if (decided.result.conflict === 'duplicate-upload') {
       return { eventId: event.eventId, recorded: false, conflict: 'duplicate-upload' };
     }

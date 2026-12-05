@@ -4,6 +4,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getAdminSession, hasCapability, type AdminAuthResult } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
 import { isOzowSandboxTestModeEnabled } from '@/lib/ozow-sandbox-test-mode';
+import { paymentModeFor, sandboxAmountOverrideAllowed } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { writeAuditedSettingChange } from '@/lib/payment-settings-audit';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -56,6 +58,13 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
 
   const gate = await checkGate();
   if (!gate.ok) return gate.response;
+
+  // live-beta-split F4 (PR22): the override is sandbox-only; refused with the existing shape.
+  const { env } = await requestHostContext();
+  const hostMode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
+  if (hostMode === 'off' || !sandboxAmountOverrideAllowed(hostMode)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
 
   let body: unknown;
   try {

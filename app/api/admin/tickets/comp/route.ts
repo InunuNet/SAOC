@@ -4,6 +4,8 @@ import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { generateBookingRef } from '@/lib/booking-ref';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
 import { createOrderWithPosition } from '@/lib/orders';
+import { issuedInTestModeFor } from '@/lib/deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
@@ -102,7 +104,21 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'Unable to attribute this comp.' }, { status: 500 });
   }
 
+  // live-beta-split F4: a comp is stamped by the payment mode of the request environment, exactly
+  // like checkout. 'off' (live with the launch flag unset, or an unknown host) refuses with the
+  // existing gateway body before any write; sandbox (beta, local) issues a test-stamped comp.
+  const { env } = await requestHostContext();
+  const paymentMode = currentPaymentMode(env);
+  if (paymentMode === 'off') {
+    console.error('[admin/tickets/comp] Payments are off for this environment.', { env });
+    return NextResponse.json(
+      { error: 'Payment gateway is not configured. Please try again later.' },
+      { status: 500 }
+    );
+  }
+
   const built = buildCompOrderInput({
+    issuedInTestMode: issuedInTestModeFor(paymentMode),
     showId: body.showId,
     attendeeName: body.attendeeName,
     attendeeEmail: body.attendeeEmail,

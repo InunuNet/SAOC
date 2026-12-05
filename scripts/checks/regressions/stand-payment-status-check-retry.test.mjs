@@ -33,11 +33,15 @@ function loadPure(file, modules) {
     assert.ok(Object.hasOwn(modules, name), `Unapproved module: ${name}`);
     return modules[name];
   };
-  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: req, Object, String, Array, Set, Map, Error }, { timeout: 5000 });
+  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: req, URL, Object, String, Array, Set, Map, Error, Number, Math }, { timeout: 5000 });
   return mod.exports;
 }
 
-function loadHandler() {
+// The handler reads the order first, then asks lib/payments to verify the notice with the key set
+// of the order's mode (live-beta-split F4). The stub stands in for that step and hands back the
+// fake provider, so no key is read; a verification the test wants refused returns the real
+// refusal shape.
+function loadHandler(fakeProvider, verified = true) {
   const code = ts.transpileModule(readFileSync(path.join(ROOT, FILE), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -47,6 +51,19 @@ function loadHandler() {
     'next/server': { NextResponse: { json: jsonResponse } },
     'firebase-admin/firestore': { getFirestore: noop, Timestamp: { now: noop } },
     '@/lib/firebase-admin': { initAdmin: noop },
+    '@/lib/payments': {
+      peekNotificationReference: () => REFERENCE,
+      verifyNotificationForOrder: async () =>
+        verified
+          ? {
+              verified: true,
+              mode: 'sandbox',
+              provider: fakeProvider,
+              notification: { reference: REFERENCE, rawStatus: 'COMPLETE', amount: 100, gatewayPaymentId: 'g1' },
+            }
+          : { verified: false, reason: 'bad-signature', reference: null, mode: null },
+    },
+    '@/lib/payment-mode-mismatch': { recordPaymentModeMismatch: async () => undefined },
     '@/lib/request-guards': { readBodyTextWithinLimit: async () => 'body' },
     '@/lib/vendor-stand-orders': {
       VENDOR_STAND_ORDERS_COLLECTION: 'vendorStandOrders',
@@ -102,8 +119,9 @@ const provider = (confirmation) => ({
 });
 
 async function status(confirmation) {
-  const POST = loadHandler();
-  const response = await POST(provider(confirmation), { headers: new Headers() }, { db: dbWithOrder() });
+  const fake = provider(confirmation);
+  const POST = loadHandler(fake);
+  const response = await POST(fake.id, { headers: new Headers() }, { db: dbWithOrder() });
   return response.status;
 }
 
@@ -121,8 +139,8 @@ test('a confirmed payment is still acknowledged with 200', async () => {
 });
 
 test('the handler never answers 503 for an unverified notification', async () => {
-  const POST = loadHandler();
-  const bad = { ...provider({ confirmed: true }), verifyNotification: async () => ({ verified: false, reason: 'bad-signature' }) };
-  const response = await POST(bad, { headers: new Headers() }, { db: dbWithOrder() });
+  const fake = provider({ confirmed: true });
+  const POST = loadHandler(fake, false);
+  const response = await POST(fake.id, { headers: new Headers() }, { db: dbWithOrder() });
   assert.equal(response.status, 200);
 });

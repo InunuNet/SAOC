@@ -265,6 +265,14 @@ export interface Order {
     lastAttemptAt: Timestamp;
     lastErrorType: string | null;
   };
+  /** Set when a validly signed notification's IsTest disagreed with the order's mode and was
+   *  refused; the order stays unsettled (lib/payment-mode-mismatch.ts). */
+  paymentModeMismatch?: {
+    at: Timestamp;
+    mode: 'sandbox' | 'live';
+    provider: string;
+    isTest: string;
+  };
 }
 
 // ---------------------------------------------------------------------------

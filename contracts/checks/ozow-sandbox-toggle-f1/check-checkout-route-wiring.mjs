@@ -110,22 +110,24 @@ if (!feedCallMatch) {
   fail('could not locate the resolveExpectedGatewayAmount(...) call feeding reserveTicket()\'s input, in code (non-comment) text');
 } else {
   const afterFeedCall = stripped.slice(feedCallMatch.index + feedCallMatch[0].length);
-  // REPAIRED 2026-11-22: since SEC-06 F4 (#69) the SAME single flag read is also handed to the
-  // reservation input as `ozowSandboxTestMode: ozowSandboxTestModeEnabled` (it marks test-issued
-  // tickets), on the line right after the feed call. That is the one allowed extra use: it is
-  // inside the reserveTicket() input, not a re-read feeding initiate(). Strip exactly that
-  // field, then the identifier must still not appear anywhere in code after the feed call.
-  const withoutReservationInputField = afterFeedCall.replace(
-    /\bozowSandboxTestMode\s*:\s*ozowSandboxTestModeEnabled\b/,
-    ''
-  );
-  if (withoutReservationInputField === afterFeedCall) {
-    fail('the reservation input no longer carries `ozowSandboxTestMode: ozowSandboxTestModeEnabled` (SEC-06 F4); re-derive this check');
+  // REPAIRED (live-beta-split F4): the reservation input no longer carries the stored flag. The
+  // test-issued stamp is `issuedInTestMode: issuedInTestModeFor(paymentMode)`, derived from the
+  // request environment, so the toggle can no longer move it. The flag identifier therefore has
+  // NO allowed use after the feed call (stricter than before), and its single read must be gated
+  // by sandboxAmountOverrideAllowed(paymentMode) so a stored `true` never reaches a live order.
+  if (!/\bissuedInTestMode\s*:\s*issuedInTestModeFor\s*\(\s*paymentMode\s*\)/.test(afterFeedCall)) {
+    fail('the reservation input must carry `issuedInTestMode: issuedInTestModeFor(paymentMode)` after the feed call (live-beta-split F4)');
   }
-  if (/\bozowSandboxTestModeEnabled\b/.test(withoutReservationInputField)) {
+  if (/\bozowSandboxTestMode\s*:/.test(afterFeedCall)) {
+    fail('the reservation input still carries an `ozowSandboxTestMode:` field; the stamp must come from the request environment, not the stored toggle');
+  }
+  if (/\bozowSandboxTestModeEnabled\b/.test(afterFeedCall)) {
     fail(
-      'ozowSandboxTestModeEnabled is referenced in code AFTER the resolveExpectedGatewayAmount(...) call that feeds reserveTicket() (other than the reservation input field) — the handoff must derive the initiate() amount from the reservation outcome, not a second live flag read'
+      'ozowSandboxTestModeEnabled is referenced in code AFTER the resolveExpectedGatewayAmount(...) call that feeds reserveTicket() — the handoff must derive the initiate() amount from the reservation outcome, not a second live flag read'
     );
+  }
+  if (!/ozowSandboxTestModeEnabled\s*=\s*sandboxAmountOverrideAllowed\s*\(\s*paymentMode\s*\)\s*&&/.test(stripped)) {
+    fail('the single flag read must be gated by sandboxAmountOverrideAllowed(paymentMode) so the live environment never reads or honours the stored toggle');
   }
 }
 

@@ -424,6 +424,9 @@ export async function sendReconciliationAlert(
         buyerEmail: order.buyerEmail,
         amount: order.amount,
         m_payment_id: order.m_payment_id,
+        paymentModeMismatch: order.paymentModeMismatch
+          ? `${order.paymentModeMismatch.mode}/${order.paymentModeMismatch.provider}/${order.paymentModeMismatch.isTest}`
+          : null,
       })),
     });
     try {

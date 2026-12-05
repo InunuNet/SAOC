@@ -1,18 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Timestamp } from 'firebase-admin/firestore';
 
-import type { PaymentProvider } from '@/lib/payments';
+import { peekNotificationReference, verifyNotificationForOrder } from '@/lib/payments';
+import type { ProviderFactoryDeps } from '@/lib/payments';
 import {
   findReservedOrderByPaymentId,
   markOrderAndPositionPaidByPaymentId,
   markOrderGatewayVerdictByPaymentId,
   markOrderPaymentPendingByPaymentId,
+  ORDERS_COLLECTION,
 } from '@/lib/orders';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
 import { envOfPaymentRecord } from '@/lib/deploy-env';
 import { describeDuplicatePayment } from '@/lib/duplicate-payment';
 import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
+import { recordPaymentModeMismatch } from '@/lib/payment-mode-mismatch';
 import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
 import { safeErrorType } from '@/lib/safe-log';
 import { mailOriginsFor } from '@/lib/mail-origins';
@@ -110,42 +113,97 @@ async function withReceiptSendCap(send: () => Promise<void>): Promise<void> {
 }
 
 export async function POST(
-  paymentProvider: PaymentProvider,
-  request: NextRequest
+  providerId: string,
+  request: NextRequest,
+  deps: ProviderFactoryDeps = {}
 ): Promise<NextResponse> {
   const rawBody = await request.text();
 
-  // 1-3. Verification. One call now covers what used to be three inline steps, in the same
-  // order and with the same verdicts: the provider parses the posted body preserving posted
-  // order, fails closed if its own credentials are unset BEFORE computing any digest,
-  // authenticates the body against the shared secret, and only then resolves the source IP. A
-  // failed authentication must never trigger the source-IP resolution — see the provider adapter
-  // and contracts/checks/payment-seam-f1/check-inbound-verify.mjs case 7.
-  const verification = await paymentProvider.verifyNotification({
-    rawBody,
-    headers: request.headers,
-  });
-
-  if (!verification.verified) {
-    // Every rejection stays individually diagnosable: the reason code distinguishes an
-    // unconfigured gateway from a missing credential, a failed authentication and a missing
-    // reference, and the reference (when we have one) is what an operator reconciles by.
+  // live-beta-split F4 (amended 5 Dec) -- the ORDER fixes the mode, so it is read FIRST, by the
+  // reference the (still unauthenticated) body claims, before any key name is read. The claim is
+  // used for this lookup and nothing else: the signature check below decides whether it is
+  // believed. The notify host is irrelevant, and there is no fallback to the other mode's key.
+  const claimedReference = peekNotificationReference(providerId, rawBody);
+  if (claimedReference === null) {
     console.error('[tickets/itn] Notification rejected before any order was touched', {
-      provider: paymentProvider.id,
-      reason: verification.reason,
-      reference: verification.reference,
+      provider: providerId,
+      reason: 'missing-reference',
     });
     return acknowledge();
   }
 
-  const { notification } = verification;
+  // 1. Order lookup. The order is the payment source of truth (F2, ticketing-foundation) --
+  // look it up by the payment reference, not the position. This read is NOT transactional
+  // (optimisation + amount-check only); the authoritative re-read + write happens inside
+  // markOrderAndPositionPaidByPaymentId's own transaction below. See that function
+  // (lib/orders.ts) for why this is safe under concurrent/duplicate notification delivery.
+  let lookup: Awaited<ReturnType<typeof findReservedOrderByPaymentId>>;
+  try {
+    lookup = await findReservedOrderByPaymentId(claimedReference);
+  } catch (error) {
+    console.error('[tickets/itn] Order lookup failed -- rejecting notification', {
+      provider: providerId,
+      reference: claimedReference,
+      error: safeErrorType(error),
+    });
+    return retryLater();
+  }
+
+  if (lookup.status === 'not-found') {
+    console.error('[tickets/itn] No order found for reference -- rejecting notification', {
+      provider: providerId,
+      reference: claimedReference,
+    });
+    return acknowledge();
+  }
+
+  // 2-3. Verification. One call covers what used to be three inline steps: the provider parses
+  // the posted body preserving posted order, fails closed if its own credentials are unset BEFORE
+  // computing any digest, and authenticates the body against the shared secret, using ONLY the
+  // key set of the mode the order was created in. An order whose stamp is malformed is refused
+  // before any key name is read. A failed authentication must never trigger the source-IP
+  // resolution -- see the provider adapter and
+  // contracts/checks/payment-seam-f1/check-inbound-verify.mjs case 7.
+  const verification = await verifyNotificationForOrder(
+    providerId,
+    { rawBody, headers: request.headers },
+    lookup.issuedInTestMode,
+    deps
+  );
+
+  if (!verification.verified) {
+    // Every rejection stays individually diagnosable: the reason code distinguishes an
+    // unconfigured gateway from a missing credential, a failed authentication, a missing
+    // reference and a mode disagreement, and the reference is what an operator reconciles by.
+    console.error('[tickets/itn] Notification rejected before any order was touched', {
+      provider: providerId,
+      reason: verification.reason,
+      reference: verification.reference,
+    });
+    // A VALID signature whose IsTest disagrees with the order's mode: money may have moved, so
+    // one capped, best-effort field records why, whatever the order's status; status and every
+    // other field stay untouched. An invalid or unsigned notice reaches no write at all.
+    if (verification.reason === 'mode-mismatch' && verification.mode !== null) {
+      await recordPaymentModeMismatch({
+        collection: ORDERS_COLLECTION,
+        docId: lookup.orderId,
+        mode: verification.mode,
+        provider: providerId,
+        rawIsTest: new URLSearchParams(rawBody).get('IsTest'),
+        now: Timestamp.now(),
+      });
+    }
+    return acknowledge();
+  }
+
+  const { notification, provider: paymentProvider, mode } = verification;
   const reference = notification.reference;
 
-  // 4. Source IP — LOGGED, NOT ENFORCED (2026-08-18, carried forward unchanged). A real,
+  // 4. Source IP -- LOGGED, NOT ENFORCED (2026-08-18, carried forward unchanged). A real,
   // correctly-signed sandbox notification was observed arriving from a Google Cloud address
   // that is not among the IPs the gateway's published hostnames resolve to, so enforcing
   // this check was rejecting genuine, already-authenticated payments. Body authentication
-  // (step 1, already passed by the time this runs) plus the server round-trip confirmation
+  // (step 2-3, already passed by the time this runs) plus the server round-trip confirmation
   // (step 8, the gateway's own documented anti-spoofing mechanism) remain the actual
   // security boundary; source IP is defense-in-depth only and must never be able to reject
   // a payment those two already authenticated. The provider reports the fact; this route
@@ -163,27 +221,11 @@ export async function POST(
     });
   }
 
-  // 5. Order lookup. The order is the payment source of truth (F2, ticketing-foundation) —
-  // look it up by the payment reference, not the position. This read is NOT transactional
-  // (optimisation + amount-check only); the authoritative re-read + write happens inside
-  // markOrderAndPositionPaidByPaymentId's own transaction below. See that function
-  // (lib/orders.ts) for why this is safe under concurrent/duplicate notification delivery.
-  let lookup: Awaited<ReturnType<typeof findReservedOrderByPaymentId>>;
-  try {
-    lookup = await findReservedOrderByPaymentId(reference);
-  } catch (error) {
-    console.error('[tickets/itn] Order lookup failed — rejecting notification', {
+  // 5. The signed reference must be the one the order was found by. The lookup used the claimed
+  // field of the raw body; verification re-parses it, so a disagreement is refused, never settled.
+  if (reference !== claimedReference) {
+    console.error('[tickets/itn] Signed reference differs from the looked-up reference -- rejecting', {
       provider: paymentProvider.id,
-      reference,
-      error: safeErrorType(error),
-    });
-    return retryLater();
-  }
-
-  if (lookup.status === 'not-found') {
-    console.error('[tickets/itn] No order found for reference — rejecting notification', {
-      provider: paymentProvider.id,
-      reference,
     });
     return acknowledge();
   }
@@ -263,6 +305,7 @@ export async function POST(
       now: Timestamp.now(),
       orderId: lookup.orderId,
       expectedGateway: paymentProvider.id,
+      mode,
     });
     if (held.committed) {
       console.warn('[tickets/itn] Payment pending at the gateway -- seat held, not marked paid', {
@@ -358,6 +401,8 @@ export async function POST(
     // notification is only ever allowed to settle an order that was created under THIS SAME
     // provider; see MarkOrderAndPositionPaidInput.expectedGateway for the full rationale.
     expectedGateway: paymentProvider.id,
+    // live-beta-split F4 — re-checked inside the transaction against the order's stored stamp.
+    mode,
   });
 
   if (!outcome.committed) {
@@ -365,6 +410,11 @@ export async function POST(
       console.error(
         '[tickets/itn] Identity mismatch — the resolved order does not belong to this notification, order left untouched',
         { provider: paymentProvider.id, reference, reason: outcome.reason }
+      );
+    } else if (outcome.reason === 'order-mode-mismatch') {
+      console.error(
+        '[tickets/itn] Mode mismatch — order stamp differs from the notification key mode, order left untouched',
+        { provider: paymentProvider.id, reference, reason: outcome.reason, notificationMode: mode }
       );
     } else if (outcome.reason === 'order-gateway-mismatch') {
       console.error(

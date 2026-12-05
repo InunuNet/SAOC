@@ -16,8 +16,6 @@ import { recordDoorTestAttempt } from '@/lib/checkin-testing/test-audit';
 import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
-import { checkinEnvFor } from '@/lib/deploy-env';
-import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { readAdminJsonObject } from '@/lib/admin-json-body';
@@ -171,10 +169,7 @@ export async function POST(request: Request) {
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
-    result = await checkInByBookingRef(body.bookingRef, {
-      eventId,
-      env: checkinEnvFor(hostContextOfHeaders(request.headers).env),
-    });
+    result = await checkInByBookingRef(body.bookingRef, env, { eventId });
   } catch (error) {
     console.error('[admin/checkin] Check-in failed:', error);
     // 'infra-error' (golden README "A third addition") — checkInByBookingRef() threw for a
