@@ -1,10 +1,10 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 
 import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
-import { applyAnalyticsGate, shouldLoadAnalytics } from '@/lib/analytics';
+import { applyAnalyticsGate, createPageViewTracker, shouldLoadAnalytics } from '@/lib/analytics';
 
 const noSubscription = () => () => {};
 const browserHostname = () => window.location.hostname;
@@ -28,6 +28,20 @@ export function GoogleAnalytics() {
     // cast: Window has no index signature and gtag's global opt-out flag is not in lib.dom
     applyAnalyticsGate(window as unknown as Record<string, unknown>, allowed);
   }, [allowed, hostname]);
+
+  const [tracker] = useState(() =>
+    createPageViewTracker((params) => {
+      // cast: gtag is a global defined by the inline script, not in lib.dom
+      const gtag = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
+      if (typeof gtag === 'function') gtag('event', 'page_view', params);
+    }),
+  );
+
+  // Enhanced measurement's history page_view must be switched off in the GA stream settings; this
+  // is the only page_view source in code, and it never fires for an excluded path.
+  useEffect(() => {
+    tracker.route(allowed, window.location, document.title);
+  }, [tracker, allowed, pathname]);
 
   if (!allowed) return null;
   return <GoogleAnalyticsTag />;

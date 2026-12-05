@@ -6,7 +6,9 @@ import { Children, type ReactElement } from 'react';
 import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
 import {
   applyAnalyticsGate,
+  createPageViewTracker,
   GA_MEASUREMENT_ID,
+  type PageViewParams,
   gtagInlineScript,
   gtagLoaderSrc,
   shouldLoadAnalytics,
@@ -129,4 +131,37 @@ test('excluded routes are excluded in browser and internal form on both hosts', 
   }
   assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/vendors'), true);
   assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/vendors/apply'), true);
+});
+
+test('config turns the automatic page_view off and the first one is sent sanitised', () => {
+  const script = gtagInlineScript();
+  assert.ok(script.includes("gtag('config','G-HY8N215P91',{send_page_view:false});"));
+  assert.ok(script.includes('page_location:location.origin+location.pathname'));
+  assert.ok(!script.includes('location.href') && !script.includes('location.search'));
+});
+
+test('page_view is sent on each route change while allowed, never with a query string', () => {
+  const sent: PageViewParams[] = [];
+  const tracker = createPageViewTracker((params) => sent.push(params));
+  const at = (pathname: string) => ({ origin: 'https://nos.saoc.co.za', pathname });
+  tracker.route(true, at('/'), 'Home'); // first view is the inline script's
+  assert.equal(sent.length, 0);
+  tracker.route(true, at('/faq'), 'FAQ');
+  assert.deepEqual(sent, [{ page_location: 'https://nos.saoc.co.za/faq', page_title: 'FAQ' }]);
+  for (const view of sent) assert.ok(!/[?#]/.test(view.page_location));
+});
+
+test('no page_view for an excluded path, including on client navigation', () => {
+  const sent: PageViewParams[] = [];
+  const tracker = createPageViewTracker((params) => sent.push(params));
+  const nos = (pathname: string) => ({ origin: 'https://nos.saoc.co.za', pathname });
+  const allowedAt = (pathname: string) => shouldLoadAnalytics('nos.saoc.co.za', pathname);
+  tracker.route(allowedAt('/'), nos('/'), 'Home');
+  for (const path of ['/vendors/payment', '/tickets/recover', '/admin', '/vsp']) {
+    tracker.route(allowedAt(path), nos(path), 'x'); // client navigation into an excluded page
+  }
+  assert.equal(sent.length, 0);
+  tracker.route(allowedAt('/faq'), nos('/faq'), 'FAQ'); // and back out to a public page
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].page_location, 'https://nos.saoc.co.za/faq');
 });

@@ -76,8 +76,45 @@ export function gtagInlineScript(): string {
     'window.dataLayer=window.dataLayer||[];' +
     'function gtag(){dataLayer.push(arguments);}' +
     "gtag('js',new Date());" +
-    // page_location without query or hash, so no identifier reaches Google on the first page_view.
-    `gtag('config','${GA_MEASUREMENT_ID}',` +
-    '{page_location:location.origin+location.pathname});'
+    // send_page_view false: the automatic page_view would carry the full URL (query and hash).
+    // Page views are sent by hand, only when the gate is open and with page_location stripped:
+    // this first one here, later ones by createPageViewTracker.
+    `gtag('config','${GA_MEASUREMENT_ID}',{send_page_view:false});` +
+    "gtag('event','page_view',{page_location:location.origin+location.pathname," +
+    'page_title:document.title});'
   );
+}
+
+export interface PageViewParams {
+  page_location: string;
+  page_title: string;
+}
+
+// page_location is origin + pathname: never a query string or hash.
+export function pageViewParams(
+  location: { origin: string; pathname: string },
+  title: string,
+): PageViewParams {
+  return { page_location: `${location.origin}${location.pathname}`, page_title: title };
+}
+
+// Sends the page_view for every client-side route change while the gate is open. The first open
+// route is skipped on purpose: the inline script already sent it when the tag loaded. A closed
+// gate sends nothing, however the visitor got there.
+export function createPageViewTracker(send: (params: PageViewParams) => void) {
+  let tagLoaded = false;
+  return {
+    route(
+      allowed: boolean,
+      location: { origin: string; pathname: string },
+      title: string,
+    ): void {
+      if (!allowed) return;
+      if (!tagLoaded) {
+        tagLoaded = true;
+        return;
+      }
+      send(pageViewParams(location, title));
+    },
+  };
 }
