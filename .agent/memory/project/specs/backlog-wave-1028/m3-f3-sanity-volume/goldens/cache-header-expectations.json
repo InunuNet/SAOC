@@ -20,9 +20,10 @@
       {"host": "saoc", "path": "/events"}, {"host": "saoc", "path": "/judging"}, {"host": "saoc", "path": "/contact"},
       {"host": "saoc", "path": "/sponsors"},
       {"host": "nos", "path": "/"}, {"host": "nos", "path": "/about"}, {"host": "nos", "path": "/faq"},
-      {"host": "nos", "path": "/programme"}, {"host": "nos", "path": "/sponsors"}, {"host": "nos", "path": "/vendors"}
+      {"host": "nos", "path": "/sponsors"}, {"host": "nos", "path": "/vendors"}
     ],
     "dynamic": [
+      {"host": "nos", "path": "/programme"},
       {"host": "nos", "path": "/what-to-expect"}, {"host": "nos", "path": "/tickets"}, {"host": "nos", "path": "/workshops"},
       {"host": "nos", "path": "/symposium"}, {"host": "nos", "path": "/conferences"}, {"host": "nos", "path": "/wosa-conference"},
       {"host": "nos", "path": "/tickets/no-such-ticket-f4", "status": 404},

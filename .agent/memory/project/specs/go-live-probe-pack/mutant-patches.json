@@ -31,7 +31,7 @@
   },
   "M7": {
     "file": "scripts/checks/cache-headers-probe.mjs",
-    "find": "throw new Error\\(`expected exactly[^\\n]*\\);",
+    "find": "return flag === LIVE_PAYMENTS_ON \\? 'live' : 'testing';",
     "replace": "return 'live';"
   }
 }
