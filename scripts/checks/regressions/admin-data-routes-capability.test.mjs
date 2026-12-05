@@ -237,6 +237,8 @@ function checkinCalls() {
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => {} },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
     '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'beta' },
+    '@/lib/deploy-env': realDeployEnv,
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'beta', site: 'saoc' }) },
     '@/lib/checkin-testing/env': { isStoredEnv: (env) => env !== 'unknown' },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async (input) => { calls.audits.push(`test:${input.outcome}`); } },
     '@/lib/checkin-testing/test-checkin': {
@@ -268,7 +270,7 @@ test('checkin merge, routing side: a test reference is normalised and decided on
 test('checkin merge, event id side: the phone event id is carried into the real path and the test path', async () => {
   const real = checkinCalls();
   assert.equal((await real.route.POST(scanBody({ bookingRef: 'SAOC-2027-ABCDEFGHJKMN', eventId: EVENT_ID }))).status, 200);
-  assert.deepEqual(JSON.parse(JSON.stringify(real.calls.real.map((call) => call.options))), [{ eventId: EVENT_ID }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(real.calls.real.map((call) => call.options))), [{ eventId: EVENT_ID, env: 'beta' }]);
   assert.equal(real.calls.test.length, 0);
 
   const test_ = checkinCalls();

@@ -470,10 +470,12 @@ describe('Split F5 void by id and the door per host environment (route level)', 
     assert.equal(snapshot(fake), before);
   });
 
-  test('online door, unknown host: keeps the existing door behaviour (a live ticket is admitted as on live)', async () => {
+  test('online door, unknown host: is refused 503 and nothing is written (golden: unknown admits nothing)', async () => {
     const fake = newFake();
     seed(fake, { issuedInTestMode: false });
+    const before = snapshot(fake);
     const door = await scan({ fake, roles: ['door-staff'], hostEnv: 'unknown' }, REF);
-    assert.equal(door.response.status, 200);
+    assert.equal(door.response.status, 503);
+    assert.equal(snapshot(fake), before);
   });
 });

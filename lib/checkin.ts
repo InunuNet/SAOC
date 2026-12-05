@@ -130,8 +130,10 @@ async function admit(
   const doc = snapshot.docs[0];
   const data = doc.data();
 
-  // Split F5, DR4: a beta or unknown door never sees a live ticket (or an unclassifiable one):
-  // it reads as not found, before any other reason. The live door keeps its own test_ticket
+  // Split F5, DR4: a door that is not live (beta or local; unknown too, if it ever got here) never
+  // sees a live ticket (or an unclassifiable one): it reads as not found, before any other reason.
+  // An unknown request does not reach this point: the route refuses it first
+  // (doorRefusesEnvironment, 503, nothing read or written). The live door keeps its own test_ticket
   // refusal below for a beta ticket (the spec).
   if (env !== null && env !== 'live' && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
     return refuse('not-found');

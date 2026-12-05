@@ -62,7 +62,12 @@ export interface BatchContext {
   showId: string;
   liveMode: boolean;
   env: DeployEnv;
-  /** The environment real tickets are seen from (the strict host resolver; unknown sees none). */
+  /**
+   * The environment real tickets are seen from (the strict host resolver). Only 'live' sees live
+   * tickets unfiltered; any other value (beta, local, and unknown if it ever got here) sees a ticket
+   * only when its environment stamp says it belongs there. An unknown request never reaches this
+   * code: the route refuses it first (doorRefusesEnvironment, 503, nothing read or written).
+   */
   ticketEnv: TicketEnv;
   /** The resolved check-in testing switch for `env`. */
   testing: unknown;
@@ -164,8 +169,9 @@ async function scanProofMatches(event: QueuedEvent, ticketData: DocumentData, ve
 }
 
 /**
- * The real ticket for a door key as seen from `env`. On beta or local a live ticket answers
- * not-found, before any other reason, exactly like a key nothing matches; live keeps its rules.
+ * The real ticket for a door key as seen from `env`. For any environment other than live (beta,
+ * local, and unknown if it ever got here) a live ticket answers not-found, before any other
+ * reason, exactly like a key nothing matches; live keeps its rules.
  */
 async function findRealTicket(
   db: Firestore,
