@@ -31,7 +31,7 @@ import {
   NOS_TICKETS,
   cleanHref,
 } from './utils/nos-nav-hrefs';
-import { isAbsolute, newTabName, nosBase } from './utils/site-urls';
+import { expectHopFollows, isAbsolute, newTabName, nosBase } from './utils/site-urls';
 
 // The credit link carries a screen-reader new-tab cue after the name (Brad, 19 Nov 2026).
 const SAOC_CREDIT_TEXT = /^South African Orchid Council\b/;
@@ -118,13 +118,19 @@ for (const width of [390, 320] as const) {
     }
 
     for (const { label, href } of SAOC_CROSS_SITE) {
-      test(`SAOC drawer links "${label}" to the NOS site (asserted by href, not followed)`, async ({
+      test(`SAOC drawer links "${label}" to the NOS site through the hop, and the hop lands on it`, async ({
         page,
+        request,
+        baseURL,
       }) => {
         await page.goto('/');
         const dialog = await openSaocDrawer(page);
         const link = dialog.getByRole('link', { name: newTabName(label) });
         await expect(link).toHaveAttribute('href', href);
+        await expectHopFollows(request, page.url(), (await link.getAttribute('href')) ?? '', {
+          origin: new URL(nosBase(baseURL!)).origin,
+          pathname: '/',
+        });
         // Brad 26 Nov: a link to the other site opens in a new tab.
         await expect(link).toHaveAttribute('target', '_blank');
         await expect(link).toHaveAttribute('rel', /noopener/);
@@ -210,6 +216,7 @@ for (const width of [390, 320] as const) {
 
     test('NOS menu links Contact to the show contact page and ends with the SAOC credit', async ({
       page,
+      request,
       baseURL,
     }) => {
       const panel = await openNosPanel(page, baseURL!);
@@ -223,7 +230,12 @@ for (const width of [390, 320] as const) {
       await expect(credit).toHaveAttribute('target', '_blank');
       await expect(credit).toHaveAttribute('rel', /noopener/);
       await expect(credit.locator('.sr-only')).toHaveText(NEW_TAB_CUE_PATTERN);
-      expect(new URL((await credit.getAttribute('href')) ?? '').pathname).toBe('/');
+      const creditHref = (await credit.getAttribute('href')) ?? '';
+      expect(creditHref).toBe('/go/saoc/');
+      await expectHopFollows(request, page.url(), creditHref, {
+        origin: new URL(baseURL!).origin,
+        pathname: '/',
+      });
     });
   });
 }

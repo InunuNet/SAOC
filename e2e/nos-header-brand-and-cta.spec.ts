@@ -13,7 +13,7 @@ import { expect, test } from '@playwright/test';
 
 import { SHOW_TITLE_EXPANDED } from '../lib/show-title';
 import { NOS_TICKETS, cleanHref } from './utils/nos-nav-hrefs';
-import { newTabName, nosBase } from './utils/site-urls';
+import { expectHopFollows, newTabName, nosBase } from './utils/site-urls';
 
 const NOS_ROYAL_PURPLE = 'rgb(33, 26, 87)'; // --nc-royal #211A57
 const NOS_GROUND = 'rgb(251, 250, 240)'; // --nc-ground #FBFAF0
@@ -166,7 +166,7 @@ test.describe('chrome scope — each site wears only its own chrome', () => {
     await expect(page.locator('header#nh')).toHaveCount(1);
   });
 
-  test('the SAOC host has no NOS header and no mega menu', async ({ page }) => {
+  test('the SAOC host has no NOS header and no mega menu', async ({ page, request, baseURL }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
@@ -178,6 +178,11 @@ test.describe('chrome scope — each site wears only its own chrome', () => {
     await expect(showLink).toHaveAttribute('target', '_blank');
     await expect(showLink).toHaveAttribute('rel', /noopener/);
     // The link is a hop (crossSiteHref), answered by a redirect to the NOS origin of this environment.
-    expect(await showLink.getAttribute('href')).toBe('/go/nos/');
+    const href = (await showLink.getAttribute('href')) ?? '';
+    expect(href).toBe('/go/nos/');
+    await expectHopFollows(request, page.url(), href, {
+      origin: new URL(nosBase(baseURL!)).origin,
+      pathname: '/',
+    });
   });
 });

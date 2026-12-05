@@ -26,10 +26,9 @@ import { expect, test } from '@playwright/test';
 import { NAV } from '@/components/chrome/nav-config';
 import { NOS_NAV } from '@/components/nos-chrome/nos-nav';
 import { PAST_SHOWS_HREF } from '@/lib/data/past-shows';
-import { nosUrl } from '@/lib/site-hosts';
 import pendingNosRoutes from '../.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-pending-nos-routes.json';
 import { collectHrefs } from './utils/collect-nav-hrefs';
-import { isAbsolute, nosHref } from './utils/site-urls';
+import { expectHopFollows, isAbsolute, nosBase, nosHref } from './utils/site-urls';
 
 const PENDING_ROUTES = new Set<string>(pendingNosRoutes.pendingRoutes);
 
@@ -57,10 +56,20 @@ test.describe('nav links return 200', () => {
     });
   }
 
-  // A SAOC link to the show leaves the site: assert where it points, not that it loads here.
+  // A SAOC link to the show leaves the site: it is a hop (/go/nos/...) answered with a 308 to the NOS
+  // origin of this environment, and that destination must answer 200.
   for (const href of SAOC_CROSS_SITE_HREFS) {
-    test(`SAOC cross-site ${href} points at the NOS site`, () => {
-      expect(href.startsWith(nosUrl('/')), `${href} is not a NOS URL`).toBe(true);
+    test(`SAOC cross-site ${href} hops to the NOS site and lands on a 200`, async ({
+      request,
+      baseURL,
+    }) => {
+      expect(href.startsWith('/go/nos/'), `${href} is not a hop to the NOS site`).toBe(true);
+      const { pathname, search } = new URL(href.slice('/go/nos'.length), 'http://x.invalid');
+      await expectHopFollows(request, baseURL!, href, {
+        origin: new URL(nosBase(baseURL!)).origin,
+        pathname,
+        search,
+      });
     });
   }
 
