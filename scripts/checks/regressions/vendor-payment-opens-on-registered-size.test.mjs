@@ -408,6 +408,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
     },
   };
   const deployEnv = runModule('lib/deploy-env.ts', {});
+  const pendingHold = { PENDING_NOTICE_BODY: 'pending body', isPendingPaymentHoldActive: () => false };
   const exportsOf = runModule(
     ROUTE_FILE,
     {
@@ -442,10 +443,12 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
         verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: SUBMISSION_ID }),
       },
       '@/lib/payments': { resolveProvider: () => provider },
-      '@/lib/payments/pending-hold': {
-        PENDING_NOTICE_BODY: 'pending body',
-        isPendingPaymentHoldActive: () => false,
-      },
+      '@/lib/payments/pending-hold': pendingHold,
+      // live-beta-split F4: the real (pure) stand-order decision, over the real deploy-env rules.
+      '@/lib/stand-order-standing': runModule('lib/stand-order-standing.ts', {
+        '@/lib/deploy-env': deployEnv,
+        '@/lib/payments/pending-hold': pendingHold,
+      }),
       '@/lib/payments/gateway-field-limits': limits,
       '@/lib/vendor-stand-return': returns,
       '@/lib/payments/active-gateway': { resolveGatewayForMode: async () => 'ozow' },

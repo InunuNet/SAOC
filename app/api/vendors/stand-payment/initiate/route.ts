@@ -23,7 +23,7 @@ import {
 } from '@/lib/vendor-stand-price-quote';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { resolveProvider } from '@/lib/payments';
-import { PENDING_NOTICE_BODY, isPendingPaymentHoldActive } from '@/lib/payments/pending-hold';
+import { PENDING_NOTICE_BODY } from '@/lib/payments/pending-hold';
 import { PAYFAST_FIELD_MAX_LENGTH, clampToMaxLength } from '@/lib/payments/gateway-field-limits';
 import { buildVendorStandReturnUrl } from '@/lib/vendor-stand-return';
 import { resolveGatewayForMode } from '@/lib/payments/active-gateway';
@@ -35,12 +35,16 @@ import {
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import {
   envOfPaymentRecord,
-  type GatewayMode,
   issuedInTestModeFor,
   originsFor,
   sandboxAmountOverrideAllowed,
 } from '@/lib/deploy-env';
 import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
+import {
+  decideStandOrderOutcome,
+  type StandOrderOutcome,
+  type StoredStandOrder,
+} from '@/lib/stand-order-standing';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 /**
@@ -71,35 +75,37 @@ const NOTIFY_PATH_BY_PROVIDER_ID: Readonly<Record<string, string>> = {
   ozow: '/api/vendors/stand-payment/ozow-itn',
 };
 
-type StandOrderData = { status?: unknown; gatewayPending?: unknown; issuedInTestMode?: unknown };
-
-/**
- * live-beta-split F4. What an existing stand order means to an initiate in `mode`:
- * - 'absent'  -- live treats an order stamped anything but `false` as not there (a vendor who
- *   paid in sandbox pays for real; the live .set() below then replaces it);
- * - 'foreign' -- sandbox never overwrites or settles around a live order (stamp `false`);
- * - 'own'     -- same environment: the paid and pending-hold guards apply as before;
- * - 'unknown' -- a malformed stamp (null, 'false', 0, ...) belongs to NO environment: it is
- *   neither overwritten nor treated as absent, and the initiate refuses and writes nothing.
- * The own/other/unknown decision is made by envOfPaymentRecord, never a local comparison.
- */
-function standOrderStanding(
-  order: StandOrderData | undefined,
-  mode: GatewayMode,
-): 'none' | 'absent' | 'foreign' | 'own' | 'unknown' {
-  if (!order) return 'none';
-  const recordEnv = envOfPaymentRecord(order.issuedInTestMode);
-  if (recordEnv === 'unknown') return 'unknown';
-  if (mode === 'live') return recordEnv === 'live' ? 'own' : 'absent';
-  return recordEnv === 'live' ? 'foreign' : 'own';
+/** One PII-free warning so the owner can find a stand order with a malformed stamp. Logging only:
+ *  the refusal itself comes from decideStandOrderOutcome, never from this check. */
+function warnIfMalformedStandOrderStamp(
+  vendorSubmissionId: string,
+  order: StoredStandOrder | undefined,
+): void {
+  if (order && envOfPaymentRecord(order.issuedInTestMode) === 'unknown') {
+    console.warn(
+      '[vendors/stand-payment/initiate] Stand order has a malformed environment stamp; refused.',
+      { vendorSubmissionId },
+    );
+  }
 }
 
-/** One PII-free warning so the owner can find a stand order with a malformed stamp. */
-function warnMalformedStandOrderStamp(vendorSubmissionId: string): void {
-  console.warn(
-    '[vendors/stand-payment/initiate] Stand order has a malformed environment stamp; refused.',
-    { vendorSubmissionId },
-  );
+/**
+ * The ONE mapping from a stand-order outcome to a refusal, used before and inside the transaction
+ * so the two can never differ. 'not-yours' is always the generic 403, whatever the foreign
+ * order's status. Wording gap (spec F4, "Stand orders"): no sentence exists for "this stand is
+ * being paid in the other environment"; the existing generic refusal is reused.
+ */
+function standOrderRefusal(outcome: StandOrderOutcome): NextResponse | null {
+  switch (outcome) {
+    case 'not-yours':
+      return genericTokenRefusal();
+    case 'own-paid':
+      return NextResponse.json({ error: ALREADY_PAID_MESSAGE }, { status: 409 });
+    case 'own-pending-hold':
+      return NextResponse.json({ error: PENDING_NOTICE_BODY }, { status: 409 });
+    default:
+      return null;
+  }
 }
 
 function genericTokenRefusal(): NextResponse {
@@ -210,32 +216,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // diagnosably distinct, so this check gets its own message below rather than folding into
   // genericTokenRefusal().
   const existingOrderSnapshot = await standOrderRef.get();
-  const existingStanding = standOrderStanding(
-    existingOrderSnapshot.exists ? existingOrderSnapshot.data() : undefined,
-    paymentMode,
-  );
-  // Wording gap (spec F4, "Stand orders"): no sentence exists for "this stand is being paid in
-  // the live environment"; the existing generic refusal is reused.
-  if (existingStanding === 'unknown') {
-    warnMalformedStandOrderStamp(vendorSubmissionId);
-    return genericTokenRefusal();
-  }
-  if (existingStanding === 'foreign' && existingOrderSnapshot.data()?.status !== 'paid') {
-    return genericTokenRefusal();
-  }
-  if (existingStanding !== 'absent' && existingOrderSnapshot.data()?.status === 'paid') {
-    return NextResponse.json({ error: ALREADY_PAID_MESSAGE }, { status: 409 });
-  }
-  // F31 -- the gateway reported Pending / PendingInvestigation for the current attempt, so that
-  // payment may still complete. A fresh attempt would mint a new attemptId and the first
-  // attempt's late Complete would then be rejected as superseded (money moved, order never
-  // settled). Refuse for the hold window; the notice reuses the existing poller wording.
-  if (
-    existingStanding === 'own' &&
-    existingOrderSnapshot.data()?.status === 'pending' &&
-    isPendingPaymentHoldActive(existingOrderSnapshot.data()?.gatewayPending, now)
-  ) {
-    return NextResponse.json({ error: PENDING_NOTICE_BODY }, { status: 409 });
+  const existingOrder = existingOrderSnapshot.exists ? existingOrderSnapshot.data() : undefined;
+  // F31 -- a gateway-pending attempt inside its hold window is refused (see decideStandOrderOutcome).
+  const earlyRefusal = standOrderRefusal(decideStandOrderOutcome(paymentMode, existingOrder, now));
+  if (earlyRefusal) {
+    warnIfMalformedStandOrderStamp(vendorSubmissionId, existingOrder);
+    return earlyRefusal;
   }
 
   if (!isValidBoothSizeInput(body.boothSize)) {
@@ -352,26 +338,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // an already-'paid' order is refused and left completely unmodified.
   const transactionResult = await db.runTransaction(async (transaction) => {
     const orderSnapshot = await transaction.get(standOrderRef);
-    const standing = standOrderStanding(
-      orderSnapshot.exists ? orderSnapshot.data() : undefined,
-      paymentMode,
-    );
-    if (standing === 'unknown') {
-      warnMalformedStandOrderStamp(vendorSubmissionId);
-      return { ok: false as const, message: GENERIC_TOKEN_MESSAGE };
-    }
-    if (standing === 'foreign') {
-      return { ok: false as const, message: GENERIC_TOKEN_MESSAGE };
-    }
-    if (standing !== 'absent' && orderSnapshot.data()?.status === 'paid') {
-      return { ok: false as const, message: ALREADY_PAID_MESSAGE };
-    }
-    if (
-      standing === 'own' &&
-      orderSnapshot.data()?.status === 'pending' &&
-      isPendingPaymentHoldActive(orderSnapshot.data()?.gatewayPending, now)
-    ) {
-      return { ok: false as const, message: PENDING_NOTICE_BODY };
+    const order = orderSnapshot.exists ? orderSnapshot.data() : undefined;
+    const outcome = decideStandOrderOutcome(paymentMode, order, now);
+    if (standOrderRefusal(outcome)) {
+      warnIfMalformedStandOrderStamp(vendorSubmissionId, order);
+      return { ok: false as const, outcome };
     }
 
     transaction.set(standOrderRef, {
@@ -397,7 +368,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   });
 
   if (!transactionResult.ok) {
-    return NextResponse.json({ error: transactionResult.message }, { status: 409 });
+    return standOrderRefusal(transactionResult.outcome) ?? genericTokenRefusal();
   }
 
   const initiation = await paymentProvider.initiate({
