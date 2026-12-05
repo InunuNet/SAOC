@@ -78,7 +78,8 @@
         "issuedInTestMode": false
       },
       "liveDoor": "admit",
-      "testDoor": "admit"
+      "testDoor": "not-found",
+      "note": "testDoor: a beta door treats a live ticket (stamp exactly false) as not found, live-beta-split spec.md:208-209"
     },
     {
       "id": "genuine-live-false-unpaid",
@@ -87,7 +88,8 @@
         "issuedInTestMode": false
       },
       "liveDoor": "unpaid",
-      "testDoor": "unpaid"
+      "testDoor": "not-found",
+      "note": "testDoor: same rule, live-beta-split spec.md:208-209 (the visibility check precedes the unpaid check)"
     }
   ],
   "stampMatrix": [
