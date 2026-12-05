@@ -48,7 +48,7 @@ const ALLOWED = new Set([
   'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts',
   'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts',
   'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'app/api/admin/checkin/route.ts',
-  'components/admin/DoorResultBanner.tsx', 'sanity/queries.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts',
+  'components/admin/DoorResultBanner.tsx', 'sanity/queries.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts',
   'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts', 'lib/door-offline/attempt-store.ts',
 ]);
 
@@ -96,7 +96,7 @@ function makeLoader({ db, audits = [], now, traits = [], traitsFail = false }: L
       if (!/\.tsx?$/.test(target)) target += '.ts';
       return loadModule(target);
     };
-    vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: resolve, console: { ...console, error: () => undefined }, Date }, { filename: relative, timeout: 5000 });
+    vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: resolve, console: { ...console, error: () => undefined }, Date, process: { env: { K_SERVICE: 'hosted-harness' } } }, { filename: relative, timeout: 5000 });
     if (relative === 'lib/show-window-lookup.ts') {
       // The window comes from the fixture, not Sanity; computeShowDays stays the real function.
       loaded.exports['resolveShowWindowLookupStrict'] = async () => () => WINDOW;
