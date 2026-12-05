@@ -109,8 +109,11 @@ export class FakeStore {
   reads: string[] = [];
   /** Every query that ran: the collection path and its where clauses as "field op value". An empty list is a whole-collection read. */
   queries: Array<{ collection: string; wheres: string[] }> = [];
+  /** How many transactions were opened. */
+  transactions = 0;
 
   reset(): void {
+    this.transactions = 0;
     this.docs.clear();
     this.writes = [];
     this.reads = [];
@@ -303,6 +306,7 @@ class FakeDb {
     return new FakeDocRef(docPath);
   }
   async runTransaction<T>(fn: (tx: FakeTransaction) => Promise<T>): Promise<T> {
+    store.transactions += 1;
     return fn(new FakeTransaction());
   }
 }
