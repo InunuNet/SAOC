@@ -12,7 +12,7 @@
 // origin functions (not at module load), naming the variable. SITE_URL never feeds an origin: it is
 // a hosted.app URL on App Hosting and would put raw hosted.app links on the public site.
 
-import { hostContext, type SiteId } from '@/lib/deploy-env';
+import { hostContext, isHostedHostRuntime, type SiteId } from '@/lib/deploy-env';
 
 export type Site = SiteId;
 
@@ -58,7 +58,7 @@ export function siteForHost(host: string | null): Site {
   const context = hostContext({
     host: null,
     forwardedHost: host,
-    hostedRuntime: Boolean(process.env.K_SERVICE),
+    hostedRuntime: isHostedHostRuntime(),
   });
   return context.site ?? 'saoc';
 }
