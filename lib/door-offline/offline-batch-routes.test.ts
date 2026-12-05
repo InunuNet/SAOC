@@ -2344,7 +2344,7 @@ describe('replay across environments: an event id admitted at a beta door never 
       const owner = [...before.matchAll(/(?:async\s+)?function\s+(\w+)/g)].pop()?.[1] ?? '(top level)';
       sites.push(owner);
     }
-    assert.equal(sites.length, 1, `a ticket-path binding read exists in one place only, found in: ${sites.join(', ')}`);
+    assert.deepEqual(sites, ['replayStateForDoor'], 'a ticket-path binding read exists in the one shared replay function only');
   });
 
   test('wrong show before replay (online): a ticket of another show whose event id is already bound replays nothing', async () => {
