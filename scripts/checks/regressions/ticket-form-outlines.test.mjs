@@ -36,3 +36,13 @@ test('NOS sponsor enquiry override draws its outline with the muted token', () =
   assert.ok(block, 'sponsor enquiry field rule found');
   assert.match(block[0], /border: 1px solid var\(--muted\)/);
 });
+
+test('NOS sponsor enquiry restates the error border unlayered, so it beats the layered utility', () => {
+  const css = read('app/(nos)/national-show/nos-structure.css');
+  const rule = css.match(/(?:\.nos-theme \[data-sponsor-enquiry='nos'\] [^,{]*\[aria-invalid='true'\],?\s*)+\{[^}]*\}/);
+  assert.ok(rule, 'aria-invalid override found for the sponsor enquiry fields');
+  for (const field of ["input:not([type='checkbox'])", 'select', 'textarea']) {
+    assert.ok(rule[0].includes(`${field}[aria-invalid='true']`), `${field} covered`);
+  }
+  assert.match(rule[0], /border-color: var\(--color-error\)/);
+});

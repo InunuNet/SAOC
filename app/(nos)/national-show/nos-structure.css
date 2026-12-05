@@ -4941,6 +4941,12 @@ html[data-hub-sticky] {
   border-radius: 8px;
   min-height: 48px;
 }
+/* The unlayered border above beats the layered aria-invalid:border-error utility, so the error colour is restated here. */
+.nos-theme [data-sponsor-enquiry='nos'] input:not([type='checkbox'])[aria-invalid='true'],
+.nos-theme [data-sponsor-enquiry='nos'] select[aria-invalid='true'],
+.nos-theme [data-sponsor-enquiry='nos'] textarea[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
 .nos-theme [data-sponsor-enquiry='nos'] input:focus-visible,
 .nos-theme [data-sponsor-enquiry='nos'] select:focus-visible,
 .nos-theme [data-sponsor-enquiry='nos'] textarea:focus-visible {
