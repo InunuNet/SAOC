@@ -70,14 +70,23 @@ const CONTAINER_WIDTH = 600;
 const STACK_BREAKPOINT = 620;
 const GUTTER = 40;
 const NARROW_GUTTER = 20;
-/** Transparent left inset baked into the 560px NOS header PNG, as displayed at 280px (measured:
- *  26px of 560). The header cell's left padding is cut by exactly this so the artwork, not the
- *  PNG edge, lines up with the text edge. The asset itself is never cropped. */
-// Header cell left padding after the inset cut: 40 - 13 on desktop, 20 - 13 at <=620.
-const HEADER_PAD_LEFT = '27px';
-const HEADER_PAD_LEFT_NARROW = '7px';
-const HEADER_LOGO_WIDTH = 280;
-const HEADER_LOGO_HEIGHT = 69;
+/** Transparent left inset baked into the 1120px NOS header PNG, as displayed at 560px (measured:
+ *  192 of 4108 of its width, 26px at 560). The header cell's left padding is cut by exactly this
+ *  so the artwork, not the PNG edge, lines up with the text edge. The asset is never cropped.
+ *  The 560px lockup shows the "WESTERN CAPE · 2027" line at about a 12px type size. */
+// Header cell padding after the inset cut: 40 - 26 = 14 on desktop (right 26 so the 560 logo fits
+// the 600 card exactly). At <=620 the horizontal logo is swapped for the stacked one (see below).
+const HEADER_PAD_LEFT = '14px';
+const HEADER_PAD_RIGHT = '26px';
+const HEADER_LOGO_WIDTH = 560;
+const HEADER_LOGO_HEIGHT = 137;
+// Phones: the stacked lockup (1200px asset, 1200x1029) at up to 360px wide, so the subtext stays
+// readable. It is hidden inline (Outlook desktop and clients that drop the <style> keep the
+// horizontal logo) and revealed by the <=620 media query, which hides the horizontal one.
+const STACK_LOGO_MAX_WIDTH = 360;
+const STACK_LOGO_WIDTH = STACK_LOGO_MAX_WIDTH;
+const STACK_LOGO_HEIGHT = 309; // 360 * 1029 / 1200, rounded
+const NARROW_HEADER_PAD = '24px 16px';
 const FOOTER_MARK_HEIGHT = 48;
 // 48px tall at the vertical mark's 109:96 aspect; an explicit width keeps Outlook from guessing.
 const FOOTER_MARK_WIDTH = 55;
@@ -105,7 +114,9 @@ function shellCss(t: ShellTheme): string {
   @media only screen and (max-width: ${STACK_BREAKPOINT}px) {
     .shell-container { width: 100% !important; }
     .shell-gutter { padding-left: 20px !important; padding-right: 20px !important; }
-    .shell-header-nos { padding-left: ${HEADER_PAD_LEFT_NARROW} !important; padding-right: ${NARROW_GUTTER}px !important; }
+    .shell-header-nos { padding: ${NARROW_HEADER_PAD} !important; }
+    .shell-logo-wide { display: none !important; }
+    .shell-logo-stack { display: block !important; width: 100% !important; max-width: ${STACK_LOGO_MAX_WIDTH}px !important; max-height: none !important; height: auto !important; margin: 0 auto !important; overflow: visible !important; }
     .shell-label { display: block !important; width: 100% !important; padding: 12px 0 4px 0 !important; }
     .shell-value { display: block !important; width: 100% !important; padding: 0 !important; }
   }
@@ -139,12 +150,13 @@ function Header({ theme: t }: { theme: ShellTheme }) {
         align="left"
         style={{
           backgroundColor: t.header,
-          padding: `28px ${GUTTER}px 28px ${HEADER_PAD_LEFT}`,
+          padding: `28px ${HEADER_PAD_RIGHT} 28px ${HEADER_PAD_LEFT}`,
         }}
       >
         <Img
-          src={logoUrl(saoc, 'nos-full-colour-reversed-horizontal-560.png')}
+          src={logoUrl(saoc, 'nos-full-colour-reversed-horizontal-1120.png')}
           alt={NOS_LOGO_ALT}
+          className="shell-logo-wide"
           width={HEADER_LOGO_WIDTH}
           height={HEADER_LOGO_HEIGHT}
           style={{
@@ -153,6 +165,24 @@ function Header({ theme: t }: { theme: ShellTheme }) {
             width: `${HEADER_LOGO_WIDTH}px`,
             maxWidth: '100%',
             height: 'auto',
+          }}
+        />
+        <Img
+          src={logoUrl(saoc, 'nos-full-colour-reversed-vertical-1200.png')}
+          alt={NOS_LOGO_ALT}
+          className="shell-logo-stack"
+          width={STACK_LOGO_WIDTH}
+          height={STACK_LOGO_HEIGHT}
+          style={{
+            display: 'none',
+            maxHeight: 0,
+            overflow: 'hidden',
+            border: 0,
+            width: `${STACK_LOGO_MAX_WIDTH}px`,
+            maxWidth: '100%',
+            height: 'auto',
+            // React hyphenates this to `mso-hide:all`, which CSSProperties does not list.
+            ...({ msoHide: 'all' } as CSSProperties),
           }}
         />
       </td>
