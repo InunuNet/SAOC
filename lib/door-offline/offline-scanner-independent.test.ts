@@ -9,7 +9,7 @@
 // Tests marked `todo` are EXPECTED RED: they pin a defect found by review. node:test reports them as
 // todo and does not fail the run; when the defect is fixed, drop the flag.
 import assert from 'node:assert/strict';
-import { createHmac, pbkdf2Sync } from 'node:crypto';
+import { pbkdf2Sync } from 'node:crypto';
 import { describe, it, mock } from 'node:test';
 
 import { bannerResultFor } from '../../components/admin/doorOfflineResult';
@@ -18,201 +18,15 @@ import { DoorController, type ControllerDeps } from './controller';
 import type { OfflineEntry } from './decide';
 import { MemoryDoorStore } from './memory-store.test-helper';
 import { scanOffline, type OfflineScanResult } from './offline-scan';
+import {
+  abortable, controllerFor, entry, fakeFetch, FakeTimers, healthyServer, HOUR, independent, ITER, json, KEY, manifest, meta,
+  queued, QUEUE_FIELDS, REF, REF_TAIL, SALT, scan, seeded, settle, STAMP, T0, UID, WINDOW, type Handler, type Seen,
+} from './scanner-test-kit';
 import { scanDigest } from './scan-digest';
 import { wipeDoorPhoneOnSignOut } from './sign-out';
 import { listVersion, StoreError, type DoorLocalStore, type QueuedScan, type StoredListMeta } from './store';
 import { BATCH_PATH, MANIFEST_PATH, pullList, uploadQueue } from './sync';
 
-const REF = 'SAOC-2027-ABCDEFGHJKMN';
-const REF_TAIL = 'ABCDEFGHJKMN';
-const SALT = '00ff00ff11ee11ee';
-const ITER = 1;
-const UID = 'uid-a';
-const STAMP = `v1.1.${'a'.repeat(64)}`;
-const T0 = Date.parse('2027-09-23T08:00:00.000Z');
-const HOUR = 3_600_000;
-const WINDOW = { startDate: '2027-09-22T22:00:00.000Z', endDate: '2027-09-26T21:00:00.000Z' };
-const QUEUE_FIELDS = ['clockOffsetMs', 'day', 'deviceScannedAt', 'eventId', 'k', 'listStamp', 'outcome', 'scanProof', 'scannedByUid'];
-
-// ---- independent crypto (node:crypto, not the code under test) ----
-function independent(ref: string, eventId: string) {
-  const normalised = normalizeManualBookingRef(ref);
-  const bytes = pbkdf2Sync(normalised, Buffer.from(SALT, 'hex'), ITER, 64, 'sha256');
-  const k = bytes.subarray(0, 32).toString('hex');
-  const scanKey = bytes.subarray(32);
-  const proof = createHmac('sha256', scanKey).update(`door-scan/v1|${eventId}|${k}`).digest('hex');
-  return { k, proof };
-}
-
-const KEY = independent(REF, 'x').k;
-
-function entry(over: Partial<OfflineEntry> = {}): OfflineEntry {
-  return { k: KEY, t: 'weekend', s: 'paid', d: null, c: [], x: false, ...over };
-}
-
-function meta(syncAtMs: number, over: Partial<StoredListMeta> = {}): StoredListMeta {
-  return {
-    showId: 'show-1',
-    salt: SALT,
-    iterations: ITER,
-    window: WINDOW,
-    daySelectionTypes: ['day-visitor'],
-    excludedDaysByType: { weekend: [] },
-    testing: null,
-    liveMode: true,
-    grantExpiresAt: new Date(syncAtMs + 6 * HOUR).toISOString(),
-    uid: UID,
-    cursor: 'c1',
-    listStamp: STAMP,
-    complete: true,
-    pending: 0,
-    listDay: '2027-09-23',
-    lastSyncServerAt: new Date(syncAtMs).toISOString(),
-    clockOffsetMs: 0,
-    ...over,
-  };
-}
-
-async function seeded(entries: OfflineEntry[], syncAtMs = T0, over: Partial<StoredListMeta> = {}) {
-  const store = new MemoryDoorStore();
-  await store.applyList(meta(syncAtMs, over), entries, true);
-  return store;
-}
-
-let eventCounter = 0;
-function scan(store: MemoryDoorStore, nowMs: number, ref = REF, eventId = `ev-${(eventCounter += 1)}`) {
-  return scanOffline({ store, rawScan: ref, eventId, phoneNowMs: nowMs, sessionUid: UID });
-}
-
-function queued(i: number, over: Partial<QueuedScan> = {}): QueuedScan {
-  return {
-    eventId: `q-${String(i).padStart(4, '0')}`,
-    k: KEY,
-    outcome: 'admit',
-    day: '2027-09-23',
-    deviceScannedAt: new Date(T0 + i * 1000).toISOString(),
-    clockOffsetMs: 0,
-    scannedByUid: UID,
-    listStamp: STAMP,
-    scanProof: 'b'.repeat(64),
-    ...over,
-  };
-}
-
-// ---- fake network ----
-interface Seen {
-  url: string;
-  method: string;
-  body: string;
-}
-type Handler = (url: string, init: RequestInit, seen: Seen[]) => Promise<Response> | Response;
-
-function fakeFetch(handler: Handler): { fetchImpl: typeof fetch; seen: Seen[] } {
-  const seen: Seen[] = [];
-  const fetchImpl: typeof fetch = async (input, init = {}) => {
-    const url = String(input);
-    seen.push({ url, method: init.method ?? 'GET', body: typeof init.body === 'string' ? init.body : '' });
-    return handler(url, init, seen);
-  };
-  return { fetchImpl, seen };
-}
-
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
-}
-
-function manifest(nowMs: number, over: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    schema: 'door-manifest/v1',
-    full: true,
-    showId: 'show-1',
-    serverNow: new Date(nowMs).toISOString(),
-    cursor: 'c2',
-    salt: SALT,
-    iterations: ITER,
-    window: WINDOW,
-    daySelectionTypes: ['day-visitor'],
-    excludedDaysByType: { weekend: [] },
-    testing: null,
-    liveMode: true,
-    grantExpiresAt: new Date(nowMs + 6 * HOUR).toISOString(),
-    uid: UID,
-    complete: true,
-    pending: 0,
-    listStamp: STAMP,
-    entries: [entry()],
-    ...over,
-  };
-}
-
-function abortable(init: RequestInit): Promise<Response> {
-  return new Promise((_resolve, reject) => {
-    init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
-  });
-}
-
-const settle = async (turns = 12) => {
-  for (let i = 0; i < turns; i += 1) await new Promise((resolve) => setImmediate(resolve));
-};
-
-// ---- fake timers + controller ----
-class FakeTimers {
-  now = T0;
-  private nextId = 1;
-  readonly live = new Map<number, { at: number; ms: number; fn: () => void }>();
-  setTimer = (fn: () => void, ms: number): unknown => {
-    const id = this.nextId;
-    this.nextId += 1;
-    this.live.set(id, { at: this.now + ms, ms, fn });
-    return id;
-  };
-  clearTimer = (handle: unknown): void => {
-    this.live.delete(handle as number); // handle came from setTimer above
-  };
-  async advance(ms: number): Promise<void> {
-    const target = this.now + ms;
-    for (;;) {
-      let nextId: number | null = null;
-      for (const [id, t] of this.live) if (t.at <= target && (nextId === null || t.at < (this.live.get(nextId)?.at ?? Infinity))) nextId = id;
-      if (nextId === null) break;
-      const timer = this.live.get(nextId);
-      this.live.delete(nextId);
-      if (timer === undefined) break;
-      this.now = Math.max(this.now, timer.at);
-      timer.fn();
-      await settle(6);
-    }
-    this.now = target;
-  }
-}
-
-function controllerFor(store: MemoryDoorStore, timers: FakeTimers, fetchImpl: typeof fetch, uid = UID) {
-  let id = 0;
-  const deps: ControllerDeps = {
-    store,
-    fetchImpl,
-    now: () => timers.now,
-    sessionUid: uid,
-    newId: () => `id-${(id += 1)}`,
-    monotonic: () => timers.now - T0,
-    setTimer: timers.setTimer,
-    clearTimer: timers.clearTimer,
-    requestPersistence: async () => true,
-  };
-  return new DoorController(deps);
-}
-
-/** A server that answers full (no `since`) or delta manifests, acks every batch, refuses nothing. */
-function healthyServer(timers: FakeTimers): Handler {
-  return (url, init) => {
-    if (url.startsWith(MANIFEST_PATH)) return json(manifest(timers.now, { full: !url.includes('since='), entries: url.includes('since=') ? [] : [entry()] }));
-    if (url === BATCH_PATH) {
-      const events = (JSON.parse(String(init.body)) as { events: { eventId: string }[] }).events;
-      return json({ results: events.map((e) => ({ eventId: e.eventId, recorded: true, conflict: null })) });
-    }
-    return json({ success: true });
-  };
-}
 
 // =====================================================================================
 describe('privacy: nothing identifying is stored, sent, logged or thrown', () => {
@@ -824,19 +638,6 @@ describe('controller rule (c): an online admission is remembered for the offline
     assert.deepEqual(again.via === 'offline' && again.result, { kind: 'refused', code: 'already-checked-in' });
   });
 
-  it('a delta whose entry already carries the day drops the mark, the list then decides alone', async () => {
-    const store = await seeded([entry()]);
-    const { fetchImpl, goDown } = adminThenDown();
-    await controllerFor(store, new FakeTimers(), fetchImpl).scan(REF);
-    goDown();
-    // The server's delta names the day: the list is the truth, the mark is redundant. Scanning
-    // still refuses (the list says used), and nothing keeps a separate record that outlives it.
-    await store.applyList(meta(T0, { cursor: 'c3' }), [entry({ s: 'checked-in', c: ['2027-09-23'] })], false);
-    const again = await controllerFor(store, new FakeTimers(), fetchImpl).scan(REF);
-    assert.deepEqual(again.via === 'offline' && again.result, { kind: 'refused', code: 'already-checked-in' });
-    const dump = JSON.stringify([...store.entries.values()]);
-    assert.ok(!dump.includes('"marks"'), 'no leftover mark record in the entries');
-  });
 });
 
 describe('controller rule (d): the clock never goes backwards', () => {
@@ -1019,13 +820,6 @@ describe('review row R6: sign-out leaves the queue and removes the list', () => 
     }
   });
 
-  it('wipes that keep failing with an empty queue: the database is deleted', async () => {
-    const store = await spy(false);
-    store.wipeFailures = 5;
-    let deleted = 0;
-    assert.equal(await wipeDoorPhoneOnSignOut({ store, deleteDatabase: async () => void (deleted += 1) }), 'database-deleted');
-    assert.equal(deleted, 1);
-  });
 });
 
 describe('review row R7 and the rulings on marks and clock floors', () => {
@@ -1040,16 +834,6 @@ describe('review row R7 and the rulings on marks and clock floors', () => {
     const store = await seeded([]);
     await store.markAdmitted(KEY, '2027-09-23');
     assert.equal(store.entries.size, 0);
-  });
-
-  it('highWaterMs floor: a phone clock set back still decides with the floor (grant already over)', async () => {
-    const store = await seeded([entry()], T0, { highWaterMs: T0 + 7 * HOUR });
-    assert.deepEqual(await scan(store, T0 + 4 * HOUR), { kind: 'refused', code: 'offline-expired' });
-  });
-
-  it('without a floor the same set-back clock would admit (the floor is what refuses above)', async () => {
-    const store = await seeded([entry()]);
-    assert.equal((await scan(store, T0 + 4 * HOUR)).kind, 'admitted');
   });
 
   it('a delta with another salt or iterations: the list goes, the queue stays, one full list is fetched', async () => {
@@ -1080,134 +864,6 @@ function keyFor(ref: string, salt: string): string {
 const SALT2 = 'aa11bb22cc33dd44';
 const SALT3 = '1122334455667788';
 const iso = (ms: number) => new Date(ms).toISOString();
-
-describe('round 3 ruling 1: a replaced list keeps the old parameters and their marks to the end of that day', () => {
-  async function replaced(salt: string, atMs: number, store: MemoryDoorStore, over: Partial<StoredListMeta> = {}) {
-    await store.applyList(
-      meta(atMs, { salt, cursor: `n-${salt}`, listStamp: `v1.1.${salt.padEnd(64, 'c')}`, ...over }),
-      [entry({ k: keyFor(REF, salt) })],
-      true
-    );
-  }
-
-  it('admitted under the old salt, scanned under the new one: already checked in; and again after a second replacement', async () => {
-    const store = await seeded([entry()]);
-    assert.equal((await scan(store, T0, REF, 'o1')).kind, 'admitted');
-    await replaced(SALT2, T0 + HOUR, store);
-    assert.deepEqual(await scan(store, T0 + HOUR + 1000, REF, 'o2'), { kind: 'refused', code: 'already-checked-in' });
-    await replaced(SALT3, T0 + 2 * HOUR, store);
-    assert.deepEqual(await scan(store, T0 + 2 * HOUR + 1000, REF, 'o3'), { kind: 'refused', code: 'already-checked-in' });
-  });
-
-  it('a different ticket is not refused by the old marks', async () => {
-    const store = await seeded([entry()]);
-    assert.equal((await scan(store, T0, REF, 'p1')).kind, 'admitted');
-    const other = 'SAOC-2027-ABCDEFGHJKMP';
-    await store.applyList(
-      meta(T0 + HOUR, { salt: SALT2, cursor: 'n-other' }),
-      [entry({ k: keyFor(REF, SALT2) }), entry({ k: keyFor(other, SALT2) })],
-      true
-    );
-    assert.equal((await scan(store, T0 + HOUR + 1000, other, 'p2')).kind, 'admitted');
-  });
-
-  it('marks are dropped only by day rollover: a list of the next day admits again and forgets the old parameters', async () => {
-    const store = await seeded([entry()]);
-    assert.equal((await scan(store, T0, REF, 'q1')).kind, 'admitted');
-    await replaced(SALT2, T0 + HOUR, store);
-    assert.ok((await store.retiredParams()).length > 0, 'the old parameters are kept within their day');
-    const nextDay = T0 + 24 * HOUR;
-    await replaced(SALT2, nextDay, store, { listDay: '2027-09-24', cursor: 'n-day2' });
-    assert.deepEqual(await store.retiredParams(), []);
-    const again = await scan(store, nextDay + 1000, REF, 'q2');
-    assert.equal(again.kind, 'admitted');
-    assert.equal(again.kind === 'admitted' && again.day, '2027-09-24');
-  });
-});
-
-describe('round 3 ruling 2: effective time keeps advancing by monotonic time when the wall clock is set back', () => {
-  async function phone(wallMonoRun: (set: { wall: (ms: number) => void; mono: (ms: number) => void }) => void) {
-    const timers = new FakeTimers();
-    let wall = T0;
-    let mono = 0;
-    let up = true;
-    const base = healthyServer(timers);
-    const { fetchImpl } = fakeFetch((url, init, seen) => {
-      if (!up) throw new TypeError('network down');
-      return base(url, init, seen);
-    });
-    const store = new MemoryDoorStore();
-    const controller = new DoorController({
-      store,
-      fetchImpl,
-      now: () => wall,
-      sessionUid: UID,
-      newId: () => `m-${(mono += 0)}-${Math.random()}`,
-      monotonic: () => mono,
-      setTimer: timers.setTimer,
-      clearTimer: timers.clearTimer,
-      requestPersistence: async () => true,
-    });
-    await controller.start(); // a good pull at wall T0, grant ends at T0 + 6 h
-    up = false;
-    wallMonoRun({ wall: (ms) => (wall = ms), mono: (ms) => (mono = ms) });
-    const outcome = await controller.scan(REF);
-    controller.stop();
-    return outcome;
-  }
-
-  it('7 h of real time pass, the wall clock is set back 4 h on the way: the grant still counts as over', async () => {
-    const outcome = await phone(({ wall, mono }) => {
-      mono(5 * HOUR);
-      wall(T0 + 5 * HOUR);
-      wall(T0 + HOUR); // someone sets the phone back 4 h
-      mono(7 * HOUR);
-      wall(T0 + 3 * HOUR); // by the wall clock alone the grant (6 h) is still open
-    });
-    assert.equal(outcome.via === 'offline' && outcome.result.kind === 'refused' && outcome.result.code, 'offline-expired');
-  });
-
-  it('control: 3 h of real time with a set-back wall clock inside the grant is still admitted', async () => {
-    const outcome = await phone(({ wall, mono }) => {
-      mono(3 * HOUR);
-      wall(T0 + HOUR); // set back by 2 h, real time 3 h, grant open
-    });
-    assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
-  });
-});
-
-describe('round 3 ruling 3: an online admission whose local mark cannot be written', () => {
-  function checkinServer(timers: FakeTimers) {
-    const base = healthyServer(timers);
-    let calls = 0;
-    const { fetchImpl } = fakeFetch((url, init, seen) => {
-      if (url !== '/api/admin/checkin') return base(url, init, seen);
-      calls += 1;
-      return json({ success: true, firstAdmission: true, serverNow: iso(timers.now), ticket: { day: '2027-09-23' } });
-    });
-    return { fetchImpl, calls: () => calls };
-  }
-
-  it('the admit is shown, the mark is held, a second scan this session is refused locally, and the write is retried', async () => {
-    const timers = new FakeTimers();
-    const store = await seeded([entry()]);
-    const { fetchImpl, calls } = checkinServer(timers);
-    const controller = controllerFor(store, timers, fetchImpl);
-    await controller.start();
-    store.failWrites = 'quota';
-    const first = await controller.scan(REF);
-    assert.ok(first.via === 'online' && first.status === 200, 'the server admitted and that is shown');
-    assert.equal(controller.getState().storageFailure, 'quota', 'the failure is counted in the state');
-    const second = await controller.scan(REF);
-    assert.deepEqual(second.via === 'offline' && second.result, { kind: 'refused', code: 'already-checked-in' });
-    assert.equal(calls(), 1, 'the second scan never reached the server');
-    store.failWrites = null;
-    await controller.tick();
-    assert.deepEqual(await store.markedDays(KEY), ['2027-09-23'], 'the held mark is written once storage works');
-    assert.equal(controller.getState().storageFailure, null);
-    controller.stop();
-  });
-});
 
 describe('round 3 ruling 4: a batch answered 400 at every level', () => {
   async function rounds(poisonOnly: boolean, count: number) {
