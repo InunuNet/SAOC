@@ -58,7 +58,7 @@ assertions:
       command: node --test --test-name-pattern='regressions' contracts/checks/door-reject-test-tickets/admission.test.mjs
     - id: A5
       description: The reviewed launch constant remains false; this feature does not launch payments.
-      command: grep -qx 'const TICKETING_PAYMENTS_LIVE = false;' lib/ticketing-test-mode.ts
+      command: ! grep -q LIVE_PAYMENTS_ENABLED apphosting.yaml
     - id: A6
       description: Project TypeScript check covers all touched TypeScript files and exhaustiveness of the extended refusal/audit mappings.
       command: pnpm type-check

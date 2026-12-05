@@ -198,6 +198,8 @@ async function selftestPackVectors() {
   for (const [flag, expect] of modeVectors) {
     failed += logVector(readPaymentsMode(flag) === expect, `payments-mode ${String(flag)} -> ${expect}`);
   }
+  // The real reader on the real process environment (no argument): it must answer a known mode.
+  failed += logVector(PAYMENTS_MODES.includes(readPaymentsMode()), 'payments-mode from the real environment is a known mode');
   return failed;
 }
 

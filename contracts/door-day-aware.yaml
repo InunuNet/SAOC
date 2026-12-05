@@ -41,4 +41,4 @@ assertions:
       command: pnpm exec eslint lib/checkin-day-policy.ts lib/checkin-context.ts lib/checkin.ts lib/checkin-audit.ts app/api/admin/checkin/route.ts types/index.ts components/admin/DoorResultBanner.tsx components/admin/DoorScannerClient.tsx contracts/checks/door-day-aware/*.test.mjs
     - id: A8
       description: Payments launch flag remains unchanged by door policy.
-      command: grep -qx 'const TICKETING_PAYMENTS_LIVE = false;' lib/ticketing-test-mode.ts
+      command: ! grep -q LIVE_PAYMENTS_ENABLED apphosting.yaml
