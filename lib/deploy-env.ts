@@ -273,7 +273,8 @@ export function checkinEnvFor(env: DeployEnv): DeployEnv {
 }
 
 // The one door rule: only a beta or local door admits test-stamped tickets; live and unknown
-// doors are in live mode (door golden: an unknown check-in environment maps to live).
+// doors are in live mode. The unknown value decides nothing at the online door: the hosts
+// branch refuses an unknown environment (503, nothing read or written) before this is used.
 export function doorIsLiveMode(env: DeployEnv): boolean {
   const doorEnv = checkinEnvFor(env);
   return doorEnv !== 'beta' && doorEnv !== 'local';
