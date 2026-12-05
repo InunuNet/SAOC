@@ -129,7 +129,7 @@ function snapshot(skip: string[] = []): string {
   return JSON.stringify([...state.store.collections.entries()].filter(([name]) => !skip.includes(name)).map(([name, rows]) => [name, [...rows.entries()]]));
 }
 
-type FirstState = 'binding-and-audit' | 'audit-deleted' | 'id-only-on-ticket';
+type FirstState = 'binding-and-audit' | 'audit-deleted';
 
 /** The first admission on `side` through `path`, then the store is cut down to the named state. */
 async function firstAdmission(path: Path, side: Side, shape: FirstState): Promise<void> {
@@ -143,11 +143,11 @@ async function firstAdmission(path: Path, side: Side, shape: FirstState): Promis
   }
   assert.ok(state.store.get('doorEventBindings', EVENT_ID), 'the binding exists after the first admission');
   assert.ok(state.store.get('checkinAttempts', EVENT_ID), 'the audit exists after the first admission');
-  if (shape === 'audit-deleted' || shape === 'id-only-on-ticket') state.store.collections.get('checkinAttempts')?.delete(EVENT_ID);
-  if (shape === 'id-only-on-ticket') state.store.collections.get('doorEventBindings')?.delete(EVENT_ID);
+  if (shape === 'audit-deleted') state.store.collections.get('checkinAttempts')?.delete(EVENT_ID);
 }
 
-const SHAPES: FirstState[] = ['binding-and-audit', 'audit-deleted', 'id-only-on-ticket'];
+// 'id-only-on-ticket' (no binding, no audit) cannot arise through the code, so no row exercises it.
+const SHAPES: FirstState[] = ['binding-and-audit', 'audit-deleted'];
 const PATHS: Path[] = ['online', 'offline'];
 
 describe('door replay rule across environments (spec.md:208-209)', () => {
@@ -159,21 +159,12 @@ describe('door replay rule across environments (spec.md:208-209)', () => {
         test(`live ticket admitted on live (${firstPath}, ${shape}), same id from a beta host (${secondPath}): never admitted, nothing written`, async () => {
           seedTicket('live');
           await firstAdmission(firstPath, 'live', shape);
-          // With neither binding nor audit left, an offline upload from a beta door finds no ticket for the
-          // key and records that unknown-key audit (the same record any unknown key gets); the ticket and
-          // the binding are still untouched. Every other state refuses with no write at all.
-          const auditMayBeRecorded = secondPath === 'offline' && shape === 'id-only-on-ticket';
-          const skip = auditMayBeRecorded ? ['checkinAttempts'] : [];
-          const before = snapshot(skip);
+          const before = snapshot();
           const outcome = await submit(secondPath, 'beta');
           assert.equal(outcome.answeredAdmitted, false, `beta ${secondPath} answered ${String(outcome.refusal)} as admitted`);
           if (secondPath === 'online') assert.equal(outcome.refusal, 'not-found', 'a beta door does not see a live ticket');
           else assert.notEqual(outcome.refusal, 'already-applied');
-          assert.equal(snapshot(skip), before, 'the refused call wrote nothing');
-          if (auditMayBeRecorded) {
-            assert.equal(outcome.refusal, 'unknown-at-sync');
-            assert.equal(state.store.get('checkinAttempts', EVENT_ID)?.['conflict'], 'unknown-at-sync');
-          }
+          assert.equal(snapshot(), before, 'the refused call wrote nothing');
         });
 
         test(`beta ticket admitted on beta (${firstPath}, ${shape}), same id from a live host (${secondPath}): refused, never success`, async () => {
@@ -187,6 +178,33 @@ describe('door replay rule across environments (spec.md:208-209)', () => {
           assert.equal(snapshot(), before, 'the refused call wrote nothing');
         });
       }
+    }
+  }
+
+  // spec.md:208-209 ("a beta door treats a live ticket as not found"), offline. Exact answers.
+  test('offline: a LIVE ticket uploaded from a BETA door with a fresh event id answers unknown-at-sync and applies nothing (spec.md:208-209)', async () => {
+    seedTicket('live');
+    const ticketBefore = snapshot(['checkinAttempts']);
+    const result = await batch.processQueuedEvent(await queuedEvent(), batchContext('beta'), state.store.db() as unknown as Firestore);
+    assert.equal(result.conflict, 'unknown-at-sync');
+    assert.equal(snapshot(['checkinAttempts']), ticketBefore, 'ticket and bindings untouched, nothing applied');
+    assert.equal(state.store.get('checkinAttempts', EVENT_ID)?.['conflict'], 'unknown-at-sync');
+    assert.equal(state.store.get('doorEventBindings', EVENT_ID), undefined, 'no binding is created');
+  });
+
+  for (const shape of SHAPES) {
+    for (const firstPath of PATHS) {
+      test(`offline: the event id already BOUND to that live ticket (${firstPath} first, ${shape}) uploaded from a BETA door is exactly duplicate-upload, recorded false, no audit written (spec.md:208-209)`, async () => {
+        seedTicket('live');
+        await firstAdmission(firstPath, 'live', shape);
+        const before = snapshot();
+        const auditBefore = state.store.get('checkinAttempts', EVENT_ID);
+        const result = await batch.processQueuedEvent(await queuedEvent(), batchContext('beta'), state.store.db() as unknown as Firestore);
+        assert.equal(result.conflict, 'duplicate-upload');
+        assert.equal(result.recorded, false);
+        assert.equal(state.store.get('checkinAttempts', EVENT_ID), auditBefore, 'no audit written (and none rewritten)');
+        assert.equal(snapshot(), before, 'ticket, binding and audit untouched');
+      });
     }
   }
 
