@@ -1,8 +1,13 @@
 import { headers } from 'next/headers';
 
-import { hostContext, paymentModeFor, type DeployEnv, type PaymentMode } from '@/lib/deploy-env';
+import {
+  hostContext,
+  isHostedHostRuntime,
+  paymentModeFor,
+  type DeployEnv,
+  type PaymentMode,
+} from '@/lib/deploy-env';
 import type { HostContext } from '@/lib/deploy-env';
-import { isHostedRuntime } from '@/lib/fixture-route-guard';
 
 export function hostContextOfHeaders(headerBag: {
   get(name: string): string | null;
@@ -10,7 +15,7 @@ export function hostContextOfHeaders(headerBag: {
   return hostContext({
     host: headerBag.get('host'),
     forwardedHost: headerBag.get('x-forwarded-host'),
-    hostedRuntime: isHostedRuntime(),
+    hostedRuntime: isHostedHostRuntime(),
   });
 }
 

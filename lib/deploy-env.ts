@@ -80,6 +80,20 @@ export function isPlatformHostname(hostname: string): boolean {
   return host !== null && PLATFORM_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
+// The hosted runtime (Cloud Run / App Hosting sets K_SERVICE), where the local host names never
+// classify, so the beta wall holds on every hosted request. The one exception is a development
+// server: `NODE_ENV === 'development'` runs only under `next dev` on a developer's machine, so
+// the local names (localhost, 127.0.0.1, nos.localhost, dev.saoc.co.za) classify as the local
+// environment there even when K_SERVICE leaks in from a local env file, and that environment has
+// no wall prompt. Fail closed: any other NODE_ENV (production, test, unset) with K_SERVICE set
+// stays hosted. Next replaces `process.env.NODE_ENV` with a literal at build time, so in a
+// production build this reads `'production' !== 'development'` and the dev branch is dead code;
+// a deployed server can never take it. A host outside the local table (beta.saoc.co.za, a LAN IP)
+// is never helped by this: classifyHostname still finds no local match for it.
+export function isHostedHostRuntime(): boolean {
+  return Boolean(process.env.K_SERVICE) && process.env.NODE_ENV !== 'development';
+}
+
 export function classifyHostname(
   hostname: string,
   opts: { hostedRuntime: boolean },
