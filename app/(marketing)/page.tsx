@@ -76,7 +76,7 @@ export default async function HomePage() {
     sanityFetch<SanitySociety[]>({ query: societyListQuery, tags: ['society', 'sanity'] }),
   ]);
 
-  // F19 (vote 1C): facts the Council has not supplied render on the beta preview only, marked.
+  // The yearbook strip stays a placeholder until the Council supplies its copy: beta preview only.
   const withhold = withholdPlaceholderProse();
   // Match the /societies page: use its listed Sanity records, or its static fallback only offline.
   const societyCount = listedSocieties && listedSocieties.length > 0
@@ -92,13 +92,13 @@ export default async function HomePage() {
         societyCount={societyCount}
         studioSlides={studioHomeSlides(HOME_HERO_SLIDES.map((slide) => slide.key))}
       />
-      <MissionBlock missionText={home?.missionText} withhold={withhold} />
-      <NavCards show={show} withhold={withhold} />
+      <MissionBlock missionText={home?.missionText} />
+      <NavCards show={show} />
       <ForewordSection />
       <ShowBand show={show} />
       <EventsStrip events={eventsData} />
       {withhold ? null : <YearbookStrip />}
-      <PartnersSection partners={partnersData} />
+      <PartnersSection partners={partnersData} followsYearbook={!withhold} />
     </>
   );
 }

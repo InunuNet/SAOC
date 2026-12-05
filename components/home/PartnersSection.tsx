@@ -14,6 +14,9 @@ export interface SanityPartner {
 
 export interface PartnersSectionProps {
   partners?: SanityPartner[] | null;
+  // True when the yearbook band (a different background) renders directly above, so the section
+  // needs its own top padding. Without it the events strip above shares this background.
+  followsYearbook?: boolean;
 }
 
 interface PartnerCard {
@@ -52,15 +55,15 @@ const CRIMSON_T_HEIGHT_EM = 0.5771;
 const CRIMSON_CAP_HEIGHT_EM = 0.5732;
 const PARTNER_ARROW_LIFT = `calc((clamp(28px, 3.2vw, 42px) * ${CRIMSON_T_HEIGHT_EM} - 20px * ${CRIMSON_CAP_HEIGHT_EM}) * -0.5)`;
 
-export function PartnersSection({ partners }: PartnersSectionProps) {
+export function PartnersSection({ partners, followsYearbook = false }: PartnersSectionProps) {
   const cards = toCards(partners);
   const rowBase =
-    'grid grid-cols-[1fr_auto] min-[900px]:grid-cols-[5fr_6fr_auto] items-baseline gap-x-10 gap-y-3 border-b border-rule py-7 px-3 min-h-[44px]';
+    'grid grid-cols-[1fr_auto] min-[900px]:grid-cols-[5fr_6fr_auto] items-baseline gap-x-10 gap-y-3 border-b border-rule py-7 min-h-[44px]';
 
   return (
     <section
       data-home-section="partners"
-      className="pt-0 pb-20 bg-parchment"
+      className={`${followsYearbook ? 'pt-20' : 'pt-0'} pb-20 bg-parchment`}
       // CSSProperties has no index for custom properties; the cast is the standard React idiom.
       style={{ '--partner-arrow-lift': PARTNER_ARROW_LIFT } as CSSProperties}
     >
