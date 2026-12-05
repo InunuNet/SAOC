@@ -112,9 +112,11 @@ export async function queuedHere(
     if (meta === null || meta.uid !== sessionUid) return false;
     const effectiveMs = effectiveNowMs(meta, phoneNowMs);
     if (clockIsBehind(meta, effectiveMs) || sastDay(new Date(effectiveMs)) !== meta.listDay) return false;
-    const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
     const queued = await store.queuedScans(Infinity);
-    return queued.some((scan) => scan.outcome === 'admit' && scan.day === meta.listDay && scan.k === k);
+    const admits = queued.filter((scan) => scan.outcome === 'admit' && scan.day === meta.listDay);
+    if (admits.length === 0) return false; // nothing queued today: skip the key derivation
+    const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
+    return admits.some((scan) => scan.k === k);
   } catch {
     return false;
   }
