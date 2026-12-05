@@ -21,5 +21,10 @@ assertions:
       description: Ticket attendee email wires aria-invalid, aria-describedby and an onBlur validation.
       command: node --experimental-strip-types --no-warnings contracts/checks/mobile-qa-2026-11-25/check-email-aria.mjs
     - id: A3
-      description: proxy.ts hands /faq and /plant-entry from the SAOC host to the NOS origin, query kept.
-      command: pnpm exec tsx contracts/checks/mobile-qa-2026-11-25/check-redirect.mjs
+      description: proxy.ts builds every redirect from the environment origin helper (308, path and query kept, no header or literal origin read).
+      # Static and dependency-free on purpose: GitHub's static gate installs nothing, so plain node only.
+      # The behaviour (308 to the same-environment show origin, path and query kept, spoofed headers
+      # ignored) is proven by lib/live-beta-split/proxy-requests.test.ts, row 'show paths on a SAOC host:
+      # 308 to the same-environment show origin with path and query kept', run by the CI build job step
+      # "Proxy request tests (live/beta split)".
+      command: node contracts/checks/mobile-qa-2026-11-25/check-redirect.mjs
