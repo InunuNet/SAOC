@@ -174,7 +174,7 @@ async function findRealTicket(
   env: TicketEnv
 ): Promise<FirebaseFirestore.QueryDocumentSnapshot | null> {
   const found = await findByDoorKey(db, transaction, TICKETS_COLLECTION, doorKey);
-  if (found === null || (env !== 'beta' && env !== 'local')) return found;
+  if (found === null || env === 'live') return found;
   return paymentRecordVisibleIn(env, found.data()['issuedInTestMode']) ? found : null;
 }
 

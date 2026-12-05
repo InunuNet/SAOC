@@ -10,6 +10,7 @@
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { ReactElement } from 'react';
 
+import { DoorTestNotice } from '@/emails/_shared/DoorTestNotice';
 import OrderConfirmation from '@/emails/OrderConfirmation';
 import { generateTestBookingRef } from '@/lib/booking-ref';
 import { sastDay } from '@/lib/checkin-day-policy';
@@ -17,6 +18,7 @@ import type { DeployEnv } from '@/lib/checkin-testing/env';
 import { DOOR_TEST_TICKETS_COLLECTION } from '@/lib/checkin-testing/purge-select';
 import { NOS_TICKETS_FROM_ADDRESS, sendEmail, type EmailAttachment } from '@/lib/email';
 import { generateBookingRefQrPngBuffer } from '@/lib/qr';
+import { withDoorTestSubjectPrefix } from '@/lib/checkin-testing/test-marking';
 
 export const MAX_RECIPIENTS_PER_REQUEST = 30;
 /** Resend's free tier is 100 a day for the whole site; test tickets take at most 60 of them. */
@@ -155,11 +157,10 @@ export interface TestTicketMailer {
     to: string;
     subject: string;
     react: ReactElement;
+    env: DeployEnv;
     from: string;
     attachments: EmailAttachment[];
     site: 'nos';
-    /** The environment sending the mail (live-beta-split F5): its budget and its origins. */
-    env: DeployEnv;
   }): Promise<void>;
 }
 
@@ -200,13 +201,12 @@ function defaultMailer(args: Parameters<TestTicketMailer>[0]): Promise<void> {
 async function mailOne(
   doc: DoorTestTicketDoc,
   ticketTypeTitle: string,
-  env: DeployEnv,
   deps: Required<Pick<IssueDeps, 'mailer' | 'generateQrPngBuffer'>>,
 ): Promise<void> {
   const contentId = `qr-${doc.bookingRef}`;
   const buffer = await deps.generateQrPngBuffer(doc.bookingRef);
-  // W5 gap (spec T4): reuses the shipped confirmation email as is (visible test wording left the
-  // site in live-beta-split F2); no door-test specific sentence is written here.
+  // W5 gap (spec T4): reuses the shipped confirmation email with the door-test notice block;
+  // no door-test specific sentence is written here.
   const react = OrderConfirmation({
     buyerName: doc.attendeeName,
     positions: [
@@ -219,14 +219,15 @@ async function mailOne(
     ],
     recoveryUrl: null,
     visit: null,
+    notice: DoorTestNotice(),
   });
   await deps.mailer({
     to: doc.attendeeEmail,
-    subject: EXISTING_CONFIRMATION_SUBJECT,
+    subject: withDoorTestSubjectPrefix(EXISTING_CONFIRMATION_SUBJECT),
     react,
+    env: doc.env,
     from: NOS_TICKETS_FROM_ADDRESS,
     site: 'nos',
-    env,
     attachments: [
       { content: buffer, filename: `qr-${doc.bookingRef}.png`, contentType: 'image/png', contentId },
     ],
@@ -274,7 +275,7 @@ export async function issueDoorTestTickets(
   const tickets: IssuedTicketOutcome[] = [];
   for (const { ref, doc } of created) {
     try {
-      await mailOne(doc, request.ticketTypeTitle, context.env, mailDeps);
+      await mailOne(doc, request.ticketTypeTitle, mailDeps);
       await ref.update({ emailSentAt: Timestamp.fromDate(new Date()) });
       tickets.push({ bookingRef: doc.bookingRef, email: doc.attendeeEmail, emailSent: true });
     } catch (error) {

@@ -550,7 +550,7 @@ function makeWorld(options: WorldOptions = {}): World {
     return { status: response.status, body: rec(await response.clone().json()), response };
   };
   const jsonRequest = (url: string, body: unknown, headers: Record<string, string>): Request =>
-    new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-host': 'saoc.co.za', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
   return {
     db,

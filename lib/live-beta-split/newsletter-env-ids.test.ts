@@ -26,6 +26,8 @@ const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const FLOOR_MS = 5000;
 const LINK_TOKEN = generateUnsubscribeToken();
+const LEGACY_TOKEN = generateUnsubscribeToken();
+const PREFIXED_TOKEN = generateUnsubscribeToken();
 
 // Each request comes from its own address, so the per-address limiter never answers 429.
 let requestCount = 0;
@@ -186,10 +188,10 @@ describe('newsletter ids', { timeout: FLOOR_MS * 20 }, () => {
     assert.equal(at(BARE_ID)?.status, 'subscribed');
     store.seed(`${COLLECTION}/${BETA_ID}`, subscriber('beta', 'beta-token'));
     assert.equal(await unsubscribeByEmail('beta'), HTTP_OK);
-    // One resolver: the legacy record is the beta record for this address, so it is the one
-    // acted on; the stray prefixed copy (only ever from emulated runs) is not touched.
+    // An address operation reaches every copy of the address in its environment, so no
+    // mailable copy is left (the stray prefixed copy is unsubscribed with the legacy one).
     assert.equal(at(BARE_ID)?.status, 'unsubscribed');
-    assert.equal(at(BETA_ID)?.status, 'subscribed');
+    assert.equal(at(BETA_ID)?.status, 'unsubscribed');
   });
 
   it('NI10 an unsubscribe link acts on the record it was issued for, on either host', async () => {
@@ -230,5 +232,42 @@ describe('newsletter ids', { timeout: FLOOR_MS * 20 }, () => {
     const liveRows = await listAllSubscribers('live');
     assert.deepEqual(liveRows.map((row) => row.id), [LIVE_ID]);
     assert.equal(await countSubscribedSubscribers('live'), liveRows.length);
+  });
+
+  it('NI14 a token of the prefixed record with a legacy twin changes only the prefixed record', async () => {
+    store.seed(`${COLLECTION}/${BARE_ID}`, subscriber(undefined, LEGACY_TOKEN));
+    store.seed(`${COLLECTION}/${BETA_ID}`, subscriber('beta', PREFIXED_TOKEN));
+    assert.equal(await unsubscribeByToken('beta', PREFIXED_TOKEN), HTTP_OK);
+    assert.equal(at(BETA_ID)?.status, 'unsubscribed');
+    assert.equal(at(BARE_ID)?.status, 'subscribed');
+  });
+
+  it('NI15 a token of the legacy record with a prefixed twin changes only the legacy record', async () => {
+    store.seed(`${COLLECTION}/${BARE_ID}`, subscriber(undefined, LEGACY_TOKEN));
+    store.seed(`${COLLECTION}/${BETA_ID}`, subscriber('beta', PREFIXED_TOKEN));
+    assert.equal(await unsubscribeByToken('beta', LEGACY_TOKEN), HTTP_OK);
+    assert.equal(at(BARE_ID)?.status, 'unsubscribed');
+    assert.equal(at(BETA_ID)?.status, 'subscribed');
+  });
+
+  it('NI16 an address unsubscribe on beta with both copies unsubscribes both', async () => {
+    store.seed(`${COLLECTION}/${BARE_ID}`, subscriber(undefined, LEGACY_TOKEN));
+    store.seed(`${COLLECTION}/${BETA_ID}`, subscriber('beta', PREFIXED_TOKEN));
+    assert.equal(await unsubscribeByEmail('beta'), HTTP_OK);
+    assert.equal(at(BARE_ID)?.status, 'unsubscribed');
+    assert.equal(at(BETA_ID)?.status, 'unsubscribed');
+  });
+
+  it('NI17 list and count never hide a subscribed copy behind an unsubscribed one', async () => {
+    const gone = { ...subscriber(undefined, LEGACY_TOKEN), status: 'unsubscribed' };
+    store.seed(`${COLLECTION}/${BARE_ID}`, gone);
+    store.seed(`${COLLECTION}/${BETA_ID}`, subscriber('beta', PREFIXED_TOKEN));
+    const rows = await listAllSubscribers('beta');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.status, 'subscribed');
+    assert.equal(await countSubscribedSubscribers('beta'), 1);
+    store.seed(`${COLLECTION}/${BETA_ID}`, { ...subscriber('beta', PREFIXED_TOKEN), status: 'unsubscribed' });
+    store.seed(`${COLLECTION}/${BARE_ID}`, subscriber(undefined, LEGACY_TOKEN));
+    assert.equal(await countSubscribedSubscribers('beta'), 1);
   });
 });

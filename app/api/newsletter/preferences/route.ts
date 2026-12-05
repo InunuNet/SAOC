@@ -4,7 +4,6 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
-import type { DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   handleNewsletterPreferences,
@@ -16,11 +15,11 @@ import {
   scopeAttemptsToRequest,
 } from '@/lib/newsletter-rate-store';
 import {
-  addSubscriberTopics,
+  addRecordTopics,
   findSubscriberByToken,
   newsletterTx,
-  removeSubscriberTopics,
-  restoreSubscriber,
+  removeRecordTopics,
+  restoreRecord,
 } from '@/lib/newsletter-store';
 
 const HTTP_SERVER_ERROR = 500;
@@ -54,23 +53,18 @@ export async function POST(request: NextRequest) {
     // once and each patch is layered over that read (see NewsletterTx).
     const result = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
-      // A link acts on the record it was issued for, in that record's own environment.
-      let recordEnv: DeployEnv = 'unknown';
+      // A link acts on the record it was issued for, by that record's own id.
       return handleNewsletterPreferences(
         { body, rateLimitKey },
         {
           now: new Date(),
           getPriorAttempts: requestAttempts.getPriorAttempts,
           recordAttempt: requestAttempts.recordAttempt,
-          findByToken: async (token) => {
-            const found = await findSubscriberByToken(token, ntx);
-            if (found) recordEnv = found.env;
-            return found;
-          },
+          findByToken: (token) => findSubscriberByToken(token, ntx),
           removeTopics: (id, topics, now) =>
-            removeSubscriberTopics(id, topics, { via: 'link', by: null, now }, ntx, recordEnv),
-          addTopics: (id, topics) => addSubscriberTopics(id, topics, ntx, recordEnv),
-          restore: (id) => restoreSubscriber(id, ntx, recordEnv),
+            removeRecordTopics(id, topics, { via: 'link', by: null, now }, ntx),
+          addTopics: (id, topics) => addRecordTopics(id, topics, ntx),
+          restore: (id) => restoreRecord(id, ntx),
           logError,
         },
       );

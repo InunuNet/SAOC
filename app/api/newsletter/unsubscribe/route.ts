@@ -4,7 +4,6 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
-import type { DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   handleNewsletterOneClick,
@@ -21,7 +20,7 @@ import {
 import {
   findSubscriberByToken,
   newsletterTx,
-  removeSubscriberTopics,
+  removeRecordTopics,
 } from '@/lib/newsletter-store';
 
 const HTTP_SERVER_ERROR = 500;
@@ -80,18 +79,13 @@ export async function POST(request: NextRequest) {
     const result: NewsletterHandlerResult = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
       const via = oneClick ? 'one-click' : 'link';
-      // A link acts on the record it was issued for, in that record's own environment.
-      let recordEnv: DeployEnv = 'unknown';
+      // A link acts on the record it was issued for, by that record's own id.
       const deps: UnsubscribeDeps = {
         now: new Date(),
         getPriorAttempts: requestAttempts.getPriorAttempts,
         recordAttempt: requestAttempts.recordAttempt,
-        findByToken: async (token) => {
-          const found = await findSubscriberByToken(token, ntx);
-          if (found) recordEnv = found.env;
-          return found;
-        },
-        markUnsubscribed: (id, now) => removeSubscriberTopics(id, 'all', { via, by: null, now }, ntx, recordEnv),
+        findByToken: (token) => findSubscriberByToken(token, ntx),
+        markUnsubscribed: (id, now) => removeRecordTopics(id, 'all', { via, by: null, now }, ntx),
         logError,
       };
       return oneClick

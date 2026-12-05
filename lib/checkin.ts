@@ -133,7 +133,7 @@ async function admit(
   // Split F5, DR4: a beta or unknown door never sees a live ticket (or an unclassifiable one):
   // it reads as not found, before any other reason. The live door keeps its own test_ticket
   // refusal below for a beta ticket (the spec).
-  if ((env === 'beta' || env === 'local') && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
+  if (env !== null && env !== 'live' && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
     return refuse('not-found');
   }
 

@@ -449,6 +449,24 @@ test('a SHOW path on a SAOC host redirects to the same environment show origin, 
   });
 });
 
+// Carries the behaviour the static gate's mobile-qa A3 cannot prove (that gate installs nothing).
+test('show paths on a SAOC host: 308 to the same-environment show origin with path and query kept', async () => {
+  await withEnv({}, async () => {
+    const query = '?ref=check&b=two';
+    for (const [host, origin] of [['beta.saoc.co.za', 'https://beta-nos.saoc.co.za'], ['saoc.co.za', `https://${SITE_HOST_NOS}`]] as const) {
+      for (const path of ['/faq', '/plant-entry', '/tickets']) {
+        const r = await proxy(req(`${path}${query}`, { host, auth: CREDS }));
+        assert.equal(r.status, 308, `${host}${path}`);
+        assert.equal(location(r), `${origin}${path}${query}`, `${host}${path}`);
+        const spoofed = await proxy(req(`${path}${query}`, { host, auth: CREDS, xfh: 'evil.example' }));
+        assert.ok(!(location(spoofed) ?? '').includes('evil.example'), `${host}${path} never follows a forwarded host`);
+      }
+      const own = await proxy(req('/about', { host, auth: CREDS }));
+      assert.ok(own.status < 300 || own.status >= 400, `${host}/about is not handed to the show`);
+    }
+  });
+});
+
 test('/go hops: only the two listed destinations, same-environment origin, never from request values', async () => {
   await withEnv({}, async () => {
     const ok: Array<[string, string, string]> = [

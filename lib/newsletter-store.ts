@@ -252,9 +252,32 @@ export async function findSubscriberById(
 }
 
 /**
- * The one writer of `topicRemovals` and of `status: 'unsubscribed'`. Reads the document inside the
- * transaction, builds the patch with the pure rules and updates it, or writes nothing when the
- * address holds none of the topics (an absent document is a no-op too).
+ * Every copy of an address this environment may touch, read before any write. Beta and local can
+ * hold a legacy bare record AND a `beta-` one for one address (defensive: real data should not);
+ * an address operation must reach both so no mailable copy is left. Live has its own id only.
+ */
+async function copiesOf(
+  ntx: NewsletterTx,
+  id: string,
+  env: DeployEnv,
+): Promise<Array<{ id: string; data: DocumentData }>> {
+  if (env === 'unknown') return [];
+  const candidates = [id];
+  const legacyId = env === 'live' ? null : legacyBetaSubscriberId(id);
+  if (legacyId !== null) candidates.unshift(legacyId);
+  const copies: Array<{ id: string; data: DocumentData }> = [];
+  for (const candidate of candidates) {
+    const data = await rawDoc(ntx, candidate);
+    if (data !== null && formRecordVisibleIn(env, data['deployEnv'])) copies.push({ id: candidate, data });
+  }
+  return copies;
+}
+
+/**
+ * The one writer of `topicRemovals` and of `status: 'unsubscribed'` for an operation that starts
+ * from an ADDRESS (unsubscribe by email form, admin control). Reads every copy of the address in
+ * this environment inside the transaction, then updates each, or writes nothing when none holds
+ * the topics (an absent document is a no-op too).
  */
 export async function removeSubscriberTopics(
   id: string,
@@ -263,28 +286,48 @@ export async function removeSubscriberTopics(
   ntx: NewsletterTx,
   env: DeployEnv,
 ): Promise<void> {
-  const { id: recordId, data } = await resolveSubscriber(ntx, id, env);
+  const copies = await copiesOf(ntx, id, env);
+  for (const copy of copies) {
+    const patch = applyTopicRemoval(toTopicDoc(copy.data), remove, audit);
+    if (patch) stagePatch(ntx, copy.id, copy.data, patch);
+  }
+}
+
+/**
+ * Token operations (one-click unsubscribe, preferences by link) act on the record the token was
+ * issued for: read by its own document id and written there, never through the address resolver.
+ */
+async function ownRecord(ntx: NewsletterTx, recordId: string): Promise<DocumentData | null> {
+  return rawDoc(ntx, recordId);
+}
+
+export async function removeRecordTopics(
+  recordId: string,
+  remove: readonly NewsletterTopic[] | 'all',
+  audit: RemovalAudit,
+  ntx: NewsletterTx,
+): Promise<void> {
+  const data = await ownRecord(ntx, recordId);
   if (data === null) return;
   const patch = applyTopicRemoval(toTopicDoc(data), remove, audit);
   if (patch) stagePatch(ntx, recordId, data, patch);
 }
 
-/** Puts back topics the address held before; never creates a subscription out of nothing. */
-export async function addSubscriberTopics(
-  id: string,
+/** Puts back topics the record held before; never creates a subscription out of nothing. */
+export async function addRecordTopics(
+  recordId: string,
   add: readonly NewsletterTopic[],
   ntx: NewsletterTx,
-  env: DeployEnv,
 ): Promise<void> {
-  const { id: recordId, data } = await resolveSubscriber(ntx, id, env);
+  const data = await ownRecord(ntx, recordId);
   if (data === null) return;
   const patch = applyTopicAdd(toTopicDoc(data), add);
   if (patch) stagePatch(ntx, recordId, data, patch);
 }
 
-/** "Subscribe again": the topics held just before the last one went. */
-export async function restoreSubscriber(id: string, ntx: NewsletterTx, env: DeployEnv): Promise<void> {
-  const { id: recordId, data } = await resolveSubscriber(ntx, id, env);
+/** "Subscribe again" on the record the token was issued for. */
+export async function restoreRecord(recordId: string, ntx: NewsletterTx): Promise<void> {
+  const data = await ownRecord(ntx, recordId);
   if (data === null) return;
   const patch = applyRestore(toTopicDoc(data));
   if (patch) stagePatch(ntx, recordId, data, patch);
@@ -292,19 +335,30 @@ export async function restoreSubscriber(id: string, ntx: NewsletterTx, env: Depl
 
 /**
  * One environment's subscribers, never a mix, one per address. On beta and local a legacy bare
- * record wins over a `beta-` one of the same address, as the resolver does, so list, export and
- * dashboard count always agree with what a write would touch.
+ * record and a `beta-` one of the same address count once: the subscribed copy wins (a still
+ * subscribed copy is never hidden behind an unsubscribed one), the legacy record on a tie.
  */
 export async function listAllSubscribers(env: DeployEnv): Promise<NewsletterSubscriber[]> {
   const snapshot = await collection().get();
-  const visible = snapshot.docs.filter((doc) => formRecordVisibleIn(env, doc.data()['deployEnv']));
-  const ids = new Set(visible.map((doc) => doc.id));
-  return visible
-    .filter((doc) => {
-      const legacyId = legacyBetaSubscriberId(doc.id);
-      return legacyId === null || !ids.has(legacyId);
-    })
-    .map((doc) => toSubscriber(doc.id, doc.data()));
+  const byAddress = new Map<string, NewsletterSubscriber>();
+  for (const doc of snapshot.docs) {
+    if (!formRecordVisibleIn(env, doc.data()['deployEnv'])) continue;
+    const row = toSubscriber(doc.id, doc.data());
+    const address = legacyBetaSubscriberId(doc.id) ?? doc.id;
+    const held = byAddress.get(address);
+    byAddress.set(address, held === undefined ? row : preferredCopy(held, row, address));
+  }
+  return [...byAddress.values()];
+}
+
+/** Of two copies of one address: the subscribed one, the legacy bare record on a tie. */
+function preferredCopy(
+  a: NewsletterSubscriber,
+  b: NewsletterSubscriber,
+  address: string,
+): NewsletterSubscriber {
+  if (a.status !== b.status) return a.status === 'subscribed' ? a : b;
+  return a.id === address ? a : b;
 }
 
 /** The subscribed count the dashboard shows beta and local: exactly the rows the list shows. */
