@@ -9,22 +9,20 @@
 // Tests marked `todo` are EXPECTED RED: they pin a defect found by review. node:test reports them as
 // todo and does not fail the run; when the defect is fixed, drop the flag.
 import assert from 'node:assert/strict';
-import { pbkdf2Sync } from 'node:crypto';
 import { describe, it, mock } from 'node:test';
 
 import { bannerResultFor } from '../../components/admin/doorOfflineResult';
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
-import { DoorController, type ControllerDeps } from './controller';
 import type { OfflineEntry } from './decide';
 import { MemoryDoorStore } from './memory-store.test-helper';
-import { scanOffline, type OfflineScanResult } from './offline-scan';
+import { type OfflineScanResult } from './offline-scan';
 import {
-  abortable, controllerFor, entry, fakeFetch, FakeTimers, healthyServer, HOUR, independent, ITER, json, KEY, manifest, meta,
-  queued, QUEUE_FIELDS, REF, REF_TAIL, SALT, scan, seeded, settle, STAMP, T0, UID, WINDOW, type Handler, type Seen,
+  abortable, controllerFor, entry, fakeFetch, FakeTimers, healthyServer, HOUR, independent, json, KEY, manifest, meta,
+  queued, QUEUE_FIELDS, REF, REF_TAIL, scan, seeded, settle, T0, UID, type Handler,
 } from './scanner-test-kit';
 import { scanDigest } from './scan-digest';
 import { wipeDoorPhoneOnSignOut } from './sign-out';
-import { listVersion, StoreError, type DoorLocalStore, type QueuedScan, type StoredListMeta } from './store';
+import { listVersion, StoreError, type DoorLocalStore, type QueuedScan } from './store';
 import { BATCH_PATH, MANIFEST_PATH, pullList, uploadQueue } from './sync';
 
 
@@ -857,12 +855,6 @@ describe('review row R7 and the rulings on marks and clock floors', () => {
 
 // =====================================================================================
 // Round 3 rulings (lead brief 5 Dec), written from the rulings and not from the dev's code.
-function keyFor(ref: string, salt: string): string {
-  return pbkdf2Sync(normalizeManualBookingRef(ref), Buffer.from(salt, 'hex'), ITER, 64, 'sha256').subarray(0, 32).toString('hex');
-}
-
-const SALT2 = 'aa11bb22cc33dd44';
-const SALT3 = '1122334455667788';
 const iso = (ms: number) => new Date(ms).toISOString();
 
 describe('round 3 ruling 4: a batch answered 400 at every level', () => {
