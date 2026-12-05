@@ -82,8 +82,28 @@ jobs:
       - name: Secret bundle loader tests
         run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts
 
-      - name: Proxy request tests (live/beta split)
-        run: pnpm exec tsx --test lib/live-beta-split/proxy-requests.test.ts
+      # Unit suites for the live/beta split and the door. Each folder runs by directory glob so a new
+      # test file in it is picked up without editing this file. All are offline: no credentials,
+      # network, build or server (they load route modules through a sandbox loader with stubs).
+      - name: Live/beta split unit tests
+        run: pnpm exec tsx --test lib/live-beta-split/*.test.ts
+
+      - name: Door offline unit tests
+        run: pnpm exec tsx --test --experimental-test-module-mocks lib/door-offline/*.test.ts
+
+      - name: Door check-in testing unit tests
+        run: pnpm exec tsx --test --experimental-test-module-mocks lib/checkin-testing/*.test.ts
+
+      # These two contract folders hold node-test suites (not shell assertions) that drive the real
+      # door route through the same sandbox loader, so they need tsx like the steps above.
+      - name: Door contract suites (day-aware, reject-test-tickets)
+        run: pnpm exec tsx --test --experimental-test-module-mocks contracts/checks/door-day-aware/*.test.mjs contracts/checks/door-reject-test-tickets/*.test.mjs
+
+      # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
+      # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
+      # contracts/checks/{public-endpoint-hardening 7, ticket-path-hardening 8, settlement-flags 2,
+      # vendor-code-verify-race 2, cross-site-links-new-tab 1, scripts-apply-polarity 1,
+      # stranded-alert-noise 1, vendor-photos-optional 1}. Add each by glob once proven green offline.
 
       # These import .ts/.tsx and mock modules, so they need tsx; plain node cannot load them.
       - name: Checkout terms consent tests
