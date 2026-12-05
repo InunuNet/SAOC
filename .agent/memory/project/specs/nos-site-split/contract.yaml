@@ -78,7 +78,7 @@ assertions:
       description: F2 vendor registration confirmation links come from the environment origin helper (no literal origin)
       command: node contracts/checks/nos-site-split/check-env-origin-links.mjs lib/vendor-registration-confirmation.ts
     - id: A15
-      description: F2 safety, SITE_PUBLIC_LAUNCH still undeclared and both public site env vars declared in apphosting.yaml
+      description: F2 safety, launched state pinned (go-live PR #334, Brad merges; before it, these flags had to be absent) - SITE_PUBLIC_LAUNCH and LIVE_PAYMENTS_ENABLED declared once, "true", RUNTIME only - and both public site env vars declared in apphosting.yaml
       command: bash scripts/checks/nos-split-static.sh safety
     - id: A16
       description: F2 Ozow stays the sandbox gateway, PayFast not referenced by the new host module
