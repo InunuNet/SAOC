@@ -140,7 +140,7 @@ function scrimOf(frame) {
     if (!scrimStops) throw new Error(`side scrim without stops (${frame.photo})`);
     return { kind: 'side', stops: scrimStops.map(([alpha, at]) => [alpha, round(at, 2)]) };
   }
-  const rows = [...scrim.matchAll(/rgb\(\d+ \d+ \d+ \/ ([\d.]+)\)( ([\d.]+)px)?/g)];
+  const rows = [...scrim.matchAll(/rgb\(\d+ \d+ \d+ \/ ([\d.]+)\)( (-?[\d.]+)px)?/g)];
   if (fadeStyle === 'even') {
     if (rows.length !== 1) throw new Error(`even scrim is not one colour (${frame.photo}): ${scrim}`);
     return { kind: 'even', alpha: Number(rows[0][1]) };
