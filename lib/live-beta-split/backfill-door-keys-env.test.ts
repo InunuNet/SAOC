@@ -16,7 +16,7 @@ function run(args: string[]): { status: number | null; stdout: string; stderr: s
     encoding: 'utf8',
     timeout: 60_000,
     // No credentials in the child: a refusal that reached Firestore would fail differently, and loudly.
-    env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '' },
+    env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', NODE_ENV: 'test' },
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
