@@ -75,11 +75,21 @@ function ErrorCodeLine({
   );
 }
 
-// The code line sits in a light strip under the hero, on the same left axis as the h1: the site's
-// body ground (parchment) and muted text, 13px with tabular figures, 48px above and below it (the
-// hero-to-content gap, globals.css `.doc-layout`). The strip also ends the dark hero before the
-// footer, which on SAOC is the same sage and would otherwise run on from it.
-const CODE_STRIP_CLASS = 'bg-parchment py-12';
+// One vertical rhythm on both sites: the hero is content-tall, its copy top-anchored, with the NOS
+// inner hero's padding-block, clamp(48px, 4vw, 72px) (nos-theme.css `.nos-hero-inner`), above and
+// below. Below 1024px that is 48px, which is also PageHero's copy padding there. The heroes' own
+// height floors (PageHero's 600/2048 of the width, NosHero's PG-1 clamp) and the NOS 32px phone
+// padding are overridden (`!`, since those rules are unlayered), so the h1 sits the same distance
+// under the header on every error page.
+const ERROR_HERO_PAD = 'py-[clamp(48px,4vw,72px)]';
+// The same value with `!`, written out whole so Tailwind's source scan generates it.
+const ERROR_HERO_PAD_IMPORTANT = 'py-[clamp(48px,4vw,72px)]!';
+
+// The code line sits in a snug light strip under the hero, on the same left axis as the h1: the
+// site's body ground (parchment) and muted text, 13px with tabular figures, 24px above and below.
+// The strip also ends the dark hero before the footer, which on SAOC is the same sage and would
+// otherwise run on from it. `!`: on NOS an unlayered rule gives the band after a hero a 64px top.
+const CODE_STRIP_CLASS = 'bg-parchment py-6!';
 const CODE_LINE_CLASS = 'font-sans text-[13px] leading-[1.4] text-muted tabular-nums';
 
 export function PublicErrorHero({
@@ -98,9 +108,9 @@ export function PublicErrorHero({
         <section
           data-nos-hero="inner"
           data-nos-hero-variant="type"
-          className="nos-on-dark nos-hero nos-hero-inner nos-hero-type"
+          className={`nos-on-dark nos-hero nos-hero-inner nos-hero-type min-h-0! ${ERROR_HERO_PAD_IMPORTANT}`}
         >
-          <div className="nos-hero-copy">
+          <div className="nos-hero-copy py-0!">
             <h1
               className={
                 heading.length > NOS_LONG_TITLE_CHARS ? 'nos-hero-title is-long' : 'nos-hero-title'
@@ -133,13 +143,13 @@ export function PublicErrorHero({
       <section
         data-page-hero
         data-page-hero-variant="type"
-        className="relative isolate flex items-center overflow-hidden bg-primary-800"
+        className="relative isolate flex min-h-0! items-start overflow-hidden bg-primary-800"
       >
         {/* Not `data-page-hero-copy`: globals.css hangs PageHero's 52% column (and its 1440px zoom) on
             that attribute. The h1 and lede rules under `[data-page-hero]` still size the type. */}
         <div
           data-public-error-copy
-          className="saoc-container relative z-10 flex w-full flex-col items-start py-12 text-left"
+          className={`saoc-container relative z-10 flex w-full flex-col items-start text-left ${ERROR_HERO_PAD}`}
         >
           <h1 className="max-w-3xl font-serif tracking-[-0.015em] font-light leading-[1.05] text-ivory">
             {heading}
