@@ -2,7 +2,6 @@ import Image from 'next/image';
 import { ArrowRight } from 'lucide-react';
 
 import { formatShowShortMonthYear, showLabelWithEdition, showYearOf } from '@/lib/show-identity';
-import { PlaceholderMarker } from '@/components/ui/PlaceholderMarker';
 import { crossSiteHref } from '@/lib/deploy-env';
 import { SiteLink } from '@/components/ui/SiteLink';
 import type { ShowIdentity } from '@/types';
@@ -15,8 +14,6 @@ interface NavCardData {
   meta: string;
   image: string;
   alt: string;
-  /** Title and meta state figures the Council's copy does not source (F19, vote 1C). */
-  unsourced?: boolean;
   /** The card leaves for the NOS site: a plain anchor, same tab, no arrow. */
   crossSite?: boolean;
 }
@@ -36,7 +33,6 @@ const NAV_CARDS: NavCardData[] = [
     meta: '',
     image: '/images/cards/societies.jpg',
     alt: 'Pink orchid',
-    unsourced: true,
   },
   {
     href: crossSiteHref('nos', '/'),
@@ -57,7 +53,6 @@ const NAV_CARDS: NavCardData[] = [
     meta: '',
     image: '/images/cards/judging.jpg',
     alt: 'Pink orchid petals',
-    unsourced: true,
   },
   {
     href: '/about',
@@ -67,11 +62,10 @@ const NAV_CARDS: NavCardData[] = [
     meta: 'Reg# 1978/004040/08',
     image: '/images/cards/about.jpg',
     alt: 'Purple orchid',
-    unsourced: true,
   },
 ];
 
-function buildNavCards(show: ShowIdentity | null | undefined, withhold: boolean): NavCardData[] {
+function buildNavCards(show: ShowIdentity | null | undefined): NavCardData[] {
   const year = showYearOf(show?.showDate);
   const title = [
     `The ${showLabelWithEdition(show?.edition, 'National Orchid Show')}`,
@@ -83,23 +77,16 @@ function buildNavCards(show: ShowIdentity | null | undefined, withhold: boolean)
 
   return NAV_CARDS.map((card) => {
     if (card.crossSite) return { ...card, title, meta: meta || TBC };
-    // The About card's registration number is not a headline claim, so only its title is withheld;
-    // the card's own badge string stands in as its heading.
-    if (card.unsourced && withhold) {
-      return { ...card, title: card.badge, meta: card.badge === 'About' ? card.meta : '' };
-    }
     return card;
   });
 }
 
 export interface NavCardsProps {
   show?: ShowIdentity | null;
-  /** True on the public build: unsourced titles and figures are not rendered. */
-  withhold?: boolean;
 }
 
-export function NavCards({ show, withhold = false }: NavCardsProps) {
-  const cards = buildNavCards(show, withhold);
+export function NavCards({ show }: NavCardsProps) {
+  const cards = buildNavCards(show);
 
   return (
     <section data-home-section="nav-cards" className="bg-bone pt-24 pb-[calc(6rem+10px)]">
@@ -111,11 +98,6 @@ export function NavCards({ show, withhold = false }: NavCardsProps) {
           <h2 className="font-serif font-light text-[clamp(34px,4.4vw,54px)] leading-[1.08] tracking-[-0.015em] text-primary">
             Four ways into SAOC
           </h2>
-          {cards.some((card) => card.unsourced) && !withhold ? (
-            <div className="mt-4">
-              <PlaceholderMarker />
-            </div>
-          ) : null}
         </div>
 
         <div className="grid grid-cols-1 gap-7 min-[640px]:grid-cols-2 min-[1024px]:grid-cols-4">
@@ -126,7 +108,6 @@ export function NavCards({ show, withhold = false }: NavCardsProps) {
                 key={card.href}
                 href={card.href}
                 data-nav-card
-                data-placeholder={card.unsourced && !withhold ? 'true' : undefined}
                 className="petal-card group max-md:[&::before]:hidden"
               >
                 <div className="petal-card-well">
