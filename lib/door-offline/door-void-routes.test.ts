@@ -414,3 +414,66 @@ describe('F6 void a refunded ticket (V1-V3)', () => {
     assert.equal((await scan({ fake: clean }, REF)).response.status, 200);
   });
 });
+
+describe('Split F5 void by id and the door per host environment (route level)', () => {
+  const MISSING = 'SAOC-2027-2222222222AA';
+
+  test('beta: a LIVE ticket answers the same 404 as a missing reference, with no write and no void', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: false });
+    const before = snapshot(fake);
+    const live = await postVoid({ fake, hostEnv: 'beta' }, { bookingRef: REF });
+    const missing = await postVoid({ fake, hostEnv: 'beta' }, { bookingRef: MISSING });
+    assert.equal(live.response.status, 404);
+    assert.deepEqual(live.body, missing.body);
+    assert.equal(fake.voids.length, 0);
+    assert.equal(snapshot(fake), before);
+  });
+
+  test('beta: a ticket stamped as a test ticket is voided as on any host', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: true });
+    const done = await postVoid({ fake, hostEnv: 'beta' }, { bookingRef: REF });
+    assert.equal(done.response.status, 200);
+    assert.equal(fake.voids.length, 1);
+  });
+
+  test('live: a beta (test-stamped) ticket answers 404 and nothing is written', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: true });
+    const before = snapshot(fake);
+    const refused = await postVoid({ fake, hostEnv: 'live' }, { bookingRef: REF });
+    assert.equal(refused.response.status, 404);
+    assert.equal(fake.voids.length, 0);
+    assert.equal(snapshot(fake), before);
+  });
+
+  test('unknown host: every ticket, live or test, answers 404 and nothing is written', async () => {
+    for (const stamp of [false, true]) {
+      const fake = newFake();
+      seed(fake, { issuedInTestMode: stamp });
+      const before = snapshot(fake);
+      const refused = await postVoid({ fake, hostEnv: 'unknown' }, { bookingRef: REF });
+      assert.equal(refused.response.status, 404, `stamp ${String(stamp)}`);
+      assert.equal(fake.voids.length, 0);
+      assert.equal(snapshot(fake), before);
+    }
+  });
+
+  test('online door, beta: a LIVE ticket answers the door\'s own 404 "Ticket not found" and nothing is written', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: false });
+    const before = snapshot(fake);
+    const door = await scan({ fake, roles: ['door-staff'], hostEnv: 'beta' }, REF);
+    assert.equal(door.response.status, 404);
+    assert.equal(door.body['error'], 'Ticket not found');
+    assert.equal(snapshot(fake), before);
+  });
+
+  test('online door, unknown host: keeps the existing door behaviour (a live ticket is admitted as on live)', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: false });
+    const door = await scan({ fake, roles: ['door-staff'], hostEnv: 'unknown' }, REF);
+    assert.equal(door.response.status, 200);
+  });
+});

@@ -1351,3 +1351,32 @@ describe('F4 round 5 (config read time, params in every body, all-requests bucke
     assert.ok(Number(again.response.headers.get('retry-after')) <= retry, 'refusals by that bucket do not extend Retry-After');
   });
 });
+
+describe('Split F5 door list per host environment (route level)', () => {
+  const keysOf = (body: Json): string[] => entriesOf(body).map((e) => e['k'] as string).sort();
+  const expectedKeys = (body: Json, refs: string[]): string[] => refs.map((r) => oracleKey(r, body['salt'] as string, 10_000)).sort();
+
+  test('beta: the list holds only test-stamped and unstamped tickets, never a live one', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { response, body } = await getManifest({ fake, hostEnv: 'beta' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
+    for (const live of [1, 2, 3]) assert.ok(!keysOf(body).includes(expectedKeys(body, [ref(live)])[0] as string), `live ticket ${live} absent`);
+  });
+
+  test('local: the list is the same as beta', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { body } = await getManifest({ fake, hostEnv: 'local' });
+    assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
+  });
+
+  test('unknown: the request is answered with an empty list, never a ticket', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { response, body } = await getManifest({ fake, hostEnv: 'unknown' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(entriesOf(body), []);
+  });
+});
