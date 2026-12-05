@@ -659,6 +659,28 @@ export type MarkOrderGatewayVerdictOutcome =
   | { recorded: false; reason: 'unsupported-status' | 'order-gateway-mismatch' | 'already-recorded' };
 
 /**
+ * Copies the verdict onto each of the order's position docs (one field, `status` untouched) so the
+ * seat count, which reads ticket docs, frees the seat at once (lib/data/tickets.ts stillHoldsSeat).
+ * Runs on the notification path only, never on a hot read path. A position that has meanwhile
+ * been paid ignores the field.
+ */
+async function stampVerdictOnPositions(
+  db: OrdersFirestoreRwLike,
+  orderId: string,
+  status: PaymentStatus
+): Promise<void> {
+  const tickets = db.collection(TICKETS_COLLECTION);
+  const snapshot = await tickets.where('orderId', '==', orderId).get();
+  await Promise.all(
+    snapshot.docs.map((doc) => {
+      const ref = tickets.doc(doc.id);
+      if (!ref.update) throw new Error('tickets doc reference cannot update');
+      return ref.update({ gatewayReportedStatus: status });
+    })
+  );
+}
+
+/**
  * Records a gateway's terminal "not paid" verdict (cancelled, failed, abandoned) on a still
  * 'reserved' order WITHOUT changing `status`, so a later Complete settles it exactly as before and
  * the reconciliation cron stops treating the buyer walking away as a stranded payment. One blind
@@ -666,7 +688,8 @@ export type MarkOrderGatewayVerdictOutcome =
  * returns 'reserved' orders), and the paid writer never looks at these fields. Idempotent: a
  * replay of the same verdict writes nothing; a different verdict simply overwrites. If a Complete
  * lands between the lookup and this write the order is paid and carries a harmless informational
- * field (reconciliation only ever scans 'reserved').
+ * field (reconciliation only ever scans 'reserved'). The verdict is also stamped on the order's
+ * positions so the seat frees at once.
  */
 export async function markOrderGatewayVerdictByPaymentId(
   input: MarkOrderGatewayVerdictInput,
@@ -690,6 +713,7 @@ export async function markOrderGatewayVerdictByPaymentId(
     gatewayReportedStatus: input.status,
     gatewayReportedAt: input.now,
   });
+  await stampVerdictOnPositions(db, input.orderId, input.status);
   return { recorded: true, orderId: input.orderId };
 }
 
