@@ -1335,6 +1335,43 @@ describe('F5 offline upload: reconciliation conflicts (B6, B7, B9, B8, B11)', ()
       assert.equal(world.db.get('doorTestTickets', 'tt1')?.['status'], 'paid');
     });
 
+    // The first admission is ONLINE at beta and its audit write is lost: the event id is bound but no audit "spends" it,
+    // which is the one state where the upload decision turns on the replay recogniser alone.
+    const snapT = (world: World): string => JSON.stringify([world.db.get('doorTestTickets', 'tt1'), world.db.get('doorEventBindings', uuid(1))], (_k, v: unknown) => (v instanceof FakeTs ? v.date.toISOString() : v));
+    const admitTestOnlineWithoutAudit = async (world: World): Promise<void> => {
+      world.db.failDirectCreate = (collection) => collection === 'doorTestAttempts';
+      const first = await world.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, beta);
+      world.db.failDirectCreate = null;
+      assert.equal(first.status, 200, 'the beta door admits its own door-test ticket');
+      assert.deepEqual(world.db.ids('doorTestAttempts'), [], 'precondition: no audit document exists for the event id');
+      assert.ok(world.db.get('doorEventBindings', uuid(1)), 'precondition: the event id is bound');
+    };
+
+    test('replay across environments: a LIVE upload carrying an event id bound by a beta door-test admission is duplicate-upload, no audit, nothing changed', async () => {
+      const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+      seedTestTicket(world);
+      await admitTestOnlineWithoutAudit(world);
+      const before = snapT(world);
+      const commitsBefore = world.db.commits.length;
+
+      const { body } = await world.batch(testBatch(), { 'x-forwarded-host': 'saoc.co.za' });
+      assert.deepEqual(results(body), [[false, 'duplicate-upload']], 'never already-applied, never recorded (interfaces.md:182-184, :204-212)');
+      assert.equal(snapT(world), before, 'ticket and binding are as they were');
+      assert.equal(world.db.commits.length, commitsBefore, 'nothing was written');
+      assert.deepEqual(world.db.ids('doorTestAttempts'), [], 'no audit created');
+      assert.deepEqual(world.db.ids('checkinAttempts'), [], 'no real audit either');
+    });
+
+    test('replay control: the same upload from the BETA host is still already-applied and rewrites neither ticket nor binding', async () => {
+      const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
+      seedTestTicket(world);
+      await admitTestOnlineWithoutAudit(world);
+      const before = snapT(world);
+      const { body } = await world.batch(testBatch(), beta);
+      assert.deepEqual(conflicts(body), ['already-applied']);
+      assert.equal(snapT(world), before, 'a replay rewrites neither the ticket nor the binding');
+    });
+
     test('a second device scanning the same test ticket the same testing day is duplicate-admit', async () => {
       const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
       seedTestTicket(world);
