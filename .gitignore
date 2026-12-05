@@ -193,3 +193,27 @@ docs/audit-fixes-*.md
 .agent/memory/project/specs/**
 !.agent/memory/project/specs/**/
 !.agent/memory/project/specs/**/contract*.yaml
+# BEGIN ci-read spec files (generated; CI reads these, keep tracked)
+!.agent/memory/project/specs/backlog-wave-1028/m3-f3-sanity-volume/goldens/cache-header-expectations.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f3-sanity-volume/goldens/per-route-cold-isolated.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f3-sanity-volume/goldens/request-count-targets.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/buy-path-live-reads.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/live-reads-behaviour.json
+!.agent/memory/project/specs/conference-workshop-tickets/goldens/f1-early-bird-remaining-cases.json
+!.agent/memory/project/specs/conference-workshop-tickets/goldens/f2-admission-evening-figures.golden.json
+!.agent/memory/project/specs/menu-system-layout4/goldens/f1-nav-hrefs.json
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-negative-fixtures/nav-config-ticket-rail-404.mjs
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-negative-fixtures/nav-config-tickets-soft-404.mjs
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-pending-nos-routes.json
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/pending-routes-empty-fixture.json
+!.agent/memory/project/specs/nos-design-system/goldens/m7/scrim-baseline.json
+!.agent/memory/project/specs/registration-forms/goldens/registration-fields.json
+!.agent/memory/project/specs/saoc-inner-heroes/checks/check-static.mjs
+!.agent/memory/project/specs/site-content-alignment/goldens/fixtures/f1-coverage-map.json
+!.agent/memory/project/specs/ticketing-complete/goldens/f2-provisional-figures-decisions.json
+!.agent/memory/project/specs/ticketing-complete/goldens/f7-nav-targets.json
+!.agent/memory/project/specs/vendor-flow-fixes/goldens/f2/resume-state-matrix.json
+!.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/copy-strings.json
+!.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/return-state-matrix.json
+!.agent/memory/project/specs/vendor-page-fixes/checks/check_regex.py
+# END ci-read spec files
