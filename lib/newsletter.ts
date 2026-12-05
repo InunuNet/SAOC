@@ -97,21 +97,18 @@ export function newsletterDocIdFor(normalisedEmail: string, env: 'live' | 'beta'
   throw new Error('newsletter subscriber id: environment must be live or beta');
 }
 
-const HASH_ID_SHAPE = /^[0-9a-f]{64}$/;
-const LIVE_ID_SHAPE = new RegExp(`^${LIVE_SUBSCRIBER_ID_PREFIX}[0-9a-f]{64}$`);
-
 /**
- * Whether a document id has exactly the form an environment gives its records: live is `live-`
- * plus the 64-hex hash, beta and local are the bare hash, nothing before or after. The ONE
- * id-form test; a record belongs to an environment only when this AND its stamp agree. Any other
- * id (an old `beta-` one, a stray) matches no environment, and unknown matches nothing.
+ * Whether a document id has the form an environment gives its records: live ids start with
+ * `live-`, beta and local ids are the bare hash. The ONE id-form test; a record belongs to an
+ * environment only when this AND its stamp agree. Unknown matches nothing.
  */
 export function subscriberIdFormMatchesEnv(
   id: string,
   env: 'live' | 'beta' | 'local' | 'unknown',
 ): boolean {
   if (env === 'unknown') return false;
-  return (env === 'live' ? LIVE_ID_SHAPE : HASH_ID_SHAPE).test(id);
+  const isLiveForm = id.startsWith(LIVE_SUBSCRIBER_ID_PREFIX);
+  return env === 'live' ? isLiveForm : !isLiveForm;
 }
 
 export function generateUnsubscribeToken(): string {
