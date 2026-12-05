@@ -25,10 +25,10 @@ const LIVE_TIMEOUT_MS = 30000;
 const EXIT_MISMATCH = 1;
 const EXIT_SETUP = 2;
 const EXIT_SKIP = 77;
-const TEST_MODE_PATH = resolve(REPO_ROOT, 'lib/ticketing-test-mode.ts');
 const TEST_TITLE_PREFIX = '[Testing only, not live]';
 const PAYMENTS_MODES = ['testing', 'live'];
-const PAYMENTS_CONSTANT = /TICKETING_PAYMENTS_LIVE\s*=\s*(true|false)/g;
+const LIVE_PAYMENTS_FLAG = 'LIVE_PAYMENTS_ENABLED';
+const LIVE_PAYMENTS_ON = 'true';
 
 const expectations = JSON.parse(readFileSync(EXPECTATIONS_PATH, 'utf8'));
 
@@ -52,14 +52,11 @@ function plannedRoutes(mode) {
   ];
 }
 
-// The payments mode is read from the build constant TICKETING_PAYMENTS_LIVE,
-// so the title check can never disagree with the build. Zero or several matches is a setup error.
-function readPaymentsMode(source = readFileSync(TEST_MODE_PATH, 'utf8')) {
-  const matches = [...source.matchAll(PAYMENTS_CONSTANT)];
-  if (matches.length !== 1) {
-    throw new Error(`expected exactly one TICKETING_PAYMENTS_LIVE constant, found ${matches.length}`);
-  }
-  return matches[0][1] === 'true' ? 'live' : 'testing';
+// The payments mode is read from the same flag the app reads (lib/deploy-env.ts paymentModeFor):
+// only the exact value 'true' of LIVE_PAYMENTS_ENABLED is live; anything else, or unset, is 'testing'
+// (the title check is skipped), so the title check can never be stricter than the deployment.
+function readPaymentsMode(flag = process.env[LIVE_PAYMENTS_FLAG]) {
+  return flag === LIVE_PAYMENTS_ON ? 'live' : 'testing';
 }
 
 // The test title prefix no longer exists anywhere in the source. 'skip' while payments are in
@@ -191,21 +188,15 @@ async function selftestPackVectors() {
     const verdict = anchorVerdict(vector.anchor, vector.html);
     failed += logVector(verdict === vector.expect, `anchor #${vector.anchor} -> ${verdict} (expected ${vector.expect})`);
   }
-  const constant = (value) => `const TICKETING_PAYMENTS_LIVE = ${value};`;
   const modeVectors = [
-    [constant('false'), 'testing'],
-    [constant('true'), 'live'],
-    ['export const OTHER = 1;', 'throws'],
-    [`${constant('true')}\n${constant('false')}`, 'throws'],
+    [undefined, 'testing'],
+    ['false', 'testing'],
+    ['TRUE', 'testing'],
+    ['1', 'testing'],
+    ['true', 'live'],
   ];
-  for (const [source, expect] of modeVectors) {
-    let got;
-    try {
-      got = readPaymentsMode(source);
-    } catch {
-      got = 'throws';
-    }
-    failed += logVector(got === expect, `payments-mode ${expect}`);
+  for (const [flag, expect] of modeVectors) {
+    failed += logVector(readPaymentsMode(flag) === expect, `payments-mode ${String(flag)} -> ${expect}`);
   }
   return failed;
 }
