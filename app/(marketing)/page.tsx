@@ -98,7 +98,7 @@ export default async function HomePage() {
       <ShowBand show={show} />
       <EventsStrip events={eventsData} />
       {withhold ? null : <YearbookStrip />}
-      <PartnersSection partners={partnersData} />
+      <PartnersSection partners={partnersData} followsYearbook={!withhold} />
     </>
   );
 }
