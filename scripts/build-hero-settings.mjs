@@ -81,34 +81,6 @@ function trimFrame(frame) {
   };
 }
 
-const NOS_SLIDE_ID = /^hub-([2-8])$/;
-const GHOST_TINT_MAX = 0.3;
-const ACCENT_GLOW_MAX = 0.6;
-
-/**
- * The page-level fields beyond site, route and carouselSlide: `nosSlide` on the NOS hub's extra slides
- * (page ids hub-2 to hub-8; the hub itself is slide 1), and `ghostTint` (0 to 0.30) only when the studio
- * export sets it, so a page whose tint was never touched keeps the site default and its data does not change.
- */
-function slideFields(id, ghostTint, accentGlow) {
-  const fields = {};
-  const nos = NOS_SLIDE_ID.exec(id);
-  if (nos) fields.nosSlide = Number(nos[1]);
-  if (ghostTint !== undefined && ghostTint !== null) {
-    if (typeof ghostTint !== 'number' || ghostTint < 0 || ghostTint > GHOST_TINT_MAX) {
-      throw new Error(`${id}: ghostTint ${ghostTint} is not a number from 0 to ${GHOST_TINT_MAX}`);
-    }
-    fields.ghostTint = ghostTint;
-  }
-  if (accentGlow !== undefined && accentGlow !== null) {
-    if (typeof accentGlow !== 'number' || accentGlow < 0 || accentGlow > ACCENT_GLOW_MAX) {
-      throw new Error(`${id}: accentGlow ${accentGlow} is not a number from 0 to ${ACCENT_GLOW_MAX}`);
-    }
-    fields.accentGlow = accentGlow;
-  }
-  return fields;
-}
-
 async function picksFromRenders(dir, only) {
   const picks = {};
   const files = (await readdir(dir)).filter((name) => name.endsWith('.json')).sort();
@@ -123,7 +95,6 @@ async function picksFromRenders(dir, only) {
       site,
       route,
       carouselSlide: /^saoc-home-(\d)$/.test(id) ? Number(id.slice(-1)) : null,
-      ...slideFields(id, data.ghostTint, data.accentGlow),
       desktop: trimFrame(data.frames.desktop),
       tablet: trimFrame(data.frames.tablet),
       phone: trimFrame(data.frames.phone),
@@ -211,10 +182,7 @@ function reportChanges(before, after) {
       continue;
     }
     const sizes = SIZES.filter((size) => JSON.stringify(before[id][size]) !== JSON.stringify(after[id][size]));
-    const tint = before[id].ghostTint !== after[id].ghostTint ? ['button tint'] : [];
-    const glow = before[id].accentGlow !== after[id].accentGlow ? ['word glow'] : [];
-    const extra = [...tint, ...glow];
-    if (sizes.length + extra.length > 0) lines.push(`${id}: ${[...sizes, ...extra].join(', ')}`);
+    if (sizes.length > 0) lines.push(`${id}: ${sizes.join(', ')}`);
   }
   for (const id of Object.keys(before).filter((name) => !after[name])) lines.push(`${id}: removed`);
   process.stdout.write(lines.length > 0 ? `changed:\n  ${lines.join('\n  ')}\n` : 'changed: nothing\n');
@@ -251,9 +219,6 @@ async function main() {
 
   for (const [id, page] of Object.entries(picks)) {
     settings[id] = { site: page.site, route: page.route, carouselSlide: page.carouselSlide };
-    if (page.nosSlide !== undefined) settings[id].nosSlide = page.nosSlide;
-    if (page.ghostTint !== undefined) settings[id].ghostTint = page.ghostTint;
-    if (page.accentGlow !== undefined) settings[id].accentGlow = page.accentGlow;
     for (const size of SIZES) {
       const frame = page[size];
       const code = sourceCode(frame);

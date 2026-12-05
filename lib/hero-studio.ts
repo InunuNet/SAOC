@@ -10,7 +10,6 @@ import type { CSSProperties } from 'react';
 
 import { HERO_SETTINGS } from '@/lib/data/hero-settings';
 import { heroSourceAspect } from '@/lib/data/saoc-hero-photos';
-import { darkZoneVar, scrimDarkZonePct, textOnRight } from '@/lib/hero-dark-zone';
 
 export type HeroSize = 'desktop' | 'tablet' | 'phone';
 export type HeroSite = 'saoc' | 'nos';
@@ -46,12 +45,6 @@ export interface HeroPageSettings {
   readonly route: string;
   /** 1 to 8 on the SAOC home carousel's slides, null elsewhere. */
   readonly carouselSlide: number | null;
-  /** 2 to 8 on the NOS hub's extra slides (the hub's own pick is slide 1), absent elsewhere. */
-  readonly nosSlide?: number;
-  /** The dark tint under the ghost buttons, 0 to 0.30; absent means the 0.05 of globals.css `:root`. */
-  readonly ghostTint?: number;
-  /** The dark glow behind the gold italic accent words, 0 to 0.60; absent means none. */
-  readonly accentGlow?: number;
   readonly desktop: HeroSizeSettings;
   readonly tablet: HeroSizeSettings;
   readonly phone: HeroSizeSettings;
@@ -83,11 +76,7 @@ const PAGES: readonly (readonly [string, HeroPageSettings])[] = Object.entries(H
 
 function entryFor(site: HeroSite, route: string): HeroPageSettings | null {
   const found = PAGES.find(
-    ([, page]) =>
-      page.site === site &&
-      page.carouselSlide === null &&
-      page.nosSlide === undefined &&
-      page.route === route,
+    ([, page]) => page.site === site && page.carouselSlide === null && page.route === route,
   );
   return found ? found[1] : null;
 }
@@ -118,16 +107,6 @@ export function homeHeroSettings(): readonly HeroPageSettings[] {
   return PAGES.map(([, page]) => page)
     .filter((page) => page.carouselSlide !== null)
     .sort((a, b) => (a.carouselSlide ?? 0) - (b.carouselSlide ?? 0));
-}
-
-/** The NOS hub's slides in order: the hub's own pick, then the extra slides the studio holds (`hub-2` ...). */
-export function nosHubSettings(): readonly HeroPageSettings[] {
-  const hub = HERO_SETTINGS.hub;
-  if (!hub) return [];
-  const extra = PAGES.map(([, page]) => page)
-    .filter((page) => page.site === 'nos' && page.nosSlide !== undefined)
-    .sort((a, b) => (a.nosSlide ?? 0) - (b.nosSlide ?? 0));
-  return [hub, ...extra];
 }
 
 const ALPHA_PLACES = 1000;
@@ -184,8 +163,6 @@ export function studioFixedSizes(size: HeroSizeSettings): string {
 
 const SIZE_KEY: Readonly<Record<HeroSize, string>> = { desktop: 'd', tablet: 't', phone: 'p' };
 const FULL_IMAGE_HEIGHT = '100%';
-/** One vw in px at the 1440 reference frame; from 1440px the hero is its 1440 height scaled by the width. */
-const VW_PX_AT_1440 = 14.4;
 const NO_VALUE = 'none';
 /** The home hero's box is this share of the viewport wide tall from 1024px (globals.css `.home-hero`). */
 export const HOME_HEIGHT_VW = 40;
@@ -222,7 +199,6 @@ function sizeVars(
   return {
     [`--hs-pos-${key}`]: settings.position,
     [`--hs-h-${key}`]: height,
-    [`--hs-hw-${key}`]: String(Math.max(settings.heightPx, boxVw * VW_PX_AT_1440)),
     [`--hs-align-${key}`]: settings.align === 'bottom' ? 'flex-end' : 'center',
     [`--hs-flat-${key}`]: flatScrimBackground(site, settings.scrim) ?? NO_VALUE,
     [`--hs-bg-${key}`]: bottom ? bottom.background : NO_VALUE,
@@ -231,10 +207,8 @@ function sizeVars(
       ? `${settings.imageHeightPct}%`
       : FULL_IMAGE_HEIGHT,
     [`--hs-mask-${key}`]: settings.imageMask ?? NO_VALUE,
-    ...(size === 'desktop' ? darkZoneVar([scrimDarkZonePct(settings.scrim)], textOnRight(settings.scrim)) : {}),
   };
 }
-
 
 /**
  * The inline custom properties of a studio hero, per size (d, t, p). globals.css `[data-hero-studio]` picks
@@ -246,8 +220,6 @@ export function studioStyle(
 ): CSSProperties {
   const vars: Record<string, string> = {};
   for (const size of HERO_SIZES) Object.assign(vars, sizeVars(page.site, size, page[size], boxVw));
-  if (page.ghostTint !== undefined) vars['--hero-ghost-tint'] = String(page.ghostTint);
-  if (page.accentGlow !== undefined) vars['--hero-accent-glow'] = String(page.accentGlow);
   // CSSProperties has no index signature for custom properties; every key above is a `--hs-*` name.
   return vars as CSSProperties;
 }
@@ -257,14 +229,6 @@ export interface StudioHomeSlide {
   readonly key: string;
   readonly pictures: Readonly<Record<HeroSize, StudioPictureSizes>>;
   readonly style: CSSProperties;
-  /** The pick's button tint, when it sets one; the carousel puts it on the hero while this slide shows. */
-  readonly ghostTint?: number;
-  /** The pick's word glow, when it sets one. */
-  readonly accentGlow?: number;
-  /** The slide's desktop dark zone (scrimDarkZonePct), so the carousel holds its copy inside every slide's. */
-  readonly darkZonePct: number | null;
-  /** The zoom's origin where the slide's own data does not hold one (the NOS hub). */
-  readonly driftOrigin?: string;
 }
 
 /** The carousel's picks keyed by the slides' keys, or null when the data does not hold one per slide. */
@@ -275,26 +239,5 @@ export function studioHomeSlides(keys: readonly string[]): readonly StudioHomeSl
     key: keys[index],
     pictures: studioPictureSizes(page, HOME_HEIGHT_VW),
     style: studioStyle(page, HOME_HEIGHT_VW),
-    ghostTint: page.ghostTint,
-    accentGlow: page.accentGlow,
-    darkZonePct: scrimDarkZonePct(page.desktop.scrim),
-  }));
-}
-
-/** The NOS hub's slow-pan origin, the Cattleya bloom (it was the hub's before the carousel). */
-export const NOS_HUB_DRIFT_ORIGIN = '55% 50%';
-
-/** The NOS hub's carousel slides, or null while the studio holds fewer than two (the hub then renders as one hero). */
-export function studioNosSlides(): readonly StudioHomeSlide[] | null {
-  const picks = nosHubSettings();
-  if (picks.length < 2) return null;
-  return picks.map((page, index) => ({
-    key: index === 0 ? 'hub' : `hub-${page.nosSlide}`,
-    pictures: studioPictureSizes(page),
-    style: studioStyle(page),
-    ghostTint: page.ghostTint,
-    accentGlow: page.accentGlow,
-    darkZonePct: scrimDarkZonePct(page.desktop.scrim),
-    driftOrigin: NOS_HUB_DRIFT_ORIGIN,
   }));
 }

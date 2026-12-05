@@ -282,7 +282,6 @@ export default async function NationalShowPage() {
                     as={Link}
                     href={nosPath(HUB_PLAN_LINK.href)}
                     variant="ghost-on-dark"
-                    className="hero-ghost-tint"
                     data-nos-hero-button=""
                   >
                     <span data-nos-hero-text="btn-plan-label">{HUB_PLAN_LINK.label}</span>

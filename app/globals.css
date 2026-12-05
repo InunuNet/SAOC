@@ -1,8 +1,6 @@
 @import 'tailwindcss';
 
 :root {
-  /* Hero outline (ghost) CTA tint: black at this alpha behind the button at rest. Brad 1 Dec 2026: ~5%. */
-  --hero-ghost-tint: 0.05;
   /* ---------- Palette — Sage & Paper ---------- */
   --primary: #384138; /* deep sage — headlines, primary buttons, dark sections */
   --primary-800: #22281f; /* near-ink sage — hovers, very-light-tint text */
@@ -260,14 +258,6 @@ h3.font-serif {
 .on-dark .h3 em {
   color: var(--accent-soft);
 }
-/* Hero Studio word glow: a dark halo behind the gold italic accent words so they hold on light photographs.
-   --hero-accent-glow is 0 to 0.60 per hero or slide; at 0 (the default) it renders as before. */
-.home-hero .h1 em,
-.nos-hero-title em {
-  text-shadow:
-    0 0 24px rgb(20 12 24 / var(--hero-accent-glow, 0)),
-    0 0 8px rgb(20 12 24 / calc(var(--hero-accent-glow, 0) / 2));
-}
 
 /* ---------- Body / prose ---------- */
 .lede {
@@ -424,16 +414,7 @@ h3.font-serif {
 .home-hero,
 [data-page-hero] {
   --u: calc(100vw / 2048);
-  /* The copy's own unit: --u up to 1440px, then frozen at its 1440 value, so no hero copy grows past the
-     Desktop 1440 frame (hero-fit, Brad 1 Dec 2026). */
-  --hu: var(--u);
   --scrim-wash: rgb(34 40 31 / 0.78);
-}
-@media (min-width: 1440px) {
-  .home-hero,
-  [data-page-hero] {
-    --hu: calc(1440px / 2048);
-  }
 }
 .home-hero {
   --scrim-solid: 640px;
@@ -446,41 +427,41 @@ h3.font-serif {
   padding-block: 56px 48px;
 }
 .home-hero [data-hero-eyebrow] {
-  margin-bottom: max(16px, calc(var(--hu) * 24));
-  padding: max(4px, calc(var(--hu) * 6)) max(12px, calc(var(--hu) * 16));
-  font-size: max(12px, calc(var(--hu) * 12));
+  margin-bottom: max(16px, calc(var(--u) * 24));
+  padding: max(4px, calc(var(--u) * 6)) max(12px, calc(var(--u) * 16));
+  font-size: max(12px, calc(var(--u) * 12));
 }
 .home-hero h1.h1 {
-  font-size: max(36px, calc(var(--hu) * 96));
+  font-size: max(36px, calc(var(--u) * 96));
 }
 .home-hero [data-hero-ctas] {
   margin-top: 28px;
   gap: 24px;
 }
 .home-hero [data-hero-ctas] > div {
-  gap: max(8px, calc(var(--hu) * 12));
+  gap: max(8px, calc(var(--u) * 12));
 }
 .home-hero [data-hero-ctas] > div > div {
-  gap: max(6px, calc(var(--hu) * 8));
+  gap: max(6px, calc(var(--u) * 8));
 }
 .home-hero [data-hero-cta] {
   min-height: 44px;
-  padding: max(12px, calc(var(--hu) * 14)) max(18px, calc(var(--hu) * 22));
-  gap: max(12px, calc(var(--hu) * 16));
-  font-size: max(14px, calc(var(--hu) * 14));
+  padding: max(12px, calc(var(--u) * 14)) max(18px, calc(var(--u) * 22));
+  gap: max(12px, calc(var(--u) * 16));
+  font-size: max(14px, calc(var(--u) * 14));
 }
 .home-hero [data-hero-ctas] p.font-mono {
-  font-size: max(12px, calc(var(--hu) * 12));
+  font-size: max(12px, calc(var(--u) * 12));
 }
 .home-hero [data-hero-controls] {
   margin-top: 32px;
 }
 .home-hero [data-hero-controls] button {
-  width: max(44px, calc(var(--hu) * 44));
-  height: max(44px, calc(var(--hu) * 44));
+  width: max(44px, calc(var(--u) * 44));
+  height: max(44px, calc(var(--u) * 44));
 }
 .home-hero [data-hero-controls] [role='group'] button > span {
-  width: max(28px, calc(var(--hu) * 28));
+  width: max(28px, calc(var(--u) * 28));
   height: 2px;
 }
 /* Phones: nine controls (the 44px pause button and eight slide buttons) must fit 288px at 320 wide, so the
@@ -527,48 +508,23 @@ h3.font-serif {
     );
   }
   .home-hero [data-hero-copy] {
-    padding-block: calc(var(--hu) * 180) calc(var(--hu) * 79);
+    padding-block: calc(var(--u) * 180) calc(var(--u) * 79);
   }
-  /* Compact copy (hero-fit, Brad 1 Dec 2026: "compacted to the left, shrunk down with the buttons so it fits
-     within the fade"). The whole block (eyebrow, h1, buttons, labels, controls) stays inside the dark part of
-     every slide's studio fade: it is at most 902u wide (634px at 1440, 451px at 1024) and never wider than
-     the tightest slide's dark zone allows (--hero-copy-cap). --hu stops at its 1440 value, so nothing grows
-     past 1440. The buttons are a wrapping row sized by their labels (at least 176px, 14px padding); the
-     mono captions wrap to their button's width. */
-  .home-hero {
-    /* The copy's left inset (the container's left axis; from 1440 the frame's, below) and its cap: the slides'
-       tightest dark zone (`--hs-dark-d`, percent of the width, lib/hero-dark-zone.ts) less the inset and 16px. */
-    --hero-copy-inset: calc(max(0px, (100vw - var(--container-max)) / 2) + var(--container-pad));
-    --hero-copy-cap: calc(var(--hs-dark-d, 100) * 1vw - var(--hero-copy-inset) - 16px);
-  }
+  /* The copy column keeps the header's left axis; above 2048 it may run past the container's right edge. */
   .home-hero [data-hero-copy] > div {
-    width: auto;
+    width: max(calc(var(--u) * 1100), 850px);
   }
   .home-hero h1.h1 {
-    font-size: max(40px, calc(var(--hu) * 80));
-    max-width: min(max(440px, calc(var(--hu) * 860)), var(--hero-copy-cap));
-    text-wrap: balance;
+    max-width: calc(var(--u) * 1100);
   }
   .home-hero [data-hero-ctas] {
-    display: flex;
-    flex-wrap: wrap;
-    margin-top: max(20px, calc(var(--hu) * 32));
-    max-width: min(max(440px, calc(var(--hu) * 902)), var(--hero-copy-cap));
-    gap: 16px 10px;
-  }
-  .home-hero [data-hero-ctas] > div {
-    flex: 0 0 auto;
-    min-width: 176px;
-  }
-  .home-hero [data-hero-cta] {
-    padding-inline: 14px;
-  }
-  .home-hero [data-hero-ctas] > div p.font-mono {
-    width: 0;
-    min-width: 100%;
+    margin-top: calc(var(--u) * 32);
+    max-width: max(calc(var(--u) * 980), 850px);
+    grid-template-columns: repeat(3, minmax(270px, 1fr));
+    gap: max(16px, calc(var(--u) * 16));
   }
   .home-hero [data-hero-controls] {
-    margin-top: calc(var(--hu) * 140);
+    margin-top: calc(var(--u) * 140);
   }
 }
 /* The 11px labels in the CTA row reach into the scrim's fade over the bright parts of a photo (slide 5's
@@ -577,45 +533,6 @@ h3.font-serif {
 @media (min-width: 1024px) {
   .home-hero {
     --scrim-solid: calc(max(calc(var(--u) * 980), 850px) + 48px);
-  }
-}
-/* From 1440px the photograph and its fade keep the studio's 1440 by 631 composition at every wider width (the
-   hero grows in height with the width, and the fade's stops are percentages of it). The copy is half way
-   between the compact block (its 1440 sizes, inset 52.5px x W/1440) and the container-axis block that grows
-   with the width (hero-halfway, Brad 2 Dec 2026: "half way between what's on beta and what's on dev"): its left
-   inset is the mean of those two insets, and the block is scaled by --hero-s below. Its top is the 1440
-   frame's 126.6px times W/1440 (both had it there), and the slide controls sit 55.5px x W/1440 from the
-   bottom. */
-@media (min-width: 1440px) {
-  .home-hero {
-    --hero-copy-inset: calc(
-      (100vw * 52.5 / 1440 + max(0px, (100vw - var(--container-max)) / 2) + var(--container-pad)) / 2
-    );
-    display: flex;
-    flex-direction: column;
-    min-height: calc(100vw * 631 / 1440);
-  }
-  .home-hero [data-hero-copy] {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    max-width: none;
-    margin-inline: 0;
-    padding-inline: var(--hero-copy-inset) 0;
-    padding-block: calc(100vw * 126.6 / 1440) calc(100vw * 55.5 / 1440);
-  }
-  .home-hero [data-hero-copy] > div {
-    flex: 1 1 auto;
-  }
-  .home-hero [data-hero-controls] {
-    margin-top: auto;
-    padding-top: calc(var(--hu) * 140);
-  }
-  /* SAOC inner heroes: the copy column starts at 52% as below 1440 and keeps its 1440 width and sizes, zoomed
-     by --hero-s (below). */
-  [data-page-hero] [data-page-hero-copy] {
-    width: 631.5px;
-    padding-inline: 0;
   }
 }
 .home-hero-img {
@@ -628,31 +545,31 @@ h3.font-serif {
   padding-block: 48px;
 }
 [data-page-hero] [data-page-hero-eyebrow] {
-  padding: max(4px, calc(var(--hu) * 6)) max(12px, calc(var(--hu) * 14));
-  font-size: max(12px, calc(var(--hu) * 12));
+  padding: max(4px, calc(var(--u) * 6)) max(12px, calc(var(--u) * 14));
+  font-size: max(12px, calc(var(--u) * 12));
 }
 [data-page-hero] h1 {
-  max-width: max(768px, calc(var(--hu) * 768));
-  font-size: max(36px, calc(var(--hu) * 72));
+  max-width: max(768px, calc(var(--u) * 768));
+  font-size: max(36px, calc(var(--u) * 72));
 }
 [data-page-hero] [data-page-hero-eyebrow] + h1 {
-  margin-top: max(14px, calc(var(--hu) * 20));
+  margin-top: max(14px, calc(var(--u) * 20));
 }
 [data-page-hero] [data-page-hero-lede] {
-  max-width: max(672px, calc(var(--hu) * 672));
-  margin-top: max(14px, calc(var(--hu) * 20));
-  font-size: max(16px, calc(var(--hu) * 16));
+  max-width: max(672px, calc(var(--u) * 672));
+  margin-top: max(14px, calc(var(--u) * 20));
+  font-size: max(16px, calc(var(--u) * 16));
 }
 [data-page-hero] .hero-facts {
-  margin-top: max(20px, calc(var(--hu) * 32));
-  gap: max(16px, calc(var(--hu) * 24)) max(24px, calc(var(--hu) * 40));
+  margin-top: max(20px, calc(var(--u) * 32));
+  gap: max(16px, calc(var(--u) * 24)) max(24px, calc(var(--u) * 40));
 }
 [data-page-hero] .hero-facts dd {
-  font-size: max(24px, calc(var(--hu) * 32));
+  font-size: max(24px, calc(var(--u) * 32));
 }
 [data-page-hero] .hero-facts dt {
-  margin-top: max(4px, calc(var(--hu) * 6));
-  font-size: max(14px, calc(var(--hu) * 15));
+  margin-top: max(4px, calc(var(--u) * 6));
+  font-size: max(14px, calc(var(--u) * 15));
 }
 @media (min-width: 1024px) {
   [data-page-hero] {
@@ -663,38 +580,7 @@ h3.font-serif {
     background-image: var(--scrim-gradient);
   }
   [data-page-hero] [data-page-hero-copy] {
-    padding-block: calc(var(--hu) * 64);
-    /* The column starts at 52%, or 8px into a studio fade's dark zone where that starts later (`--hs-dark-d`). */
-    margin-left: max(52%, calc(var(--hs-dark-d, 0) * 1% + 8px));
-  }
-}
-/* From 1440px every hero's copy block is its 1440 layout zoomed by --hero-s, the mean of 1 (the compact block)
-   and W/1440 (the block grown with the width): 1.025 at 1512, 1.1 at 1728, 1.394 at 2576 (hero-halfway, Brad
-   2 Dec 2026). Fonts, buttons, gaps, captions and controls scale together. Inside a zoomed element Chrome
-   multiplies every length, vw included, by the zoom, so a cap or offset measured on the page is divided by
-   --hero-s there; a ratio of two lengths (100vw / 1440px) is unchanged. Where typed division is unsupported the
-   block keeps its 1440 sizes. The NOS heroes do the same (nos-structure.css). */
-@supports (zoom: calc(100vw / 1440px)) {
-  @media (min-width: 1440px) {
-    .home-hero,
-    [data-page-hero] {
-      --hero-s: calc((1 + 100vw / 1440px) / 2);
-    }
-    .home-hero {
-      /* Read by the h1 and the button row inside the zoomed block: the dark zone in the block's own units. */
-      --hero-copy-cap: calc(
-        (var(--hs-dark-d, 100) * 1vw - var(--hero-copy-inset) - 16px) / var(--hero-s)
-      );
-    }
-    .home-hero [data-hero-copy] > div {
-      zoom: var(--hero-s);
-    }
-    /* SAOC inner heroes: the column keeps its place (52%, or 8px into the dark zone) and its padding. */
-    [data-page-hero] [data-page-hero-copy] {
-      zoom: var(--hero-s);
-      padding-block: calc(var(--hu) * 64 / var(--hero-s));
-      margin-left: max(52%, calc(var(--hs-dark-d, 0) * 1% + 8px / var(--hero-s)));
-    }
+    padding-block: calc(var(--u) * 64);
   }
 }
 @keyframes home-hero-drift {
@@ -1250,15 +1136,6 @@ h3.font-serif {
     --hs-mask: var(--hs-mask-d);
   }
 }
-/* From 1440px the pick's height is its 1440 height, scaled by the width (the 1440 composition; see the hero
-   block above), capped at the window less the 97px header and never under the 1440 frame. The NOS heroes
-   keep their own height rule (nos-structure.css), as on main. */
-@media (min-width: 1440px) {
-  [data-hero-studio]:not(.nos-hero),
-  [data-hs-vars] {
-    --hs-h: calc(100vw * var(--hs-hw-d) / 1440);
-  }
-}
 [data-hero-studio] {
   position: relative;
   isolation: isolate;
@@ -1305,13 +1182,4 @@ h3.font-serif {
   margin-top: var(--hs-bt);
   pointer-events: none;
   background: var(--hs-bg);
-}
-
-/* Subtle dark tint for outline CTAs on hero photographs. A background-image layer (not
-   background-color) so each button's own hover background still stacks visibly on top. */
-.hero-ghost-tint {
-  background-image: linear-gradient(
-    rgb(0 0 0 / var(--hero-ghost-tint)),
-    rgb(0 0 0 / var(--hero-ghost-tint))
-  );
 }

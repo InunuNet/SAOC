@@ -64,7 +64,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U65.jpg',
       position: '0% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -138,7 +138,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U44.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -212,7 +212,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U64.jpg',
       position: '63.8% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -286,7 +286,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U68.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -360,7 +360,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U88.jpg',
       position: '40.1% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -434,7 +434,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U53.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -461,7 +461,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
     desktop: {
       src: '/images/heroes/hero-studio-U36.jpg',
       position: '50% 50%',
-      heightPx: 720,
+      heightPx: 480,
       align: 'centre',
       scrim: {
         kind: 'side',
@@ -484,7 +484,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
     tablet: {
       src: '/images/heroes/hero-studio-U26.jpg',
       position: '0% 50%',
-      heightPx: 684,
+      heightPx: 520,
       align: 'centre',
       scrim: {
         kind: 'side',
@@ -507,8 +507,8 @@ export const HERO_SETTINGS: HeroSettingsMap = {
     phone: {
       src: '/images/heroes/hero-studio-U85.jpg',
       position: '59.4% 50%',
-      heightPx: 859,
-      align: 'centre',
+      heightPx: 600,
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -582,7 +582,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U82.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -656,7 +656,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U87.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -730,7 +730,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U61.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -804,7 +804,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U72.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -878,7 +878,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/hero-studio-U67-flip.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -952,7 +952,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/hero-studio-U70-flip.jpg',
       position: '74.2% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'bottom',
         stops: [
@@ -1026,7 +1026,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U54.jpg',
       position: '35% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -1100,7 +1100,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U49.jpg',
       position: '0% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -1174,7 +1174,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U54.jpg',
       position: '35% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -1248,7 +1248,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/hero-studio-U48-flip.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -1322,7 +1322,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/hero-studio-U42-cut-12b841.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -1396,7 +1396,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U51.jpg',
       position: '50% 64.9%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -1470,7 +1470,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U84.jpg',
       position: '0% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2136,7 +2136,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U69.jpg',
       position: '12.5% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2210,7 +2210,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/hero-studio-U66-cut-365019.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2284,7 +2284,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/orchid-pink.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2358,7 +2358,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/hero-studio-U100-cut-95319a.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2432,7 +2432,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U89.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2506,7 +2506,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U96.jpg',
       position: '0% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2580,7 +2580,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U54.jpg',
       position: '35% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2654,7 +2654,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U11.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2728,7 +2728,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U43.jpg',
       position: '50% 87.2%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2802,7 +2802,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U57.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'bottom',
         stops: [
@@ -2876,7 +2876,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U2.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -2950,7 +2950,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U71.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3024,7 +3024,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U100.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3098,7 +3098,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U61.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3246,7 +3246,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U58.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3320,7 +3320,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U58.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3394,7 +3394,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U98.jpg',
       position: '100% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3468,7 +3468,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U52.jpg',
       position: '0% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3542,7 +3542,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U62.jpg',
       position: '87.5% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3616,7 +3616,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U95.jpg',
       position: '0% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3690,7 +3690,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U75.jpg',
       position: '0% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
@@ -3764,7 +3764,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
       src: '/images/heroes/hero-studio-U47.jpg',
       position: '50% 50%',
       heightPx: 600,
-      align: 'centre',
+      align: 'bottom',
       scrim: {
         kind: 'side',
         stops: [
