@@ -213,7 +213,7 @@ function checkinCalls() {
     '@/lib/admin-capability-gate': capabilityGate(['scan-checkin'], []),
     '@/lib/checkin': {
       REFUSALS: { test_ticket: { error: 'refused', httpStatus: 409 } },
-      checkInByBookingRef: async (ref, options) => {
+      checkInByBookingRef: async (ref, _env, options) => {
         calls.real.push({ ref, options });
         return { ok: true, firstAdmission: true, day: '2027-09-24', ticket: { bookingRef: ref, showId: 'show', orderId: 'order' } };
       },
@@ -225,6 +225,7 @@ function checkinCalls() {
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({}) },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => {} },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'live' }) },
     '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'beta' },
     '@/lib/checkin-testing/env': { isStoredEnv: (env) => env !== 'unknown' },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async (input) => { calls.audits.push(`test:${input.outcome}`); } },
