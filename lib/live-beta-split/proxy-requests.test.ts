@@ -9,6 +9,8 @@ import test from 'node:test';
 
 import { NextRequest } from 'next/server';
 
+import { GET as goGet } from '../../app/go/[...path]/route';
+import * as goRoute from '../../app/go/[...path]/route';
 import { proxy } from '../../proxy';
 
 const SITE_HOST_BETA = 'beta.saoc.co.za';
@@ -88,6 +90,17 @@ const location = (r: Response) => r.headers.get('location');
 const isRedirect = (r: Response) => r.status >= 300 && r.status < 400;
 const LAUNCH = { SITE_PUBLIC_LAUNCH: 'true' };
 
+/**
+ * A hop is two steps (74e384b4): the proxy enforces the wall and the unknown-host refusal, then lets a
+ * hop through (never answering it, so Next cannot relativise the Location); app/go/[...path]/route.ts
+ * sends the 308. This returns the proxy's own answer and, when it passed the hop on, the route's.
+ */
+async function hopStep(path: string, opts: Opts = {}): Promise<{ proxied: Response; routed: Response | null }> {
+  const proxied = await proxy(req(path, opts));
+  const passedOn = proxied.headers.get('x-middleware-next') === '1';
+  return { proxied, routed: passedOn ? await goGet(req(path, opts)) : null };
+}
+
 // ------------------------------------------------------------------ 1. beta wall
 
 test('beta: no credentials, wrong scheme, empty and wrong credentials are all 401 with a Basic challenge', async () => {
@@ -135,9 +148,13 @@ test('beta: right credentials pass on every path class and EVERY response carrie
     const cross = await proxy(req('/societies', { host: 'beta-nos.saoc.co.za', auth: CREDS }));
     assert.equal(isRedirect(cross), true);
     assert.equal(noindex(cross), true);
-    const hop = await proxy(req('/go/nos/tickets', { host: 'beta.saoc.co.za', auth: CREDS }));
-    assert.equal(isRedirect(hop), true);
-    assert.equal(noindex(hop), true);
+    const { proxied, routed } = await hopStep('/go/nos/tickets', { host: 'beta.saoc.co.za', auth: CREDS });
+    assert.equal(isRedirect(proxied), false, 'the proxy no longer answers a hop itself');
+    assert.equal(location(proxied), null);
+    assert.equal(noindex(proxied), true, 'the pass-through still carries noindex');
+    assert.equal(proxied.headers.get('cache-control'), 'private, no-store, max-age=0', 'and no-store');
+    assert.equal(routed?.status, 308);
+    assert.equal(location(routed as Response), 'https://beta-nos.saoc.co.za/tickets');
   });
 });
 
@@ -476,16 +493,19 @@ test('/go hops: only the two listed destinations, same-environment origin, never
       ['beta.saoc.co.za', '/go/nos', 'https://beta-nos.saoc.co.za/'],
     ];
     for (const [host, path, expected] of ok) {
-      const r = await proxy(req(path, { host, auth: CREDS }));
-      assert.equal(r.status, 308, path);
-      assert.equal(location(r), expected);
+      const { proxied, routed } = await hopStep(path, { host, auth: CREDS });
+      assert.equal(isRedirect(proxied), false, `${host}${path}: the proxy passes the hop on`);
+      assert.equal(routed?.status, 308, path);
+      assert.equal(location(routed as Response), expected);
+      // Exactly one redirect: the target is the other origin itself, not another /go hop.
+      assert.doesNotMatch(new URL(expected).pathname, /^\/go(\/|$)/);
     }
     // Live hops run without credentials after launch.
     await withEnv(LAUNCH, async () => {
-      const r = await proxy(req('/go/nos/tickets', { host: 'saoc.co.za' }));
-      assert.equal(location(r), `https://${SITE_HOST_NOS}/tickets`);
-      const s = await proxy(req('/go/saoc/about', { host: 'nos.saoc.co.za' }));
-      assert.equal(location(s), `https://${SITE_HOST_LIVE}/about`);
+      const r = await hopStep('/go/nos/tickets', { host: 'saoc.co.za' });
+      assert.equal(location(r.routed as Response), `https://${SITE_HOST_NOS}/tickets`);
+      const s = await hopStep('/go/saoc/about', { host: 'nos.saoc.co.za' });
+      assert.equal(location(s.routed as Response), `https://${SITE_HOST_LIVE}/about`);
     });
   });
 });
@@ -496,23 +516,61 @@ test('/go: absolute URLs, schemes and look-alike destinations are refused (never
       '/go/https://evil.com', '/go/https:/evil.com', '/go//evil.com', '/go/evil', '/go/evil/x',
       '/go/nosx/tickets', '/go/nos@evil.com', '/go/nos.evil.com', '/go/NOS/tickets', '/go/%6eos/tickets',
       '/go/javascript:alert(1)', '/go/nos:evil.com', '/go/', '/go', '/go/saoc.evil.com',
-      '/go/nos//evil.com', '/go/nos/\\evil.com', '/go/nos/%2F%2Fevil.com', '/go/nos/https://evil.com',
-      '/go/nos/..//evil.com', '/go/nos///evil.com/x', '/go/nos?to=https://evil.com',
-      '/go/nos/x?next=https://evil.com',
+      '/go/nos//evil.com', '/go/nos/\\evil.com', '/go/nos/%5Cevil.com', '/go/nos/%2F%2Fevil.com', '/go/nos/https://evil.com',
+      '/go/nos/https:/evil.com', '/go/nos/@evil.com', '/go/nos/..//evil.com', '/go/nos/..%2F..%2F', '/go/nos/%2e%2e/%2e%2e/evil.com',
+      '/go/nos///evil.com/x', '/go/nos/%0d%0aLocation:%20https://evil.com', '/go/nos/%0d%0a',
+      '/go/nos?to=https://evil.com', '/go/nos/x?next=https://evil.com', '/go/nos?next=//evil.com',
     ];
+    const allowed = new Set(['beta.saoc.co.za', 'beta-nos.saoc.co.za']);
+    let redirected = 0;
     for (const host of ['beta.saoc.co.za', 'beta-nos.saoc.co.za']) {
       for (const path of attacks) {
-        const r = await proxy(req(path, { host, auth: CREDS }));
-        const loc = location(r);
+        const { routed } = await hopStep(path, { host, auth: CREDS });
+        const loc = routed === null ? null : location(routed);
         if (loc === null) continue;
+        redirected += 1;
         const url = new URL(loc);
-        assert.ok(['beta.saoc.co.za', 'beta-nos.saoc.co.za'].includes(url.host), `${host}${path} -> ${loc}`);
+        assert.ok(allowed.has(url.host), `${host}${path} -> ${loc}`);
         assert.equal(url.protocol, 'https:');
+        assert.equal(url.username + url.password, '', `${host}${path} carries no userinfo: ${loc}`);
+        // The target origin is the table's, so everything the request carried sits after the first single slash.
+        assert.ok(/^https:\/\/beta(-nos)?\.saoc\.co\.za\//.test(loc), `${host}${path} -> ${loc}`);
+        assert.doesNotMatch(loc, /[\r\n]/);
       }
     }
+    // Not vacuous: hops that are real still redirect, so the loop above really inspected Locations.
+    assert.ok(redirected >= 10, `only ${redirected} attack paths reached a Location`);
     // Specific: a non-listed destination is not a hop at all.
-    const r = await proxy(req('/go/https://evil.com', { host: 'beta.saoc.co.za', auth: CREDS }));
-    assert.equal(isRedirect(r) && (location(r) ?? '').includes('evil.com'), false);
+    const { routed } = await hopStep('/go/https://evil.com', { host: 'beta.saoc.co.za', auth: CREDS });
+    assert.ok(routed !== null, 'the proxy passes /go/* on; the route decides');
+    assert.equal(routed.status, 404);
+    assert.equal(location(routed), null);
+  });
+});
+
+test('/go route: only GET is exported (every other method is the framework\'s 405), an unknown target is 404', async () => {
+  assert.deepEqual(Object.keys(goRoute).filter((k) => /^[A-Z]+$/.test(k)).sort(), ['GET']);
+  await withEnv({}, async () => {
+    for (const path of ['/go/evil', '/go/nosx/x', '/go/', '/go']) {
+      const r = await goGet(req(path, { host: 'beta.saoc.co.za', auth: CREDS }));
+      assert.equal(r.status, 404, path);
+      assert.equal(location(r), null, path);
+    }
+    // An unknown host never reaches a Location from the route either.
+    for (const o of [{ host: 'evil.example' }, { host: null }, { host: 'saoc.co.za', xfh: 'beta.saoc.co.za' }, { host: 'beta.saoc.co.za, saoc.co.za' }] satisfies Opts[]) {
+      const r = await goGet(req('/go/nos/tickets', o));
+      assert.equal(r.status, 404, JSON.stringify(o));
+      assert.equal(location(r), null, JSON.stringify(o));
+    }
+  });
+});
+
+test('/go route: the Location never follows a forwarded host or any query value', async () => {
+  await withEnv(LAUNCH, async () => {
+    const r = await goGet(req('/go/nos/tickets?host=evil.example&next=https://evil.example', { host: 'saoc.co.za', xfh: 'saoc.co.za' }));
+    assert.equal(r.status, 308);
+    assert.equal(location(r), `https://${SITE_HOST_NOS}/tickets?host=evil.example&next=https://evil.example`);
+    assert.equal(new URL(location(r) as string).host, SITE_HOST_NOS);
   });
 });
 
@@ -530,8 +588,9 @@ test('hop from a beta host is never delivered to a live origin and vice versa (m
   await withEnv(LAUNCH, async () => {
     for (const host of PUBLIC_HOSTS) {
       for (const target of ['nos', 'saoc']) {
-        const r = await proxy(req(`/go/${target}/x`, { host, auth: CREDS }));
-        const loc = new URL(location(r) ?? 'https://missing.invalid/');
+        const { routed } = await hopStep(`/go/${target}/x`, { host, auth: CREDS });
+        assert.equal(routed?.status, 308, `${host} ${target}`);
+        const loc = new URL(location(routed as Response) ?? 'https://missing.invalid/');
         const beta = host.startsWith('beta');
         assert.equal(loc.host.startsWith('beta'), beta, `${host} -> ${loc.host}`);
       }
