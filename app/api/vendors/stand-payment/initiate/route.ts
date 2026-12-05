@@ -34,6 +34,7 @@ import {
 } from '@/lib/ozow-sandbox-test-mode';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import {
+  envOfPaymentRecord,
   type GatewayMode,
   issuedInTestModeFor,
   originsFor,
@@ -77,15 +78,28 @@ type StandOrderData = { status?: unknown; gatewayPending?: unknown; issuedInTest
  * - 'absent'  -- live treats an order stamped anything but `false` as not there (a vendor who
  *   paid in sandbox pays for real; the live .set() below then replaces it);
  * - 'foreign' -- sandbox never overwrites or settles around a live order (stamp `false`);
- * - 'own'     -- same environment: the paid and pending-hold guards apply as before.
+ * - 'own'     -- same environment: the paid and pending-hold guards apply as before;
+ * - 'unknown' -- a malformed stamp (null, 'false', 0, ...) belongs to NO environment: it is
+ *   neither overwritten nor treated as absent, and the initiate refuses and writes nothing.
+ * The own/other/unknown decision is made by envOfPaymentRecord, never a local comparison.
  */
 function standOrderStanding(
   order: StandOrderData | undefined,
   mode: GatewayMode,
-): 'none' | 'absent' | 'foreign' | 'own' {
+): 'none' | 'absent' | 'foreign' | 'own' | 'unknown' {
   if (!order) return 'none';
-  if (mode === 'live') return order.issuedInTestMode === false ? 'own' : 'absent';
-  return order.issuedInTestMode === false ? 'foreign' : 'own';
+  const recordEnv = envOfPaymentRecord(order.issuedInTestMode);
+  if (recordEnv === 'unknown') return 'unknown';
+  if (mode === 'live') return recordEnv === 'live' ? 'own' : 'absent';
+  return recordEnv === 'live' ? 'foreign' : 'own';
+}
+
+/** One PII-free warning so the owner can find a stand order with a malformed stamp. */
+function warnMalformedStandOrderStamp(vendorSubmissionId: string): void {
+  console.warn(
+    '[vendors/stand-payment/initiate] Stand order has a malformed environment stamp; refused.',
+    { vendorSubmissionId },
+  );
 }
 
 function genericTokenRefusal(): NextResponse {
@@ -202,6 +216,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   );
   // Wording gap (spec F4, "Stand orders"): no sentence exists for "this stand is being paid in
   // the live environment"; the existing generic refusal is reused.
+  if (existingStanding === 'unknown') {
+    warnMalformedStandOrderStamp(vendorSubmissionId);
+    return genericTokenRefusal();
+  }
   if (existingStanding === 'foreign' && existingOrderSnapshot.data()?.status !== 'paid') {
     return genericTokenRefusal();
   }
@@ -338,6 +356,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       orderSnapshot.exists ? orderSnapshot.data() : undefined,
       paymentMode,
     );
+    if (standing === 'unknown') {
+      warnMalformedStandOrderStamp(vendorSubmissionId);
+      return { ok: false as const, message: GENERIC_TOKEN_MESSAGE };
+    }
     if (standing === 'foreign') {
       return { ok: false as const, message: GENERIC_TOKEN_MESSAGE };
     }
