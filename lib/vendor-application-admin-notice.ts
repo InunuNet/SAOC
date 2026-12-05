@@ -1,12 +1,13 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import VendorApplicationAdminNotice from '@/emails/VendorApplicationAdminNotice';
 
 /**
  * G1 (vendor-flow-notifications) -- admin notice fired when a new vendor application is
- * submitted. Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos')` -- never
+ * submitted. Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos', [], { env })` -- never
  * from the vendor's own submitted contactEmail/businessName/contactPersonName. See
  * contracts/golden/vendor-flow-notifications/README.md "Recipients -- read-only reuse, never
  * gating, never a second roster".
@@ -21,6 +22,8 @@ import VendorApplicationAdminNotice from '@/emails/VendorApplicationAdminNotice'
  */
 
 export interface VendorApplicationAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   businessName: string;
   contactPersonName: string;
   applicationId: string;
@@ -41,8 +44,8 @@ export async function sendVendorApplicationAdminNoticeEmail(
   input: VendorApplicationAdminNoticeInput,
   deps: SendVendorApplicationAdminNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients('nos');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients('nos', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn(

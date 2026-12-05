@@ -40,8 +40,23 @@ function query(filters) {
 }
 const db = { collection: (name) => { assert.equal(name, 'tickets'); return query([]); } };
 
+// Pure (stamp and environment rules, no I/O, no imports), so the real module is loaded, not stubbed.
+function loadPureDeployEnv() {
+  const pure = ts.transpileModule(readFileSync(path.join(ROOT, 'lib/deploy-env.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const mod = { exports: {} };
+  vm.runInNewContext(
+    pure,
+    { module: mod, exports: mod.exports, URL, Object, Set, Map, String, Array, Number, Math },
+    { filename: 'lib/deploy-env.ts', timeout: 5000 },
+  );
+  return mod.exports;
+}
+
 function loadTickets() {
   const stubs = {
+    '../deploy-env.ts': loadPureDeployEnv(),
     'firebase-admin/firestore': { getFirestore: () => db, Timestamp },
     '../firebase-admin.ts': { initAdmin: () => ({}) },
   };

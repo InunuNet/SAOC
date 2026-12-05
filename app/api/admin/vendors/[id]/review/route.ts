@@ -1,9 +1,11 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
@@ -13,7 +15,12 @@ import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confi
 import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-notice';
 import type { VendorSubmissionStatus } from '@/types/index';
-import { nosUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import { buildVendorStandPaymentUrl } from '@/lib/vendor-stand-payment-url';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { commitReviewTransition } from '@/lib/admin-review-transaction';
+import { approvalEmailNotice } from '@/lib/vendor-review-email-notice';
+import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
  * POST /api/admin/vendors/[id]/review -- admin-only status-transition action (mission
@@ -34,9 +41,6 @@ import { nosUrl } from '@/lib/site-hosts';
  * runs, and gating THAT commit on the payment-token secret would wrongly couple two
  * independent decisions. See the M3 golden README's "Approval triggers the mint".
  */
-function buildVendorStandPaymentUrl(token: string): string {
-  return nosUrl(`/vendors/payment?token=${encodeURIComponent(token)}`);
-}
 const VALID_ACTIONS: readonly VendorReviewAction[] = ['start-review', 'approve', 'reject'];
 
 interface ReviewRequestBody {
@@ -47,6 +51,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -61,12 +68,9 @@ export async function POST(
 
   const { id } = await params;
 
-  let body: ReviewRequestBody;
-  try {
-    body = (await request.json()) as ReviewRequestBody;
-  } catch {
-    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
-  }
+  const parsedBody = await readAdminJsonObject(request);
+  if (!parsedBody.ok) return invalidAdminBodyResponse();
+  const body: ReviewRequestBody = parsedBody.body;
 
   if (typeof body.action !== 'string' || !VALID_ACTIONS.includes(body.action as VendorReviewAction)) {
     return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
@@ -83,7 +87,7 @@ export async function POST(
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);
   const snapshot = await ref.get();
-  if (!snapshot.exists) {
+  if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
     return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
   }
 
@@ -100,13 +104,30 @@ export async function POST(
   }
 
   try {
-    await ref.update(decision.patch);
+    // Round 2 BUG 17: re-read and re-decide inside the write's own transaction, so a second
+    // admin acting at the same moment is refused rather than sending a second set of emails.
+    const outcome = await commitReviewTransition(db, ref, (fresh) =>
+      decideVendorStatusTransition({
+        currentStatus: fresh.status as VendorSubmissionStatus,
+        action: body.action as VendorReviewAction,
+        reviewerEmail,
+        now,
+      }),
+    );
+    if (outcome.kind === 'not-found') {
+      return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
+    }
+    if (outcome.kind === 'refused') {
+      return NextResponse.json({ error: outcome.error }, { status: 409 });
+    }
 
+    let approvalEmailsDelivered = true;
     if (body.action === 'approve') {
-      const data = snapshot.data() ?? {};
+      const data = outcome.data;
       await deliverConfirmationEmailAfterCommit(
         () =>
           sendVendorApprovalConfirmationEmail({
+            env: hostContextOfHeaders(request.headers).env,
             businessName: data.businessName,
             contactPersonName: data.contactPersonName,
             contactEmail: data.contactEmail,
@@ -124,6 +145,7 @@ export async function POST(
             loadOutSlot: data.loadOutSlot ?? null,
           }),
         (error) => {
+          approvalEmailsDelivered = false;
           console.error(
             '[admin/vendors/review] Failed to send approval confirmation email:',
             error instanceof Error ? error.message : 'unknown error',
@@ -138,6 +160,7 @@ export async function POST(
       // POST /api/admin/vendors/[id]/resend-payment-link.
       const paymentTokenSecret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
       if (!paymentTokenSecret) {
+        approvalEmailsDelivered = false;
         console.error(
           '[admin/vendors/review] VENDOR_STAND_PAYMENT_TOKEN_SECRET is unset; stand-payment link not sent (approval unaffected).',
         );
@@ -150,13 +173,18 @@ export async function POST(
               now,
             });
             return sendVendorStandPaymentNoticeEmail({
+              env: hostContextOfHeaders(request.headers).env,
               businessName: data.businessName,
               contactPersonName: data.contactPersonName,
               contactEmail: data.contactEmail,
-              paymentUrl: buildVendorStandPaymentUrl(token),
+              paymentUrl: buildVendorStandPaymentUrl(
+                token,
+                mailOriginsFor(hostContextOfHeaders(request.headers).env),
+              ),
             });
           },
           (error) => {
+            approvalEmailsDelivered = false;
             console.error(
               '[admin/vendors/review] Failed to send stand-payment link email:',
               error instanceof Error ? error.message : 'unknown error',
@@ -166,7 +194,11 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ success: true, status: decision.patch.status });
+    return NextResponse.json({
+      success: true,
+      status: decision.patch.status,
+      ...approvalEmailNotice(approvalEmailsDelivered),
+    });
   } catch (error) {
     console.error(
       '[admin/vendors/review] Failed to apply status transition:',

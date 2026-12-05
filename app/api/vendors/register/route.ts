@@ -1,13 +1,16 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleIn } from '@/lib/deploy-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { cookies } from 'next/headers';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
+import { withVendorApplicationId } from '@/lib/vendor-submission-application';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
 import {
@@ -21,7 +24,7 @@ import {
 import { createInMemoryVendorRegistrationRateLimitStore } from '@/lib/vendor-registration-rate-limit';
 import { sendVendorRegistrationConfirmationEmail } from '@/lib/vendor-registration-confirmation';
 import { sendVendorSubmissionAdminNoticeEmail } from '@/lib/vendor-submission-admin-notice';
-import { saocUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * POST /api/vendors/register -- gated, single-use vendor submission route (mission
@@ -105,6 +108,10 @@ function invalidTokenResponse(): NextResponse {
 const MAX_BODY_BYTES = 262144;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  // The environment comes from the request host only. Checked before the token is claimed, so
+  // an unknown environment writes and mails nothing and never burns the vendor's one-time link.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok) {
     return parsed.reason === 'too-large'
@@ -150,6 +157,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const db = getFirestore();
   const applicationRef = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(verification.applicationId);
 
+  // The session names an application by id. One of the other environment is refused with the
+  // same generic response as a bad token, before anything is claimed or written.
+  const applicationSnapshot = await applicationRef.get();
+  if (!applicationSnapshot.exists || !formRecordVisibleIn(formEnv.env, applicationSnapshot.data()?.deployEnv)) {
+    return invalidTokenResponse();
+  }
+
   const claimed = await claimRegistrationToken(db, applicationRef, {
     consumedAt: Timestamp.fromDate(now),
     // Checked inside the claim transaction: a session minted from a code that has since been
@@ -174,14 +188,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     write: async (doc) => {
       const ref = await db
         .collection(VENDOR_SUBMISSIONS_COLLECTION)
-        .add({ ...doc, submittedAt: Timestamp.fromDate(doc.submittedAt) });
+        .add({
+          ...withVendorApplicationId(doc, verification.applicationId),
+          deployEnv: formEnv.deployEnv,
+          submittedAt: Timestamp.fromDate(doc.submittedAt),
+        });
       return { id: ref.id };
     },
-    sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail(input),
+    sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail({ ...input, env: formEnv.env }),
     sendAdminNotice: (input) =>
       sendVendorSubmissionAdminNoticeEmail({
         ...input,
-        reviewUrl: saocUrl('/admin/vendors'),
+        env: formEnv.env,
+        reviewUrl: `${mailOriginsFor(formEnv.env).saoc}/admin/vendors`,
       }),
     onEmailError: (error) => {
       console.error(

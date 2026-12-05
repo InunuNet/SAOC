@@ -1,7 +1,6 @@
 import type { Timestamp } from 'firebase-admin/firestore';
 
 import { buildRegistrationDoc, type RegistrationPerson } from '@/lib/registration';
-import { isIssuanceTestMode } from '@/lib/ticket-issuance-mode';
 import type { Order, Ticket, TicketType } from '@/types/index';
 
 /**
@@ -11,8 +10,7 @@ import type { Order, Ticket, TicketType } from '@/types/index';
  * including why this is a NEW sibling module rather than an extension of lib/orders.ts.
  *
  * Builders perform no I/O or clock reads. Time is always the caller-supplied `now`;
- * issuance mode comes from isIssuanceTestMode() (lib/ticket-issuance-mode.ts), which also
- * requires the payment gateways to be live.
+ * the issuance stamp is the caller's `issuedInTestMode` (issuedInTestModeFor(mode), F4).
  */
 
 export interface BuildReservationDocsInput {
@@ -32,9 +30,9 @@ export interface BuildReservationDocsInput {
    *  own gate), never re-derived and never defaulted here. Replaces the formerly hardcoded
    *  PAYFAST_GATEWAY constant — see contracts/golden/ozow-m1-f2/README.md §3. */
   gateway: string;
-  /** SEC-06 (F4) — the adminSettings/ozowSandboxTestMode value checkout already read; an R0.01
-   *  sandbox-amount order is stamped as a test ticket. Required: callers cannot forget it. */
-  ozowSandboxTestMode: boolean;
+  /** live-beta-split F4 -- issuedInTestModeFor(payment mode of the request): false on live, true
+   *  in sandbox. Required: callers cannot forget it. */
+  issuedInTestMode: boolean;
 }
 
 export interface ReservationDocs {
@@ -52,7 +50,7 @@ export interface ReservationDocs {
  * attendeeName/attendeeEmail, for now").
  */
 export function buildReservationDocs(input: BuildReservationDocsInput): ReservationDocs {
-  const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: input.ozowSandboxTestMode });
+  const { issuedInTestMode } = input;
   const order: Omit<Order, 'id'> = {
     issuedInTestMode,
     showId: input.showId,
@@ -249,13 +247,19 @@ export interface BuildMultiReservationDocsInput {
    *  checkout/route.ts's reserveTicket() actually calls in production — fixing only the
    *  single-item sibling above would not have covered the live call path. */
   gateway: string;
-  /** SEC-06 (F4) — the adminSettings/ozowSandboxTestMode value checkout already read; an R0.01
-   *  sandbox-amount order is stamped as a test ticket. Required: callers cannot forget it. */
-  ozowSandboxTestMode: boolean;
+  /** live-beta-split F4 -- issuedInTestModeFor(payment mode of the request): false on live, true
+   *  in sandbox. Required: callers cannot forget it. */
+  issuedInTestMode: boolean;
   /** ozow-sandbox-toggle F1 — what we told the gateway to expect at initiate() time; `null`
    *  for PayFast or Ozow with the sandbox test-mode flag off. See
    *  contracts/golden/ozow-sandbox-toggle-f1/README.md §3b. */
   expectedGatewayAmount: number | null;
+  /** Held-seat cap (audit F1) — keyed hash of the limiter's IP key, stored on every position so
+   *  later checkouts can count what this actor already holds. Null when no address resolved. */
+  holdIpHash?: string | null;
+  /** Held-seat cap (audit F1) — keyed hash of the normalised buyer email (first line item),
+   *  stored on every position for the same count. Never the raw address. */
+  holdBuyerEmailHash?: string | null;
   /** Terms 5.1 and 7 — what the buyer accepted at checkout and when (server time). Callers that
    *  carry no acceptance (none in production) get explicit nulls, never undefined. */
   terms?: {
@@ -267,7 +271,11 @@ export interface BuildMultiReservationDocsInput {
 
 export interface MultiReservationDocs {
   order: Omit<Order, 'id'>;
-  positions: (Omit<Ticket, 'id'> & { idempotencyKey: string })[];
+  positions: (Omit<Ticket, 'id'> & {
+    idempotencyKey: string;
+    holdIpHash: string | null;
+    holdBuyerEmailHash: string | null;
+  })[];
 }
 
 /**
@@ -283,7 +291,7 @@ export interface MultiReservationDocs {
 export function buildMultiReservationDocs(
   input: BuildMultiReservationDocsInput
 ): MultiReservationDocs {
-  const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: input.ozowSandboxTestMode });
+  const { issuedInTestMode } = input;
   const firstLineItem = input.lineItems[0];
   const totalAmount = input.lineItems.reduce((sum, lineItem) => sum + lineItem.amount, 0);
 
@@ -309,7 +317,7 @@ export function buildMultiReservationDocs(
     refundPolicyVersion: input.terms?.refundPolicyVersion ?? null,
   };
 
-  const positions: (Omit<Ticket, 'id'> & { idempotencyKey: string })[] = input.lineItems.map(
+  const positions: MultiReservationDocs['positions'] = input.lineItems.map(
     (lineItem) => ({
       issuedInTestMode,
       bookingRef: lineItem.bookingRef,
@@ -327,6 +335,8 @@ export function buildMultiReservationDocs(
       compedBy: null,
       expiresAt: input.expiresAt,
       idempotencyKey: input.idempotencyKey,
+      holdIpHash: input.holdIpHash ?? null,
+      holdBuyerEmailHash: input.holdBuyerEmailHash ?? null,
       chosenDay: lineItem.chosenDay,
       // An unflagged ticket keeps exactly today's keys: no registration key at all.
       ...(lineItem.registration
@@ -374,6 +384,10 @@ export function effectiveCapacity(
   return Math.min(capacity, releasedQuantity);
 }
 
+const DATE_ONLY_CUTOFF = /^\d{4}-\d{2}-\d{2}$/;
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
 /**
  * `cutoffIso === null | undefined` => always true (no window restriction). Otherwise: true
  * through the END of the cutoff date (i.e. up to but not including the start of the day
@@ -385,9 +399,17 @@ export function isWithinEarlyBirdWindow(
   cutoffIso: string | null | undefined
 ): boolean {
   if (cutoffIso === null || cutoffIso === undefined) return true;
-  const cutoffEndExclusive = new Date(cutoffIso);
-  cutoffEndExclusive.setUTCDate(cutoffEndExclusive.getUTCDate() + 1);
-  return now.getTime() < cutoffEndExclusive.getTime();
+  if (DATE_ONLY_CUTOFF.test(cutoffIso)) {
+    const cutoffEndExclusive = new Date(cutoffIso);
+    cutoffEndExclusive.setUTCDate(cutoffEndExclusive.getUTCDate() + 1);
+    return now.getTime() < cutoffEndExclusive.getTime();
+  }
+  // A full instant (what a Sanity datetime holds): the window ends at 23:59:59 SAST on the SAST
+  // calendar day of the stored value, whether it was stored as the start or the end of that day.
+  // SAST is UTC+2 with no daylight saving, so day arithmetic on the shifted epoch is exact.
+  const sastDayIndex = Math.floor((new Date(cutoffIso).getTime() + SAST_OFFSET_MS) / MS_PER_DAY);
+  const cutoffEndExclusiveMs = (sastDayIndex + 1) * MS_PER_DAY - SAST_OFFSET_MS;
+  return now.getTime() < cutoffEndExclusiveMs;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
@@ -9,6 +10,7 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { publishVendorListing } from '@/lib/vendor-listing';
 import { createListingSanityClient, SanityNotConfiguredError } from '@/lib/vendor-listing-sanity';
 import type { VendorSubmission } from '@/types/index';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 export const runtime = 'nodejs';
 
@@ -27,6 +29,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -51,7 +56,7 @@ export async function POST(
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);
   const snapshot = await ref.get();
-  if (!snapshot.exists) {
+  if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
     return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
   }
   // Admin SDK snapshot data; fields read by publishVendorListing are optional-safe.

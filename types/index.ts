@@ -265,6 +265,14 @@ export interface Order {
     lastAttemptAt: Timestamp;
     lastErrorType: string | null;
   };
+  /** Set when a validly signed notification's IsTest disagreed with the order's mode and was
+   *  refused; the order stays unsettled (lib/payment-mode-mismatch.ts). */
+  paymentModeMismatch?: {
+    at: Timestamp;
+    mode: 'sandbox' | 'live';
+    provider: string;
+    isTest: string;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -832,6 +840,9 @@ export interface VendorSubmission {
   // structurally excluded from VendorSubmissionDraft, not merely optional.
   status: VendorSubmissionStatus;
   submittedAt: Date;
+  // round2 BUG 9 -- the vendorApplications id whose verified registration session wrote this
+  // submission. Absent on documents that predate it.
+  applicationId?: string;
 
   // F6 (vendor-registration) — review-workflow fields, additive-only. Set by
   // lib/vendor-review.ts's decideVendorStatusTransition() patch, applied via

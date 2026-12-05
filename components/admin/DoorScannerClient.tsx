@@ -6,19 +6,28 @@ import { Html5Qrcode, type CameraCapabilities } from 'html5-qrcode';
 import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorResultBanner';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
+import {
+  classifyDoorResponse,
+  DOOR_LOGIN_URL,
+  DOOR_RELOAD_MESSAGE,
+} from '@/lib/door-auth-refusal';
+import { qrBoxForViewfinder } from '@/lib/door-qrbox';
+import {
+  claimScannerElement,
+  decideLateScanAction,
+  isScannerOwner,
+  releaseScanner,
+} from '@/lib/door-scanner-lifecycle';
+import { isRepeatOfAdmitted, type AdmittedScan } from '@/lib/door-repeat-scan';
 import { useHydrated } from '@/lib/hooks/useHydrated';
 
 type TorchFeature = ReturnType<CameraCapabilities['torchFeature']>;
 
 const SCANNER_ELEMENT_ID = 'qr-reader';
-const QR_BOX_RATIO = 0.7;
 const SCAN_CONFIG = {
   fps: 10,
   aspectRatio: 1,
-  qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
-    const side = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * QR_BOX_RATIO);
-    return { width: side, height: side };
-  },
+  qrbox: qrBoxForViewfinder,
 };
 const SUCCESS_AUTO_DISMISS_MS = 3000;
 
@@ -61,6 +70,7 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
   const [torchOn, setTorchOn] = useState(false);
   const [checkedInCount, setCheckedInCount] = useState(initialCheckedInCount);
   const scanningRef = useRef<boolean>(false);
+  const lastAdmittedRef = useRef<AdmittedScan | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const manualInputRef = useRef<HTMLInputElement | null>(null);
@@ -146,10 +156,11 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
     };
   }, []);
 
-  async function handleCheckIn(bookingRef: string): Promise<void> {
+  async function handleCheckIn(bookingRef: string, fromCamera = false): Promise<void> {
     if (scanningRef.current) return;
     const trimmed = bookingRef.trim();
     if (!trimmed) return;
+    if (fromCamera && isRepeatOfAdmitted(lastAdmittedRef.current, trimmed, Date.now())) return;
 
     scanningRef.current = true;
     try {
@@ -158,7 +169,25 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookingRef: trimmed }),
       });
-      const data = (await res.json()) as CheckInResult;
+      // An auth refusal can arrive with an empty or non-JSON body (proxy, framework): classify by
+      // status first, so a body that fails to parse is never mistaken for a network error.
+      const parsed: unknown = await res.json().catch(() => null);
+      const authOutcome = classifyDoorResponse(res.status, parsed);
+      if (authOutcome === 'sign-in') {
+        window.location.assign(DOOR_LOGIN_URL);
+        return;
+      }
+      if (authOutcome === 'reload') {
+        applyResult({ success: false, error: DOOR_RELOAD_MESSAGE });
+        return;
+      }
+      if (parsed === null || typeof parsed !== 'object') {
+        applyResult({ success: false, error: 'Network error — try again' });
+        return;
+      }
+      // Narrowed to an object above; the door API's body shape is CheckInResult.
+      const data = parsed as CheckInResult;
+      if (data.success) lastAdmittedRef.current = { code: trimmed, at: Date.now() };
       applyResult(data);
     } catch {
       applyResult({ success: false, error: 'Network error — try again' });
@@ -172,17 +201,23 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
   const beginScan = useCallback(() => {
     const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID, { verbose: false });
     scannerRef.current = scanner;
+    claimScannerElement(scanner);
 
     scanner
       .start(
         { facingMode: 'environment' },
         SCAN_CONFIG,
         (decodedText) => {
-          void handleCheckIn(decodedText);
+          void handleCheckIn(decodedText, true);
         },
         undefined // per-frame "no QR found" noise — expected during normal scanning, not an error
       )
       .then(() => {
+        const action = decideLateScanAction('started', isScannerOwner(scanner));
+        if (action === 'release') {
+          releaseScanner(scanner);
+          return;
+        }
         setCameraStatus('running');
         const torch = scanner.getRunningTrackCameraCapabilities().torchFeature();
         if (torch.isSupported()) {
@@ -190,6 +225,8 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         }
       })
       .catch((error: unknown) => {
+        // A stale instance's rejection must not overwrite the current scanner's status.
+        if (decideLateScanAction('failed', isScannerOwner(scanner)) === 'ignore') return;
         setCameraStatus(classifyCameraError(error));
       });
   }, []);
@@ -199,15 +236,8 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
 
     return () => {
       const scanner = scannerRef.current;
-      if (!scanner) return;
-      if (scanner.isScanning) {
-        scanner
-          .stop()
-          .then(() => scanner.clear())
-          .catch(() => undefined);
-      } else {
-        scanner.clear();
-      }
+      scannerRef.current = null;
+      if (scanner) releaseScanner(scanner);
     };
   }, [beginScan]);
 

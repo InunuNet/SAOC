@@ -1,5 +1,12 @@
 import { defineField, defineType } from 'sanity';
 
+import {
+  ACTIVE_SHOW_WINDOW_QUERY,
+  SHOW_QUERY_API_VERSION,
+  showDayRange,
+  validateExcludedDays,
+} from './excluded-days-validation';
+
 // F1 (ticketing-pages): the council's real ticket categories (adult, pensioner, child,
 // SAOC member, exhibitor), replacing the hardcoded PLACEHOLDER_TICKET_PRICES map that
 // used to live in app/api/tickets/checkout/route.ts. Exactly these seven fields — no
@@ -210,6 +217,16 @@ export const ticketType = defineType({
       description:
         'ISO 8601 dates (e.g. "2027-09-23") this ticket type does NOT sell for. Leave unset ' +
         'for no exclusion. Additive to requiresDaySelection, not a replacement for it.',
+      // Door plan F1: only real YYYY-MM-DD show days may be saved; see excluded-days-validation.ts.
+      validation: (rule) =>
+        rule.custom((value, context) =>
+          validateExcludedDays(value, async () => {
+            const show = await context
+              .getClient({ apiVersion: SHOW_QUERY_API_VERSION })
+              .fetch<{ startDate?: string; endDate?: string } | null>(ACTIVE_SHOW_WINDOW_QUERY);
+            return show ? showDayRange(show.startDate, show.endDate) : null;
+          })
+        ),
     }),
     defineField({
       name: 'cancellationTerms',

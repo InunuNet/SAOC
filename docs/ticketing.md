@@ -556,17 +556,17 @@ A single `lookup` capability would allow both exact-ref lookup and name/email se
 
 ### Three Roles and Their Bundles
 
-Roles bundle capabilities into named sets, designed around operational staff tiers. The three roles ship with F3:
+Roles bundle capabilities into named sets, designed around operational staff tiers. The three roles ship with F3; the capability set has since grown to eleven (see `CAPABILITIES` in `lib/admin-roles.ts`):
 
 | Role | Capabilities | Purpose |
 |---|---|---|
 | `door-staff` | `scan-checkin`, `lookup-booking-ref` | Volunteers and door operators at a show. Can admit tickets and look up a lost QR by reference (without browsing the full attendee list). |
-| `manager` | All seven capabilities | Lee-Ann and ticketing staff. Full access to ticketing admin surfaces. |
-| `owner` | All seven capabilities | SAOC committee lead (e.g., Brad). Full access to all ticketing admin surfaces. |
+| `manager` | Nine hand-listed capabilities: `view-admin-dashboard`, `scan-checkin`, `lookup-booking-ref`, `search-buyers`, `issue-comp`, `issue-refund`, `export-buyer-data`, `review-vendor-applications`, `view-plant-entries`. Not `manage-payment-settings` and not `manage-checkin-testing` | Lee-Ann and ticketing staff. Full access to ticketing admin surfaces except payment settings and the check-in testing switch. |
+| `owner` | All eleven capabilities, derived from `CAPABILITIES` | SAOC committee lead (e.g., Brad). Full access to every admin surface, including `manage-payment-settings` and `manage-checkin-testing`. |
 
-**Why `manager` and `owner` are identical in their capability bundle:** Both hold every ticketing capability today. The distinction between them is not in what they can *do* within the ticketing system, but in **scope** — see below. Within ticketing, both are capable of every action.
+**Why `manager` and `owner` differ:** `owner` holds every defined capability. `manager` holds the nine ticketing capabilities listed above and is deliberately denied `manage-payment-settings` and `manage-checkin-testing`. (An earlier version of this section said both held "all seven capabilities" and were identical; that was already wrong on `main` before this change: there `manager` held nine and `owner` ten, since `manage-payment-settings` is withheld from `manager`.)
 
-**Why `manager` is hand-listed, not derived:** The code hand-lists `manager` as its own seven-string literal array (`lib/admin-roles.ts:33-41`), deliberately not `new Set(CAPABILITIES)`. `manager` is a config choice about one person's job — Lee-Ann's — not a structural guarantee: `manager` already holds `export-buyer-data`, the most POPIA-sensitive capability in the set, and a future capability may reasonably need to be withheld from `manager` while still belonging to `owner`. Derived, `manager` would silently gain any capability added to `CAPABILITIES`, with no change to its own line for a reviewer to see. This exact mistake — `manager` written as `new Set(CAPABILITIES)` — shipped once during F3's own development and was caught before merge. It is now guarded permanently: contract assertion **A8** is a source-level check that fails if `manager`'s bundle is ever changed back to a derived form (or aliased to `owner`), specifically because the property it protects — how the bundle was *constructed* — is invisible to any behavioural test; a hand-listed `manager` and a derived one currently return the identical `Set` at runtime. A8 is the durable reason a future editor should not "simplify" this back to `new Set(CAPABILITIES)`.
+**Why `manager` is hand-listed, not derived:** The code hand-lists `manager` as its own nine-string literal array (`lib/admin-roles.ts:39-49`), deliberately not `new Set(CAPABILITIES)`. `manager` is a config choice about one person's job — Lee-Ann's — not a structural guarantee: `manager` already holds `export-buyer-data`, the most POPIA-sensitive capability in the set, and a future capability may reasonably need to be withheld from `manager` while still belonging to `owner`. Derived, `manager` would silently gain any capability added to `CAPABILITIES`, with no change to its own line for a reviewer to see. This exact mistake — `manager` written as `new Set(CAPABILITIES)` — shipped once during F3's own development and was caught before merge. It is now guarded permanently: contract assertion **A8** is a source-level check that fails if `manager`'s bundle is ever changed back to a derived form (or aliased to `owner`), specifically because the property it protects — how the bundle was *constructed* — is invisible to any behavioural test; a hand-listed `manager` and a derived one return different `Set`s only because a capability has since been withheld from `manager`; the construction itself is what A8 guards. A8 is the durable reason a future editor should not "simplify" this back to `new Set(CAPABILITIES)`.
 
 **Why `owner` is derived from `CAPABILITIES`, not hand-listed:** The code shows `owner: new Set(CAPABILITIES)` (`lib/admin-roles.ts:46`). This is deliberate and critical. The spec defines `owner` semantically as *"every currently-defined capability, full stop"* — a structural guarantee, not a config choice like `manager`'s. If a new capability is added to support a future route, `owner` must automatically gain it. If `owner` were hand-listed, the new capability would go silently ungranted to the owner tier. Deriving it from `CAPABILITIES` makes `owner` mechanically track the fixed set: whenever `CAPABILITIES` grows, `owner` grows too, with no chance of a stale, hand-listed copy drifting out of sync.
 
@@ -624,8 +624,34 @@ Example:
 ```
 
 The `"*"` scope grants a role **organisation-wide**, never subject to date limits.
-A show-specific scope (e.g. `"nationalShow"`) grants a role only to that show,
-honoured only while the show's start/end dates straddle the current moment.
+A show-specific scope (e.g. `"nationalShow"`) grants a role only to that show, and each role
+name has its own opening rule (admin-role-tiers F1, Brad's rulings of 4 Dec 2026; times are UTC
+instants, South Africa is a fixed UTC+2):
+
+| Role on a show scope | Honoured when |
+|---|---|
+| `manager` (and a show-scoped `owner`) | from the moment it is granted until `SHOW_ROLE_GRACE_MS` (7 x 24 hours, in `lib/admin-auth.ts`) after the show's end instant, inclusive. With the show ending 26 Sept 2027 23:59:59 SAST (21:59:59Z), access ends 3 Oct 2027 23:59:59 SAST |
+| `door-staff` | only inside the show window (start and end instants inclusive), or while the server-resolved `checkinTestingOn` input is the literal `true` |
+
+`checkinTestingOn` is an optional input to `hasCapability()` / `resolveRoleCapabilitiesForShow()`.
+Absent, `false` or any non-`true` value means off. It is never read from the token or the
+request. F1 only adds the input: nothing passes it yet (the check-in testing switch is F3), so
+until F3 door staff are open on show days only. Both rules fail closed when no active show is
+known (door staff with testing on are the one exception: they do not need a show window), when
+either show date is missing or unparseable, when the start is after the end, or when the grant
+names a different show id. Role bundles are unchanged. The new capability
+`manage-checkin-testing` (switch check-in testing) is held by `owner` only (derived), not by
+`manager` or `door-staff`. Door admission still refuses every ticket outside the show days
+(`lib/checkin-day-policy.ts`), so a scan on a non-show day answers "The show is not open today."
+for every role; F1 does not change that.
+
+The clock has one default and one validity check:
+
+- `hasCapability()` applies the only default: an omitted (`undefined` or `null`) `now` means the current time (`new Date()`).
+- `resolveRoleCapabilitiesForShow()` applies the only validity check, once, before any per-role rule: a `now` that is not a valid `Date` instant (an invalid `Date` such as `new Date(NaN)`, a non-`Date`, `null` or `undefined`) yields no show-scoped capability for any role and any flag. Called directly with `now` undefined, it therefore grants nothing show-scoped; `'*'` grants are unaffected.
+- So `hasCapability(..., { now: new Date(NaN) })` is refused, while `hasCapability(...)` with `now` omitted is judged at the current time.
+
+Check-in testing waives only the door-staff show window, never the clock check, the granted show id, the role name or the `admin:true` gate.
 
 An unrecognised role name anywhere in a claim contributes no capabilities (fail-closed).
 
@@ -635,17 +661,17 @@ A token grants a capability if, and only if, **all three** hold:
 
 1. `decoded.admin === true` (the existing admin custom claim from F3)
 2. `decoded.roles` (a RolesClaim) resolves to the requested capability for the `showId`
-3. If the grant is per-show-scoped, the current time falls within the show's window
+3. If the grant is per-show-scoped, the role's own opening rule holds (manager: no later than the show's end instant plus 7 days; door-staff: inside the show window or check-in testing on)
 
 Notably: a role alone (with `admin: false`) grants **nothing**. An `admin: true` claim
 with no `roles` claim grants **nothing**. Both must be present and the role must
-resolve to a matching capability. See `lib/admin-auth.ts:187–206` (`hasCapability()`)
+resolve to a matching capability. See `hasCapability()` in `lib/admin-auth.ts`
 for the implementation.
 
 ### Date-Window Lapse and Injection
 
-Per-show-scoped grants are honoured only within a show's date window. This is implemented
-as a pure function with an **injected** show-window lookup (lines 142–177), not a live
+Per-show-scoped grants are honoured per the role table above. This is implemented
+as a pure function with an **injected** show-window lookup (`resolveRoleCapabilitiesForShow` in `lib/admin-auth.ts`), not a live
 read from Sanity inside the decision function:
 
 ```typescript
@@ -659,7 +685,7 @@ export type ShowWindowLookup = (showId: string) => ShowWindow | null;
 export function resolveRoleCapabilitiesForShow(
   roles: RolesClaim | null | undefined,
   showId: string,
-  opts: { now: Date; lookupShowWindow: ShowWindowLookup },
+  opts: { now: Date; lookupShowWindow: ShowWindowLookup; checkinTestingOn?: boolean },
 ): Set<Capability>
 ```
 

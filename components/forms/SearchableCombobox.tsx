@@ -28,6 +28,9 @@ interface SearchableComboboxProps {
   closedDisplay?: (value: string) => string;
   wrapperClass?: string;
   listClass?: string;
+  /** Marks the input invalid and points it at the error message that explains why. */
+  invalid?: boolean;
+  describedBy?: string;
 }
 
 const optionClass = 'min-h-[44px] cursor-pointer px-3.5 py-2.5 font-sans text-[15px] text-ink';
@@ -60,6 +63,8 @@ export function SearchableCombobox({
   closedDisplay,
   wrapperClass = 'relative space-y-1.5',
   listClass = defaultListClass,
+  invalid = false,
+  describedBy,
 }: SearchableComboboxProps) {
   const listId = `${useId()}-listbox`;
   const [query, setQuery] = useState(value);
@@ -159,6 +164,8 @@ export function SearchableCombobox({
         aria-expanded={open}
         aria-controls={listId}
         aria-autocomplete="list"
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={describedBy}
         aria-activedescendant={activeId}
         autoComplete="off"
         autoCapitalize="off"
@@ -184,6 +191,12 @@ export function SearchableCombobox({
         role="listbox"
         aria-label={label ?? ariaLabel}
         hidden={!open}
+        // A scrollable box with no focusable child is a Tab stop in Chrome; the list closes on
+        // blur, so focus would drop to the page body. Options are reached with the arrow keys.
+        tabIndex={-1}
+        // A press anywhere on the list (an option, its padding, its scrollbar) must not move
+        // focus off the input: that blur would close the list before the press registers.
+        onMouseDown={(e) => e.preventDefault()}
         className={listClass}
         // Inline so a page's prose rules (".doc-prose ul": bullets, indent, margins) cannot reach
         // the popup, whatever stylesheet layer they live in.
@@ -198,7 +211,6 @@ export function SearchableCombobox({
                 aria-selected={option === value}
                 style={OPTION_RESET_STYLE}
                 className={`${optionClass} ${index === activeIndex ? optionActiveClass : ''}`}
-                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => select(option)}
                 onMouseMove={() => setActiveIndex(index)}
               >

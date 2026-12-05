@@ -26,7 +26,7 @@ LABEL_FIELDS = ["rendition_label", "ink_label", "lockup_label", "wordmark_label"
 for e in entries:
     p = BASE / e["path"]
     if not p.is_file(): fail(f"manifest lists nonexistent {p}"); continue
-    if e.get("href") != "/downloads/media-kit/" + e["path"]: fail(f"{e['path']}: href is {e.get('href')}")
+    if e.get("href") != "/api/admin/media-kit/" + e["path"]: fail(f"{e['path']}: href is {e.get('href')}")
     if e.get("bytes") != p.stat().st_size: fail(f"{e['path']}: bytes {e.get('bytes')} != {p.stat().st_size}")
     if not e.get("format"): fail(f"{e['path']}: no format")
     if e["path"].endswith(".png") or e["path"].endswith(".jpg"):
@@ -42,8 +42,7 @@ for e in entries:
 
 page = "".join(f.read_text() for f in sorted(PAGE_DIR.rglob("*.ts*")))
 if "media-kit-manifest" not in page: fail("page does not import the manifest")
-for lit in re.findall(r"/downloads/media-kit/[^\s'\"`)]*", page):
-    if not (Path("public") / lit.lstrip("/")).exists() and "${" not in lit: fail(f"page hard-codes {lit}, which does not exist")
+if "/downloads/media-kit/" in page: fail("page hard-codes a public /downloads/media-kit/ URL; files are served by the admin route")
 for lit in re.findall(r"""['"`](/images/[^\s'"`]+\.(?:png|jpg|svg))""", page):
     if not (Path("public") / lit.lstrip("/")).exists(): fail(f"page references missing {lit}")
 for n in INV["usage_illustrations"]:

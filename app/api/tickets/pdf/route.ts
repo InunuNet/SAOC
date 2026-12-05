@@ -4,6 +4,7 @@ import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { getConfirmedOrderForDisplay } from '@/lib/orders';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { buildTicketPdf } from '@/lib/ticket-pdf';
 import { authoriseTicketPdfRequest, refPrefix } from '@/lib/ticket-pdf-access';
 import { loadTicketPdfVisit, loadTicketTypeTraits, toPdfPositions } from '@/lib/ticket-pdf-data';
@@ -55,6 +56,11 @@ export async function GET(request: Request): Promise<NextResponse> {
     });
   }
 
+  // A request from an unknown host gets the same not-found answer as a ticket that does not
+  // exist. The ticket lookup itself is environment-blind, and the show host printed on the PDF
+  // comes from the ORDER's own environment (access.env), never from the request.
+  if (hostContextOfHeaders(request.headers).env === 'unknown') return notFound();
+
   const url = new URL(request.url);
   const ref = url.searchParams.get('ref');
   const position = url.searchParams.get('position');
@@ -66,7 +72,10 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (!access.ok) return notFound();
 
   try {
-    const [visit, traits] = await Promise.all([loadTicketPdfVisit(), loadTicketTypeTraits()]);
+    const [visit, traits] = await Promise.all([
+      loadTicketPdfVisit(access.env),
+      loadTicketTypeTraits(),
+    ]);
     const bytes = await buildTicketPdf({
       orderReference: access.orderReference,
       positions: toPdfPositions(

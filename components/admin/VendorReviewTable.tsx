@@ -8,7 +8,10 @@ import type { VendorSubmission, VendorSubmissionStatus, VendorStandOrderStatus }
 import type { VendorReviewAction } from '@/lib/vendor-review';
 import { isVendorListingEligible } from '@/lib/vendor-listing';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
+import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
+import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
+import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
@@ -71,18 +74,11 @@ interface VendorReviewTableProps {
   standPaymentStatusById?: Record<string, VendorStandOrderStatus>;
 }
 
-// @qa finding, 2026-09-01 (M2 fix pass): the source doc requires exactly 3 product photos
-// (VendorRegisterSuccess.tsx's own success-page copy now says so), but nothing in the review
-// UI told the committee whether a submission's uploads were actually complete before they
-// approve it. Minimal surface: count how many of the 3 required product photo slots are
-// filled and flag anything short of 3 -- logo is optional per the source doc, so it is not
-// part of this count.
-const REQUIRED_PRODUCT_PHOTO_COUNT = 3;
-
+// Product photos are optional, like the logo (Brad, 4 Dec 2026): the committee sees how many of
+// the up-to-3 photos were uploaded, but a short count never blocks or flags a submission. The
+// logo is not part of this count.
 function countUploadedProductPhotos(row: VendorSubmission): number {
-  return [row.productPhoto1Path, row.productPhoto2Path, row.productPhoto3Path].filter(
-    (path): path is string => typeof path === 'string' && path.length > 0,
-  ).length;
+  return countProductPhotoPaths([row.productPhoto1Path, row.productPhoto2Path, row.productPhoto3Path]);
 }
 
 export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: VendorReviewTableProps) {
@@ -114,7 +110,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
 
     try {
       const res = await fetch(`/api/admin/vendors/${id}/resend-payment-link`, { method: 'POST' });
-      const body = (await res.json()) as { success?: boolean; paymentUrl?: string; error?: string };
+      const body = await readAdminResponseBody<{ success?: boolean; paymentUrl?: string; error?: string }>(res);
 
       if (!res.ok || !body.success || !body.paymentUrl) {
         setError(body.error ?? 'Failed to generate the payment link.');
@@ -147,7 +143,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
 
     try {
       const res = await fetch(`/api/admin/vendors/${id}/resend-photo-link`, { method: 'POST' });
-      const body = (await res.json()) as { success?: boolean; photoUrl?: string; error?: string };
+      const body = await readAdminResponseBody<{ success?: boolean; photoUrl?: string; error?: string }>(res);
 
       if (!res.ok || !body.success || !body.photoUrl) {
         setError(body.error ?? 'Failed to generate the photo upload link.');
@@ -183,12 +179,12 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ acknowledgeNoConsent }),
       });
-      const body = (await res.json()) as {
+      const body = await readAdminResponseBody<{
         success?: boolean;
         outcome?: 'created' | 'already-listed';
         reason?: string;
         error?: string;
-      };
+      }>(res);
 
       if (res.status === 409 && body.reason === 'consent-missing' && !acknowledgeNoConsent) {
         if (window.confirm(LISTING_CONSENT_CONFIRM)) {
@@ -231,6 +227,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
       const body = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as {
         success?: boolean;
         status?: string;
+        emailError?: string;
         error?: string;
       };
 
@@ -243,6 +240,8 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
       setRows((current) =>
         current.map((row) => (row.id === id ? { ...row, status: nextStatus } : row)),
       );
+      // The decision is saved at this point; surface a failed vendor email in the same banner.
+      if (body.emailError) setError(body.emailError);
     } catch {
       setError('Failed to reach the server. Please try again.');
     } finally {
@@ -330,8 +329,10 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     const actions = AVAILABLE_ACTIONS[row.status] ?? [];
     const standPaymentStatus = standPaymentOf(row.id);
     const uploadedProductPhotoCount = countUploadedProductPhotos(row);
-    const showPhotoLink =
-      uploadedProductPhotoCount < REQUIRED_PRODUCT_PHOTO_COUNT && row.status !== 'rejected';
+    const showPhotoLink = decidePhotoLink({
+      status: row.status,
+      uploadedProductPhotoCount,
+    }).ok;
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
     const showPublishListing = isVendorListingEligible({
       status: row.status,
@@ -393,7 +394,6 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   function renderDetail(row: VendorSubmission): React.ReactNode {
     const payment = standPaymentOf(row.id);
     const photoCount = countUploadedProductPhotos(row);
-    const photosComplete = photoCount >= REQUIRED_PRODUCT_PHOTO_COUNT;
 
     return (
       <>
@@ -459,10 +459,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
               label: 'Product photos',
               value: (
                 <>
-                  {photoCount}/{REQUIRED_PRODUCT_PHOTO_COUNT} photos
-                  {!photosComplete && (
-                    <span className="mt-1 block text-[12px] text-muted">Incomplete — not yet all 3 required</span>
-                  )}
+                  {photoCount}/{MAX_PRODUCT_PHOTO_COUNT} photos
                 </>
               ),
             },

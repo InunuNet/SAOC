@@ -16,3 +16,9 @@ export function isValidGatewayId(value) {
 export async function resolveActiveGateway() {
   return activeGateway;
 }
+
+// live-beta-split F4: routes resolve the gateway for the request's payment mode. The fixture has one
+// harness-controlled gateway; the mode never changes which one it is.
+export async function resolveGatewayForMode() {
+  return activeGateway;
+}

@@ -15,10 +15,13 @@ interface VendorBooleanRadioFieldProps {
   onChange: (value: string) => void;
   disabled: boolean;
   required: boolean;
+  /** Optional linked inline message (aria-describedby + aria-invalid on the fieldset). */
+  error?: string;
 }
 
 const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
 const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
+const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const radioClass =
   'size-6 border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 
@@ -30,11 +33,19 @@ export function VendorBooleanRadioField({
   onChange,
   disabled,
   required,
+  error,
 }: VendorBooleanRadioFieldProps) {
   const id = `vendor-register-${fieldKey}`;
+  const errorId = `${id}-error`;
 
   return (
-    <fieldset id={id} className="space-y-2" aria-required={required ? 'true' : undefined}>
+    <fieldset
+      id={id}
+      className="space-y-2"
+      aria-required={required ? 'true' : undefined}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? errorId : undefined}
+    >
       <legend className={legendClass}>
         {label}
       </legend>
@@ -58,6 +69,11 @@ export function VendorBooleanRadioField({
           );
         })}
       </div>
+      {error ? (
+        <p id={errorId} className={errorClass}>
+          {error}
+        </p>
+      ) : null}
     </fieldset>
   );
 }

@@ -17,3 +17,12 @@ export const RESERVATION_TTL_MINUTES = 30;
  * contracts/golden/ticketing-line-item-cap-drift-guard/README.md.
  */
 export const MAX_LINE_ITEMS = 20;
+
+/**
+ * Most seats one actor may hold unpaid at once (security audit F1 stop-gap). An "actor" is
+ * either the checkout limiter's IP key or the normalised buyer email; the cap applies to each
+ * separately. Counted over unexpired `reserved` positions inside the reservation transaction.
+ * Paid orders never count. Sized so a real buyer (20 seats per checkout, two attempts) is
+ * unaffected while one script cannot sell out the 200-seat VIP or 500-seat early-bird pools.
+ */
+export const HELD_SEAT_CAP_PER_ACTOR = 40;

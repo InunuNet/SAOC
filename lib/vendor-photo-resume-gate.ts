@@ -1,4 +1,5 @@
 import { verifyVendorPhotoResumeToken } from './vendor-photo-resume-token.ts';
+import { acceptsMarketingUploads } from './vendor-upload-lock.ts';
 
 /**
  * Decides what the photo-resume page shows (mission vendor-flow-fixes, F2). Pure and
@@ -33,8 +34,6 @@ export interface ResolveVendorPhotoResumeStateInput {
   loadSubmission: (vendorSubmissionId: string) => Promise<VendorPhotoResumeSubmission | null>;
 }
 
-const REJECTED_STATUS = 'rejected';
-
 export async function resolveVendorPhotoResumeState(
   input: ResolveVendorPhotoResumeStateInput,
 ): Promise<VendorPhotoResumeState> {
@@ -48,7 +47,9 @@ export async function resolveVendorPhotoResumeState(
   if (!verification.ok) return { kind: 'invalid' };
 
   const submission = await input.loadSubmission(verification.vendorSubmissionId);
-  if (!submission || submission.status === REJECTED_STATUS) return { kind: 'invalid' };
+  // A submission the upload endpoint would no longer store files for (approved or rejected) has
+  // nothing to upload to: show the existing unusable-link state, never upload fields.
+  if (!submission || !acceptsMarketingUploads(submission.status)) return { kind: 'invalid' };
 
   // Same rule as the admin table: a slot counts only when its Path field is a non-empty string.
   const missingSlots = PRODUCT_PHOTO_SLOTS.filter(({ pathField }) => {

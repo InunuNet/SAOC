@@ -6,15 +6,17 @@ import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
 import { PlaceholderMarker } from '@/components/ui/PlaceholderMarker';
 import { NOS_CONTACT_SUCCESS_BODY_PLACEHOLDER } from '@/lib/nos-contact-copy';
+import { CONTACT_FIELD_MAX_LENGTHS } from '@/lib/contact-input';
 import { useHydrated } from '@/lib/hooks/useHydrated';
+import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
 
 const HINT_ID = 'cf-message-hint';
 const FORM_ERROR_ID = 'cf-form-error';
 const MIN_MESSAGE_LENGTH = 10;
-// The API's own email test (app/api/contact/route.ts).
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The API's own email test (lib/contact-input.ts).
+const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
 
 type FieldKey = 'name' | 'email' | 'subject' | 'message';
 type FieldErrors = Partial<Record<FieldKey, string>>;
@@ -168,6 +170,7 @@ export function ContactForm({ site = 'saoc', markPlaceholders = false }: Contact
           name="name"
           autoComplete="name"
           required
+          maxLength={CONTACT_FIELD_MAX_LENGTHS.name}
           value={name}
           onChange={(e) => {
             setName(e.target.value);
@@ -221,6 +224,7 @@ export function ContactForm({ site = 'saoc', markPlaceholders = false }: Contact
           type="text"
           name="subject"
           required
+          maxLength={CONTACT_FIELD_MAX_LENGTHS.subject}
           value={subject}
           onChange={(e) => {
             setSubject(e.target.value);
@@ -247,6 +251,7 @@ export function ContactForm({ site = 'saoc', markPlaceholders = false }: Contact
           name="message"
           required
           minLength={10}
+          maxLength={CONTACT_FIELD_MAX_LENGTHS.message}
           rows={6}
           aria-describedby={fieldErrors.message ? `${HINT_ID} cf-message-error` : HINT_ID}
           aria-invalid={fieldErrors.message ? 'true' : undefined}

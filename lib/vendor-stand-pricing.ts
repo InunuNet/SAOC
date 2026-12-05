@@ -27,10 +27,9 @@
 // `import type`), so it must resolve without the alias -- see lib/show-window-lookup.ts's
 // top-of-file comment for the same constraint on the same class of import.
 import { isWithinEarlyBirdWindow } from './checkout-reservation';
+import { VENDOR_STAND_BOOTH_SIZES, type VendorStandBoothSizeValue } from './vendor-stand-booth-sizes';
 
-export const VENDOR_STAND_BOOTH_SIZES = [1, 2, 3] as const;
-
-export type VendorStandBoothSizeValue = (typeof VENDOR_STAND_BOOTH_SIZES)[number];
+export { VENDOR_STAND_BOOTH_SIZES, type VendorStandBoothSizeValue };
 
 export type VendorStandPricingTier = 'earlyBird' | 'regular';
 
@@ -41,6 +40,11 @@ export const VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT = 20;
 
 function standardPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
   return VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS * boothSize; // exact, integer x integer
+}
+
+/** The regular (non-early-bird) price in rand, from the same standard-price derivation. */
+export function vendorStandRegularAmount(boothSize: VendorStandBoothSizeValue): number {
+  return standardPriceZarCents(boothSize) / 100;
 }
 
 function earlyBirdPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
@@ -61,6 +65,7 @@ export const VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW = 90;
 // South Africa Standard Time -- UTC+2, no daylight saving, ever. This is the ONE place the
 // offset is applied.
 const SAST_OFFSET = '+02:00';
+const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
 
 /**
  * Pure. `showStartDate` is supplied by the caller (resolved from the active show's
@@ -71,11 +76,15 @@ const SAST_OFFSET = '+02:00';
  * off). See the golden README's "SAST boundary" for the full walkthrough.
  */
 export function deriveVendorStandEarlyBirdCutoffIso(showStartDate: Date): string {
+  // The show's SAST calendar day, read off the instant shifted by the SAST offset. Reading the
+  // UTC date instead is a day early for any start before 02:00 SAST (e.g. 00:00+02:00 is 22:00Z
+  // the previous day). The 90-day subtraction then runs on that SAST day.
+  const sastShifted = new Date(showStartDate.getTime() + SAST_OFFSET_MS);
   const cutoff = new Date(
     Date.UTC(
-      showStartDate.getUTCFullYear(),
-      showStartDate.getUTCMonth(),
-      showStartDate.getUTCDate() - VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW,
+      sastShifted.getUTCFullYear(),
+      sastShifted.getUTCMonth(),
+      sastShifted.getUTCDate() - VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW,
     ),
   );
   const yyyy = cutoff.getUTCFullYear();

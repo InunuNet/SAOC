@@ -1,5 +1,4 @@
 import { secretsEnv } from '@/lib/secrets';
-import { viewerIsVerifiedAdmin } from '@/lib/admin-viewer';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -21,7 +20,7 @@ import {
   SPEAKERS_PARTNER_SLUG,
 } from '@/lib/speakers-partner';
 import { isTicketOnSale, qaFixturesAllowed } from '@/lib/ticket-on-sale';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { requestPaymentsLive } from '@/lib/request-deploy-env';
 import { nationalShowSalesQuery, activeShowWindowQuery } from '@/sanity/queries';
 import { sanityFetch } from '@/sanity/lib/fetch';
 
@@ -84,13 +83,14 @@ export default async function SpeakersPartnerPage() {
     ? await getAdmissionSoldOutBySlug([ticketType], activeShowId, { live: true })
     : {};
   const soldOut = soldOutBySlug[ticketType.slug] === true;
+  const paymentsLive = await requestPaymentsLive();
   const purchasable = isTicketOnSale({
     doc: ticketType,
     activeShowId,
     salesOpen,
     soldOut,
     now: new Date(),
-    qaFixturesAllowed: qaFixturesAllowed(process.env, !isTicketingTestMode()),
+    qaFixturesAllowed: qaFixturesAllowed(process.env, paymentsLive),
   }).onSale;
 
   const price =
@@ -129,7 +129,6 @@ export default async function SpeakersPartnerPage() {
               showDays={[]}
               initialQuantity={SPEAKERS_PARTNER_FIXED_QUANTITY}
               fixedQuantity
-              showTestModeBanner={await viewerIsVerifiedAdmin()}
             />
           ) : (
             <SalesClosedNotice message={UNAVAILABLE_MESSAGE} />

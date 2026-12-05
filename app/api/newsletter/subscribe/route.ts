@@ -3,6 +3,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { generateUnsubscribeToken } from '@/lib/newsletter';
 import {
@@ -12,7 +13,12 @@ import {
 import { padToFloor, toNewsletterResponse } from '@/lib/newsletter-http';
 import { scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { sharedNewsletterAttempts, sharedNewsletterRateLimitKey } from '@/lib/newsletter-rate-shared';
-import { subscriberRef, toSubscriberDoc } from '@/lib/newsletter-store';
+import {
+  newsletterTx,
+  resolveSubscriber,
+  subscriberRef,
+  toSubscriberDoc,
+} from '@/lib/newsletter-store';
 
 const HTTP_SERVER_ERROR = 500;
 const HTTP_OK = 200;
@@ -25,6 +31,9 @@ function logError(message: string, context: Record<string, string>): void {
 const MAX_BODY_BYTES = 4096;
 
 export async function POST(request: NextRequest) {
+  // The environment comes from the request host only; unknown writes nothing.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok && parsed.reason === 'too-large') {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
@@ -38,25 +47,34 @@ export async function POST(request: NextRequest) {
     initAdmin();
     // The read-decide-write runs inside one transaction so two concurrent submits of the same
     // address cannot both create a document with a different unsubscribe token.
-    const result = await getFirestore().runTransaction((tx) =>
-      handleNewsletterSubscribe(
-        { body, rateLimitKey },
+    const result = await getFirestore().runTransaction((tx) => {
+      // One id per address per environment (live `live-` hash, beta/local the bare hash); the
+      // store's resolver reads it and blocks a record of another stamp. Reset per attempt.
+      const ntx = newsletterTx(tx);
+      let writeId: string | null = null;
+      // A record already at this environment's own id but of another stamp is left alone.
+      let blocked = false;
+      return handleNewsletterSubscribe(
+        { body, rateLimitKey, env: formEnv.deployEnv },
         {
           now: new Date(),
           getPriorAttempts: requestAttempts.getPriorAttempts,
           recordAttempt: requestAttempts.recordAttempt,
           getSubscriber: async (id) => {
-            const snapshot = await tx.get(subscriberRef(id));
-            return snapshot.exists ? toSubscriberDoc(snapshot.data() ?? {}) : null;
+            const resolved = await resolveSubscriber(ntx, id, formEnv.env);
+            writeId = resolved.id;
+            blocked = resolved.blocked;
+            return resolved.data === null ? null : toSubscriberDoc(resolved.data);
           },
           writeSubscriber: async (id, doc) => {
-            tx.set(subscriberRef(id), doc);
+            if (blocked) return;
+            tx.set(subscriberRef(writeId ?? id), { ...doc, deployEnv: formEnv.deployEnv });
           },
           generateToken: generateUnsubscribeToken,
           logError,
         },
-      ),
-    );
+      );
+    });
     if (result.status === HTTP_OK) await padToFloor(startedAt, NEWSLETTER_MIN_SUCCESS_RESPONSE_MS);
     return toNewsletterResponse(result);
   } catch (error) {

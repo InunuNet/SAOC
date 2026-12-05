@@ -4,8 +4,12 @@ import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { generateBookingRef } from '@/lib/booking-ref';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
 import { createOrderWithPosition } from '@/lib/orders';
+import { issuedInTestModeFor } from '@/lib/deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 
 /**
  * F8 (ticketing-foundation) — comp-ticket issuance endpoint (spec §4.5). Gated on
@@ -60,19 +64,21 @@ function isValidCompBody(
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
     return NextResponse.json({ error: status === 401 ? 'Unauthorized' : 'Forbidden' }, { status });
   }
 
-  let body: CompRequestBody;
-  try {
-    body = (await request.json()) as CompRequestBody;
-  } catch (error) {
-    console.error('[admin/tickets/comp] Failed to parse request body:', error);
-    return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
+  const parsedBody = await readAdminJsonObject(request);
+  if (!parsedBody.ok) {
+    console.error('[admin/tickets/comp] Failed to parse request body:', parsedBody.reason);
+    return invalidAdminBodyResponse();
   }
+  const body: CompRequestBody = parsedBody.body;
 
   if (!isValidCompBody(body)) {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
@@ -98,7 +104,21 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'Unable to attribute this comp.' }, { status: 500 });
   }
 
+  // live-beta-split F4: a comp is stamped by the payment mode of the request environment, exactly
+  // like checkout. 'off' (live with the launch flag unset, or an unknown host) refuses with the
+  // existing gateway body before any write; sandbox (beta, local) issues a test-stamped comp.
+  const { env } = await requestHostContext();
+  const paymentMode = currentPaymentMode(env);
+  if (paymentMode === 'off') {
+    console.error('[admin/tickets/comp] Payments are off for this environment.', { env });
+    return NextResponse.json(
+      { error: 'Payment gateway is not configured. Please try again later.' },
+      { status: 500 }
+    );
+  }
+
   const built = buildCompOrderInput({
+    issuedInTestMode: issuedInTestModeFor(paymentMode),
     showId: body.showId,
     attendeeName: body.attendeeName,
     attendeeEmail: body.attendeeEmail,

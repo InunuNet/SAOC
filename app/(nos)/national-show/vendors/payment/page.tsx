@@ -13,8 +13,17 @@ import {
   isPendingPaymentHoldActive,
 } from '@/lib/payments/pending-hold';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import {
+  deriveVendorStandEarlyBirdCutoffIso,
+  type VendorStandBoothSizeValue,
+} from '@/lib/vendor-stand-pricing';
+import {
+  buildVendorStandPriceQuotes,
+  type VendorStandPriceQuote,
+} from '@/lib/vendor-stand-price-quote';
+import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
+import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { buildPageMetadata } from '@/lib/seo';
-import { withTicketingTestTitle } from '@/lib/ticketing-test-metadata';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 import { saocUrl } from '@/lib/site-hosts';
 import { SiteLink } from '@/components/ui/SiteLink';
@@ -33,15 +42,13 @@ import { SiteLink } from '@/components/ui/SiteLink';
 // noIndex: token-gated, not public content, and excluded from the sitemap. No Event or Offer
 // markup here either — the stand fee is a gated B2B transaction, not a public ticket sale
 // (M6/B8c).
-export const metadata: Metadata = withTicketingTestTitle(
-  buildPageMetadata({
-    title: 'Vendor stand payment',
-    image: nosOgImage('Vendor stand payment — National Orchid Show'),
-    description: 'Select your stand size and complete payment for the 2027 National Orchid Show.',
-    path: '/national-show/vendors/payment',
-    noIndex: true,
-  })
-);
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Vendor stand payment',
+  image: nosOgImage('Vendor stand payment — National Orchid Show'),
+  description: 'Select your stand size and complete payment for the 2027 National Orchid Show.',
+  path: '/national-show/vendors/payment',
+  noIndex: true,
+});
 
 // Reads Firestore at request time -- must never be prerendered at build time (FIREBASE_ADMIN_*
 // secrets are runtime-only), same rationale as the gated vendor registration page's own
@@ -52,11 +59,40 @@ interface VendorStandPaymentPageProps {
   searchParams: Promise<{ token?: string | string[] }>;
 }
 
+/** Same sentence the initiate route (app/api/vendors/stand-payment/initiate/route.ts) answers with. */
+const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
+
 interface UsabilityResult {
   usable: boolean;
+  /** The token and submission are valid and the stand order is already paid. */
+  paid: boolean;
   businessName: string;
   /** F31 -- the gateway reported Pending for the current attempt; payment may still complete. */
   awaitingConfirmation: boolean;
+  /** The stand size the vendor registered for, or null when it does not map onto 1, 2 or 3. */
+  registeredBoothSize: VendorStandBoothSizeValue | null;
+  /** Per-size prices the server will charge today, or null when they cannot be resolved. */
+  prices: VendorStandPriceQuote[] | null;
+}
+
+/** Same derivation as the initiate route: active show's start date -> early-bird cutoff. */
+async function resolveStandPrices(now: Date): Promise<VendorStandPriceQuote[] | null> {
+  const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
+  const showWindow = lookupShowWindow(NATIONAL_SHOW_ID);
+  const cutoffIso = showWindow ? deriveVendorStandEarlyBirdCutoffIso(showWindow.startDate) : null;
+  return buildVendorStandPriceQuotes(now, cutoffIso);
+}
+
+/**
+ * Registration stores boothSize as 'single' | 'double' | 'triple'; this page's options are
+ * keyed 1 | 2 | 3. Anything else (missing on legacy records, unknown text, a number) is null,
+ * never guessed, so the form keeps its default of Single Booth.
+ */
+function registeredBoothSizeFromStored(stored: unknown): VendorStandBoothSizeValue | null {
+  if (stored === 'single') return 1;
+  if (stored === 'double') return 2;
+  if (stored === 'triple') return 3;
+  return null;
 }
 
 export default async function VendorStandPaymentPage({
@@ -65,7 +101,7 @@ export default async function VendorStandPaymentPage({
   const resolvedSearchParams = await searchParams;
   const token = typeof resolvedSearchParams.token === 'string' ? resolvedSearchParams.token : '';
 
-  const { usable, businessName, awaitingConfirmation } = await resolveUsability(token);
+  const { usable, paid, businessName, awaitingConfirmation, registeredBoothSize, prices } = await resolveUsability(token);
 
   return (
     <>
@@ -89,7 +125,14 @@ export default async function VendorStandPaymentPage({
             <p className="mt-2 font-sans text-[15px] text-ink">{PENDING_NOTICE_BODY}</p>
           </div>
         ) : usable ? (
-          <VendorStandPaymentForm token={token} businessName={businessName} />
+          <VendorStandPaymentForm
+            token={token}
+            businessName={businessName}
+            initialBoothSize={registeredBoothSize ?? undefined}
+            prices={prices}
+          />
+        ) : paid ? (
+          <p className="font-sans text-[15px] text-ink">{ALREADY_PAID_MESSAGE}</p>
         ) : (
           <p className="font-sans text-[15px] text-ink">
             This payment link is no longer valid. Please{' '}
@@ -109,13 +152,17 @@ export default async function VendorStandPaymentPage({
  * Returns `usable: false` on ANY failure mode (missing/malformed/expired token, submission not
  * found, not approved, or its stand order already 'paid') so the page always falls back to the
  * same generic message, never a distinguishing outcome -- same enumeration-blindness posture as
- * the register page's own gate check.
+ * the register page's own gate check. The one exception is `paid`: it is only reachable with a
+ * valid, unexpired token for an approved submission, i.e. the vendor's own link.
  */
 async function resolveUsability(token: string): Promise<UsabilityResult> {
   const fallback: UsabilityResult = {
     usable: false,
+    paid: false,
     businessName: '',
     awaitingConfirmation: false,
+    registeredBoothSize: null,
+    prices: null,
   };
   if (!token) return fallback;
 
@@ -145,11 +192,16 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     .doc(verification.vendorSubmissionId)
     .get();
   const standOrder = standOrderSnapshot.data();
-  if (standOrderSnapshot.exists && standOrder?.status === 'paid') return fallback;
+  if (standOrderSnapshot.exists && standOrder?.status === 'paid') {
+    return { ...fallback, paid: true };
+  }
 
   return {
     usable: true,
+    paid: false,
     businessName: (data?.businessName as string | undefined) ?? '',
+    registeredBoothSize: registeredBoothSizeFromStored(data?.boothSize),
+    prices: await resolveStandPrices(new Date()),
     awaitingConfirmation:
       standOrder?.status === 'pending' && isPendingPaymentHoldActive(standOrder.gatewayPending),
   };

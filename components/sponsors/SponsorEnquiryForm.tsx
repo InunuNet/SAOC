@@ -7,6 +7,7 @@ import { PhoneField } from '@/components/forms/PhoneField';
 import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
 import { SELECT_CLASS, SelectChevron } from '@/components/forms/select-class';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
+import { useHydrated } from '@/lib/hooks/useHydrated';
 import {
   ENQUIRY_CONSENT_LABEL,
   ENQUIRY_LABELS,
@@ -161,6 +162,7 @@ export function SponsorEnquiryForm({ site }: SponsorEnquiryFormProps) {
     }
   }
 
+  const hydrated = useHydrated();
   const disabled = status === 'submitting';
   const describedBy = (key: SponsorEnquiryField) => (fieldErrors[key] ? `se-${key}-error` : undefined);
   const invalid = (key: SponsorEnquiryField) => (fieldErrors[key] ? 'true' : undefined);
@@ -186,7 +188,7 @@ export function SponsorEnquiryForm({ site }: SponsorEnquiryFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+    <form method="post" aria-busy={!hydrated} onSubmit={handleSubmit} className="space-y-5" noValidate>
       <Field id="se-contactName" label={ENQUIRY_REUSED.name} error={fieldErrors.contactName}>
         <input
           id="se-contactName"
@@ -367,7 +369,7 @@ export function SponsorEnquiryForm({ site }: SponsorEnquiryFormProps) {
 
       <button
         type="submit"
-        disabled={disabled}
+        disabled={disabled || !hydrated}
         className="inline-flex min-h-11 items-center rounded-sm bg-accent px-5 py-2.5 font-sans text-[14px] font-medium text-ink transition-colors hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {disabled ? ENQUIRY_REUSED.submitting : ENQUIRY_REUSED.submit}

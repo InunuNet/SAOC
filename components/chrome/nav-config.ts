@@ -16,7 +16,7 @@
 // the authoritative section-to-route source of truth (not just this file's comment).
 // =============================================================
 
-import { nosUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 
 export interface NavLeaf {
   id: string;
@@ -104,7 +104,7 @@ export const NAV: readonly NavLinkItem[] = [
     type: 'link',
     id: 'national-show',
     label: 'National Orchid Show',
-    href: nosUrl('/'),
+    href: crossSiteHref('nos', '/'),
     crossSite: true,
   },
   { type: 'link', id: 'sponsors', label: 'Sponsors', href: '/sponsors' },

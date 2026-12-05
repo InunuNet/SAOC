@@ -20,7 +20,7 @@ import { darkZoneVar } from '@/lib/hero-dark-zone';
 import type { StudioHomeSlide } from '@/lib/hero-studio';
 import { formatShowDateRange } from '@/lib/show-identity';
 import type { ShowIdentity } from '@/types';
-import { nosUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 
 const HEADING_ID = 'home-hero-heading';
 
@@ -182,7 +182,7 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
             </div>
             <div className="flex min-w-0 flex-col">
               <SiteLink
-                href={nosUrl('/')}
+                href={crossSiteHref('nos', '/')}
                 own="saoc"
                 data-hero-cta="secondary"
                 className={`${HERO_CTA_BASE} border-ivory text-ivory hover:bg-ivory/10 hero-ghost-tint`}
@@ -198,7 +198,7 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
               ) : null}
             </div>
             <div className="flex min-w-0 flex-col">
-              <SiteLink href={nosUrl('/tickets')} own="saoc" data-hero-cta="tickets" className={`${HERO_CTA_BASE} border-ivory text-ivory hover:bg-ivory/10 hero-ghost-tint`}>
+              <SiteLink href={crossSiteHref('nos', '/tickets')} own="saoc" data-hero-cta="tickets" className={`${HERO_CTA_BASE} border-ivory text-ivory hover:bg-ivory/10 hero-ghost-tint`}>
                 Tickets
                 <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
               </SiteLink>

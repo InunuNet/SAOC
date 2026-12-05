@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-payment-confirmation F1 -- A8: BEHAVIOURAL proof of the team lead's ground-truth
 // correction #2. The existing capture guard (`if (submission?.businessName &&
 // submission.contactPersonName)`) must NOT be widened to also require contactEmail -- a
@@ -55,7 +56,7 @@ const INITIATE = '../../../app/api/vendors/stand-payment/initiate/route.ts';
 const PAYFAST_ITN = '../../../app/api/vendors/stand-payment/payfast-itn/route.ts';
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { POST: payfastItnPost } = await import(PAYFAST_ITN);
 const { mintVendorStandPaymentToken } = await import(TOKEN);
 

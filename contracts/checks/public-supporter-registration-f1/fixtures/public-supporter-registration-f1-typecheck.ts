@@ -138,6 +138,7 @@ const deps: SupporterRegistrationHandlerDeps = {
     return { id };
   },
   refreshConsent: async (_id: string, _consentTimestamp: Date) => {},
+  nosOrigin: 'https://nos.saoc.co.za',
   mintConfirmToken: (registrationId: string) =>
     mintSupporterRegistrationToken({
       registrationId,

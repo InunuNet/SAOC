@@ -19,6 +19,16 @@ import type { Order } from '@/types/index';
 /** Hard cap on the single outcome write. */
 export const RECEIPT_RECORD_CAP_MS = 2000;
 
+/** Raised by the notification handler when the receipt send outlives RECEIPT_SEND_CAP_MS. */
+export class ReceiptSendTimeoutError extends Error {
+  constructor() {
+    super('receipt send timed out');
+    this.name = 'ReceiptSendTimeout';
+  }
+}
+
+export const RECEIPT_SEND_TIMEOUT_TYPE = 'ReceiptSendTimeout';
+
 export interface ReceiptOutcomeInput {
   orderId: string;
   now: Timestamp;
@@ -31,7 +41,11 @@ function buildRecord(input: ReceiptOutcomeInput): NonNullable<Order['receiptEmai
   return {
     status: input.failed ? 'failed' : 'sent',
     lastAttemptAt: input.now,
-    lastErrorType: input.failed ? safeErrorType(input.error) : null,
+    lastErrorType: input.failed
+      ? input.error instanceof ReceiptSendTimeoutError
+        ? RECEIPT_SEND_TIMEOUT_TYPE
+        : safeErrorType(input.error)
+      : null,
   };
 }
 

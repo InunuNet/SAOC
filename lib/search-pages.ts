@@ -3,7 +3,7 @@ import { FOOTER_NAV, FOOTER_LEGAL_LINKS } from '@/components/chrome/footer-data'
 import { NOS_NAV } from '@/components/nos-chrome/nos-nav';
 import { PAST_SHOWS_HREF } from '@/lib/data/past-shows';
 import { nosPath, NOS_INTERNAL_PREFIX } from '@/lib/nos-paths';
-import { nosUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 import { searchTokens } from '@/lib/societies/search';
 
 interface PageLink {
@@ -14,7 +14,7 @@ interface PageLink {
 
 function pageLink(label: string, href: string, crossSite = false): PageLink {
   return href.startsWith(NOS_INTERNAL_PREFIX)
-    ? { label, href: nosUrl(nosPath(href)), crossSite: true }
+    ? { label, href: crossSiteHref('nos', nosPath(href)), crossSite: true }
     : { label, href, crossSite };
 }
 
@@ -50,7 +50,7 @@ export function matchPages(rawTerm: string, showPastShows = false): PageLink[] {
   const tokens = searchTokens(rawTerm);
   if (tokens.length === 0) return [];
   return SEARCH_PAGES.filter((page) => {
-    if (!showPastShows && page.href === nosUrl(nosPath(PAST_SHOWS_HREF))) return false;
+    if (!showPastShows && page.href === crossSiteHref('nos', nosPath(PAST_SHOWS_HREF))) return false;
     const label = page.label.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     return tokens.every((token) => label.includes(token));
   });

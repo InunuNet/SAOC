@@ -7,7 +7,11 @@ import { client } from '../sanity/lib/client';
 import { activeShowWindowQuery } from '../sanity/queries';
 
 import type { ShowWindow, ShowWindowLookup } from './admin-auth';
+import { computeShowDays } from './show-days';
 import { resolveActiveShow, type ShowActivationFields } from './show-resolution';
+
+// Moved to ./show-days (pure, no Sanity client); re-exported so existing callers are unchanged.
+export { computeShowDays };
 
 /**
  * F13 (ticketing-foundation), blocking F13 (P1, escalated 2026-08-17). See
@@ -29,6 +33,15 @@ export type ShowWindowSource = () => Promise<ShowWindow | null>;
  *  (read), so a caller that skips ensureFresh can never see an arbitrarily stale window. */
 export const SHOW_WINDOW_CACHE_TTL_MS = 60_000;
 
+/** A window kept through a failed refresh stops being served this long after the show's last
+ *  instant (7 x 24 hours, inclusive of that instant), the same grace as SHOW_ROLE_GRACE_MS. */
+export const SHOW_WINDOW_STALE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** True while a stored window may still be served: `now` is at or before endDate + grace. */
+export function windowStillValid(window: ShowWindow, now: Date): boolean {
+  return now.getTime() <= window.endDate.getTime() + SHOW_WINDOW_STALE_GRACE_MS;
+}
+
 interface ShowWindowCacheEntry {
   window: ShowWindow | null;
   fetchedAt: Date;
@@ -43,6 +56,7 @@ interface ShowWindowCacheEntry {
  */
 export class ShowWindowCache {
   private entry: ShowWindowCacheEntry | null = null;
+  private lastReadFailed = false;
 
   constructor(
     private readonly source: ShowWindowSource,
@@ -64,14 +78,41 @@ export class ShowWindowCache {
     try {
       window = await this.source();
     } catch (error) {
-      console.error('[show-window-lookup] ShowWindowSource threw; treating as no active show', {
+      console.error('[show-window-lookup] ShowWindowSource threw; keeping the last good window', {
         operation: 'ShowWindowCache.ensureFresh',
         error,
       });
-      window = null;
+      this.lastReadFailed = true;
+      // A failed read is not an answer: never cache it. Keep the last good window and
+      // restart its TTL so the source is retried after one more interval. With no good
+      // entry nothing is cached, so the next call retries and read() stays null (closed).
+      //
+      // Accepted trade-offs (lead ruling 3 Dec 2026: specs/launch-round2-fixes/goldens/
+      // BUGS-TO-FIX.md, Batch F, T-BUG 5):
+      // 1. Capability checks use the non-throwing lookup and fail closed: on a cold cache with
+      //    a failed read, a show-scoped door-staff account gets 403 until a read succeeds.
+      //    Deliberate (permissions never fail open) and predates this change.
+      // 2. After one good read, a failed refresh keeps serving the last good window, so the door
+      //    stays open through a content-system outage, until 7 days after the show's last day.
+      // Open for the owner: the wording of that 403.
+      // The kept window expires 7 days after the show's last day (boundary inclusive).
+      if (this.entry?.window && windowStillValid(this.entry.window, now)) {
+        this.entry = { window: this.entry.window, fetchedAt: now };
+      } else {
+        this.entry = null;
+      }
+      return;
     }
 
+    this.lastReadFailed = false;
+    // A null here is the source's answer ("no active show"), so it is cached as such.
     this.entry = { window, fetchedAt: now };
+  }
+
+  /** True when the most recent refresh threw and no good window is being served, i.e. the
+   *  null from `read` means "could not find out", not "no active show". */
+  failedWithoutWindow(now: Date): boolean {
+    return this.lastReadFailed && this.read(now) === null;
   }
 
   /** Returns the cached window only if an entry exists and is strictly younger than `ttlMs`
@@ -80,6 +121,8 @@ export class ShowWindowCache {
   read(now: Date): ShowWindow | null {
     if (!this.entry) return null;
     if (now.getTime() - this.entry.fetchedAt.getTime() >= this.ttlMs) return null;
+    // A window kept through failed refreshes still expires 7 days after the show ends.
+    if (this.entry.window && !windowStillValid(this.entry.window, now)) return null;
     return this.entry.window;
   }
 }
@@ -129,8 +172,8 @@ interface ActiveShowWindowDoc extends ShowActivationFields {
  * The production `ShowWindowSource`. Queries every `show` document's `_id`/`active`/
  * `startDate`/`endDate`, resolves the active one via the EXISTING, already-proven
  * `resolveActiveShow()` (reused, not reimplemented), then `buildShowWindow()`s that
- * document's date fields. Never throws — any Sanity fetch error is caught, logged, and
- * treated as null. Deliberately takes no `showId` argument — see the golden README's "Why
+ * document's date fields. A Sanity fetch error is logged and rethrown (null means only "no
+ * active show"); `ShowWindowCache.ensureFresh` catches it. Deliberately takes no `showId` argument — see the golden README's "Why
  * `showId` is not a Sanity `_id`": there is exactly one active show at a time by
  * construction, and the Firestore `showId` scoping value has no Sanity-`_id` counterpart to
  * look up by.
@@ -151,50 +194,12 @@ export const fetchActiveShowWindow: ShowWindowSource = async () => {
       operation: 'fetchActiveShowWindow',
       error,
     });
-    return null;
+    // Rethrown so ShowWindowCache can tell a failed read from "no active show".
+    throw error;
   }
 };
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const CHOSEN_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-// South Africa does not observe DST, so SAST is always a fixed UTC+2 offset.
-const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
-
-function toUtcDayString(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-/**
- * F5 (ticketing-f5-day-attendees) — inclusive list of calendar days (SAST-local,
- * 'YYYY-MM-DD') spanning `window.startDate`..`window.endDate`. Pure: the entire output is
- * derived from `window` alone. Walks whole SAST calendar days (via each day's midnight,
- * recovered by shifting each UTC instant by SAST_OFFSET_MS before reading its UTC calendar
- * day) rather than dividing the millisecond span by MS_PER_DAY, so a window whose start/end
- * times aren't both exactly midnight still yields the correct calendar-day count.
- */
-export function computeShowDays(window: ShowWindow): string[] {
-  const days: string[] = [];
-  const startSast = new Date(window.startDate.getTime() + SAST_OFFSET_MS);
-  const endSast = new Date(window.endDate.getTime() + SAST_OFFSET_MS);
-  let cursor = Date.UTC(
-    startSast.getUTCFullYear(),
-    startSast.getUTCMonth(),
-    startSast.getUTCDate()
-  );
-  const last = Date.UTC(
-    endSast.getUTCFullYear(),
-    endSast.getUTCMonth(),
-    endSast.getUTCDate()
-  );
-
-  while (cursor <= last) {
-    days.push(toUtcDayString(new Date(cursor)));
-    cursor += MS_PER_DAY;
-  }
-
-  return days;
-}
 
 /**
  * F5 (ticketing-f5-day-attendees) — true iff `chosenDay` is one of
@@ -239,4 +244,21 @@ export async function resolveShowWindowLookup(
     if (queryShowId !== showId) return null;
     return cache.read(now);
   };
+}
+
+/**
+ * Strict variant for door check-in only. Identical to `resolveShowWindowLookup`, except it
+ * throws when the source failed and no good window is held, so the caller can answer with its
+ * retryable infrastructure error instead of refusing a valid ticket as "not a show day".
+ * Capability and page guards keep the non-throwing variant, which fails closed to "no window".
+ */
+export async function resolveShowWindowLookupStrict(
+  showId: string,
+  now: Date,
+  deps?: { cache?: ShowWindowCache }
+): Promise<ShowWindowLookup> {
+  const cache = deps?.cache ?? getProductionShowWindowCache();
+  const lookup = await resolveShowWindowLookup(showId, now, { cache });
+  if (cache.failedWithoutWindow(now)) throw new Error('Show window unavailable');
+  return lookup;
 }

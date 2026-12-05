@@ -16,6 +16,10 @@ export const CAPABILITIES = [
   'export-buyer-data',
   'review-vendor-applications',
   'manage-payment-settings',
+  'view-plant-entries',
+  // Switch check-in testing on or off. Admin (owner) only: owner derives it from CAPABILITIES;
+  // it is deliberately absent from the hand-listed manager bundle and from door-staff.
+  'manage-checkin-testing',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -41,6 +45,7 @@ export const ROLE_TO_CAPABILITIES: Record<RoleName, ReadonlySet<Capability>> = {
     'issue-refund',
     'export-buyer-data',
     'review-vendor-applications',
+    'view-plant-entries',
   ]),
   // Derived from CAPABILITIES, not hand-listed: owner is defined semantically as "every
   // currently-defined capability, full stop" (spec §5.3). A hand-typed literal here would go
@@ -60,6 +65,8 @@ export const ROLE_TO_CAPABILITIES: Record<RoleName, ReadonlySet<Capability>> = {
 export function resolve(roleNames: readonly string[]): Set<Capability> {
   const result = new Set<Capability>();
   for (const name of roleNames) {
+    // Own keys only: 'constructor' or 'toString' must not resolve to an inherited member.
+    if (typeof name !== 'string' || !Object.hasOwn(ROLE_TO_CAPABILITIES, name)) continue;
     const bundle = (ROLE_TO_CAPABILITIES as Record<string, ReadonlySet<Capability> | undefined>)[
       name
     ];

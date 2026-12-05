@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   handleNewsletterPreferences,
@@ -15,11 +16,11 @@ import {
   scopeAttemptsToRequest,
 } from '@/lib/newsletter-rate-store';
 import {
-  addSubscriberTopics,
+  addRecordTopics,
   findSubscriberByToken,
   newsletterTx,
-  removeSubscriberTopics,
-  restoreSubscriber,
+  removeRecordTopics,
+  restoreRecord,
 } from '@/lib/newsletter-store';
 
 const HTTP_SERVER_ERROR = 500;
@@ -39,6 +40,9 @@ function rateLimitKeyFor(request: NextRequest): string {
 const MAX_BODY_BYTES = 4096;
 
 export async function POST(request: NextRequest) {
+  // First statement: an unknown host is refused before the body is read, before initAdmin and
+  // before any transaction. Token links stay environment-blind between known environments only.
+  if (!formEnvOfRequest(request.headers)) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok && parsed.reason === 'too-large') {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
@@ -53,6 +57,7 @@ export async function POST(request: NextRequest) {
     // once and each patch is layered over that read (see NewsletterTx).
     const result = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
+      // A link acts on the record it was issued for, by that record's own id.
       return handleNewsletterPreferences(
         { body, rateLimitKey },
         {
@@ -61,9 +66,9 @@ export async function POST(request: NextRequest) {
           recordAttempt: requestAttempts.recordAttempt,
           findByToken: (token) => findSubscriberByToken(token, ntx),
           removeTopics: (id, topics, now) =>
-            removeSubscriberTopics(id, topics, { via: 'link', by: null, now }, ntx),
-          addTopics: (id, topics) => addSubscriberTopics(id, topics, ntx),
-          restore: (id) => restoreSubscriber(id, ntx),
+            removeRecordTopics(id, topics, { via: 'link', by: null, now }, ntx),
+          addTopics: (id, topics) => addRecordTopics(id, topics, ntx),
+          restore: (id) => restoreRecord(id, ntx),
           logError,
         },
       );

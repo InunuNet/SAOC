@@ -1,8 +1,10 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
+import { formRecordVisibleIn } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
@@ -15,7 +17,7 @@ import { serializeVendorApplication } from '@/lib/firestore-serialization';
  * identically -- reuses the SAME capability, no new role. See
  * contracts/golden/vendor-gated-registration-flow-f1/README.md.
  */
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -31,7 +33,10 @@ export async function GET(): Promise<NextResponse> {
   try {
     const db = getFirestore(initAdmin());
     const snapshot = await db.collection(VENDOR_APPLICATIONS_COLLECTION).get();
-    const applications = snapshot.docs.map((doc) => serializeVendorApplication(doc.id, doc.data()));
+    const { env } = hostContextOfHeaders(request.headers);
+    const applications = snapshot.docs
+      .filter((doc) => formRecordVisibleIn(env, doc.data().deployEnv))
+      .map((doc) => serializeVendorApplication(doc.id, doc.data()));
     return NextResponse.json({ applications });
   } catch (error) {
     // Generic message + error.message only -- never the applications array or any single

@@ -260,7 +260,7 @@ export const TICKET_EMAIL_COPY: Record<TicketEmailKey, TicketEmailCopy> = {
     ],
   },
   'sunset-cocktails': {
-    subject: '[To be confirmed]',
+    subject: 'Your Sunset Cocktails Ticket – National Orchid Show – Western Cape 2027',
     pendingRows: ['Venue'],
     blocks: [
       { kind: 'text', lines: ['Dear {first_name},'] },

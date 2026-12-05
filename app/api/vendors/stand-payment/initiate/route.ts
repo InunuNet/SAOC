@@ -6,7 +6,6 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
-import { isIssuanceTestMode } from '@/lib/ticket-issuance-mode';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
@@ -17,19 +16,36 @@ import {
   buildVendorStandOrderReference,
 } from '@/lib/vendor-stand-orders';
 import { deriveVendorStandEarlyBirdCutoffIso, resolveVendorStandPrice } from '@/lib/vendor-stand-pricing';
+import {
+  VENDOR_STAND_PRICE_CHANGED_CODE,
+  buildVendorStandPriceQuotes,
+  vendorStandAmountToCents,
+} from '@/lib/vendor-stand-price-quote';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { resolveProvider } from '@/lib/payments';
-import { PENDING_NOTICE_BODY, isPendingPaymentHoldActive } from '@/lib/payments/pending-hold';
+import { PENDING_NOTICE_BODY } from '@/lib/payments/pending-hold';
 import { PAYFAST_FIELD_MAX_LENGTH, clampToMaxLength } from '@/lib/payments/gateway-field-limits';
 import { buildVendorStandReturnUrl } from '@/lib/vendor-stand-return';
-import { resolveActiveGateway } from '@/lib/payments/active-gateway';
+import { resolveGatewayForMode } from '@/lib/payments/active-gateway';
 import {
   isOzowSandboxTestModeEnabled,
   resolveExpectedGatewayAmount,
   resolveOzowInitiateAmount,
 } from '@/lib/ozow-sandbox-test-mode';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
-import { nosOrigin, nosUrl } from '@/lib/site-hosts';
+import {
+  envOfPaymentRecord,
+  formRecordVisibleIn,
+  issuedInTestModeFor,
+  originsFor,
+  sandboxAmountOverrideAllowed,
+} from '@/lib/deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
+import {
+  decideStandOrderOutcome,
+  type StandOrderOutcome,
+  type StoredStandOrder,
+} from '@/lib/stand-order-standing';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 /**
@@ -40,9 +56,11 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
  * load-bearing and must not be reordered.
  *
  * `amount` is ALWAYS resolveVendorStandPrice()'s return -- the request body's boothSize is the
- * ONLY vendor-supplied input, and it is never itself trusted as a price; nothing in this route
- * reads a body-supplied amount/price/zar field, and if the client sent one it is ignored (same
- * posture as the ticket checkout route ignoring a client-sent providerId).
+ * ONLY vendor-supplied input that selects a price, and it is never itself trusted as one. The
+ * body's `expectedAmountCents` (the amount the page displayed) is only COMPARED with the
+ * server's price and never charged: a mismatch or absence is refused with 409 before any write.
+ * Any other client-sent amount/price/zar field is ignored (same posture as the ticket checkout
+ * route ignoring a client-sent providerId).
  */
 const GENERIC_TOKEN_MESSAGE = 'This payment link is no longer valid.';
 const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
@@ -58,6 +76,39 @@ const NOTIFY_PATH_BY_PROVIDER_ID: Readonly<Record<string, string>> = {
   ozow: '/api/vendors/stand-payment/ozow-itn',
 };
 
+/** One PII-free warning so the owner can find a stand order with a malformed stamp. Logging only:
+ *  the refusal itself comes from decideStandOrderOutcome, never from this check. */
+function warnIfMalformedStandOrderStamp(
+  vendorSubmissionId: string,
+  order: StoredStandOrder | undefined,
+): void {
+  if (order && envOfPaymentRecord(order.issuedInTestMode) === 'unknown') {
+    console.warn(
+      '[vendors/stand-payment/initiate] Stand order has a malformed environment stamp; refused.',
+      { vendorSubmissionId },
+    );
+  }
+}
+
+/**
+ * The ONE mapping from a stand-order outcome to a refusal, used before and inside the transaction
+ * so the two can never differ. 'not-yours' is always the generic 403, whatever the foreign
+ * order's status. Wording gap (spec F4, "Stand orders"): no sentence exists for "this stand is
+ * being paid in the other environment"; the existing generic refusal is reused.
+ */
+function standOrderRefusal(outcome: StandOrderOutcome): NextResponse | null {
+  switch (outcome) {
+    case 'not-yours':
+      return genericTokenRefusal();
+    case 'own-paid':
+      return NextResponse.json({ error: ALREADY_PAID_MESSAGE }, { status: 409 });
+    case 'own-pending-hold':
+      return NextResponse.json({ error: PENDING_NOTICE_BODY }, { status: 409 });
+    default:
+      return null;
+  }
+}
+
 function genericTokenRefusal(): NextResponse {
   return NextResponse.json({ error: GENERIC_TOKEN_MESSAGE }, { status: 403 });
 }
@@ -65,10 +116,19 @@ function genericTokenRefusal(): NextResponse {
 interface InitiateRequestBody {
   token?: unknown;
   boothSize?: unknown;
+  expectedAmountCents?: unknown;
 }
 
 function isValidBoothSizeInput(value: unknown): value is 1 | 2 | 3 {
   return value === 1 || value === 2 || value === 3;
+}
+
+/** True only when the client echoed exactly the current price, in integer cents. */
+function isExpectedAmountCurrent(expectedAmountCents: unknown, amountRand: number): boolean {
+  return (
+    typeof expectedAmountCents === 'number' &&
+    expectedAmountCents === vendorStandAmountToCents(amountRand)
+  );
 }
 
 // Cap on the request body, counted as it streams in (the Content-Length header is not trusted).
@@ -142,24 +202,33 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const standOrderRef = db.collection(VENDOR_STAND_ORDERS_COLLECTION).doc(vendorSubmissionId);
 
+  // live-beta-split F4: mode from the request environment and the launch flag. 'off' refuses
+  // before any stand-order read or write; live with the flag unset never falls back to sandbox.
+  const { env } = await requestHostContext();
+  const paymentMode = currentPaymentMode(env);
+  if (paymentMode === 'off') {
+    console.error('[vendors/stand-payment/initiate] Payments are off for this environment.', { env });
+    return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });
+  }
+  const orderOrigins = originsFor(paymentMode === 'live' ? 'live' : 'beta');
+  // Split F5: a submission stamped for the other environment is nobody's here, the same generic
+  // refusal as a missing one. Decided from the SAME environment the payment mode came from, and
+  // only after the payment-mode refusal above so that refusal keeps its own answer.
+  if (!formRecordVisibleIn(env, submissionData.deployEnv)) {
+    return genericTokenRefusal();
+  }
+
   // Also refused with the SAME generic message the "not approved" case uses would blur two
   // distinct failure classes together -- A62 requires the "already paid" refusal to be
   // diagnosably distinct, so this check gets its own message below rather than folding into
   // genericTokenRefusal().
   const existingOrderSnapshot = await standOrderRef.get();
-  if (existingOrderSnapshot.exists && existingOrderSnapshot.data()?.status === 'paid') {
-    return NextResponse.json({ error: ALREADY_PAID_MESSAGE }, { status: 409 });
-  }
-  // F31 -- the gateway reported Pending / PendingInvestigation for the current attempt, so that
-  // payment may still complete. A fresh attempt would mint a new attemptId and the first
-  // attempt's late Complete would then be rejected as superseded (money moved, order never
-  // settled). Refuse for the hold window; the notice reuses the existing poller wording.
-  if (
-    existingOrderSnapshot.exists &&
-    existingOrderSnapshot.data()?.status === 'pending' &&
-    isPendingPaymentHoldActive(existingOrderSnapshot.data()?.gatewayPending, now)
-  ) {
-    return NextResponse.json({ error: PENDING_NOTICE_BODY }, { status: 409 });
+  const existingOrder = existingOrderSnapshot.exists ? existingOrderSnapshot.data() : undefined;
+  // F31 -- a gateway-pending attempt inside its hold window is refused (see decideStandOrderOutcome).
+  const earlyRefusal = standOrderRefusal(decideStandOrderOutcome(paymentMode, existingOrder, now));
+  if (earlyRefusal) {
+    warnIfMalformedStandOrderStamp(vendorSubmissionId, existingOrder);
+    return earlyRefusal;
   }
 
   if (!isValidBoothSizeInput(body.boothSize)) {
@@ -192,12 +261,27 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const amount = priceResolution.amount;
   const tier = priceResolution.tier;
 
-  const activeGateway = await resolveActiveGateway();
+  // The vendor must pay exactly the amount the page showed them. The page sent that figure back
+  // as expectedAmountCents; it is only ever COMPARED, never used as the charge (the charge stays
+  // `amount` above). If it differs (the early-bird cutoff passed while the page was open, or the
+  // client sent none), refuse here: no attempt id, no Firestore write, no gateway call, no
+  // redirect. The refusal carries the current server-computed quotes so the form can show them.
+  // This runs on the real price, BEFORE the Ozow Sandbox Test Mode substitution further down
+  // (resolveExpectedGatewayAmount / resolveOzowInitiateAmount), so the R0.01 test charge can
+  // never cause or mask a mismatch.
+  if (!isExpectedAmountCurrent(body.expectedAmountCents, amount)) {
+    return NextResponse.json(
+      { code: VENDOR_STAND_PRICE_CHANGED_CODE, quotes: buildVendorStandPriceQuotes(now, cutoffIso) },
+      { status: 409 },
+    );
+  }
+
+  const activeGateway = await resolveGatewayForMode(paymentMode);
   if (!activeGateway) {
     console.error('[vendors/stand-payment/initiate] No active payment gateway is configured.');
     return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });
   }
-  const paymentProvider = resolveProvider(activeGateway);
+  const paymentProvider = resolveProvider(activeGateway, paymentMode);
   if (!paymentProvider) {
     console.error('[vendors/stand-payment/initiate] Active gateway id does not resolve to a provider.');
     return NextResponse.json({ error: GATEWAY_NOT_CONFIGURED_MESSAGE }, { status: 500 });
@@ -243,22 +327,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // F5 -- Ozow Sandbox Test Mode. The flag is read ONCE, here, before the transaction, so the
   // stored expectation and the amount sent to the gateway cannot disagree if the flag flips.
   // `null` (flag off, flag unreadable, or PayFast) leaves amount and guards unchanged.
-  const ozowSandboxTestModeEnabled = await isOzowSandboxTestModeEnabled();
+  // live-beta-split F4: the R0.01 override is sandbox-only; on live the stored flag is not read.
+  const ozowSandboxTestModeEnabled =
+    sandboxAmountOverrideAllowed(paymentMode) && (await isOzowSandboxTestModeEnabled());
   const expectedGatewayAmount = resolveExpectedGatewayAmount(
     activeGateway,
     ozowSandboxTestModeEnabled,
   );
-  // SEC-06 -- record-only stamp, derived exactly as tickets derive it (isIssuanceTestMode, from
-  // the SAME flag value read once above). It means "this order was created while ANY test
-  // condition was on", using the same deliberately conservative rule as tickets (see the header
-  // of lib/ticket-issuance-mode.ts). It does NOT mean this attempt was paid at the sandbox
-  // amount: it can be true while expectedGatewayAmount is null, for example PayFast active with
-  // the Ozow sandbox toggle on (the full price is sent). Written by the .set() below
-  // (create-or-overwrite), so a re-initiate re-derives it: the stamp always describes the CURRENT
-  // attempt (the one whose attemptId is live), the only attempt settlement accepts, even if the
-  // mode changed since an earlier one. Always a boolean, never undefined. Settlement only
-  // .update()s other fields, so it persists.
-  const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: ozowSandboxTestModeEnabled });
+  // live-beta-split F4 -- the stamp is the mode: false on live, true in sandbox, fixed here at
+  // creation and never recomputed. Written by the .set() below (create-or-overwrite), so a
+  // re-initiate re-derives it for the CURRENT attempt. Always a boolean, never undefined.
+  const issuedInTestMode = issuedInTestModeFor(paymentMode);
 
   // ONE Firestore transaction: re-read (a document that reached 'paid' between the earlier
   // read above and here must still be refused), then .set() -- create-or-overwrite -- never
@@ -266,15 +345,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // an already-'paid' order is refused and left completely unmodified.
   const transactionResult = await db.runTransaction(async (transaction) => {
     const orderSnapshot = await transaction.get(standOrderRef);
-    if (orderSnapshot.exists && orderSnapshot.data()?.status === 'paid') {
-      return { ok: false as const, message: ALREADY_PAID_MESSAGE };
-    }
-    if (
-      orderSnapshot.exists &&
-      orderSnapshot.data()?.status === 'pending' &&
-      isPendingPaymentHoldActive(orderSnapshot.data()?.gatewayPending, now)
-    ) {
-      return { ok: false as const, message: PENDING_NOTICE_BODY };
+    const order = orderSnapshot.exists ? orderSnapshot.data() : undefined;
+    const outcome = decideStandOrderOutcome(paymentMode, order, now);
+    if (standOrderRefusal(outcome)) {
+      warnIfMalformedStandOrderStamp(vendorSubmissionId, order);
+      return { ok: false as const, outcome };
     }
 
     transaction.set(standOrderRef, {
@@ -300,7 +375,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   });
 
   if (!transactionResult.ok) {
-    return NextResponse.json({ error: transactionResult.message }, { status: 409 });
+    return standOrderRefusal(transactionResult.outcome) ?? genericTokenRefusal();
   }
 
   const initiation = await paymentProvider.initiate({
@@ -310,9 +385,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       `National Orchid Show — Vendor Stand (${submissionData.businessName ?? ''})`,
       PAYFAST_FIELD_MAX_LENGTH.item_name,
     ),
-    returnUrl: buildVendorStandReturnUrl(nosOrigin(), attemptId),
-    cancelUrl: buildVendorStandReturnUrl(nosOrigin(), attemptId),
-    notifyUrl: nosUrl(NOTIFY_PATH_BY_PROVIDER_ID[activeGateway]),
+    returnUrl: buildVendorStandReturnUrl(orderOrigins.nos, attemptId),
+    cancelUrl: buildVendorStandReturnUrl(orderOrigins.nos, attemptId),
+    notifyUrl: `${orderOrigins.nos}${NOTIFY_PATH_BY_PROVIDER_ID[activeGateway]}`,
   });
 
   if (!initiation.ok) {

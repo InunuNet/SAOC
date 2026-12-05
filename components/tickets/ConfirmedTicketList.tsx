@@ -4,9 +4,12 @@ import type { ConfirmedOrderDisplay } from '@/lib/orders';
 export function ConfirmedTicketList({
   confirmedOrder,
   downloadTicketButtonLabel,
+  ticketTitles = {},
 }: {
   confirmedOrder: ConfirmedOrderDisplay;
   downloadTicketButtonLabel: string;
+  /** Resolved ticket name per stored ticketType; a type without one shows the stored value. */
+  ticketTitles?: Readonly<Record<string, string>>;
 }) {
   const { positions } = confirmedOrder;
 
@@ -30,7 +33,7 @@ export function ConfirmedTicketList({
               {position.attendeeName}
             </p>
             <p className="font-sans text-[14px] text-ink/80">
-              {position.ticketType} · R{position.amount.toFixed(2)}
+              {ticketTitles[position.ticketType] ?? position.ticketType} · R{position.amount.toFixed(2)}
             </p>
             <p className="font-sans text-[13px] text-muted">
               Booking ref: {position.bookingRef}

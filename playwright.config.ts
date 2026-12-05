@@ -62,6 +62,8 @@ async function buildConfig() {
 
   return defineConfig({
     testDir: './e2e',
+    // The launch suite has its own config (playwright.launch.config.ts) and must never run here.
+    testIgnore: '**/launch/**',
     fullyParallel: true,
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 1 : 0,
@@ -85,7 +87,14 @@ async function buildConfig() {
       reuseExistingServer: false,
       // A throwaway password for the Speakers Partner specs, set for the test server only; it
       // overrides any real value in .env.local so the real secret is never needed or used here.
-      env: { SPEAKERS_PARTNER_PASSWORD: E2E_SPEAKERS_PARTNER_PASSWORD },
+      // The two site origins of the local environment must carry this run's port: a cross-site hop
+      // (/go/nos/...) is answered with a redirect to them, and the defaults point at the fixed
+      // dev port, which nothing listens on here.
+      env: {
+        SPEAKERS_PARTNER_PASSWORD: E2E_SPEAKERS_PARTNER_PASSWORD,
+        NEXT_PUBLIC_SAOC_SITE_URL: `http://localhost:${PORT}`,
+        NEXT_PUBLIC_NOS_SITE_URL: `http://nos.localhost:${PORT}`,
+      },
       timeout: 120_000,
     },
   });

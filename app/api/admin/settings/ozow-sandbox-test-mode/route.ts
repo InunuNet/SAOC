@@ -1,16 +1,15 @@
-import { revalidateTag } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability, type AdminAuthResult } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
-import {
-  isOzowSandboxTestModeEnabled,
-  OZOW_SANDBOX_BANNER_CACHE_TAG,
-} from '@/lib/ozow-sandbox-test-mode';
+import { isOzowSandboxTestModeEnabled } from '@/lib/ozow-sandbox-test-mode';
+import { paymentModeFor, sandboxAmountOverrideAllowed } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { writeAuditedSettingChange } from '@/lib/payment-settings-audit';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * GET/PUT /api/admin/settings/ozow-sandbox-test-mode -- owner-only Ozow sandbox amount-override
@@ -54,8 +53,18 @@ export async function GET(): Promise<NextResponse> {
 }
 
 export async function PUT(request: NextRequest): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const gate = await checkGate();
   if (!gate.ok) return gate.response;
+
+  // live-beta-split F4 (PR22): the override is sandbox-only; refused with the existing shape.
+  const { env } = await requestHostContext();
+  const hostMode = paymentModeFor(env, process.env.LIVE_PAYMENTS_ENABLED);
+  if (hostMode === 'off' || !sandboxAmountOverrideAllowed(hostMode)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
 
   let body: unknown;
   try {
@@ -93,16 +102,5 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'Failed to update Ozow sandbox test mode.' }, { status: 500 });
   }
 
-  // The public banner reads a 60 s cache. This clears it on THIS instance only; another instance
-  // can show the old banner for up to 60 s. The write above already saved, so a failure here is
-  // logged and never turns the saved toggle into an error response.
-  try {
-    revalidateTag(OZOW_SANDBOX_BANNER_CACHE_TAG, { expire: 0 });
-  } catch (error) {
-    console.warn(
-      '[admin/settings/ozow-sandbox-test-mode] Banner cache expiry failed:',
-      error instanceof Error ? error.name : 'unknown error',
-    );
-  }
   return NextResponse.json({ enabled, changed });
 }

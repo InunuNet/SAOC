@@ -34,9 +34,9 @@ const RATE_LIMITED_MESSAGE = 'Too many attempts. Please wait before trying again
  *  the verify-code route, and the register route all read/write the same single constant. */
 export const VENDOR_REGISTRATION_SESSION_COOKIE_NAME = 'vendor_registration_session';
 
-/** 30-minute internal session, NOT the 14-day vendor-facing code TTL -- see the golden
+/** 4-hour internal session, NOT the 14-day vendor-facing code TTL -- see the golden
  *  README's "Migration". */
-export const VENDOR_REGISTRATION_SESSION_TTL_MS = 30 * 60 * 1000;
+export const VENDOR_REGISTRATION_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 
 export interface VendorRegistrationCodeVerificationInput {
   businessName: string;

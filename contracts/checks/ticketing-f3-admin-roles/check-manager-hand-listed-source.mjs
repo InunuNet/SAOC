@@ -39,6 +39,7 @@ const CAPABILITIES = [
   'issue-refund',
   'export-buyer-data',
   'review-vendor-applications',
+  'view-plant-entries',
 ];
 
 const failures = [];

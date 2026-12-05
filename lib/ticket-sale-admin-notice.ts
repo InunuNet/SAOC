@@ -1,14 +1,14 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import TicketSaleAdminNotice from '@/emails/TicketSaleAdminNotice';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
  * Admin notice fired once when a ticket order settles as 'paid' (Brad via SAOC: "Admin emails
  * must also get sent to Lee-Ann for tickets"). Same shape as lib/vendor-payment-admin-notice.ts.
- * Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos')` (ADMIN_EMAIL_ALLOWLIST) --
+ * Recipients resolve EXCLUSIVELY via `resolveAdminNoticeRecipients('nos', [], { env })` (ADMIN_EMAIL_ALLOWLIST) --
  * never from the buyer's own submitted details.
  *
  * Exactly-once: the settlement handler (lib/tickets-notification.ts) calls this only after
@@ -32,13 +32,20 @@ export interface TicketSaleLine {
 }
 
 export interface TicketSaleAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   orderReference: string;
   buyerName: string;
   buyerEmail: string;
   positions: TicketSalePosition[];
   total: number;
   adminUrl: string;
+  /** True when the buyer's receipt email could not be confirmed as sent; flags the notice so it is not missed. */
+  receiptFailed?: boolean;
 }
+
+/** Subject prefix (after any test-mode prefix) when the buyer's receipt could not be confirmed as sent. */
+export const RECEIPT_NOT_CONFIRMED_SUBJECT_PREFIX = '[Receipt not confirmed] ';
 
 /** Deliberately narrow -- matches only what lib/email.ts's real `sendEmail` already satisfies
  *  structurally, same pattern as every other admin-notice sender's mailer interface. */
@@ -72,8 +79,8 @@ export async function sendTicketSaleAdminNotice(
   input: TicketSaleAdminNoticeInput,
   deps: SendTicketSaleAdminNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients('nos');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients('nos', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn(
@@ -89,12 +96,14 @@ export async function sendTicketSaleAdminNotice(
     lines: buildTicketSaleLines(input.positions),
     total: input.total,
     adminUrl: input.adminUrl,
+    ...(input.receiptFailed === true ? { receiptFailed: true } : {}),
   });
+  const subject = `${input.receiptFailed === true ? RECEIPT_NOT_CONFIRMED_SUBJECT_PREFIX : ''}Ticket payment received — SAOC`;
 
   await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
-        subject: withTestSubjectPrefix('Ticket payment received — SAOC'),
+        subject,
         react,
         from: FORMS_FROM_ADDRESS,
       }),

@@ -6,10 +6,12 @@ import { createClient } from '@sanity/client';
 
 import { classifyRefusal, isAdminToken } from '@/lib/admin-auth';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   buildEventSlug,
   hostSocietyExists,
+  trimEventText,
   validateEventSubmission,
 } from '@/lib/event-submission-guard';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
@@ -55,6 +57,9 @@ function tooManyAttempts(retryAfterSeconds: number): NextResponse {
 const MAX_BODY_BYTES = 32768;
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  // The environment comes from the request host only; unknown writes and mails nothing.
+  const formEnv = formEnvOfRequest(req.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   if (!isDeclaredLengthWithinLimit(req.headers.get('content-length'), MAX_BODY_BYTES)) {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
   }
@@ -103,7 +108,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
   const body = raw as SubmitBody; // validateEventSubmission() checked every field's type above
-  const { title, kind, date, endDate, venue, location, description, hostSocietyId } = body;
+  const { kind, date, endDate, location, hostSocietyId } = body;
+  const { title, venue, description } = trimEventText(body);
 
   // 4a. Rate limit per client IP: uids are free to mint, so the per-uid limit above does not
   // bound a caller who registers new accounts. Only a verified submitter with a valid body
@@ -165,6 +171,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ? { hostSociety: { _type: 'reference', _ref: hostSocietyId } }
       : {}),
     submittedByUid: uid,
+    // Environment stamp (split F5). Like submittedByUid it is not declared in the Studio schema.
+    deployEnv: formEnv.deployEnv,
   };
 
   try {
@@ -188,6 +196,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         hostSocietyId: hostSocietyId ?? null,
         submittedByUid: uid,
         submittedAt: new Date(),
+        env: formEnv.env,
       }),
     (error) => logFailureSafely('[events/submit] admin notice failed (non-fatal)', error),
   );

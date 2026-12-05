@@ -1,11 +1,7 @@
 // F3-T (NOS Site beta critique, 2026-10-16): the shared ticket UI as it renders on /national-show/conferences, /workshops and /tickets.
-//  1. [F16 re-pin: public never sees it; admin-only] The "TEST MODE — R0.01 is charged" banner (components/tickets/OzowSandboxTestModeBanner.tsx) is gated on PAYMENT MODE only (NOS Design
-//     ruling): driven by /api/tickets/ozow-sandbox-test-mode, never on hostname or NODE_ENV. Proven by mocking that status route:
-//       enabled:false -> no banner at all; enabled:true -> a thin full-width bar in flow (not fixed/sticky/absolute), Karla 700 12px uppercase,
-//       ink (royal) text on gold-100, 1px --line rule, covering no content.
+//  1. The "TEST MODE" banner no longer exists on any host (live-beta-split F2): no page renders it, whatever any API says.
 //  1a. Launch posture: with nationalShow.salesOpen=false (the launch runbook default) NO TEST MODE banner, form, quantity control or price renders on
-//     /tickets, /national-show/tickets, /conferences or /workshops, even when the status API says enabled:true (the banner lives inside the purchase
-//     form, which is not rendered while sales are closed). RE-PINNED by F18b (design-cb): the v13 cards stay on /tickets while closed, masked (no CTA, stepper, button or price) beside one [data-sales-status] line. salesOpen is Sanity-side, so this is measured on whatever the server serves: a page showing
+//     /tickets, /national-show/tickets, /conferences or /workshops. RE-PINNED by F18b (design-cb): the v13 cards stay on /tickets while closed, masked (no CTA, stepper, button or price) beside one [data-sales-status] line. salesOpen is Sanity-side, so this is measured on whatever the server serves: a page showing
 //     "Sales closed" must pass the assertion; NOS_SALES_CLOSED=1 (set by the gate against a salesOpen=false dataset) additionally FAILS a page that
 //     is not closed. The static twin (check-f3-static.mjs sales-gate) proves the code path.
 //  1b. /tickets: no single primary - every "Add to booking" button has the same background, colour and size; no new hero CTA. If a hero fan
@@ -70,14 +66,13 @@ await main('F3-T tickets', async (r) => {
   await withBrowser(async (browser) => {
     for (const route of ROUTES) {
       for (const [name, vp] of [['1280', VP_DESKTOP], ['390', VP_PHONE]]) {
-        for (const enabled of [false, true]) {
+        {
           const ctx = await browser.newContext({ viewport: vp, reducedMotion: 'reduce' });
           const page = await ctx.newPage();
           page.setDefaultTimeout(8000);
-          await page.route('**/api/tickets/ozow-sandbox-test-mode', (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled }) }));
           await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' });
           await page.waitForTimeout(600);
-          const tag = `${route} @${name} mode=${enabled ? 'test' : 'live'}`;
+          const tag = `${route} @${name}`;
           const b = await page.evaluate(() => {
             const el = [...document.querySelectorAll('[role="status"], div, p')].filter((e) => /TEST MODE|Ozow charges/i.test(e.textContent ?? '') && !e.querySelector('[role="status"], div, p'))[0];
             if (!el) return null;
@@ -86,9 +81,8 @@ await main('F3-T tickets', async (r) => {
             const bs = getComputedStyle(bar); const br = bar.getBoundingClientRect();
             return { family: s.fontFamily, weight: Number(s.fontWeight), size: parseFloat(s.fontSize), tt: s.textTransform, colour: s.color, bg: bs.backgroundColor, bw: parseFloat(bs.borderTopWidth) + parseFloat(bs.borderBottomWidth), bcol: bs.borderTopColor === 'rgba(0, 0, 0, 0)' || parseFloat(bs.borderTopWidth) === 0 ? bs.borderBottomColor : bs.borderTopColor, position: bs.position, w: br.width, h: br.height, vw: innerWidth, x: br.left };
           });
-          // RE-PINNED by launch-weekend F16: the strip is for verified admins only (lib/admin-viewer.ts), so a public visitor never sees it,
-          // whatever the status API says. The admin-positive path and the in-container geometry are proven by launch-weekend/f16 check-e-testmode.
-          if (b) r.fail(`${tag}: a TEST MODE banner renders for a public visitor (F16: admin-only)`);
+          // The test-mode banner was removed on every host (live-beta-split F2): nobody sees it, so any hit is a regression.
+          if (b) r.fail(`${tag}: a TEST MODE banner renders`);
           await ctx.close();
         }
       }
@@ -101,10 +95,9 @@ await main('F3-T tickets', async (r) => {
         const ctx = await browser.newContext({ viewport: vp, reducedMotion: 'reduce' });
         const page = await ctx.newPage();
         page.setDefaultTimeout(8000);
-        await page.route('**/api/tickets/ozow-sandbox-test-mode', (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: true }) }));
         await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(600);
-        const tag = `${route} @${name} (status enabled:true)`;
+        const tag = `${route} @${name}`;
         const m = await page.evaluate(() => {
           const txt = document.querySelector('main')?.innerText ?? '';
           return { closed: /sales (are )?closed/i.test(txt), banner: /TEST MODE|Ozow charges/i.test(document.body.innerText), form: !!document.querySelector('main form, main input[type="number"], main button[aria-label*="quantity" i]'), price: /\bR\s?\d[\d\s,.]*/.test(txt), cards: document.querySelectorAll('[data-ticket-card]').length, controls: document.querySelectorAll('[data-ticket-card] [data-ticket-cta], [data-ticket-card] [data-ticket-stepper], [data-ticket-card] button').length, status: document.querySelectorAll('[data-sales-status]').length };

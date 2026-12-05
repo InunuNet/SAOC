@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { deliverConfirmationEmailAfterCommit } from '../../lib/confirmation-email.ts';
+import { renderWithMailOrigins } from '../../lib/email.ts';
 import {
   buildTicketSaleLines,
   sendTicketSaleAdminNotice,
@@ -22,6 +23,7 @@ function check(name, ok, detail = '') {
 }
 
 const input = {
+  env: 'live',
   orderReference: 'ORD-TEST-1',
   buyerName: 'Test Buyer',
   buyerEmail: 'buyer@example.test',
@@ -40,15 +42,16 @@ function recordingMailer() {
 }
 
 // Content: every field reaches the rendered email.
-process.env.ADMIN_EMAIL_ALLOWLIST = 'Lee-Ann@Example.test, admin@example.test';
+// Live always mails the required addresses, so the allowlist input is those two (mixed case).
+process.env.ADMIN_EMAIL_ALLOWLIST = 'Brad@Inunu.net, 2027National@Gmail.com';
 const mailer = recordingMailer();
 await sendTicketSaleAdminNotice(input, { mailer });
 check('one email per allowlisted recipient', mailer.sent.length === 2, `sent=${mailer.sent.length}`);
 check(
   'recipients are the lowercased allowlist',
-  mailer.sent.map((m) => m.to).join() === 'lee-ann@example.test,admin@example.test',
+  mailer.sent.map((m) => m.to).join() === 'brad@inunu.net,2027national@gmail.com',
 );
-const html = renderToStaticMarkup(mailer.sent[0].react);
+const html = renderWithMailOrigins('live', () => renderToStaticMarkup(mailer.sent[0].react));
 for (const [label, needle] of [
   ['order reference', 'ORD-TEST-1'],
   ['buyer name', 'Test Buyer'],
@@ -74,7 +77,8 @@ const warnings = [];
 const originalWarn = console.warn;
 console.warn = (...args) => void warnings.push(args.join(' '));
 const emptyMailer = recordingMailer();
-await sendTicketSaleAdminNotice(input, { mailer: emptyMailer });
+// Zero recipients is now only reachable for an unknown environment (nobody is mailed).
+await sendTicketSaleAdminNotice({ ...input, env: 'unknown' }, { mailer: emptyMailer });
 console.warn = originalWarn;
 check('empty allowlist sends nothing', emptyMailer.sent.length === 0);
 check(

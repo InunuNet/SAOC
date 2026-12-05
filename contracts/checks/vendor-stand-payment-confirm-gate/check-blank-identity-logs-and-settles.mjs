@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-payment-confirm-gate F4 -- a paid submission whose `businessName` or
 // `contactPersonName` is blank/missing (normal validation should prevent this, but a backfill
 // or manual Firestore edit can produce it) still settles the order -- correctly, this is a
@@ -49,7 +50,7 @@ const INITIATE = '../../../app/api/vendors/stand-payment/initiate/route.ts';
 const PAYFAST_ITN = '../../../app/api/vendors/stand-payment/payfast-itn/route.ts';
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { POST: payfastItnPost } = await import(PAYFAST_ITN);
 const { mintVendorStandPaymentToken } = await import(TOKEN);
 

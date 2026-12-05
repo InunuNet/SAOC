@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { Img } from '@react-email/components';
 
 import EmailShell, {
@@ -11,7 +13,6 @@ import EmailShell, {
   ShellSubheading,
   ShellText,
 } from './_shared/EmailShell';
-import { TestingNotice } from './_shared/TestingNotice';
 
 /**
  * F11 (ticketing-foundation) — multi-position confirmation email (spec §6). Separate from the
@@ -57,8 +58,11 @@ export interface OrderConfirmationProps {
   positions: OrderConfirmationPosition[];
   recoveryUrl: string | null;
   visit?: OrderConfirmationVisit | null;
-  /** Defaults to isTicketingTestMode(); explicit so the live (off) rendering is testable. */
-  testMode?: boolean;
+  /**
+   * A marking block placed where the shipped testing notice used to sit. Only the door-test mail
+   * builder (lib/checkin-testing) passes it; every public caller leaves it out.
+   */
+  notice?: ReactNode;
 }
 
 const QR_SIZE = 200;
@@ -104,11 +108,11 @@ export default function OrderConfirmation({
   positions,
   recoveryUrl,
   visit,
-  testMode,
+  notice,
 }: OrderConfirmationProps) {
   return (
     <EmailShell family="A" preview="Your National Orchid Show order is confirmed">
-      <TestingNotice testMode={testMode} />
+      {notice}
       <ShellHeading>Order confirmation</ShellHeading>
       <ShellText>Dear {buyerName},</ShellText>
       <ShellText>
@@ -120,7 +124,7 @@ export default function OrderConfirmation({
           <ShellDetailRow label="Attendee:">{position.attendeeName}</ShellDetailRow>
           <ShellDetailRow label="Ticket type:">{position.ticketTypeTitle}</ShellDetailRow>
           <ShellDetailRow label="Booking reference:">{position.bookingRef}</ShellDetailRow>
-          <TestingNotice testMode={testMode} />
+          {notice}
           <ShellQrTile>
             <Img
               src={`cid:${position.qrContentId}`}

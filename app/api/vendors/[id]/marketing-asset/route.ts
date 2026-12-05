@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { getStorageBucketName, initAdmin } from '@/lib/firebase-admin';
-import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
+import { VENDOR_SUBMISSIONS_COLLECTION, isUploadLockedStatus } from '@/lib/vendor-submissions';
 import { base64BodyLimitBytes, isFirestoreAutoId, readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { MARKETING_ASSET_MAX_BYTES } from '@/lib/vendor-marketing-upload';
 import {
@@ -117,6 +118,19 @@ export async function POST(
 
   const db = getFirestore(initAdmin());
 
+  // Submission ids are Firestore auto-ids: any other shape cannot exist, so skip the read
+  // (the handler's response is identical whether or not the submission exists). A submission
+  // the committee has decided on is treated like a missing one. Used both for the existence
+  // check and again right before the Storage save.
+  const uploadable = async (submissionId: string): Promise<boolean> => {
+    if (!isFirestoreAutoId(submissionId)) return false;
+    const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
+    return (
+      snapshot.exists &&
+      formRecordVisibleToRequest(request, snapshot.data()) &&
+      !isUploadLockedStatus(snapshot.data()?.status)
+    );
+  };
   const result = await handleMarketingAssetUpload(
     {
       submissionId: id,
@@ -131,13 +145,8 @@ export async function POST(
       rateLimitKey,
       getPriorAttempts: () => [],
       recordAttempt: () => {},
-      submissionExists: async (submissionId) => {
-        // Submission ids are Firestore auto-ids: any other shape cannot exist, so skip the read
-        // (the handler's response is identical whether or not the submission exists).
-        if (!isFirestoreAutoId(submissionId)) return false;
-        const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
-        return snapshot.exists;
-      },
+      submissionExists: uploadable,
+      stillUploadable: uploadable,
       uploadFile: async (plan, fileBase64, mimeType) => {
         const bucket = getStorage(initAdmin()).bucket();
         const file = bucket.file(plan.storagePath);

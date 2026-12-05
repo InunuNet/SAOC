@@ -4,6 +4,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { formEnvOfRequest, unknownEnvironmentResponse, type KnownFormEnv } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { siteForHost } from '@/lib/site-hosts';
@@ -32,17 +33,17 @@ function toResponse(result: SponsorEnquiryHandlerResult): NextResponse {
   return NextResponse.json(result.body, { status: result.status, headers });
 }
 
-async function writeEnquiry(doc: SponsorEnquiryDoc): Promise<string> {
+async function writeEnquiry(doc: SponsorEnquiryDoc, formEnv: KnownFormEnv): Promise<string> {
   const db = getFirestore(initAdmin());
   const ref = await db
     .collection(SPONSOR_ENQUIRY_COLLECTION)
-    .add({ ...doc, submittedAt: Timestamp.fromDate(doc.submittedAt) });
+    .add({ ...doc, deployEnv: formEnv.deployEnv, submittedAt: Timestamp.fromDate(doc.submittedAt) });
   return ref.id;
 }
 
 // Each email is isolated on its own: one failing never stops the other, and neither reaches the
 // response. Only the error name is logged, a mailer message can embed an address.
-async function notify(id: string, doc: SponsorEnquiryDoc): Promise<void> {
+async function notify(id: string, doc: SponsorEnquiryDoc, formEnv: KnownFormEnv): Promise<void> {
   const onError = (operation: string) => (error: unknown) =>
     logError('notification failed', {
       operation,
@@ -50,7 +51,7 @@ async function notify(id: string, doc: SponsorEnquiryDoc): Promise<void> {
     });
   await Promise.all([
     deliverConfirmationEmailAfterCommit(
-      () => sendSponsorEnquiryAdminNotice({ enquiryId: id, doc }),
+      () => sendSponsorEnquiryAdminNotice({ enquiryId: id, doc, env: formEnv.env }),
       onError('admin-notice'),
     ),
     deliverConfirmationEmailAfterCommit(
@@ -58,6 +59,7 @@ async function notify(id: string, doc: SponsorEnquiryDoc): Promise<void> {
           contactName: doc.contactName,
           email: doc.email,
           site: doc.source,
+          env: formEnv.env,
         }),
       onError('acknowledgement'),
     ),
@@ -68,6 +70,9 @@ async function notify(id: string, doc: SponsorEnquiryDoc): Promise<void> {
 const MAX_BODY_BYTES = 32768;
 
 export async function POST(request: NextRequest) {
+  // The environment comes from the request host only; unknown writes and mails nothing.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok && parsed.reason === 'too-large') {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
@@ -86,8 +91,8 @@ export async function POST(request: NextRequest) {
         now: new Date(),
         getPriorAttempts: requestAttempts.getPriorAttempts,
         recordAttempt: requestAttempts.recordAttempt,
-        writeEnquiry,
-        afterCommit: notify,
+        writeEnquiry: (doc) => writeEnquiry(doc, formEnv),
+        afterCommit: (id, doc) => notify(id, doc, formEnv),
         logError,
       },
     );

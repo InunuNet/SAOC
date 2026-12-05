@@ -30,7 +30,7 @@ function isRecognisedRoleName(name: string): name is RoleName {
  */
 export function validateGrantArgs(args: GrantArgs): GrantValidationResult {
   if (args.roles.length === 0) {
-    return { ok: false, reason: 'No role names given — a grant must name at least one role.' };
+    return { ok: false, reason: 'No role names given — pass --role <name>; a grant must name at least one role, because a role-less admin token passes every capability gate.' };
   }
 
   if (args.show.length === 0) {
