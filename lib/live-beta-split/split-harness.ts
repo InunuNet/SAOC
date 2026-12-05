@@ -298,7 +298,9 @@ class FakeDb {
 export interface SentMail {
   to: string | string[];
   subject: string;
-  react: unknown;
+  /** What sendEmail hands the provider since the render moved inside it: finished html and text. */
+  html: string;
+  text: string;
   from: string;
   replyTo?: string;
 }

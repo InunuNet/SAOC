@@ -203,7 +203,7 @@ describe('newsletter admin unsubscribe: subscriber by email hash', () => {
 
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { withMailOrigins } from '../email';
+import { renderWithMailOrigins } from '../email';
 
 interface Captured {
   to?: unknown;
@@ -222,17 +222,30 @@ function plainText(html: string): string {
 }
 
 function renderMail(message: Captured, env: 'beta' | 'live'): string {
-  // Captured is the mailer payload; withMailOrigins only needs its `react` element.
-  const wrapped = withMailOrigins(message as unknown as Parameters<typeof withMailOrigins>[0], env);
-  return renderToStaticMarkup(wrapped.react);
+  // Captured is the mailer payload; only its `react` element is rendered, inside the binding.
+  return renderWithMailOrigins(env, () => renderToStaticMarkup(message.react));
+}
+
+/** What the real sendEmail hands the provider: finished html and text, rendered inside the binding. */
+interface Delivered {
+  subject?: string;
+  html: string;
+  text: string;
+}
+
+function assertDeliveredOnlyOwnEnv(env: 'beta' | 'live', message: Delivered, label: string): void {
+  assertHostsOfEnv(env, message.html, `${message.text}\n${plainText(message.html)}`, message.subject, label, true);
 }
 
 function assertOnlyOwnEnv(env: 'beta' | 'live', message: Captured, label: string, requireHost = true): void {
   const html = renderMail(message, env);
-  const text = plainText(html);
+  assertHostsOfEnv(env, html, plainText(html), message.subject, label, requireHost);
+}
+
+function assertHostsOfEnv(env: 'beta' | 'live', html: string, text: string, subject: string | undefined, label: string, requireHost: boolean): void {
   // The shared footer's approved organisation line is removed here (and pinned in its own row);
   // everything else is still checked for the other environment's hosts and links.
-  const everything = `${html}\n${text}\n${message.subject ?? ''}`.split(KNOWN_FOOTER_LINE).join(' ');
+  const everything = `${html}\n${text}\n${subject ?? ''}`.split(KNOWN_FOOTER_LINE).join(' ');
   const hosts = [...everything.matchAll(SAOC_HOST)].map((m) => m[1].toLowerCase());
   if (requireHost) assert.ok(hosts.length > 0, `${label}: expected at least one SAOC host in the ${env} mail`);
   if (env === 'beta') {
@@ -320,7 +333,7 @@ describe('mail through the real sendEmail: approvals sent by the admin routes', 
       );
       assert.equal(res.status, 200);
       assert.equal(mail.sent.length, 2, 'approval and stand-payment emails');
-      for (const message of mail.sent) assertOnlyOwnEnv(env, message as never, 'review approve');
+      for (const message of mail.sent) assertDeliveredOnlyOwnEnv(env, message, 'review approve');
     });
 
     it(`application approve on a ${env} record mails only ${env} hosts`, async () => {
@@ -331,7 +344,7 @@ describe('mail through the real sendEmail: approvals sent by the admin routes', 
       );
       assert.equal(res.status, 200);
       assert.ok(mail.sent.length >= 1);
-      for (const message of mail.sent) assertOnlyOwnEnv(env, message as never, 'application approve');
+      for (const message of mail.sent) assertDeliveredOnlyOwnEnv(env, message, 'application approve');
     });
   }
 });
@@ -341,7 +354,7 @@ describe('mail footer text (approved copy, ruled not a defect by team-lead)', ()
 
   // emails/_shared/EmailShell.tsx:88 `const FOOTER_LINE = 'South African Orchid Council — saoc.co.za'`
   // is printed as plain text in EVERY mail, so a beta mail names the live host. Reproduce: render
-  // any template inside withMailOrigins(msg, 'beta'), e.g. sendPlantEntryAdminNoticeEmail({env:'beta'}).
+  // any template inside renderWithMailOrigins('beta', ...), e.g. sendPlantEntryAdminNoticeEmail({env:'beta'}).
   // Re-pinned (F5 round 1 ruling 8): the footer's displayed host is the SAOC host of the mail's own
   // environment, so a beta mail shows beta.saoc.co.za and no live host anywhere, and a live mail
   // still shows saoc.co.za. The organisation name is unchanged.
