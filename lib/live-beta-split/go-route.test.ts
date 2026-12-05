@@ -2,10 +2,13 @@
 // through; app/go/[...path]/route.ts sends the 308. Open-redirect vectors must never change the
 // Location origin, which comes only from the fixed origin table of the request's environment.
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import * as goRoute from '../../app/go/[...path]/route';
-import { originsFor, resolveCrossSiteHop } from '../../lib/deploy-env';
+import { crossSiteHref, originsFor, resolveCrossSiteHop } from '../../lib/deploy-env';
 import type { KnownEnv } from '../../lib/deploy-env';
 
 const HOST_OF: Record<KnownEnv, Record<'saoc' | 'nos', string>> = {
@@ -177,4 +180,32 @@ test('route: only GET is exported, so POST, PUT, PATCH, DELETE are the framework
   for (const forbidden of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
     assert.equal(forbidden in goRoute, false, forbidden);
   }
+});
+
+// Ruling: /go/nos/ taking the framework's slash-collapse redirect first is accepted only because
+// nothing links to it. crossSiteHref emits the bare root, and no source file spells a /go link that
+// ends in a slash.
+test('no link to /go ends in a slash: crossSiteHref emits the bare root and no source spells one', () => {
+  for (const target of TARGETS) {
+    assert.equal(crossSiteHref(target, '/'), `/go/${target}`);
+    assert.equal(crossSiteHref(target, ''), `/go/${target}`);
+    assert.equal(crossSiteHref(target, '/tickets'), `/go/${target}/tickets`);
+  }
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const offenders: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx|mdx?)$/.test(entry.name) && !/\.test\./.test(entry.name)) {
+        // Comments may name the forbidden spelling (deploy-env.ts explains it); only code counts.
+        const text = readFileSync(full, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '$1');
+        // A quote or backtick closing right after the slash, or a template placeholder before it.
+        if (/\/go\/(?:nos|saoc|\$\{[^}]*\})\/(?=['"`)\s])/.test(text)) offenders.push(path.relative(root, full));
+      }
+    }
+  };
+  for (const dir of ['app', 'components', 'lib']) walk(path.join(root, dir));
+  assert.deepEqual(offenders, []);
 });
