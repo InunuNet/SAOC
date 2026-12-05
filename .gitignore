@@ -201,6 +201,8 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/live-reads-behaviour.json
 !.agent/memory/project/specs/conference-workshop-tickets/goldens/f1-early-bird-remaining-cases.json
 !.agent/memory/project/specs/conference-workshop-tickets/goldens/f2-admission-evening-figures.golden.json
+!.agent/memory/project/specs/launch-weekend/goldens/f18/tokens.json
+!.agent/memory/project/specs/launch-weekend/goldens/f8/placeholder-sections.json
 !.agent/memory/project/specs/menu-system-layout4/goldens/f1-nav-hrefs.json
 !.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-negative-fixtures/nav-config-ticket-rail-404.mjs
 !.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-negative-fixtures/nav-config-tickets-soft-404.mjs
