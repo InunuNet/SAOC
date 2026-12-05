@@ -198,11 +198,16 @@ describe('check 3: IsTest disagreeing with the stamp', () => {
     });
   }
 
-  test('3b: a mismatch is never recorded for an order that is not reserved', async () => {
+  test('3b: a mismatch is recorded for an order in any status, changing nothing else', async () => {
     seedOrder(true, { status: 'paid', gatewayPaymentId: 'gw-1' });
+    const before = JSON.stringify({ ...order(), paymentModeMismatch: undefined });
     await deliver(notice({ signedWith: SANDBOX_KEY, isTest: 'false' }));
-    assert.equal(mismatchWrites(), 0);
+    assert.equal(mismatchWrites(), 1);
     assert.equal(order()['status'], 'paid');
+    assert.equal(order()['gatewayPaymentId'], 'gw-1');
+    assert.equal(JSON.stringify({ ...order(), paymentModeMismatch: undefined }), before, 'no other field changes');
+    const touched = new Set(state.store.writes.map((write) => Object.keys(write.patch).join(',')));
+    assert.deepEqual([...touched], ['paymentModeMismatch'], 'the only field written');
   });
 });
 

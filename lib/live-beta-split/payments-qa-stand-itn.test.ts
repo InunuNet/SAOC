@@ -142,4 +142,15 @@ describe('check 12: stand ITN modes', () => {
     await deliver(notice(LIVE_KEY, 'false'));
     assert.equal(order()['status'], 'pending');
   });
+
+  test('a mismatch is recorded on a paid stand order in any status, changing nothing else', async () => {
+    seed(true);
+    const ref = state.store.get('vendorStandOrders', SUB) as Json;
+    state.store.seed('vendorStandOrders', SUB, { ...ref, status: 'paid', gatewayPaymentId: 'gw-1' });
+    const before = JSON.stringify({ ...order(), paymentModeMismatch: undefined });
+    await deliver(notice(SANDBOX_KEY, 'false'));
+    assert.ok(order()['paymentModeMismatch'], 'recorded');
+    assert.equal(order()['status'], 'paid');
+    assert.equal(JSON.stringify({ ...order(), paymentModeMismatch: undefined }), before);
+  });
 });
