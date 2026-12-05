@@ -76,10 +76,10 @@ function ErrorCodeLine({
 }
 
 // The code line sits in a light strip under the hero, on the same left axis as the h1: the site's
-// body ground (parchment) and muted text, 13px with tabular figures, the hero-to-content gap
-// (48px, 64px from 1024; globals.css `.doc-layout`) above and below it. The strip also ends the
-// dark hero before the footer, which on SAOC is the same sage and would otherwise run on from it.
-const CODE_STRIP_CLASS = 'bg-parchment py-12 lg:py-16';
+// body ground (parchment) and muted text, 13px with tabular figures, 48px above and below it (the
+// hero-to-content gap, globals.css `.doc-layout`). The strip also ends the dark hero before the
+// footer, which on SAOC is the same sage and would otherwise run on from it.
+const CODE_STRIP_CLASS = 'bg-parchment py-12';
 const CODE_LINE_CLASS = 'font-sans text-[13px] leading-[1.4] text-muted tabular-nums';
 
 export function PublicErrorHero({
@@ -135,9 +135,11 @@ export function PublicErrorHero({
         data-page-hero-variant="type"
         className="relative isolate flex items-center overflow-hidden bg-primary-800"
       >
+        {/* Not `data-page-hero-copy`: globals.css hangs PageHero's 52% column (and its 1440px zoom) on
+            that attribute. The h1 and lede rules under `[data-page-hero]` still size the type. */}
         <div
-          data-page-hero-copy
-          className="saoc-container relative z-10 flex w-full flex-col items-start text-left"
+          data-public-error-copy
+          className="saoc-container relative z-10 flex w-full flex-col items-start py-12 text-left"
         >
           <h1 className="max-w-3xl font-serif tracking-[-0.015em] font-light leading-[1.05] text-ivory">
             {heading}
