@@ -7,7 +7,7 @@ import { createElement, type ComponentProps, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import EmailShell from '../../emails/_shared/EmailShell';
-import { withMailOrigins } from '../email';
+import { renderWithMailOrigins } from '../email';
 import { sendConfirmationEmail } from '../confirmation-email';
 import { mailOriginsFor } from '../mail-origins';
 import { authoriseTicketPdfRequest } from '../ticket-pdf-access';
@@ -41,7 +41,7 @@ function capture(): { sent: Sent[]; mailer: { send(m: Sent): Promise<void> } } {
 
 /** Renders the way sendEmail does: inside the provider of the sending environment. */
 function renderAs(env: 'live' | 'beta', message: Sent): string {
-  return renderToStaticMarkup(withMailOrigins(message, env).react);
+  return renderWithMailOrigins(env, () => renderToStaticMarkup(message.react));
 }
 
 function hostsIn(text: string): string[] {

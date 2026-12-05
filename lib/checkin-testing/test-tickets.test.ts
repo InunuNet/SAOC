@@ -5,7 +5,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { generateTestBookingRef, isLookupableRef } from '@/lib/booking-ref';
-import { withMailOrigins } from '@/lib/email';
+import { renderWithMailOrigins } from '@/lib/email';
 import { FakeFirestore } from '@/lib/checkin-testing/fake-firestore.test-helper';
 import {
   DAILY_TEST_TICKET_CAP,
@@ -241,8 +241,8 @@ test('TT13: a door-test mail keeps its test marking, the subject prefix and the 
   });
   assert.equal(sent.length, 1);
   assert.ok(sent[0].subject.startsWith('[Testing only, not live] '));
-  // sendEmail adds the origins provider for the sending environment; do the same here.
-  const html = renderToStaticMarkup(withMailOrigins(sent[0], 'beta').react);
+  // sendEmail binds the origins of the sending environment around the render; do the same here.
+  const html = renderWithMailOrigins('beta', () => renderToStaticMarkup(sent[0].react));
   assert.ok(html.includes('Testing only, not live'));
   assert.ok(html.includes('No real payment is taken'));
 });
