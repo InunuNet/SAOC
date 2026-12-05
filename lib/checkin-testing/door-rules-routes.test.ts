@@ -63,7 +63,6 @@ function makeLoader({ db, audits = [], now, traits = [], traitsFail = false, hos
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     // The request's environment, from the strict host resolver; the default rows run as the live site.
     '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => true },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => true },
     '@/lib/admin-auth': { getAdminSession: async () => ({ ok: true, decodedToken: { uid: 'staff' } }), isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record: Json) => { audits.push(record); return { id: 'audit' }; } }) },

@@ -197,7 +197,6 @@ interface Options {
   session?: Json;
   /** capabilities the signed-in token holds */
   roles?: string[];
-  testMode?: boolean;
   traits?: unknown[];
   windowFails?: boolean;
   /** Mutable signed-in uid, so one loader (one set of rate counters) can serve several accounts. */
@@ -206,7 +205,7 @@ interface Options {
   hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
-function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false, traits = [], windowFails = false, uidRef, hostEnv = 'live' }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['scan-checkin'], traits = [], windowFails = false, uidRef, hostEnv = 'live' }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
@@ -219,7 +218,6 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     // The request's environment, from the strict host resolver; the default rows run as the live site.
     '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
     '@/lib/admin-auth': {
       getAdminSession: async () => session ?? { ok: true, decodedToken },
       isAdminToken: () => true,
@@ -410,7 +408,7 @@ describe('F4 door list download (M1-M14)', () => {
   test('M4: door-staff in the show window, no since: full list, every paid, checked-in and void ticket once, nothing else', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
-    const { response, body } = await getManifest({ fake, testMode: false });
+    const { response, body } = await getManifest({ fake, hostEnv: 'live' });
     assert.equal(response.status, 200);
     assert.equal(body['schema'], 'door-manifest/v1');
     assert.equal(body['full'], true);
@@ -451,7 +449,7 @@ describe('F4 door list download (M1-M14)', () => {
   test('M5b: a test-mode or untagged ticket is never admittable from a real-show list', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
-    const { body } = await getManifest({ fake, testMode: false });
+    const { body } = await getManifest({ fake, hostEnv: 'live' });
     const salt = body['salt'] as string;
     const byKey = new Map(entriesOf(body).map((e) => [e['k'], e]));
     assert.equal(byKey.get(oracleKey(ref(7), salt, 10_000))?.['x'], true, 'issuedInTestMode true');

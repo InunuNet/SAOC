@@ -349,7 +349,6 @@ interface State {
   unauthAudits: string[];
   testing: unknown;
   testingReads: string[];
-  ticketingTestMode: boolean;
   traits: unknown[];
   traitsFail: boolean;
   traitsFetches: number;
@@ -404,7 +403,6 @@ interface WorldOptions {
   now?: string;
   traits?: unknown[];
   testing?: unknown;
-  ticketingTestMode?: boolean;
   /** No doorConfig or doorStampKeys document, as before the first manifest call. */
   noVerifiers?: boolean;
 }
@@ -434,7 +432,6 @@ function makeWorld(options: WorldOptions = {}): World {
     unauthAudits: [],
     testing: options.testing ?? null,
     testingReads: [],
-    ticketingTestMode: options.ticketingTestMode ?? false,
     traits: options.traits ?? TRAITS,
     traitsFail: false,
     traitsFetches: 0,
@@ -487,7 +484,6 @@ function makeWorld(options: WorldOptions = {}): World {
         return state.testing;
       },
     }),
-    'lib/ticketing-test-mode.ts': () => ({ isTicketingTestMode: () => state.ticketingTestMode }),
     'lib/show-window-lookup.ts': () => ({ resolveShowWindowLookupStrict: async () => () => WINDOW }),
     'sanity/lib/client.ts': () => ({
       client: {
