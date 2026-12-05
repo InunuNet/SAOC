@@ -50,12 +50,13 @@ test('never loads on admin, studio or door paths', () => {
   assert.equal(shouldLoadAnalytics('saoc.co.za', '/administration'), true);
 });
 
-test('the tag carries the measurement ID and the cross-domain linker', () => {
+test('the tag carries the measurement ID with the default config (no linker)', () => {
   assert.equal(GA_MEASUREMENT_ID, 'G-HY8N215P91');
   assert.ok(gtagLoaderSrc().endsWith('?id=G-HY8N215P91'));
   const script = gtagInlineScript();
-  assert.ok(script.includes("gtag('config','G-HY8N215P91'"));
-  assert.ok(script.includes('"domains":["saoc.co.za","nos.saoc.co.za"]'));
+  assert.ok(script.includes("gtag('config','G-HY8N215P91');"));
+  assert.ok(!script.includes('linker'));
+  assert.ok(!script.includes('cookie_domain'));
 });
 
 test('the rendered tag elements carry the measurement ID', () => {

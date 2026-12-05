@@ -10,9 +10,6 @@ import { ENV_HOSTS, normaliseHostname } from '@/lib/deploy-env';
 // A GA4 measurement ID is public by design (it ships in every page's HTML), not a secret.
 export const GA_MEASUREMENT_ID = 'G-HY8N215P91';
 
-// gtag linker: one visit across the two live origins counts as one session.
-export const GA_LINKER_DOMAINS: readonly string[] = ['saoc.co.za', 'nos.saoc.co.za'];
-
 const NON_PUBLIC_PREFIXES: readonly string[] = ['/admin', '/studio', '/door'];
 
 function underPrefix(pathname: string, prefix: string): boolean {
@@ -38,11 +35,11 @@ export function gtagLoaderSrc(): string {
 }
 
 export function gtagInlineScript(): string {
-  const config = JSON.stringify({ linker: { domains: GA_LINKER_DOMAINS } });
+  // Default config: cookie_domain 'auto' puts _ga on .saoc.co.za, shared by saoc and nos hosts.
   return (
     'window.dataLayer=window.dataLayer||[];' +
     'function gtag(){dataLayer.push(arguments);}' +
     "gtag('js',new Date());" +
-    `gtag('config','${GA_MEASUREMENT_ID}',${config});`
+    `gtag('config','${GA_MEASUREMENT_ID}');`
   );
 }
