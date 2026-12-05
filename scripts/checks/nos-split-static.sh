@@ -15,8 +15,9 @@ case "${1:-}" in
     for d in national-show tickets vsp; do [ ! -e "app/(marketing)/$d" ] || { echo "app/(marketing)/$d still exists"; exit 1; }; done
     for d in privacy terms refunds newsletter; do [ -d "app/(shared)/$d" ] || { echo "app/(shared)/$d missing"; exit 1; }; [ ! -e "app/(marketing)/$d" ] || { echo "app/(marketing)/$d duplicated"; exit 1; }; done ;;
   safety)
-    # sandbox-only: launch flag never declared, no live Ozow, no PayFast in the NOS checkout path
-    grep -q '^  - variable: SITE_PUBLIC_LAUNCH' apphosting.yaml && { echo "SITE_PUBLIC_LAUNCH declared"; exit 1; }
+    # launched-state pin: go-live PR #334 (Brad merges); before it, these flags had to be absent.
+    # Now SITE_PUBLIC_LAUNCH and LIVE_PAYMENTS_ENABLED are declared once, "true", RUNTIME only.
+    node scripts/checks/go-live-flags.mjs || exit 1
     grep -q 'variable: NEXT_PUBLIC_NOS_SITE_URL' apphosting.yaml || { echo "NEXT_PUBLIC_NOS_SITE_URL missing in apphosting.yaml"; exit 1; }
     grep -q 'variable: NEXT_PUBLIC_SAOC_SITE_URL' apphosting.yaml || { echo "NEXT_PUBLIC_SAOC_SITE_URL missing in apphosting.yaml"; exit 1; } ;;
   origin-from-env)

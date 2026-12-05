@@ -5,6 +5,7 @@
 // route handler itself.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -434,20 +435,23 @@ test('HR22 mail links point at the sending environment', () => {
   );
 });
 
-test('HR23 apphosting.yaml carries the live origins and no retired switch', () => {
+// go-live PR #334 (Brad merges); before it, SITE_PUBLIC_LAUNCH and LIVE_PAYMENTS_ENABLED had to be absent.
+// Now they must be declared once, "true", RUNTIME only; the shared checker also rejects a BUILD entry,
+// a duplicate, TICKETING_PAYMENTS_LIVE and any NEXT_PUBLIC_ variant.
+test('HR23 apphosting.yaml carries the live origins and the launched switches', () => {
   const yaml = source('apphosting.yaml');
   const variables = [...yaml.matchAll(/^\s*- variable: (\S+)\n\s+value: "([^"]*)"/gm)];
   const values = new Map(variables.map((match) => [match[1], match[2]]));
   assert.equal(values.get('NEXT_PUBLIC_SAOC_SITE_URL'), `https://${SITE_HOST_LIVE}`);
   assert.equal(values.get('NEXT_PUBLIC_NOS_SITE_URL'), `https://${SITE_HOST_NOS}`);
-  for (const retired of [
-    'SITE_URL',
-    'BETA_PASSWORD_WALL_OFF',
-    'SITE_PUBLIC_LAUNCH',
-    'LIVE_PAYMENTS_ENABLED',
-  ]) {
+  for (const retired of ['SITE_URL', 'BETA_PASSWORD_WALL_OFF']) {
     assert.doesNotMatch(yaml, new RegExp(`^\\s*- variable: ${retired}\\b`, 'm'), retired);
   }
+  const pinned = spawnSync(process.execPath, ['scripts/checks/go-live-flags.mjs'], {
+    cwd: path.resolve(__dirname, '../..'),
+    encoding: 'utf8',
+  });
+  assert.equal(pinned.status, 0, pinned.stderr);
 });
 
 // Split F3 root hop: the rendered href for a site root has no trailing slash, and following it costs
