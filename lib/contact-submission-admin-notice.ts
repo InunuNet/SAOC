@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { SHOW_TITLE } from '@/lib/show-title';
 import type { Site } from '@/lib/site-hosts';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
@@ -19,6 +20,8 @@ import ContactSubmissionAdminNotice from '@/emails/ContactSubmissionAdminNotice'
  */
 
 export interface ContactSubmissionAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   submissionId: string;
   name: string;
   email: string;
@@ -42,8 +45,8 @@ export async function sendContactSubmissionAdminNotice(
   input: ContactSubmissionAdminNoticeInput,
   deps: SendContactSubmissionAdminNoticeDeps = {},
 ): Promise<'sent' | 'no_recipients'> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients(input.site ?? 'both');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients(input.site ?? 'both', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn('[contact-submission-admin-notice] No admin recipients configured — no notice sent.');

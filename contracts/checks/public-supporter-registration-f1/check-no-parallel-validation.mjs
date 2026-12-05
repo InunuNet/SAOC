@@ -33,6 +33,7 @@ function makeDeps() {
       return { id: 'unexpected' };
     },
     refreshConsent: async () => {},
+    nosOrigin: 'https://nos.saoc.co.za',
     mintConfirmToken: () => ({ token: 'unexpected', expiresAt: NOW }),
     sendConfirmationEmail: async (input) => {
       emailCalls.push(input);

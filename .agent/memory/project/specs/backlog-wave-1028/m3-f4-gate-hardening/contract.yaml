@@ -130,7 +130,7 @@ assertions:
     - id: A30
       phase: 5
       description: RUN AFTER DEPLOY from the project root (needs .env.local), non-required. Live probe in walled mode (Basic Auth read inside node, never printed), now including /tickets/<unknown slug> and a discovered /_next/static asset that must be private, no-store and never immutable. Exit 77 when credentials are missing. Use --mode launched after SITE_PUBLIC_LAUNCH flips.
-      command: node --env-file-if-exists=.env.local scripts/checks/cache-headers-probe.mjs --live --mode walled
+      command: node --env-file-if-exists=.env.local scripts/checks/cache-headers-probe.mjs --live --mode walled --payments testing
       required: false
     - id: A31
       description: Codex adversarial review of the whole diff against the spec (cross-model; the Agent-tool @qa only if codex is not on PATH, and the verdict says so)

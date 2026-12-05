@@ -93,8 +93,7 @@ and `contract-ticketing-f4-roles-claim` / `ticketing-f5-buyers` A6 (`node --impo
 
 ## Launch guards, 3 Dec 2026
 
-`checks/launch-guards/contract.yaml` LG1 (WOSA `#ticket-wosa` anchor) and LG3 (the "[Testing only,
-not live]" subject prefix applies only in test mode) are allowlisted. LG2 (no pending or null subject
+`checks/launch-guards/contract.yaml` LG1 (WOSA `#ticket-wosa` anchor) is allowlisted (LG3, the test subject prefix guard, was retired when that wording was removed). LG2 (no pending or null subject
 in `lib/ticket-email-copy.ts`) is written and green only after PR #289 merges, because on main
 `sunset-cocktails` still has subject `[To be confirmed]`, and the runner has no expected-fail mode.
 Add `{contract: "contracts/checks/launch-guards/contract.yaml", id: "LG2"}` once #289 is on main and

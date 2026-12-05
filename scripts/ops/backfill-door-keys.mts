@@ -5,8 +5,11 @@
  * upload (F5). Safe to run twice: a ticket that already holds a valid key is skipped.
  *
  * Usage:
- *   pnpm exec tsx scripts/ops/backfill-door-keys.mts            # dry run: counts, writes nothing
- *   pnpm exec tsx scripts/ops/backfill-door-keys.mts --apply    # LIVE Firestore write
+ *   pnpm exec tsx scripts/ops/backfill-door-keys.mts --env live|beta            # dry run: counts, writes nothing
+ *   pnpm exec tsx scripts/ops/backfill-door-keys.mts --env live|beta --apply    # LIVE Firestore write
+ *
+ * --env is required, with no default: it names the door the keys are for (a live door lists only live
+ * tickets, a beta door only test tickets), the same rule as doorIsLiveMode.
  *
  * The dry run reads `tickets` for the show and `doorConfig/{showId}` and prints counts; it
  * derives no key. --apply creates `doorConfig/{showId}` when absent (random salt, 10,000
@@ -27,7 +30,7 @@ import { entriesWithKeys } from '@/lib/door-offline/manifest-build';
 import { toManifestEntry } from '@/lib/door-offline/manifest-entry';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { doorIsLiveMode } from '@/lib/deploy-env';
 
 const EXIT_OK = 0;
 const EXIT_WRITE_FAILED = 1;
@@ -35,6 +38,7 @@ const EXIT_USAGE = 2;
 const ENV_FILE = '.env.local';
 const PLACEHOLDER_KEY = '0'.repeat(64);
 const HEX64 = /^[0-9a-f]{64}$/;
+const ENV_CHOICES = ['live', 'beta'] as const;
 
 function fail(message: string, code: number): never {
   process.stderr.write(`backfill-door-keys: ${message}\n`);
@@ -42,12 +46,17 @@ function fail(message: string, code: number): never {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { apply: { type: 'boolean', default: false } }, strict: true });
+  const { values } = parseArgs({
+    options: { apply: { type: 'boolean', default: false }, env: { type: 'string' } },
+    strict: true,
+  });
+  const env = ENV_CHOICES.find((choice) => choice === values.env);
+  if (env === undefined) fail('--env live|beta is required (no default)', EXIT_USAGE);
   if (fs.existsSync(ENV_FILE)) config({ path: ENV_FILE, quiet: true });
 
   const store = createFirestoreManifestStore();
   const showId = NATIONAL_SHOW_ID;
-  const liveMode = !isTicketingTestMode();
+  const liveMode = doorIsLiveMode(env);
   const read = await store.readAll(showId).catch((error: unknown) =>
     fail(`reading tickets failed (${error instanceof Error ? error.name : 'unknown error'})`, EXIT_USAGE)
   );

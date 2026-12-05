@@ -24,6 +24,8 @@ export interface TicketRow {
   voidedAt?: string | null;
   /** Dietary and contact details from the registration form; null for every other ticket. */
   registration?: TicketRegistrationView | null;
+  /** The order's `paymentModeMismatch` as mode/provider/IsTest, or null (split F4). */
+  paymentModeMismatch?: string | null;
 }
 
 /** Serialisable view of a ticket's registration map. Shown in this drawer and the CSV only. */
@@ -191,6 +193,10 @@ function TicketDetail({ row }: { row: TicketRow }) {
           { label: 'Ticket type', value: row.ticketType },
           { label: 'Status', value: <TicketStatusPill row={row} /> },
           { label: 'Purchased', value: formatAdminDateTime(row.purchasedAt) },
+          // WORDING GAP (split F4): the raw field name is the label; no admin wording exists yet.
+          ...(row.paymentModeMismatch
+            ? [{ label: 'paymentModeMismatch', value: row.paymentModeMismatch }]
+            : []),
           ...(row.voidedAt ? [{ label: VOIDED_LABEL, value: formatAdminDateTime(row.voidedAt) }] : []),
         ]}
       />

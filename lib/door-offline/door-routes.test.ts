@@ -197,14 +197,15 @@ interface Options {
   session?: Json;
   /** capabilities the signed-in token holds */
   roles?: string[];
-  testMode?: boolean;
   traits?: unknown[];
   windowFails?: boolean;
   /** Mutable signed-in uid, so one loader (one set of rate counters) can serve several accounts. */
   uidRef?: { uid: string };
+  /** The environment the strict host resolver reports for the request; the default is the live site. */
+  hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
-function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false, traits = [], windowFails = false, uidRef }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['scan-checkin'], traits = [], windowFails = false, uidRef, hostEnv = 'live' }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
@@ -215,7 +216,8 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
       getFirestore: () => db, Timestamp: FakeTimestamp, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
+    // The request's environment, from the strict host resolver; the default rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
     '@/lib/admin-auth': {
       getAdminSession: async () => session ?? { ok: true, decodedToken },
       isAdminToken: () => true,
@@ -223,7 +225,7 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], testMode = false,
     },
     // Stubbed, not allowed: on the door-test branch this module reads next/headers and the Firestore-backed
     // switch resolver, so it is not pure. The manifest tests run with check-in testing off (the real default).
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => 'unknown' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => hostEnv },
     // The door-test audit and test check-in write to Firestore; outside this harness, so they throw if reached.
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit is outside this harness'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test path is outside this harness'); } },
@@ -406,7 +408,7 @@ describe('F4 door list download (M1-M14)', () => {
   test('M4: door-staff in the show window, no since: full list, every paid, checked-in and void ticket once, nothing else', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
-    const { response, body } = await getManifest({ fake, testMode: false });
+    const { response, body } = await getManifest({ fake, hostEnv: 'live' });
     assert.equal(response.status, 200);
     assert.equal(body['schema'], 'door-manifest/v1');
     assert.equal(body['full'], true);
@@ -447,7 +449,7 @@ describe('F4 door list download (M1-M14)', () => {
   test('M5b: a test-mode or untagged ticket is never admittable from a real-show list', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
-    const { body } = await getManifest({ fake, testMode: false });
+    const { body } = await getManifest({ fake, hostEnv: 'live' });
     const salt = body['salt'] as string;
     const byKey = new Map(entriesOf(body).map((e) => [e['k'], e]));
     assert.equal(byKey.get(oracleKey(ref(7), salt, 10_000))?.['x'], true, 'issuedInTestMode true');
@@ -1345,5 +1347,57 @@ describe('F4 round 5 (config read time, params in every body, all-requests bucke
     const again = await get(since);
     assert.equal(again.response.status, 429);
     assert.ok(Number(again.response.headers.get('retry-after')) <= retry, 'refusals by that bucket do not extend Retry-After');
+  });
+});
+
+describe('Split F3 door list on an unknown environment (route level)', () => {
+  test('unknown: 503, no Firestore access, nothing created or written, no audit row, no rate bucket spent', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const route = makeRoute({ fake, hostEnv: 'unknown' });
+    // Far more requests than the all-requests bucket allows (120 an hour): a counted one would turn into a 429.
+    for (let i = 0; i < 130; i++) {
+      const { response, body } = await route();
+      assert.equal(response.status, 503);
+      assert.equal(body['success'], false);
+      assert.equal(body['code'], 'unavailable');
+      assert.equal(body['error'], 'Check-in failed. Please try again.');
+    }
+    assert.equal(fake.accesses, 0, 'no Firestore access of any kind');
+    assert.equal(fake.ticketReads, 0);
+    assert.deepEqual(fake.doorKeyWrites, []);
+    assert.deepEqual(fake.configCreates, []);
+    assert.equal(fake.config, null);
+    assert.equal(fake.stampKeyCreates, 0);
+    assert.deepEqual(fake.audits, []);
+    assert.deepEqual(fake.auditRaw, []);
+  });
+
+  test('the live list is unchanged and is not 503', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { response } = await getManifest({ fake, hostEnv: 'live' });
+    assert.equal(response.status, 200);
+  });
+});
+
+describe('Split F5 door list per host environment (route level)', () => {
+  const keysOf = (body: Json): string[] => entriesOf(body).map((e) => e['k'] as string).sort();
+  const expectedKeys = (body: Json, refs: string[]): string[] => refs.map((r) => oracleKey(r, body['salt'] as string, 10_000)).sort();
+
+  test('beta: the list holds only test-stamped and unstamped tickets, never a live one', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { response, body } = await getManifest({ fake, hostEnv: 'beta' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
+    for (const live of [1, 2, 3]) assert.ok(!keysOf(body).includes(expectedKeys(body, [ref(live)])[0] as string), `live ticket ${live} absent`);
+  });
+
+  test('local: the list is the same as beta', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { body } = await getManifest({ fake, hostEnv: 'local' });
+    assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
   });
 });

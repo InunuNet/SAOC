@@ -8,7 +8,6 @@
 // =============================================================
 
 import { AdminPill } from '@/components/admin/AdminPill';
-import { TicketingTestBar } from '@/components/tickets/TicketingTestBar';
 import { NosFooter } from '@/components/nos-chrome/NosFooter';
 import { NosHeader } from '@/components/nos-chrome/NosHeader';
 import { NosSkipLink } from '@/components/nos-chrome/NosSkipLink';
@@ -16,17 +15,16 @@ import { NosRouteScroll } from '@/components/nos/NosRouteScroll';
 import { RouteFocus } from '@/components/site-chrome/RouteFocus';
 import { getVisibleNav } from '@/lib/data/past-shows-public';
 import { NOS_CONTACT_PATH, nosPath } from '@/lib/nos-paths';
-import { saocUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 
 export async function NosFrame({ children }: { children: React.ReactNode }) {
   const nav = await getVisibleNav();
 
   return (
     <>
-      <TicketingTestBar />
       <NosSkipLink />
       <NosRouteScroll />
-      <NosHeader nav={nav} saocHomeHref={saocUrl('/')} contactHref={nosPath(NOS_CONTACT_PATH)} />
+      <NosHeader nav={nav} saocHomeHref={crossSiteHref('saoc', '/')} contactHref={nosPath(NOS_CONTACT_PATH)} />
       <main id="main-content" tabIndex={-1}>
         {children}
       </main>

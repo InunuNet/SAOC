@@ -1,6 +1,7 @@
 import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
 
 import { normalizeManualBookingRef } from '@/lib/booking-ref';
+import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -94,9 +95,14 @@ export function decideTicketVoid(input: {
   request: VoidRequest;
   actor: VoidActor;
   now: Date;
+  /** The request's environment; a ticket of the other environment answers `not-found`. */
+  env?: DeployEnv;
 }): VoidDecision {
-  const { data, request, actor } = input;
+  const { data, request, actor, env } = input;
   if (data === null || data['showId'] !== NATIONAL_SHOW_ID) return { kind: 'not-found' };
+  if (env !== undefined && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
+    return { kind: 'not-found' };
+  }
   if (isTicketVoided(data)) return { kind: 'already-voided' };
   if (!VOIDABLE_STATUSES.has(String(data['status']))) return { kind: 'not-voidable' };
 
@@ -136,7 +142,8 @@ export type VoidResult =
 export async function voidTicketByBookingRef(
   request: VoidRequest,
   actor: VoidActor,
-  now: Date = new Date()
+  now: Date = new Date(),
+  env?: DeployEnv
 ): Promise<VoidResult> {
   const db = getFirestore(initAdmin());
   return db.runTransaction(async (transaction) => {
@@ -150,6 +157,7 @@ export async function voidTicketByBookingRef(
       request,
       actor,
       now,
+      env,
     });
     if (decision.kind === 'not-found' || decision.kind === 'not-voidable' || doc === null) {
       return { ok: false, code: decision.kind === 'not-voidable' ? 'not-voidable' : 'not-found' } as const;

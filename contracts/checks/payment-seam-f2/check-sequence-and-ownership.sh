@@ -105,16 +105,29 @@ first_code "$ITN_ROUTE" "POST as handleNotification"
 [ -n "$FIRST_CODE" ] || fail "$ITN_ROUTE no longer imports the shared handler (POST as handleNotification from lib/tickets-notification)."
 first_code "$ITN_ROUTE" "from '@/lib/tickets-notification'"
 [ -n "$FIRST_CODE" ] || fail "$ITN_ROUTE no longer imports from '@/lib/tickets-notification', where the eleven steps live."
-first_code "$ITN_ROUTE" "return handleNotification(payfastProvider"
-[ -n "$FIRST_CODE" ] || fail "$ITN_ROUTE does not return handleNotification(payfastProvider, ...) — the notification route no longer delegates to the shared handler."
+# live-beta-split F4 RESTATEMENT: the route hardcodes its provider id (never branches, never reads it
+# from the request) and returns the shared handler's call with it; the key mode is decided inside the
+# handler from the order. Same delegation property, new spelling.
+first_code "$ITN_ROUTE" "const NOTIFY_PROVIDER_ID = 'payfast';"
+[ -n "$FIRST_CODE" ] || fail "$ITN_ROUTE does not hardcode const NOTIFY_PROVIDER_ID = 'payfast'; — the route must name exactly one provider."
+first_code "$ITN_ROUTE" "return handleNotification(NOTIFY_PROVIDER_ID,"
+[ -n "$FIRST_CODE" ] || fail "$ITN_ROUTE does not return handleNotification(NOTIFY_PROVIDER_ID, ...) — the notification route no longer delegates to the shared handler."
 grep -q 'paymentProvider' "$ITN"      || fail "$ITN never references paymentProvider."
 grep -q 'paymentProvider' "$CHECKOUT" || fail "$CHECKOUT never references paymentProvider."
 
 # --- Part 2: the eleven-step ITN sequence, in source order. ------------------------------------
+# live-beta-split F4 RESTATEMENT (security-reviewed, not loosened). The handler now reads the order BEFORE
+# verification, because the order's stamp decides which gateway key set verifies the notice. The pre-
+# verification lookup is read-only and its claimed reference is untrusted: step 5 re-asserts that the
+# SIGNED reference equals the claimed one, and nothing that decides, settles, confirms or writes runs
+# before verification. Positions below keep every original step in relative order; the two steps that
+# moved (order lookup ahead of verification) are the only change, and the reference-agreement step is new.
 declare -a STEPS=(
-  "verifyNotification|1 verification"
+  "peekNotificationReference|0 claimed-reference peek"
+  "findReservedOrderByPaymentId|1 order lookup (read-only, keyed by the claimed reference)"
+  "verifyNotificationForOrder|2 verification (keys chosen by the order's stamp)"
   "sourceIpTrusted|4 source-IP logging"
-  "findReservedOrderByPaymentId|5 order lookup"
+  "reference !== claimedReference|5 signed reference equals the claimed reference"
   "already-settled|6 settled short-circuit"
   ">= AMOUNT_MATCH_TOLERANCE|7 amount match"
   "mapStatus|8 status check"
@@ -156,7 +169,9 @@ done
 # Neither route may read a gateway credential from the environment any more; that is the provider's
 # job, and a route that still reads one has not actually been rewired.
 for f in "$CHECKOUT" "$ITN" "$ITN_ROUTE"; do
-  envhits=$(grep -nE "process\.env\.[A-Z_]*(MERCHANT|PASSPHRASE|GATEWAY|PAYMENT)" "$f" || true)
+  # LIVE_PAYMENTS_ENABLED is the launch flag read by paymentModeFor(env, flag): a mode switch, not a
+  # gateway credential, so it is the ONE name exempted (live-beta-split F4). Any other match still fails.
+  envhits=$(grep -nE "process\.env\.[A-Z_]*(MERCHANT|PASSPHRASE|GATEWAY|PAYMENT)" "$f" | grep -vE 'process\.env\.LIVE_PAYMENTS_ENABLED\b' || true)
   [ -n "$envhits" ] && fail "$f still reads a gateway credential from the environment:
 $envhits"
 done

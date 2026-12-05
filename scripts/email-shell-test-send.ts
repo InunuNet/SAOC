@@ -105,7 +105,10 @@ async function main(): Promise<void> {
 
   const mode = process.argv[2];
   const pick = mode ? PICKS[mode] : undefined;
-  if (!pick) fail('usage: email-shell-test-send.ts A|B|C|D|order');
+  const envArg = process.argv[3];
+  if (!pick || (envArg !== 'live' && envArg !== 'beta' && envArg !== 'local')) {
+    fail('usage: email-shell-test-send.ts A|B|C|D|order live|beta|local (environment is required)');
+  }
   if (!process.env.RESEND_API_KEY) fail('RESEND_API_KEY is not set; refusing to send');
 
   const fixture = FIXTURES.find((f) => f.name === pick.fixtureName);
@@ -118,7 +121,10 @@ async function main(): Promise<void> {
     attachments = await buildQrAttachments(props.positions);
   }
 
+  // An operator-run script that mails one fixed test recipient only: the operator names the
+  // environment on the command line (never defaulted); beta and local count against the cap.
   await sendEmail({
+    env: envArg,
     to: TEST_RECIPIENT,
     subject: `${SUBJECT_PREFIX}${pick.subject}`,
     react: fixture.element,

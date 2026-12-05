@@ -3,7 +3,8 @@
 // the National Orchid Show (NOS) site. The two sites are one Next.js app routed by host (proxy.ts),
 // so every absolute URL, canonical, sitemap entry and cross-link is built from here.
 //
-// Edge-safe and pure: it reads only `process.env`, imports nothing, and is used from proxy.ts
+// Edge-safe and pure: it reads only `process.env`, imports only lib/deploy-env.ts (itself pure,
+// imports nothing), and is used from proxy.ts
 // (Edge runtime), Server Components, route handlers and Node-side URL builders alike.
 //
 // Origins: NEXT_PUBLIC_SAOC_SITE_URL and NEXT_PUBLIC_NOS_SITE_URL. The localhost dev defaults apply
@@ -11,11 +12,12 @@
 // origin functions (not at module load), naming the variable. SITE_URL never feeds an origin: it is
 // a hosted.app URL on App Hosting and would put raw hosted.app links on the public site.
 
-export type Site = 'saoc' | 'nos';
+import { hostContext, type SiteId } from '@/lib/deploy-env';
+
+export type Site = SiteId;
 
 const SAOC_DEV_ORIGIN = 'http://localhost:3002';
 const NOS_DEV_ORIGIN = 'http://nos.localhost:3002';
-const NOS_DEV_HOSTNAME = 'nos.localhost';
 
 function stripTrailingSlashes(origin: string): string {
   return origin.replace(/\/+$/, '');
@@ -45,33 +47,20 @@ export function nosOrigin(): string {
   return originFrom('NEXT_PUBLIC_NOS_SITE_URL', process.env.NEXT_PUBLIC_NOS_SITE_URL, NOS_DEV_ORIGIN);
 }
 
-function hostnameOf(hostHeader: string): string {
-  const first = hostHeader.split(',')[0]?.trim().toLowerCase() ?? '';
-  // Bracketed IPv6 literals keep their colons; everything else loses the `:port` suffix.
-  if (first.startsWith('[')) return first.slice(0, first.indexOf(']') + 1);
-  return first.split(':')[0] ?? '';
-}
-
-function hostnameOfOrigin(origin: string): string {
-  try {
-    return new URL(origin).hostname.toLowerCase();
-  } catch {
-    return '';
-  }
-}
-
 /**
- * Which site a request host belongs to. Pass `x-forwarded-host` when present, else `host`.
- * Only the configured NOS origin's exact hostname is 'nos' (plus nos.localhost outside production).
- * There is no `nos.*` prefix match: Host and X-Forwarded-Host are client-controlled, so a spoofed
- * `nos.attacker.example` is never the NOS site. Everything else is 'saoc'.
+ * Which site a request host belongs to, for RENDERING only. Pass `x-forwarded-host` when present,
+ * else `host`. Delegates to `hostContext` (lib/deploy-env.ts), the one host table: only exact table
+ * names are classified, there is no `nos.*` prefix match, and a spoofed or unknown host reads as
+ * 'saoc'. That fallback is safe because proxy.ts has already answered an unknown host with 401
+ * before any page renders.
  */
 export function siteForHost(host: string | null): Site {
-  if (!host) return 'saoc';
-  const hostname = hostnameOf(host);
-  if (!hostname) return 'saoc';
-  if (hostname === hostnameOfOrigin(nosOrigin())) return 'nos';
-  return !isProduction() && hostname === NOS_DEV_HOSTNAME ? 'nos' : 'saoc';
+  const context = hostContext({
+    host: null,
+    forwardedHost: host,
+    hostedRuntime: Boolean(process.env.K_SERVICE),
+  });
+  return context.site ?? 'saoc';
 }
 
 export function saocUrl(path: string): string {

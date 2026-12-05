@@ -110,6 +110,7 @@ function ctx(): BatchContext {
     showId: SHOW_ID,
     liveMode: true,
     env: 'live',
+    ticketEnv: 'live',
     testing: null,
     uploadServerNow: UPLOAD_AT,
     uploaderUid: 'door1',

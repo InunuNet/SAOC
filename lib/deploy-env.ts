@@ -42,7 +42,7 @@ const APEX_ORIGIN = originOf(APEX_HOST);
 // The one host table. Exact hostnames only, never a prefix or suffix match.
 export const ENV_HOSTS: Readonly<Record<KnownEnv, Readonly<Record<string, SiteId>>>> = {
   live: { 'saoc.co.za': 'saoc', 'www.saoc.co.za': 'saoc', 'nos.saoc.co.za': 'nos' },
-  beta: { 'beta.saoc.co.za': 'saoc', 'beta-nos.saoc.co.za': 'nos' },
+  beta: { 'beta.saoc.co.za': 'saoc', 'beta.nos.saoc.co.za': 'nos' },
   local: {
     localhost: 'saoc',
     '127.0.0.1': 'saoc',
@@ -56,7 +56,7 @@ export const ENV_ORIGINS: {
   beta: { saoc: string; nos: string };
 } = {
   live: { saoc: originOf('saoc.co.za'), nos: originOf('nos.saoc.co.za') },
-  beta: { saoc: originOf('beta.saoc.co.za'), nos: originOf('beta-nos.saoc.co.za') },
+  beta: { saoc: originOf('beta.saoc.co.za'), nos: originOf('beta.nos.saoc.co.za') },
 };
 
 const ENV_ORDER: readonly KnownEnv[] = ['live', 'beta', 'local'];
@@ -139,7 +139,10 @@ export function canonicalRedirectOrigin(hostname: string): string | null {
 }
 
 export function crossSiteHref(target: SiteId, path: string): string {
-  return `${CROSS_SITE_PREFIX}/${target}${path.startsWith('/') ? path : `/${path}`}`;
+  const rooted = path.startsWith('/') ? path : `/${path}`;
+  // The site root has no trailing slash: Next strips it with a 308 of its own, so
+  // '/go/nos/' would cost a second redirect before the hop to the show origin.
+  return `${CROSS_SITE_PREFIX}/${target}${rooted === '/' ? '' : rooted}`;
 }
 
 export function resolveCrossSiteHop(
@@ -236,14 +239,12 @@ export function orderModeMatches(orderIssuedInTestMode: unknown, mode: GatewayMo
   return envOfPaymentRecord(orderIssuedInTestMode) === (mode === 'live' ? 'live' : 'beta');
 }
 
-function recordEnvOfDeployEnv(env: DeployEnv): 'live' | 'beta' | 'unknown' {
-  if (env === 'live') return 'live';
-  return env === 'beta' || env === 'local' ? 'beta' : 'unknown';
-}
-
+// One rule: a payment record is LIVE only when its stamp is exactly `false`. Every other value
+// (true, missing, malformed) belongs to beta and local and is never shown on live. This is the
+// rule the dashboard counts follow (live by equality, beta as all minus live).
 export function paymentRecordVisibleIn(env: DeployEnv, issuedInTestMode: unknown): boolean {
-  const recordEnv = envOfPaymentRecord(issuedInTestMode);
-  return recordEnv !== 'unknown' && recordEnv === recordEnvOfDeployEnv(env);
+  if (env === 'unknown') return false;
+  return (issuedInTestMode === false) === (env === 'live');
 }
 
 // Capacity counting: a malformed record, or an unknown request env, holds its seat everywhere.
@@ -256,20 +257,37 @@ export function formRecordStamp(env: KnownEnv): 'live' | 'beta' {
   return env === 'live' ? 'live' : 'beta';
 }
 
-// Records written before the split carry no stamp and count as live.
-export function envOfFormRecord(deployEnv: unknown): 'live' | 'beta' | 'unknown' {
-  if (deployEnv === undefined || deployEnv === 'live') return 'live';
-  return deployEnv === 'beta' ? 'beta' : 'unknown';
+// One rule: a form record is LIVE only when its stamp is exactly 'live'. Records with no stamp
+// (written before the split), a beta stamp or a malformed stamp belong to beta and local.
+export function envOfFormRecord(deployEnv: unknown): 'live' | 'beta' {
+  return deployEnv === 'live' ? 'live' : 'beta';
 }
 
 export function formRecordVisibleIn(env: DeployEnv, deployEnv: unknown): boolean {
-  const recordEnv = envOfFormRecord(deployEnv);
-  return recordEnv !== 'unknown' && recordEnv === recordEnvOfDeployEnv(env);
+  if (env === 'unknown') return false;
+  return (envOfFormRecord(deployEnv) === 'live') === (env === 'live');
 }
 
 // The door has its own unknown state: the identity mapping.
 export function checkinEnvFor(env: DeployEnv): DeployEnv {
   return env;
+}
+
+// The one door rule: only a beta or local door admits test-stamped tickets; live and unknown
+// doors are in live mode. The unknown value decides nothing at the online door: the hosts
+// branch refuses an unknown environment (503, nothing read or written) before this is used.
+export function doorIsLiveMode(env: DeployEnv): boolean {
+  const doorEnv = checkinEnvFor(env);
+  return doorEnv !== 'beta' && doorEnv !== 'local';
+}
+
+/**
+ * True when the door must decide nothing for this request environment: online check-in, the door
+ * list and the offline upload all refuse an unknown environment before any read or write
+ * (goldens/interfaces.md F3 "Amended 5 Dec"). The one place the three routes ask.
+ */
+export function doorRefusesEnvironment(env: DeployEnv): env is 'unknown' {
+  return checkinEnvFor(env) === 'unknown';
 }
 
 export function adminNoticeAudience(env: DeployEnv): 'full' | 'owner' | 'none' {

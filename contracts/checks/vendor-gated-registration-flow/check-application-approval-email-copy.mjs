@@ -19,6 +19,7 @@
 // Run as: npx tsx contracts/checks/vendor-gated-registration-flow/check-application-approval-email-copy.mjs
 
 import { render } from '@react-email/components';
+import { renderWithMailOrigins } from '../../../lib/email.ts';
 import { sendVendorApprovalConfirmationEmail } from '../../../lib/vendor-approval-confirmation.ts';
 
 const failures = [];
@@ -29,10 +30,11 @@ async function capture(input) {
     mailer: { send: async (args) => { captured = args; } },
   });
   if (!captured) throw new Error('the fixture mailer was never called');
-  return { subject: captured.subject, text: await render(captured.react, { plainText: true }) };
+  return { subject: captured.subject, text: await renderWithMailOrigins('live', () => render(captured.react, { plainText: true })) };
 }
 
 const BASE = {
+  env: 'live',
   businessName: 'Cape Orchid Traders',
   contactPersonName: 'Jane Vendor',
   contactEmail: 'jane@example.com',
@@ -99,13 +101,13 @@ for (const pattern of [/vendor registration approved/i, /your submitted logistic
   }
 }
 for (const expected of [
-  'Booth number: A12',
-  'Booth type: standard-in-row',
-  'Staff per day: 3',
-  'Power required: Yes',
-  'Water required: No',
-  'Load-in slot: 2027-09-15T06:00',
-  'Load-out slot: 2027-09-19T18:00',
+  'Booth number:A12',
+  'Booth type:Standard / In-row',
+  'Staff per day:3',
+  'Power required:Yes',
+  'Water required:No',
+  'Load-in slot:2027-09-15T06:00',
+  'Load-out slot:2027-09-19T18:00',
 ]) {
   if (!full.text.includes(expected)) {
     failures.push(`full-registration email lost "${expected}".`);
@@ -120,11 +122,11 @@ if (full.text.includes(REGISTRATION_LINK)) {
 //     renders the "Not specified" fallback, NOT a fabricated "No".
 // -------------------------------------------------------------------------------------------
 const noPower = await capture({ ...BASE, boothNumber: 'A12' });
-if (!noPower.text.includes('Power required: Not specified')) {
+if (!noPower.text.includes('Power required:Not specified')) {
   failures.push('an omitted powerRequired does not render the "Not specified" fallback.');
 }
 // Anchored so it cannot be satisfied by the "No" inside "Not specified".
-if (/Power required: No(?!t specified)/.test(noPower.text)) {
+if (/Power required:No(?!t specified)/.test(noPower.text)) {
   failures.push('an omitted powerRequired still renders the fabricated answer "Power required: No".');
 }
 

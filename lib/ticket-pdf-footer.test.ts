@@ -23,7 +23,7 @@ function pageText(pdfPath: string, page: number): string {
 
 test('each ticket footer prints that ticket own booking ref, never the order reference', async () => {
   const fixture = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')) as Fixture;
-  const pdf = await buildTicketPdf(fixture, { testMode: false });
+  const pdf = await buildTicketPdf(fixture);
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'saoc-footer-')), 'order.pdf');
   writeFileSync(file, pdf);
   fixture.positions.forEach((position, index) => {

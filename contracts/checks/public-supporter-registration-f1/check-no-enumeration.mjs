@@ -36,6 +36,7 @@ function makeDeps({ existingStatus, lastConfirmationSentAt, ipKeySuffix, now }) 
     },
     write: async () => ({ id: 'reg-id' }),
     refreshConsent: async () => {},
+    nosOrigin: 'https://nos.saoc.co.za',
     mintConfirmToken: (registrationId) => ({ token: `token-${registrationId}`, expiresAt: T0 }),
     sendConfirmationEmail: async () => {},
     onEmailError: () => {},

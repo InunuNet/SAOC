@@ -14,6 +14,7 @@ import { render } from '@react-email/components';
 import { PDFDocument } from 'pdf-lib';
 import { chromium, type Browser } from 'playwright';
 
+import { renderWithMailOrigins } from '@/lib/email';
 import { buildTicketTypeEmail } from '@/lib/ticket-type-email';
 import { generateBookingRefQrDataUri } from '@/lib/qr';
 import { buildTicketPdf } from '@/lib/ticket-pdf';
@@ -82,11 +83,10 @@ async function renderEmailHtml(order: SampleOrder): Promise<string> {
       },
     ],
     recoveryUrl: null,
-    // Samples show the live look; the site's own test mode is unchanged.
-    testMode: false,
   });
   const qrUri = await generateBookingRefQrDataUri(order.bookingReference);
-  const html = (await render(email.react)).replaceAll(`cid:${contentId}`, qrUri);
+  // The samples show the live mail Lee-Ann will receive, so they render against live origins.
+  const html = (await renderWithMailOrigins('live', () => render(email.react))).replaceAll(`cid:${contentId}`, qrUri);
   const header =
     '<div style="font:600 15px Arial,sans-serif;padding:12px 16px;border-bottom:1px solid #999;' +
     `color:#222">Subject: ${escapeHtml(email.subject)}</div>`;
@@ -123,35 +123,31 @@ async function htmlToPdf(browser: Browser, html: string): Promise<Uint8Array> {
 }
 
 function buildSampleTicketPdf(order: SampleOrder): Promise<Uint8Array> {
-  return buildTicketPdf(
-    {
-      orderReference: null,
-      positions: [
-        {
-          bookingRef: order.bookingReference,
-          attendeeName: order.visitorName,
-          ticketType: order.title,
-          slug: order.slug,
-          schedule: order.schedule,
-        },
-      ],
-      visit: {
-        venueName: SAMPLE_VENUE_NAME,
-        venueAddress: null,
-        venueParking: null,
-        showDates: SAMPLE_SHOW_DATES,
-        showUrl: SAMPLE_SHOW_URL,
-        emergency: SAMPLE_EMERGENCY,
-        onSiteContact: null,
-        organiser: null,
-        showOffice: null,
-        questionsEmail: SAMPLE_QUESTIONS_EMAIL,
-        openingTimes: SAMPLE_OPENING_TIMES,
+  return buildTicketPdf({
+    orderReference: null,
+    positions: [
+      {
+        bookingRef: order.bookingReference,
+        attendeeName: order.visitorName,
+        ticketType: order.title,
+        slug: order.slug,
+        schedule: order.schedule,
       },
+    ],
+    visit: {
+      venueName: SAMPLE_VENUE_NAME,
+      venueAddress: null,
+      venueParking: null,
+      showDates: SAMPLE_SHOW_DATES,
+      showUrl: SAMPLE_SHOW_URL,
+      emergency: SAMPLE_EMERGENCY,
+      onSiteContact: null,
+      organiser: null,
+      showOffice: null,
+      questionsEmail: SAMPLE_QUESTIONS_EMAIL,
+      openingTimes: SAMPLE_OPENING_TIMES,
     },
-    // Samples show the live look; the site's own test mode is unchanged.
-    { testMode: false }
-  );
+  });
 }
 
 async function mergePdfs(parts: readonly Uint8Array[]): Promise<Uint8Array> {

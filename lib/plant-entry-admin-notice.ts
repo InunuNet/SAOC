@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import PlantEntryAdminNotice from '@/emails/PlantEntryAdminNotice';
 import { PLANT_ENTRY_EMAIL_HEADING } from '@/lib/plant-entry-copy';
@@ -12,6 +13,8 @@ import { PLANT_ENTRY_EMAIL_HEADING } from '@/lib/plant-entry-copy';
  */
 
 export interface PlantEntryAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   growerCode: string;
 }
 
@@ -27,8 +30,8 @@ export async function sendPlantEntryAdminNoticeEmail(
   input: PlantEntryAdminNoticeInput,
   deps: SendPlantEntryAdminNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients('nos');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients('nos', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn(

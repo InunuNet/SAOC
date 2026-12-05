@@ -32,7 +32,7 @@ export interface VendorRegistrationHandlerDeps {
   getPriorAttempts(key: string): VendorRegistrationAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
   write(doc: Omit<VendorSubmission, 'id'>): Promise<VendorRegistrationWriteResult>;
-  sendConfirmationEmail(input: VendorRegistrationConfirmationInput): Promise<void>;
+  sendConfirmationEmail(input: Omit<VendorRegistrationConfirmationInput, 'env'>): Promise<void>;
   /** G1 (vendor-flow-notifications) -- admin notice on full registration submitted. Fired
    *  immediately after sendConfirmationEmail, through the SAME onEmailError callback -- no new
    *  error channel. See contracts/golden/vendor-flow-notifications/README.md. */

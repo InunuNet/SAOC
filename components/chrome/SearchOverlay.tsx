@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
-import { nosUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 import { ArrowIcon } from '@/components/ui/ArrowIcon';
 import { SiteLink } from '@/components/ui/SiteLink';
 import { matchPages } from '@/lib/search-pages';
@@ -42,7 +42,7 @@ const SEARCH_DEBOUNCE_MS = 150;
 const SUGGESTIONS: ReadonlyArray<{ label: string; href: string; crossSite?: boolean }> = [
   { label: 'About SAOC', href: '/about' },
   { label: 'Find a society', href: '/societies' },
-  { label: 'National Orchid Show', href: nosUrl('/'), crossSite: true },
+  { label: 'National Orchid Show', href: crossSiteHref('nos', '/'), crossSite: true },
   { label: 'Events calendar', href: '/events' },
   { label: 'Contact the council', href: '/contact' },
 ];

@@ -17,8 +17,6 @@ for (const mutant of mutants) {
   mkdirSync(resolve(SANDBOX, 'scripts/checks'), { recursive: true });
   cpSync(resolve(ROOT, 'scripts/checks/lib'), resolve(SANDBOX, 'scripts/checks/lib'), { recursive: true });
   cpSync(resolve(ROOT, 'scripts/checks/cache-headers-probe.mjs'), resolve(SANDBOX, 'scripts/checks/cache-headers-probe.mjs'));
-  mkdirSync(resolve(SANDBOX, 'lib'), { recursive: true });
-  cpSync(resolve(ROOT, 'lib/ticketing-test-mode.ts'), resolve(SANDBOX, 'lib/ticketing-test-mode.ts'));
   mkdirSync(resolve(SANDBOX, EXPECTATIONS_DIR), { recursive: true });
   cpSync(resolve(ROOT, EXPECTATIONS_DIR, 'cache-header-expectations.json'), resolve(SANDBOX, EXPECTATIONS_DIR, 'cache-header-expectations.json'));
   const patch = patches[mutant.id];

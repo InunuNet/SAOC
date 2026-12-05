@@ -25,6 +25,7 @@
 // Run as: npx tsx contracts/checks/vendor-f8-approval-email/check-undefined-gate.mjs
 
 import { render } from '@react-email/components';
+import { renderWithMailOrigins } from '../../../lib/email.ts';
 import { sendVendorApprovalConfirmationEmail } from '../../../lib/vendor-approval-confirmation.ts';
 import {
   BOOTH_NUMBER_PENDING_LABEL,
@@ -34,6 +35,7 @@ import {
 const failures = [];
 
 const BASE = {
+  env: 'live',
   businessName: 'Cape Orchid Traders',
   contactPersonName: 'Jane Vendor',
   contactEmail: 'jane@example.com',
@@ -48,7 +50,7 @@ async function renderFor(input) {
     },
   };
   await sendVendorApprovalConfirmationEmail(input, { mailer: fixtureMailer });
-  return render(captured);
+  return renderWithMailOrigins('live', () => render(captured));
 }
 
 function assertNoUndefined(label, html) {
@@ -86,7 +88,7 @@ function assertNoUndefined(label, html) {
   const html = await renderFor({
     ...BASE,
     boothNumber: undefined,
-    boothType: 'standard',
+    boothType: 'standard-in-row',
     staffPerDay: 2,
     waterRequired: false,
     loadInSlot: 'Thursday',
@@ -106,7 +108,7 @@ function assertNoUndefined(label, html) {
   const html = await renderFor({
     ...BASE,
     boothNumber: '   ',
-    boothType: 'standard',
+    boothType: 'standard-in-row',
     staffPerDay: 2,
     waterRequired: false,
     loadInSlot: 'Thursday',

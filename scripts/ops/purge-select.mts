@@ -10,6 +10,8 @@
 
 import { hash } from 'node:crypto';
 
+import { envOfPaymentRecord } from '../../lib/deploy-env.ts';
+
 export type PurgeCollection = 'orders' | 'tickets' | 'vendorStandOrders';
 export type PurgeDoc = Record<string, unknown>;
 
@@ -83,24 +85,33 @@ const STOCK_NOTE =
   '(status reserved|paid, expired reservations excluded, mirrors lib/data/tickets.ts ' +
   'stillHoldsSeat). Rows with before==after are omitted.';
 
-/** An explicit `issuedInTestMode: false` always wins over the sandbox amount. */
+/** Whose record this is, read ONLY through the shared helper (live-beta-split F4). */
+function stampEnv(doc: PurgeDoc): 'live' | 'beta' | 'unknown' {
+  return envOfPaymentRecord(doc.issuedInTestMode);
+}
+
+/**
+ * Only a record whose stamp reads 'beta' (true, or missing) can be test evidence. A live stamp
+ * always wins over the sandbox amount; a malformed stamp ('unknown') is never evidence and is
+ * never selected: it is listed apart for the operator.
+ */
 export function isTestEvidence(doc: PurgeDoc): boolean {
-  if (doc.issuedInTestMode === false) return false;
+  if (stampEnv(doc) !== 'beta') return false;
   return doc.issuedInTestMode === true || doc.expectedGatewayAmount === SANDBOX_AMOUNT;
 }
 
 /** Flagged real yet carrying the sandbox amount: contradictory, so held, never deleted. */
 function isContradictory(doc: PurgeDoc): boolean {
-  return doc.issuedInTestMode === false && doc.expectedGatewayAmount === SANDBOX_AMOUNT;
+  return stampEnv(doc) === 'live' && doc.expectedGatewayAmount === SANDBOX_AMOUNT;
 }
 
 function isHeldPaid(doc: PurgeDoc): boolean {
-  return !isTestEvidence(doc) && (isContradictory(doc) || !isExplicitlyReal(doc));
+  return !isTestEvidence(doc) && stampEnv(doc) !== 'unknown' && (isContradictory(doc) || !isExplicitlyReal(doc));
 }
 
 /** Positive record that the sale was real (flag false, or a gateway amount that is not the sandbox one). */
 function isExplicitlyReal(doc: PurgeDoc): boolean {
-  if (doc.issuedInTestMode === false) return true;
+  if (stampEnv(doc) === 'live') return true;
   return Object.hasOwn(doc, 'expectedGatewayAmount') && doc.expectedGatewayAmount !== SANDBOX_AMOUNT;
 }
 
@@ -190,11 +201,12 @@ function classifyOrders(orders: Record<string, PurgeDoc>, nowMs: number) {
   const heldPaid: string[] = [];
   for (const id of Object.keys(orders).sort()) {
     const order = orders[id];
+    if (stampEnv(order) === 'unknown') continue;
     if (order.status === 'reserved' && isExpired(order, nowMs)) {
       const noGatewayTrace = isNil(order.gatewayPaymentId) && isNil(order.gatewayPending);
       if (isTestEvidence(order)) reservedExpired.push(id);
       else if (!noGatewayTrace) heldGatewayRef.push(id);
-      else if (order.issuedInTestMode === false) heldFlaggedReal.push(id);
+      else if (stampEnv(order) === 'live') heldFlaggedReal.push(id);
       else reservedExpired.push(id);
     } else if (order.status === 'paid') {
       if (isTestEvidence(order)) sandboxPaid.push(id);
@@ -215,11 +227,14 @@ function classifyOrphans(
   for (const id of Object.keys(tickets).sort()) {
     const ticket = tickets[id];
     if (cascaded.has(id)) continue;
+    if (stampEnv(ticket) === 'unknown') continue;
     const orderId = ticket.orderId;
     const orphan = isNil(orderId) || typeof orderId !== 'string' || !Object.hasOwn(orders, orderId);
     if (!orphan) continue;
     const reservedAndLapsed = ticket.status === 'reserved' && (isNil(ticket.expiresAt) || isExpired(ticket, nowMs));
-    if (reservedAndLapsed) selected.push(id);
+    // The purge never selects a live-stamped record in any class: a live orphan is held for the operator.
+    if (reservedAndLapsed && stampEnv(ticket) === 'live') held.push(id);
+    else if (reservedAndLapsed) selected.push(id);
     else if (SETTLED_TICKET_STATUSES.includes(String(ticket.status)) || ticket.status === 'reserved') {
       held.push(id);
     }
@@ -233,7 +248,7 @@ export function selectPurge(snapshot: Snapshot, now: string): Selection {
 
   const o = classifyOrders(orders, nowMs);
   const parents = new Set<string>([...o.reservedExpired, ...o.sandboxPaid]);
-  const cascadeIds = sortedIds(tickets, (t) => typeof t.orderId === 'string' && parents.has(t.orderId));
+  const cascadeIds = sortedIds(tickets, (t) => typeof t.orderId === 'string' && parents.has(t.orderId) && stampEnv(t) === 'beta');
   const orphans = classifyOrphans(tickets, orders, new Set<string>(cascadeIds), nowMs);
 
   const vsoSelected = sortedIds(
@@ -254,6 +269,8 @@ export function selectPurge(snapshot: Snapshot, now: string): Selection {
   };
   const refs = (collection: PurgeCollection, ids: string[]): DocRef[] =>
     ids.map((id): DocRef => ({ collection, id })).sort(byRef);
+  const malformedStamp = (collection: PurgeCollection, docs: Record<string, PurgeDoc>): DocRef[] =>
+    refs(collection, sortedIds(docs, (d) => stampEnv(d) === 'unknown'));
   const heldBack: Record<string, DocRef[]> = {
     reservedExpiredWithGatewayRef: refs('orders', o.heldGatewayRef),
     paidWithoutTestEvidence: refs('orders', o.heldPaid),
@@ -264,6 +281,13 @@ export function selectPurge(snapshot: Snapshot, now: string): Selection {
   if (o.heldFlaggedReal.length > 0) {
     heldBack.reservedExpiredFlaggedReal = refs('orders', o.heldFlaggedReal);
   }
+
+  const malformed = [
+    ...malformedStamp('orders', orders),
+    ...malformedStamp('tickets', tickets),
+    ...malformedStamp('vendorStandOrders', vendorStandOrders),
+  ];
+  if (malformed.length > 0) heldBack.malformedEnvironmentStamp = malformed;
 
   const selectedTickets = [...cascadeIds, ...orphans.selected];
   const byCollection: Record<string, number> = { orders: 0, tickets: 0, vendorStandOrders: 0 };
@@ -319,7 +343,8 @@ export function hardGuard(
   if (!(PURGEABLE_COLLECTIONS as readonly string[]).includes(collection)) {
     return { ok: false, reason: `collection ${collection} is not purgeable` };
   }
-  const cascadedFromTest = options.parentIsTest === true && doc.issuedInTestMode !== false;
+  if (stampEnv(doc) === 'unknown') return { ok: false, reason: 'malformed environment stamp' };
+  const cascadedFromTest = options.parentIsTest === true && stampEnv(doc) === 'beta';
   if (isTestEvidence(doc) || cascadedFromTest) return { ok: true, reason: 'test evidence' };
   if (PROTECTED_STATUSES.includes(String(doc.status))) {
     return { ok: false, reason: `status ${String(doc.status)} without test evidence` };

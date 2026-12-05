@@ -72,7 +72,9 @@ export type VerifyFailureReason =
   | 'not-configured'
   | 'missing-signature'
   | 'signature-mismatch'
-  | 'missing-reference';
+  | 'missing-reference'
+  // The notice's IsTest does not equal the mode whose key verified it (live-beta-split F4).
+  | 'mode-mismatch';
 
 export type VerifyNotificationResult =
   | {

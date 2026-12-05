@@ -39,9 +39,9 @@ export function stubbedEnv(port, countLog) {
     NODE_OPTIONS: `--import ${pathToFileURL(PRELOAD_PATH).href}`,
     SANITY_COUNT_LOG: countLog,
     NEXT_PUBLIC_SANITY_PROJECT_ID: STUB_SANITY_PROJECT_ID,
-    NEXT_PUBLIC_SAOC_SITE_URL: `http://saoc.localhost:${port}`,
+    NEXT_PUBLIC_SAOC_SITE_URL: `http://localhost:${port}`,
     NEXT_PUBLIC_NOS_SITE_URL: `http://nos.localhost:${port}`,
-    SITE_URL: `http://saoc.localhost:${port}`,
+    SITE_URL: `http://localhost:${port}`,
   };
 }
 
@@ -100,8 +100,8 @@ export async function startServer({ port, countLog, launched }) {
   });
   const stop = () => server.kill();
   for (let attempt = 0; attempt < READY_TIMEOUT_SECONDS; attempt += 1) {
-    const probe = await get(port, `saoc.localhost:${port}`, '/privacy');
-    if (probe.status) return { stop, hostFor: (site) => `${site}.localhost:${port}` };
+    const probe = await get(port, `saoc.co.za:${port}`, '/privacy');
+    if (probe.status) return { stop, hostFor: (site) => (site === 'saoc' ? `saoc.co.za:${port}` : `nos.saoc.co.za:${port}`) };
     await sleep(1000);
   }
   stop();

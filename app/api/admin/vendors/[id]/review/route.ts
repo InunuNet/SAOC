@@ -1,9 +1,11 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
@@ -13,7 +15,8 @@ import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confi
 import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-notice';
 import type { VendorSubmissionStatus } from '@/types/index';
-import { nosUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import { buildVendorStandPaymentUrl } from '@/lib/vendor-stand-payment-url';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { commitReviewTransition } from '@/lib/admin-review-transaction';
 import { approvalEmailNotice } from '@/lib/vendor-review-email-notice';
@@ -38,9 +41,6 @@ import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-
  * runs, and gating THAT commit on the payment-token secret would wrongly couple two
  * independent decisions. See the M3 golden README's "Approval triggers the mint".
  */
-function buildVendorStandPaymentUrl(token: string): string {
-  return nosUrl(`/vendors/payment?token=${encodeURIComponent(token)}`);
-}
 const VALID_ACTIONS: readonly VendorReviewAction[] = ['start-review', 'approve', 'reject'];
 
 interface ReviewRequestBody {
@@ -87,7 +87,7 @@ export async function POST(
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);
   const snapshot = await ref.get();
-  if (!snapshot.exists) {
+  if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
     return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
   }
 
@@ -127,6 +127,7 @@ export async function POST(
       await deliverConfirmationEmailAfterCommit(
         () =>
           sendVendorApprovalConfirmationEmail({
+            env: hostContextOfHeaders(request.headers).env,
             businessName: data.businessName,
             contactPersonName: data.contactPersonName,
             contactEmail: data.contactEmail,
@@ -172,10 +173,14 @@ export async function POST(
               now,
             });
             return sendVendorStandPaymentNoticeEmail({
+              env: hostContextOfHeaders(request.headers).env,
               businessName: data.businessName,
               contactPersonName: data.contactPersonName,
               contactEmail: data.contactEmail,
-              paymentUrl: buildVendorStandPaymentUrl(token),
+              paymentUrl: buildVendorStandPaymentUrl(
+                token,
+                mailOriginsFor(hostContextOfHeaders(request.headers).env),
+              ),
             });
           },
           (error) => {

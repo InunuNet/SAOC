@@ -49,6 +49,7 @@ export class FakeFirestore {
   private makeRef(name: string, id: string) {
     return {
       id,
+      path: `${name}/${id}`,
       collectionName: name,
       update: async (fields: Doc) => {
         if (Object.keys(fields).some((key) => this.failUpdatesWith.has(key))) throw new Error('fake update failure');

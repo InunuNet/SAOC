@@ -1,12 +1,13 @@
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { isLookupableRef } from '@/lib/booking-ref';
+import { envOfPaymentRecord, orderModeMatches } from '@/lib/deploy-env';
+import type { GatewayMode } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { PENDING_PAYMENT_HOLD_MINUTES } from '@/lib/payments/pending-hold';
 import type { PaymentStatus } from '@/lib/payments/types';
 import type { OrderRecoveryRecord } from '@/lib/recovery-access';
 import { generateBookingRefQrDataUri } from '@/lib/qr';
-import { isIssuanceTestMode } from '@/lib/ticket-issuance-mode';
 import type { Order, OrderStatus, Ticket, TicketStatus, TicketType } from '@/types/index';
 
 /**
@@ -55,6 +56,9 @@ export interface CreateOrderPositionInput {
    *  threaded onto the written position as `compedBy: input.compedBy ?? null`. Additive:
    *  omitting it (every pre-F8 call shape) still compiles and still writes `null`. */
   compedBy?: string | null;
+  /** live-beta-split F4 — the stamp for this order and its position, from the request's payment
+   *  mode (issuedInTestModeFor). Required: no call shape may default it. */
+  issuedInTestMode: boolean;
 }
 
 export interface CreateOrderPositionResult {
@@ -120,7 +124,7 @@ export async function createOrderWithPosition(
   input: CreateOrderPositionInput,
   deps: { db?: OrdersFirestoreLike } = {}
 ): Promise<CreateOrderPositionResult> {
-  const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: false });
+  const { issuedInTestMode } = input;
   const db: OrdersFirestoreLike = deps.db ?? getFirestore(initAdmin());
   const orders = db.collection(ORDERS_COLLECTION);
   const tickets = db.collection(TICKETS_COLLECTION);
@@ -244,6 +248,8 @@ export type FindReservedOrderResult =
       /** The gateway payment id stored when the order was settled, null when none was stored. */
       gatewayPaymentId: string | null;
       orderId: string;
+      /** The order's mode stamp exactly as stored: it picks which key verifies a replay. */
+      issuedInTestMode: unknown;
     }
   | {
       status: 'reserved';
@@ -259,6 +265,10 @@ export type FindReservedOrderResult =
       /** A terminal verdict already recorded on the order, so a replayed notification can skip
        *  the write. */
       gatewayReportedStatus: GatewayVerdictStatus | null;
+      /** The order's mode stamp exactly as stored, from this same read. The handler refuses a
+       *  notification whose verifying key mode differs (split F4), and the receipt and admin
+       *  notice derive their environment from it (split F5): a webhook's own host is unknown. */
+      issuedInTestMode: unknown;
     };
 
 /**
@@ -295,6 +305,7 @@ export async function findReservedOrderByPaymentId(
       orderStatus: orderStatus as OrderStatus,
       gatewayPaymentId: order?.gatewayPaymentId ?? null,
       orderId: orderDoc.id,
+      issuedInTestMode: order?.issuedInTestMode,
     };
   }
 
@@ -306,6 +317,7 @@ export async function findReservedOrderByPaymentId(
     expiresAt: order?.expiresAt instanceof Timestamp ? order.expiresAt : null,
     gateway: order?.gateway ?? null,
     gatewayReportedStatus: order?.gatewayReportedStatus ?? null,
+    issuedInTestMode: order?.issuedInTestMode,
   };
 }
 
@@ -330,6 +342,7 @@ export type MarkOrderPaidOutcome =
         | 'order-vanished'
         | 'order-payment-id-mismatch'
         | 'order-gateway-mismatch'
+        | 'order-mode-mismatch'
         | 'order-not-reserved'
         | 'position-not-found';
       /** Only set when reason is 'order-gateway-mismatch' — the order's actual stored gateway,
@@ -363,6 +376,13 @@ export interface MarkOrderAndPositionPaidInput {
    * transaction, same place and same reasoning as the existing order-payment-id-mismatch guard.
    */
   expectedGateway: string;
+  /**
+   * live-beta-split F4 — the mode of the key that verified this notification. Re-checked inside
+   * the transaction against the order's stored stamp (orderModeMatches), from the same order
+   * read, so a sandbox notice can never settle a live order or the reverse even if the earlier
+   * non-transactional check was stale.
+   */
+  mode: GatewayMode;
 }
 
 /**
@@ -431,6 +451,9 @@ export async function markOrderAndPositionPaidByPaymentId(
         storedGateway: (order?.gateway as string | null | undefined) ?? null,
         expectedGateway: input.expectedGateway,
       };
+    }
+    if (!orderModeMatches(order?.issuedInTestMode, input.mode)) {
+      return { committed: false, reason: 'order-mode-mismatch' };
     }
     if (order?.status !== 'reserved') {
       return { committed: false, reason: 'order-not-reserved' };
@@ -510,6 +533,8 @@ export interface MarkOrderPaymentPendingInput {
   orderId?: string;
   /** Same cross-gateway guard as MarkOrderAndPositionPaidInput.expectedGateway. */
   expectedGateway: string;
+  /** Same in-transaction mode guard as MarkOrderAndPositionPaidInput.mode. */
+  mode: GatewayMode;
 }
 
 export type MarkOrderPendingOutcome =
@@ -582,6 +607,9 @@ export async function markOrderPaymentPendingByPaymentId(
         storedGateway: (order?.gateway as string | null | undefined) ?? null,
         expectedGateway: input.expectedGateway,
       };
+    }
+    if (!orderModeMatches(order?.issuedInTestMode, input.mode)) {
+      return { committed: false, reason: 'order-mode-mismatch' };
     }
     if (order?.status !== 'reserved') {
       return { committed: false, reason: 'order-not-reserved' };
@@ -744,6 +772,14 @@ export interface ConfirmedOrderDisplay {
   /** Every PAID (or checked-in) position belonging to the order, reusing the existing
    *  per-position ConfirmedTicketDisplay shape unchanged. */
   positions: ConfirmedTicketDisplay[];
+  /** The order's own environment (split F5): live only when it was issued outside test mode;
+   *  an order with no stamp is beta. Links printed for it follow this, never the request host. */
+  env: 'live' | 'beta';
+}
+
+/** The environment an order belongs to, from its own stamp. */
+function orderEnvOf(order: Partial<Order> | undefined): 'live' | 'beta' {
+  return envOfPaymentRecord(order?.issuedInTestMode) === 'live' ? 'live' : 'beta';
 }
 
 /**
@@ -815,7 +851,7 @@ export async function getConfirmedOrderForDisplay(
     return null;
   }
 
-  return { reference, positions: confirmedPositions };
+  return { reference, positions: confirmedPositions, env: orderEnvOf(order) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -911,5 +947,5 @@ export async function getConfirmedOrderByOrderId(
     return null;
   }
 
-  return { reference: order.m_payment_id ?? '', positions: confirmedPositions };
+  return { reference: order.m_payment_id ?? '', positions: confirmedPositions, env: orderEnvOf(order) };
 }

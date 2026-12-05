@@ -10,6 +10,7 @@
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import type { ReactElement } from 'react';
 
+import { DoorTestNotice } from '@/emails/_shared/DoorTestNotice';
 import OrderConfirmation from '@/emails/OrderConfirmation';
 import { generateTestBookingRef } from '@/lib/booking-ref';
 import { sastDay } from '@/lib/checkin-day-policy';
@@ -17,7 +18,7 @@ import type { DeployEnv } from '@/lib/checkin-testing/env';
 import { DOOR_TEST_TICKETS_COLLECTION } from '@/lib/checkin-testing/purge-select';
 import { NOS_TICKETS_FROM_ADDRESS, sendEmail, type EmailAttachment } from '@/lib/email';
 import { generateBookingRefQrPngBuffer } from '@/lib/qr';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
+import { withDoorTestSubjectPrefix } from '@/lib/checkin-testing/test-marking';
 
 export const MAX_RECIPIENTS_PER_REQUEST = 30;
 /** Resend's free tier is 100 a day for the whole site; test tickets take at most 60 of them. */
@@ -156,6 +157,7 @@ export interface TestTicketMailer {
     to: string;
     subject: string;
     react: ReactElement;
+    env: DeployEnv;
     from: string;
     attachments: EmailAttachment[];
     site: 'nos';
@@ -208,12 +210,13 @@ async function mailOne(
     ],
     recoveryUrl: null,
     visit: null,
-    testMode: true,
+    notice: DoorTestNotice(),
   });
   await deps.mailer({
     to: doc.attendeeEmail,
-    subject: withTestSubjectPrefix(EXISTING_CONFIRMATION_SUBJECT, true),
+    subject: withDoorTestSubjectPrefix(EXISTING_CONFIRMATION_SUBJECT),
     react,
+    env: doc.env,
     from: NOS_TICKETS_FROM_ADDRESS,
     site: 'nos',
     attachments: [

@@ -119,25 +119,34 @@ export async function checkInTestTicket(
     const data = doc.data();
     const ticketType = asStringOrNull(data['ticketType']) ?? '';
 
+    const firstDate = toDate(data['checkedInAt']);
+    const decideNow = (): ReturnType<typeof decideTestTicketDoorAdmission> =>
+      decideTestTicketDoorAdmission({
+        ticket: {
+          env: data['env'],
+          ticketType,
+          status: data['status'],
+          chosenDay: data['chosenDay'],
+          checkIns: data['checkIns'],
+          checkedInAt: firstDate,
+        },
+        now,
+        requestEnv: env,
+        testing,
+        showWindow: context.window,
+        requiresDaySelection: context.daySelectionTypes.includes(ticketType),
+      });
+    // The environment decision comes before the replay answer: a ticket issued in another
+    // environment gets today's refusal (never ok), so a binding made elsewhere cannot replay here.
+    if (data['env'] !== env) {
+      const mismatch = decideNow();
+      if (!mismatch.ok) return refuse(mismatch.code);
+    }
+
     const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
     if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
     if (binding?.kind === 'replay') return admitted(doc.id, bookingRef, data, env, binding.binding.firstAdmission);
-    const firstDate = toDate(data['checkedInAt']);
-    const decision = decideTestTicketDoorAdmission({
-      ticket: {
-        env: data['env'],
-        ticketType,
-        status: data['status'],
-        chosenDay: data['chosenDay'],
-        checkIns: data['checkIns'],
-        checkedInAt: firstDate,
-      },
-      now,
-      requestEnv: env,
-      testing,
-      showWindow: context.window,
-      requiresDaySelection: context.daySelectionTypes.includes(ticketType),
-    });
+    const decision = decideNow();
     if (!decision.ok) return refuse(decision.code);
 
     if (eventId !== null) {

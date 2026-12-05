@@ -17,6 +17,8 @@
  * This is a notification list only. It has zero authorization meaning and is never consulted
  * by the /admin login boundary.
  */
+import { adminNoticeAudience } from './deploy-env';
+import type { DeployEnv } from './deploy-env';
 import { isHostedRuntime } from './fixture-route-guard';
 import { getVendorAdminNotifyRecipients } from './vendor-admin-notify-recipients';
 import type { Site } from './site-hosts';
@@ -119,12 +121,21 @@ export function isAdminNoticeRedirectActive(): boolean {
   return isValidRedirectTarget(configuredRedirect());
 }
 
+/**
+ * `env` is required (split F5): an unknown environment gets nobody, a beta or local request
+ * gets the owner only (never Lee-Ann, the allowlist extras or the organiser), live gets the
+ * full list. The local `ADMIN_NOTICE_TEST_REDIRECT` rule still wins off the hosted runtime.
+ */
 export function resolveAdminNoticeRecipients(
   site: AdminNoticeSite,
-  extra: readonly string[] = [],
+  extra: readonly string[],
+  options: { env: DeployEnv },
 ): string[] {
+  const audience = adminNoticeAudience(options.env);
+  if (audience === 'none') return [];
   const redirect = testRedirectRecipient();
   if (redirect) return [redirect];
+  if (audience === 'owner') return [BRAD_ADMIN_ADDRESS];
   const excluded = otherSiteAddresses(site);
   const optional = [...getVendorAdminNotifyRecipients(), ...extra.map((entry) => entry.trim().toLowerCase())]
     .filter((entry) => !excluded.includes(entry));

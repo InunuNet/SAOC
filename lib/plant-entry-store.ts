@@ -1,4 +1,11 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type {
+  CollectionReference,
+  DocumentReference,
+  Firestore,
+  Transaction,
+} from 'firebase-admin/firestore';
+
+import { envOfFormRecord } from './deploy-env.ts';
 
 import { plantEntryDigest } from './plant-entry-digest.ts';
 import {
@@ -16,6 +23,25 @@ import {
  */
 
 export const PLANT_ENTRY_COUNTER_PATH = 'plantEntryCounters/growerNumber'; // field `last`
+/** Beta numbers from its own counter in the same collection, so it never spends a live number. */
+export const PLANT_ENTRY_BETA_COUNTER_PATH = 'plantEntryCounters/growerNumber-beta';
+const BETA_ENTRY_ID_PREFIX = 'beta-';
+
+/** The live counter keeps its id; beta has its own. Anything else throws and touches nothing. */
+export function plantEntryCounterPath(env: 'live' | 'beta'): string {
+  if (env === 'live') return PLANT_ENTRY_COUNTER_PATH;
+  if (env === 'beta') return PLANT_ENTRY_BETA_COUNTER_PATH;
+  throw new Error('plant entry counter: environment must be live or beta');
+}
+
+/**
+ * The document id of an entry. Live keeps the grower code; beta is prefixed, because its own
+ * counter repeats the same numbers and the two would otherwise collide at plantEntries/{code}.
+ * The grower code shown to the person is unchanged.
+ */
+export function plantEntryDocId(env: 'live' | 'beta', growerCode: string): string {
+  return env === 'beta' ? `${BETA_ENTRY_ID_PREFIX}${growerCode}` : growerCode;
+}
 
 function nextGrowerNumber(snapshot: { exists: boolean; data(): unknown }): number {
   if (!snapshot.exists) return 1;
@@ -35,6 +61,8 @@ interface IssuedEntry {
   plantIds: string[];
   /** Digest of the content the token was first used with; undefined on a record without one. */
   digest: string | undefined;
+  /** The environment stamp the token record was written with; undefined on a legacy record. */
+  deployEnv: unknown;
 }
 
 function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry | undefined {
@@ -42,14 +70,45 @@ function issuedFrom(snapshot: { exists: boolean; data(): unknown }): IssuedEntry
   const data = snapshot.data();
   // Narrowed to a non-null object by the typeof check; each field read below is type-checked.
   const record = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
-  const { growerCode, plantIds, digest } = record;
+  const { growerCode, plantIds, digest, deployEnv } = record;
   if (typeof growerCode !== 'string' || !Array.isArray(plantIds)) {
     throw new Error('plant entry submission record is malformed');
   }
   if (!plantIds.every((id): id is string => typeof id === 'string')) {
     throw new Error('plant entry submission record is malformed');
   }
-  return { growerCode, plantIds, digest: typeof digest === 'string' ? digest : undefined };
+  return { growerCode, plantIds, digest: typeof digest === 'string' ? digest : undefined, deployEnv };
+}
+
+const LIVE_TOKEN_ID_PREFIX = 'live-';
+
+/**
+ * The id of a submission-token record. Live and beta each use their own prefix, so neither can
+ * block or replay the other's token. The bare token id is legacy-only: an older build's record,
+ * which is beta's. Live never reads or writes it.
+ */
+export function plantEntryTokenDocId(env: 'live' | 'beta', token: string): string {
+  if (env === 'live') return `${LIVE_TOKEN_ID_PREFIX}${token}`;
+  if (env === 'beta') return `${BETA_ENTRY_ID_PREFIX}${token}`;
+  throw new Error('plant entry token: environment must be live or beta');
+}
+
+/**
+ * Finds the record this environment issued for a token. Beta also answers a replay from a legacy
+ * record at the bare token id (an unstamped record is beta's), so a reused legacy token issues no
+ * second entry. Live reads its own id only.
+ */
+async function findTokenRecord(
+  tx: Transaction,
+  submissions: CollectionReference,
+  env: 'live' | 'beta',
+  token: string,
+  ownRef: DocumentReference,
+): Promise<IssuedEntry | undefined> {
+  const own = issuedFrom(await tx.get(ownRef));
+  if (own !== undefined || env === 'live') return own;
+  const legacy = issuedFrom(await tx.get(submissions.doc(token)));
+  return legacy !== undefined && envOfFormRecord(legacy.deployEnv) === 'beta' ? legacy : undefined;
 }
 
 /**
@@ -78,13 +137,17 @@ export async function commitPlantEntry(
   input: PlantEntryDraft,
   now: Date,
   submissionToken: string,
-  isOpen: (now: Date) => boolean = () => true,
+  isOpen: (now: Date) => boolean,
+  /** Environment stamp (split F5), taken from the request host by the route. */
+  deployEnv: 'live' | 'beta',
 ): Promise<CommitOutcome> {
+  const counterPath = plantEntryCounterPath(deployEnv);
   const digest = plantEntryDigest(input);
   return db.runTransaction(async (tx): Promise<CommitOutcome> => {
-    const tokenRef = db.collection(PLANT_ENTRY_SUBMISSIONS_COLLECTION).doc(submissionToken);
-    const counterRef = db.doc(PLANT_ENTRY_COUNTER_PATH);
-    const earlier = issuedFrom(await tx.get(tokenRef));
+    const submissions = db.collection(PLANT_ENTRY_SUBMISSIONS_COLLECTION);
+    const tokenRef = submissions.doc(plantEntryTokenDocId(deployEnv, submissionToken));
+    const counterRef = db.doc(counterPath);
+    const earlier = await findTokenRecord(tx, submissions, deployEnv, submissionToken, tokenRef);
     // A replay is answered whatever the time: the closing instant stops NEW entries only.
     if (earlier !== undefined) {
       const { growerCode, plantIds } = earlier;
@@ -94,9 +157,13 @@ export async function commitPlantEntry(
     const growerNumber = nextGrowerNumber(await tx.get(counterRef));
     const entry = buildPlantEntry(input, { growerNumber, now });
     const plantIds = entry.plants.map((plant) => plant.plantId);
-    tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(entry.growerCode), entry);
+    tx.create(db.collection(PLANT_ENTRIES_COLLECTION).doc(plantEntryDocId(deployEnv, entry.growerCode)), {
+      ...entry,
+      deployEnv,
+    });
     // The digest binds this token to this one content; the content itself is not stored here.
-    tx.create(tokenRef, { growerCode: entry.growerCode, plantIds, digest });
+    const tokenRecord = { growerCode: entry.growerCode, plantIds, digest, deployEnv };
+    tx.create(tokenRef, tokenRecord);
     tx.set(counterRef, { last: growerNumber });
     return { closed: false, growerCode: entry.growerCode, plantIds, replayed: false, sameContent: true };
   });

@@ -7,6 +7,7 @@ import { signDoorListStamp } from './list-stamp';
 import { toManifestEntry, type ManifestSourceTicket, type OfflineEntry } from './manifest-entry';
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import type { CheckinContext } from '../checkin-context';
+import { paymentRecordVisibleIn, type DeployEnv } from '../deploy-env';
 
 export const MANIFEST_SCHEMA = 'door-manifest/v1';
 export const DEFAULT_KEY_ITERATIONS = 10_000;
@@ -222,6 +223,8 @@ export interface BuildManifestInput {
   /** The route passes the plan it already rate-limited on; absent, the build plans for itself. */
   plan?: ManifestPlan;
   liveMode: boolean;
+  /** The request's environment: a beta or local list holds only that environment's tickets. */
+  env?: DeployEnv;
   uid: string;
   /** Defaults to "testing off". The F2 wiring passes the resolved testing period here. */
   testing?: TestingSource;
@@ -257,7 +260,7 @@ export async function planManifest(
 }
 
 export async function buildManifest(input: BuildManifestInput): Promise<ManifestResponse> {
-  const { store, context, showId, serverNow, liveMode, uid } = input;
+  const { store, context, showId, serverNow, liveMode, uid, env } = input;
   const plan = input.plan ?? (await planManifest(store, showId, input.since, serverNow));
   const { config } = plan;
   const cursorIn = plan.cursor;
@@ -270,8 +273,13 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
           cursorIn,
           new Date(cursorIn.getTime() - PURCHASED_AT_OVERLAP_MS)
         );
+  // Beta and live share one project: a beta or local door list never carries a live ticket.
+  const visible =
+    env === undefined || env === 'live'
+      ? read.tickets
+      : read.tickets.filter((ticket) => paymentRecordVisibleIn(env, ticket.data.issuedInTestMode));
   const { entries, backfill, deferred } = await entriesWithKeys(
-    read.tickets,
+    visible,
     config,
     showId,
     liveMode,

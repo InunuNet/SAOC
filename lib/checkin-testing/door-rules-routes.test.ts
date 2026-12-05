@@ -41,6 +41,8 @@ interface LoaderOptions {
   now: string;
   traits?: unknown[];
   traitsFail?: boolean;
+  /** The environment the strict host resolver reports for the request; the default is the live site. */
+  hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
 const ALLOWED = new Set([
@@ -50,22 +52,25 @@ const ALLOWED = new Set([
   'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'app/api/admin/checkin/route.ts',
   'components/admin/DoorResultBanner.tsx', 'sanity/queries.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts',
   'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts', 'lib/door-offline/attempt-store.ts',
+  // Split F5 (DR4): the door classifies a ticket by its environment stamp.
+  'lib/deploy-env.ts',
 ]);
 
 // Returns a module loader over the real repo source. Only ALLOWED files and the stubs below load.
-function makeLoader({ db, audits = [], now, traits = [], traitsFail = false }: LoaderOptions): (relative: string) => Json {
+function makeLoader({ db, audits = [], now, traits = [], traitsFail = false, hostEnv = 'live' }: LoaderOptions): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const stubs: Record<string, unknown> = {
     'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ sentinel: 'serverTimestamp' }) }, Timestamp: { now: () => stamp(now), fromDate: (d: Date) => stamp(d.toISOString()) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => true },
+    // The request's environment, from the strict host resolver; the default rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => true },
     '@/lib/admin-auth': { getAdminSession: async () => ({ ok: true, decodedToken: { uid: 'staff' } }), isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record: Json) => { audits.push(record); return { id: 'audit' }; } }) },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => true },
     // The testing switch is door-test territory (F3); these rows are about the real-ticket rules, so it is off.
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => hostEnv },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test path is outside these rows'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test path is outside these rows'); } },
     'node:crypto': nodeRequire('node:crypto'),
@@ -103,9 +108,9 @@ function makeLoader({ db, audits = [], now, traits = [], traitsFail = false }: L
       loaded.exports['resolveShowWindowLookup'] = async () => () => WINDOW;
     }
     if (relative === 'lib/checkin.ts') {
-      const real = loaded.exports['checkInByBookingRef'] as (ref: string, deps: Json) => Promise<unknown>;
+      const real = loaded.exports['checkInByBookingRef'] as (ref: string, env: string, deps: Json) => Promise<unknown>;
       // The injected clock; the context is the REAL getCheckinContext over the fake traits fetch.
-      loaded.exports['checkInByBookingRef'] = (ref: string) => real(ref, { now: () => new Date(now) });
+      loaded.exports['checkInByBookingRef'] = (ref: string) => real(ref, hostEnv, { now: () => new Date(now) });
     }
     return loaded.exports;
   }

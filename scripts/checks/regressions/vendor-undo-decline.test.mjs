@@ -35,8 +35,13 @@ function fakeDb(initial) {
 }
 
 const ADMIN = async () => ({ ok: true, uid: 'u1', email: 'admin@saoc.example' });
-const run = (db, authorise = ADMIN) =>
-  undoVendorApplicationDecline('app1', { authorise, db, applicationsCollection: 'vendorApplications' });
+const run = (db, authorise = ADMIN, isVisible = () => true) =>
+  undoVendorApplicationDecline('app1', {
+    authorise,
+    db,
+    applicationsCollection: 'vendorApplications',
+    isVisible,
+  });
 
 test('undo returns a declined application to pending and audits it', async () => {
   const { db, state } = fakeDb({
@@ -78,6 +83,16 @@ test('pending and approved applications get 409', async () => {
 test('a missing application gets 404', async () => {
   const { db } = fakeDb(null);
   assert.equal((await run(db)).status, 404);
+});
+
+test('a record hidden from the request environment answers as missing and writes nothing (BI2 by-id rule)', async () => {
+  const { db, state } = fakeDb({ status: 'declined', reviewedBy: 'x@saoc.example' });
+  const out = await run(db, ADMIN, () => false);
+  assert.equal(out.status, 404);
+  assert.equal(out.body.error, 'Vendor application not found.');
+  assert.equal(state.app.status, 'declined');
+  assert.equal(state.app.reviewedBy, 'x@saoc.example');
+  assert.equal(state.audits.length, 0);
 });
 
 test('a double undo is safe: second call is 409 with one audit entry', async () => {

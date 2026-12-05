@@ -1,9 +1,9 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorPaymentConfirmation from '@/emails/VendorPaymentConfirmation';
-import { nosUrl } from '@/lib/site-hosts';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
+import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * F1 (vendor-payment-confirmation) -- the vendor-facing receipt fired when a vendor's stand
@@ -17,6 +17,8 @@ import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
  */
 
 export interface VendorPaymentConfirmationInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   businessName: string;
   contactEmail: string;
   boothSize: 1 | 2 | 3;
@@ -32,19 +34,19 @@ export interface VendorPaymentConfirmationMailer {
 
 export interface SendVendorPaymentConfirmationDeps {
   mailer?: VendorPaymentConfirmationMailer;
-  siteUrl?: string;
 }
 
 export async function sendVendorPaymentConfirmationEmail(
   input: VendorPaymentConfirmationInput,
   deps: SendVendorPaymentConfirmationDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const siteUrl = deps.siteUrl ?? nosUrl('');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  // The link points at the stand ORDER's environment (input.env), never the build-time origin.
+  const siteUrl = mailOriginsFor(input.env).nos;
 
   await mailer.send({
     to: input.contactEmail,
-    subject: withTestSubjectPrefix('Your National Orchid Show stand payment is confirmed'),
+    subject: 'Your National Orchid Show stand payment is confirmed',
     react: React.createElement(VendorPaymentConfirmation, {
       businessName: input.businessName,
       boothSize: input.boothSize,
