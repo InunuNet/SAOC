@@ -126,7 +126,11 @@ test('sent receipt: the admin notice is unchanged', async () => {
 
 test('the payment handler passes the receipt outcome to the admin notice', () => {
   const source = readFileSync(path.join(ROOT, 'lib/tickets-notification.ts'), 'utf8');
-  assert.match(source, /sendTicketSaleAdminNotice\(\{[^}]*\breceiptFailed,/s);
+  // Re-pinned (F5): the call now spans a `${...}` template (the order environment's origin), so the
+  // old `[^}]*` stopped before `receiptFailed`. Same property: the call's last property is
+  // `receiptFailed` and the call carries the order's environment. Mutation: delete the
+  // `receiptFailed,` line and this fails.
+  assert.match(source, /sendTicketSaleAdminNotice\(\{\s*env: orderEnv,[^]*?\n\s*adminUrl:[^\n]*\n\s*receiptFailed,\s*\}\)/);
   assert.ok(
     source.indexOf('receiptFailed = true') < source.indexOf('sendTicketSaleAdminNotice({'),
     'the flag is set by the receipt send, which runs before the notice',
