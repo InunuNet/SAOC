@@ -27,12 +27,16 @@ function listFilterOf(request: NextRequest): NewsletterListFilter {
 }
 
 export async function GET(request: NextRequest) {
+  const { env } = hostContextOfHeaders(request.headers);
   const result = await handleNewsletterExport({
     getSession: getAdminSession,
-    hasCapability: (decodedToken) => adminHasCapability(decodedToken, 'export-buyer-data'),
+    // After the session, before any list read: an unknown environment is refused with the
+    // handler's own Forbidden answer, so listSubscribers is never called for it.
+    hasCapability: async (decodedToken) =>
+      env !== 'unknown' && (await adminHasCapability(decodedToken, 'export-buyer-data')),
     origin: unsubscribeOriginFor(request),
     list: listFilterOf(request),
-    listSubscribers: () => listAllSubscribers(hostContextOfHeaders(request.headers).env),
+    listSubscribers: () => listAllSubscribers(env),
   });
   return new Response(result.body, { status: result.status, headers: result.headers });
 }

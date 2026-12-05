@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
   handleNewsletterPreferences,
@@ -39,6 +40,9 @@ function rateLimitKeyFor(request: NextRequest): string {
 const MAX_BODY_BYTES = 4096;
 
 export async function POST(request: NextRequest) {
+  // First statement: an unknown host is refused before the body is read, before initAdmin and
+  // before any transaction. Token links stay environment-blind between known environments only.
+  if (!formEnvOfRequest(request.headers)) return unknownEnvironmentResponse();
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok && parsed.reason === 'too-large') {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });

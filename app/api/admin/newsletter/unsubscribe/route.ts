@@ -56,6 +56,10 @@ export async function POST(request: NextRequest) {
     return forbidden();
   }
 
+  // After the gates, before the body is parsed: an unknown environment reads and writes nothing.
+  const { env } = hostContextOfHeaders(request.headers);
+  if (env === 'unknown') return forbidden();
+
   let body: unknown;
   try {
     body = await request.json();
@@ -66,7 +70,6 @@ export async function POST(request: NextRequest) {
   try {
     const result = await getFirestore().runTransaction((tx) => {
       const ntx = newsletterTx(tx);
-      const { env } = hostContextOfHeaders(request.headers);
       return handleAdminNewsletterUnsubscribe(
         { body },
         {
