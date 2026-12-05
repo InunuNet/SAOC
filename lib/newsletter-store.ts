@@ -5,6 +5,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import {
   NEWSLETTER_REMOVAL_VIAS,
   NEWSLETTER_TOPICS,
+  subscriberIdFormMatchesEnv,
   subscriberTopics,
   type NewsletterRemovalVia,
   type NewsletterSource,
@@ -154,7 +155,7 @@ export interface ResolvedSubscriber {
  * The ONE place that answers "which record is this address's, in this environment". Every
  * operation (subscribe, preferences, unsubscribe by email, admin unsubscribe) goes through it
  * inside the transaction where it writes. One id per address per environment: the caller passes
- * that id; a record there whose stamp this environment may not see is blocked, never read as
+ * that id; an id of another environment's form is never read, and a record whose stamp this environment may not see is blocked, never read as
  * its own and never overwritten.
  */
 export async function resolveSubscriber(
@@ -162,7 +163,8 @@ export async function resolveSubscriber(
   id: string,
   env: DeployEnv,
 ): Promise<ResolvedSubscriber> {
-  if (env === 'unknown') return { id, data: null, blocked: true };
+  // A misfiled id (wrong form for this environment) is never read.
+  if (!subscriberIdFormMatchesEnv(id, env)) return { id, data: null, blocked: true };
   const own = await rawDoc(ntx, id);
   if (own === null) return { id, data: null, blocked: false };
   if (formRecordVisibleIn(env, own['deployEnv'])) return { id, data: own, blocked: false };
@@ -310,7 +312,8 @@ export async function listAllSubscribers(env: DeployEnv): Promise<NewsletterSubs
   const source = env === 'live' ? collection().where('deployEnv', '==', 'live') : collection();
   const snapshot = await source.get();
   return snapshot.docs
-    .filter((doc) => formRecordVisibleIn(env, doc.data()['deployEnv']))
+    .filter((doc) => subscriberIdFormMatchesEnv(doc.id, env) &&
+      formRecordVisibleIn(env, doc.data()['deployEnv']))
     .map((doc) => toSubscriber(doc.id, doc.data()));
 }
 
