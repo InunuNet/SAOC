@@ -119,7 +119,7 @@ test('truth table: real pure policy, clock injection and no mutation', () => {
 
 async function scan({ ticket = {}, now = nowDefault, liveMode = false, auth = true, reason = 'no-session', found = true, wrongShow = false, bookingRef = 'ref', malformed = false, contextValue = context, retry = false, retryWinner = false, auditFails = false, dbFails = false } = {}) {
   const events = [], audits = [], writes = [];
-  const data = { bookingRef: 'ref', showId: 'national-show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', ticketType: 'vip', status: 'paid', amount: 100, purchasedAt: stamp, checkedInAt: null, orderId: 'order', issuedInTestMode: false, ...ticket };
+  const data = { bookingRef: 'ref', showId: 'national-show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', ticketType: 'vip', status: 'paid', amount: 100, purchasedAt: stamp, checkedInAt: null, orderId: 'order', issuedInTestMode: liveMode ? false : true, ...ticket };
   if (typeof data.checkedInAt === 'string') data.checkedInAt = timestamp(data.checkedInAt);
   // Production stores Timestamps in the day map too, so the route's instant comparison sees real ones.
   if (data.checkIns && typeof data.checkIns === 'object') data.checkIns = Object.fromEntries(Object.entries(data.checkIns).map(([day, value]) => [day, typeof value === 'string' ? timestamp(value) : value]));
@@ -211,7 +211,11 @@ test('regressions: every PR69 provenance row in real route and guard precedence'
     const reject = row.expected === 'reject_test_ticket';
     const ticket = { ticketType: 'vip', issuedInTestMode: row.input.issuedInTestMode };
     const result = await scan({ ticket, liveMode: row.input.liveMode });
-    if (reject) refusal(result, 403, 'test_ticket', 'Test ticket — not valid for entry');
+    // Split spec.md:208-209: a beta door treats a LIVE ticket (stamp exactly false) as not found,
+    // before any other reason. The golden table predates that rule and says 'allow' for that cell.
+    const liveTicketAtBetaDoor = row.input.liveMode === false && row.input.issuedInTestMode === false;
+    if (liveTicketAtBetaDoor) refusal(result, 404, 'not-found', 'Ticket not found');
+    else if (reject) refusal(result, 403, 'test_ticket', 'Test ticket — not valid for entry');
     else { assert.equal(result.response.status, 200, row.id); assert.equal(result.writes.length, 1); }
     if (reject) {
       for (const contextValue of [{ ...context, window: null }, new Error('context unavailable')]) {
@@ -301,4 +305,21 @@ test('builders: the supplied stamp, derived from the payment mode, lands verbati
     assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 1);
     writes.forEach(({ doc }) => hasMarker(doc, testMode));
   }
+});
+
+// Split spec.md:208-209 ("a beta door treats a live ticket as not found"; spec.md:187-189, the record's
+// environment is its stamp). The tables above run each door against that door's OWN tickets (a beta
+// door scans a test-stamped ticket, a live door a live-stamped one) so the day policy they pin is
+// unchanged; these rows pin the cross-environment edge itself.
+test('split: a beta door finds no live-stamped ticket, whatever the day policy would say', async () => {
+  for (const ticket of [{}, { ticketType: 'weekend-pass' }, { status: 'checked-in' }, { status: 'reserved' }, { voidedAt: stamp }]) {
+    refusal(await scan({ ticket: { ...ticket, issuedInTestMode: false }, liveMode: false }), 404, 'not-found', 'Ticket not found');
+  }
+});
+
+test('split: a LIVE door still handles a live-stamped ticket exactly as before (admit, then already-checked-in)', async () => {
+  const first = await scan({ ticket: { ticketType: 'vip' }, liveMode: true });
+  assert.equal(first.response.status, 200);
+  assert.equal(first.writes.length, 1);
+  refusal(await scan({ ticket: { ticketType: 'vip', status: 'checked-in' }, liveMode: true }), 409, 'already-checked-in', 'Already checked in');
 });

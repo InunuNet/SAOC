@@ -48,8 +48,18 @@ function amountCents(): number {
   return Math.round(resolved.amount * 100);
 }
 
+// Views-side rule (spec.md, record visibility): a vendor submission is LIVE only when stamped exactly
+// 'live'; a missing stamp is a beta record and a live host does not see it. These rows were written
+// for a live host that sees its own submission, so a live host gets a submission stamped 'live'.
+// The edge itself (an unstamped submission on a live host) is pinned by its own row below.
+const LIVE_HOSTS = ['saoc.co.za', 'nos.saoc.co.za'];
 function setHost(host: string | null): void {
   state.headers = host ? { host } : {};
+  if (host !== null && LIVE_HOSTS.includes(host)) seedSubmission({ deployEnv: 'live' });
+}
+
+function seedSubmission(extra: Record<string, unknown>): void {
+  state.store.seed('vendorSubmissions', SUB, { status: 'approved', businessName: 'Acme', contactEmail: 'a@example.com', ...extra });
 }
 
 async function initiate(): Promise<Response> {
@@ -121,6 +131,17 @@ describe('check 12: stand payment initiate', () => {
     const live = deployEnv.originsFor('live').nos;
     assert.ok(body.fields['NotifyUrl'].startsWith(live), body.fields['NotifyUrl']);
     assert.ok(body.fields['SuccessUrl'].startsWith(live), body.fields['SuccessUrl']);
+  });
+
+  test('live (flag true): an UNSTAMPED submission is a beta record, so the live host refuses it with the 403 and nothing is written or charged', async () => {
+    process.env['LIVE_PAYMENTS_ENABLED'] = 'true';
+    setHost('saoc.co.za');
+    seedSubmission({}); // no deployEnv: legacy = beta
+    const response = await initiate();
+    assert.equal(response.status, 403);
+    assert.equal(order(), undefined, 'no stand order created');
+    assert.equal(state.store.writes.length, 0, 'nothing written');
+    assert.deepEqual(state.fetchCalls, [], 'no gateway call, nothing charged');
   });
 
   test('beta: stamp true, sandbox key, beta notify host', async () => {

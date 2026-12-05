@@ -156,6 +156,18 @@ test('route: real POST invokes real guard before admission writes and renders re
   const { createElement } = require('react');
   for (const row of cases) {
     const result = await scan(row);
+    // Split spec.md:208-209: a beta door treats a LIVE ticket (stamp exactly false) as not found,
+    // before the guard runs, so the table's 'allow' for that cell is now a not-found refusal with
+    // no guard call and no write. A LIVE door still admits a live-stamped ticket (row live-false).
+    if (row.input.liveMode === false && row.input.issuedInTestMode === false) {
+      assert.equal(result.response.status, 404, row.id);
+      assert.equal(result.body.success, false, row.id);
+      assert.equal(result.body.error, 'Ticket not found', row.id);
+      assert.equal(result.writes.length, 0, row.id);
+      assert.ok(!result.events.some((event) => event.kind === 'guard'), `${row.id}: refused before the guard`);
+      assert.equal(result.audits.length, 1, row.id);
+      continue;
+    }
     const reject = row.expected === 'reject_test_ticket';
     assert.equal(result.response.status, reject ? 403 : 200, row.id);
     assert.equal(result.body.success, !reject, row.id);
@@ -183,7 +195,10 @@ test('route: real POST invokes real guard before admission writes and renders re
 
 test('regressions: existing refusals and auth remain effective in both modes', async () => {
   for (const liveMode of [false, true]) {
-    const row = { input: { liveMode, issuedInTestMode: false }, expected: 'allow' };
+    // Each door scans its own environment's ticket (a beta door a test-stamped one, a live door a
+    // live-stamped one), so the refusal order pinned here is unchanged. The cross-environment
+    // edge (beta door, live ticket = not found, spec.md:208-209) is pinned in the route test above.
+    const row = { input: { liveMode, issuedInTestMode: !liveMode }, expected: 'allow' };
     for (const [options, status, error] of [
       [{ status: 'reserved' }, 403, 'This ticket has not been paid for.'],
       [{ status: 'checked-in' }, 409, 'Already checked in'],

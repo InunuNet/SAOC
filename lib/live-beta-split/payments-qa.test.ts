@@ -397,21 +397,38 @@ describe('check 10: a duplicate notification settles once', () => {
 // ---- the receipt links belong to the order's environment ---------------------------------
 
 describe('post-commit links follow the order, not the request host', () => {
+  // The mail layer is handed the ORDER's environment (envOfPaymentRecord(order), spec.md:187-189)
+  // and resolves the origin once, at the single render point (lib/mail-origins.ts mailOriginsFor).
+  // So the reader's links are asserted through that same function: the receipt's recovery link
+  // is built on mailOriginsFor(env).nos and the admin notice carries mailOriginsFor(env).saoc.
   test('a beta order\'s receipt and admin links use beta origins; a live order\'s use live origins', async () => {
+    const { mailOriginsFor } = require('../mail-origins') as typeof import('../mail-origins'); // eslint-disable-line @typescript-eslint/no-require-imports
+    const betaOrigins = { saoc: 'https://beta.saoc.co.za', nos: 'https://beta-nos.saoc.co.za' };
+    const liveOrigins = { saoc: 'https://saoc.co.za', nos: 'https://nos.saoc.co.za' };
+
     seedOrder(true);
     await deliver(notice({ signedWith: SANDBOX_KEY, isTest: 'true' }), 'saoc.co.za', 'nos.saoc.co.za');
+    const betaReceipt = state.mail.find((mail) => mail['kind'] === 'receipt');
+    const betaAdmin = state.mail.find((mail) => mail['kind'] === 'admin');
+    assert.ok(betaReceipt && betaAdmin, 'both mails sent for the beta order');
+    assert.equal((betaReceipt['input'] as Json)['env'], 'beta', 'receipt env is the order\'s, not the live request host\'s');
+    assert.equal((betaAdmin['input'] as Json)['env'], 'beta');
+    assert.deepEqual(mailOriginsFor((betaReceipt['input'] as Json)['env'] as 'beta'), betaOrigins);
+    assert.equal((betaAdmin['input'] as Json)['adminUrl'], `${betaOrigins.saoc}/admin/tickets`);
     const betaText = JSON.stringify(state.mail);
-    assert.match(betaText, /beta-nos\.saoc\.co\.za/);
-    assert.match(betaText, /beta\.saoc\.co\.za\/admin\/tickets/);
     assert.doesNotMatch(betaText.replaceAll('beta-nos.saoc.co.za', '').replaceAll('beta.saoc.co.za', ''), /saoc\.co\.za/);
 
     resetState();
     seedOrder(false);
     await deliver(notice({ signedWith: LIVE_KEY, isTest: 'false' }), 'beta.saoc.co.za', 'beta-nos.saoc.co.za');
-    const liveText = JSON.stringify(state.mail);
-    assert.doesNotMatch(liveText, /beta/);
-    assert.match(liveText, /nos\.saoc\.co\.za/);
-    assert.match(liveText, /saoc\.co\.za\/admin\/tickets/);
+    const liveReceipt = state.mail.find((mail) => mail['kind'] === 'receipt');
+    const liveAdmin = state.mail.find((mail) => mail['kind'] === 'admin');
+    assert.ok(liveReceipt && liveAdmin, 'both mails sent for the live order');
+    assert.equal((liveReceipt['input'] as Json)['env'], 'live', 'receipt env is the order\'s, not the beta request host\'s');
+    assert.equal((liveAdmin['input'] as Json)['env'], 'live');
+    assert.deepEqual(mailOriginsFor((liveReceipt['input'] as Json)['env'] as 'live'), liveOrigins);
+    assert.equal((liveAdmin['input'] as Json)['adminUrl'], `${liveOrigins.saoc}/admin/tickets`);
+    assert.doesNotMatch(JSON.stringify(state.mail), /beta/);
   });
 });
 
