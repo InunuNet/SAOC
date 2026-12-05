@@ -11,11 +11,16 @@ import { NextRequest } from 'next/server';
 import { FAKE_ENV, addStubs, installStubs, resetState, spyEnv, state } from './payments-qa-harness';
 
 const routeEnv = spyEnv();
+/** Runs between the route's pre-transaction read and its transaction, to stage a race. */
+const hooks: { beforeTransaction: (() => void) | null } = { beforeTransaction: null };
 addStubs({
   '@/lib/secrets': { getSecret: (name: string) => process.env[name], secretsEnv: () => routeEnv.env },
   '../firebase-admin.ts': { initAdmin: () => ({}) },
   '@/lib/show-window-lookup': {
-    resolveShowWindowLookup: async () => () => ({ startDate: new Date('2027-09-23T00:00:00+02:00') }),
+    resolveShowWindowLookup: async () => {
+      hooks.beforeTransaction?.();
+      return () => ({ startDate: new Date('2027-09-23T00:00:00+02:00') });
+    },
   },
 });
 installStubs();
@@ -64,6 +69,7 @@ function order(): Record<string, unknown> | undefined {
 }
 
 beforeEach(() => {
+  hooks.beforeTransaction = null;
   resetState();
   process.env['VENDOR_STAND_PAYMENT_TOKEN_SECRET'] = SECRET;
   state.store.seed('vendorSubmissions', SUB, { status: 'approved', businessName: 'Acme', contactEmail: 'a@example.com' });
@@ -140,12 +146,12 @@ describe('check 12: stand payment initiate', () => {
     assert.equal(order()?.['issuedInTestMode'], false);
   });
 
-  test('beta refuses a paid live-stamped order as already paid and leaves it intact', async () => {
+  test('beta refuses a paid live-stamped order with the generic refusal (never "already paid") and leaves it intact', async () => {
     delete process.env['LIVE_PAYMENTS_ENABLED'];
     state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: false, attemptId: 'live-attempt' });
     setHost('beta.saoc.co.za');
     const response = await initiate();
-    assert.equal(response.status, 409);
+    assert.equal(response.status, 403);
     assert.equal(order()?.['status'], 'paid');
     assert.equal(state.store.writes.length, 0);
   });
@@ -202,4 +208,107 @@ describe('check 12: stand payment initiate', () => {
       }
     }
   }
+
+  // Decision table: a stand order of ANOTHER environment (NOT-YOURS) gets one identical generic
+  // refusal whatever its status, so the response never says whether the other environment has an
+  // order, or whether it was paid.
+  describe('NOT-YOURS: byte-identical generic refusal', () => {
+    async function snapshotOf(response: Response): Promise<string> {
+      return JSON.stringify({
+        status: response.status,
+        contentType: response.headers.get('content-type'),
+        body: await response.text(),
+      });
+    }
+
+    function reseed(): void {
+      resetState();
+      state.store.seed('vendorSubmissions', SUB, { status: 'approved', businessName: 'Acme', contactEmail: 'a@example.com' });
+      state.store.seed('adminSettings', 'activePaymentGateway', { gateway: 'ozow' });
+      Object.assign(routeEnv.env, FAKE_ENV);
+      process.env['VENDOR_STAND_PAYMENT_TOKEN_SECRET'] = SECRET;
+      setHost('beta.saoc.co.za');
+    }
+
+    const statuses: Array<[string, Record<string, unknown>]> = [
+      ['pending', { status: 'pending', gatewayPending: null }],
+      ['pending, hold expired', { status: 'pending', gatewayPending: { at: '2000-01-01T00:00:00.000Z' } }],
+      ['expired', { status: 'expired' }],
+      ['paid', { status: 'paid', paidAt: '2027-01-01T00:00:00.000Z' }],
+      ['failed', { status: 'failed' }],
+    ];
+
+    test('a beta initiate on a live stand order: same status and same bytes for every order status', async () => {
+      delete process.env['LIVE_PAYMENTS_ENABLED'];
+      setHost('beta.saoc.co.za');
+      const seen = new Map<string, string>();
+      for (const [label, fields] of statuses) {
+        reseed();
+        state.store.seed('vendorStandOrders', SUB, { issuedInTestMode: false, attemptId: 'live-attempt', ...fields });
+        const before = JSON.stringify(order());
+        seen.set(label, await snapshotOf(await initiate()));
+        assert.equal(state.store.writes.length, 0, `${label}: nothing written`);
+        assert.equal(JSON.stringify(order()), before, `${label}: order untouched`);
+      }
+      const distinct = new Set(seen.values());
+      assert.equal(distinct.size, 1, `responses differ by status: ${JSON.stringify([...seen])}`);
+      assert.equal(JSON.parse([...distinct][0]).status, 403);
+    });
+
+    test('the NOT-YOURS refusal is the same bytes as the malformed-stamp refusal', async () => {
+      delete process.env['LIVE_PAYMENTS_ENABLED'];
+      setHost('beta.saoc.co.za');
+      state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: false, attemptId: 'a' });
+      const foreign = await snapshotOf(await initiate());
+      reseed();
+      state.store.seed('vendorStandOrders', SUB, { status: 'pending', issuedInTestMode: 'false', attemptId: 'a', gatewayPending: null });
+      const savedWarn = console.warn;
+      console.warn = () => undefined;
+      let malformed: string;
+      try {
+        malformed = await snapshotOf(await initiate());
+      } finally {
+        console.warn = savedWarn;
+      }
+      assert.equal(foreign, malformed);
+    });
+
+    test('a paid foreign order is never described as already paid', async () => {
+      delete process.env['LIVE_PAYMENTS_ENABLED'];
+      setHost('beta.saoc.co.za');
+      state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: false, attemptId: 'a' });
+      const response = await initiate();
+      assert.notEqual(response.status, 409);
+      assert.ok(!/paid/i.test(await response.text()));
+    });
+
+    test('race: absent at the first read, a live order appears before the transaction: refused with the same bytes, nothing written', async () => {
+      delete process.env['LIVE_PAYMENTS_ENABLED'];
+      setHost('beta.saoc.co.za');
+      hooks.beforeTransaction = () => {
+        state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: false, attemptId: 'live-attempt' });
+      };
+      const raced = await snapshotOf(await initiate());
+      assert.equal(state.store.writes.length, 0, 'the beta transaction never wrote');
+      assert.equal(order()?.['attemptId'], 'live-attempt');
+      assert.equal(order()?.['issuedInTestMode'], false);
+      hooks.beforeTransaction = null;
+      reseed();
+      state.store.seed('vendorStandOrders', SUB, { status: 'pending', issuedInTestMode: false, attemptId: 'x', gatewayPending: null });
+      assert.equal(raced, await snapshotOf(await initiate()), 'same bytes as the pre-transaction refusal');
+    });
+
+    test('race: own beta order at the first read, replaced by a live order before the transaction: refused, live order intact', async () => {
+      delete process.env['LIVE_PAYMENTS_ENABLED'];
+      setHost('beta.saoc.co.za');
+      state.store.seed('vendorStandOrders', SUB, { status: 'failed', issuedInTestMode: true, attemptId: 'beta-attempt' });
+      hooks.beforeTransaction = () => {
+        state.store.seed('vendorStandOrders', SUB, { status: 'paid', issuedInTestMode: false, attemptId: 'live-attempt' });
+      };
+      const response = await initiate();
+      assert.equal(response.status, 403);
+      assert.equal(state.store.writes.length, 0);
+      assert.equal(order()?.['attemptId'], 'live-attempt');
+    });
+  });
 });
