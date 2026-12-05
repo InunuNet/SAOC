@@ -1,6 +1,7 @@
 import { isValidPhone } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 import { humaniseFieldError } from '@/lib/vendor-register-response';
+import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-booth-sizes';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
@@ -76,8 +77,11 @@ export function validateVendorApplyFormClientSide(state: VendorApplyFormValues):
   }
 
   const stands = state.indicativeBoothCount.trim();
-  if (!STRICT_INTEGER_PATTERN.test(stands) || !Number.isSafeInteger(Number(stands)) || Number(stands) <= 0) {
-    errors.push('indicativeBoothCount is required and must be a positive integer');
+  if (
+    !STRICT_INTEGER_PATTERN.test(stands) ||
+    !(VENDOR_STAND_BOOTH_SIZES as readonly number[]).includes(Number(stands))
+  ) {
+    errors.push('indicativeBoothCount must be 1, 2 or 3');
   }
 
   return errors;
@@ -107,6 +111,7 @@ const VENDOR_APPLY_FIELD_LABELS: Record<VendorApplyFieldKey, string> = {
   indicativeBoothCount: 'Indicative number of stands',
 };
 
+const BOOTH_COUNT_MESSAGE = 'Choose 1, 2 or 3 stands.';
 const VENDOR_APPLY_GENERIC_ERROR = 'Please check the highlighted fields.';
 
 /**
@@ -118,6 +123,9 @@ export function humaniseVendorApplyError(raw: string): string {
   const key = VENDOR_APPLY_FIELD_ORDER.find((candidate) => raw.startsWith(`${candidate} `));
   if (!key) {
     return VENDOR_APPLY_GENERIC_ERROR;
+  }
+  if (key === 'indicativeBoothCount') {
+    return BOOTH_COUNT_MESSAGE;
   }
   const label = VENDOR_APPLY_FIELD_LABELS[key];
   return raw.includes('is required') ? `${label} is required.` : `${label} is invalid.`;

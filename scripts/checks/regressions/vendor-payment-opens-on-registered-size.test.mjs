@@ -61,9 +61,10 @@ function loadPricing(globals) {
     { '@/lib/registration': {} },
     globals,
   );
+  const boothSizes = runModule('lib/vendor-stand-booth-sizes.ts', {}, globals);
   const pricing = runModule(
     'lib/vendor-stand-pricing.ts',
-    { './checkout-reservation': checkout },
+    { './checkout-reservation': checkout, './vendor-stand-booth-sizes': boothSizes },
     globals,
   );
   const quote = runModule('lib/vendor-stand-price-quote.ts', { './vendor-stand-pricing': pricing }, globals);
