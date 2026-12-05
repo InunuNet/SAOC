@@ -1251,9 +1251,10 @@ h3.font-serif {
   }
 }
 /* From 1440px the pick's height is its 1440 height, scaled by the width (the 1440 composition; see the hero
-   block above), capped at the window less the 97px header and never under the 1440 frame. */
+   block above), capped at the window less the 97px header and never under the 1440 frame. The NOS heroes
+   keep their own height rule (nos-structure.css), as on main. */
 @media (min-width: 1440px) {
-  [data-hero-studio],
+  [data-hero-studio]:not(.nos-hero),
   [data-hs-vars] {
     --hs-h: calc(100vw * var(--hs-hw-d) / 1440);
   }
