@@ -107,9 +107,9 @@ function makeLoader({ db, audits = [], now, traits = [], traitsFail = false, hos
       loaded.exports['resolveShowWindowLookup'] = async () => () => WINDOW;
     }
     if (relative === 'lib/checkin.ts') {
-      const real = loaded.exports['checkInByBookingRef'] as (ref: string, deps: Json) => Promise<unknown>;
+      const real = loaded.exports['checkInByBookingRef'] as (ref: string, env: string, deps: Json) => Promise<unknown>;
       // The injected clock; the context is the REAL getCheckinContext over the fake traits fetch.
-      loaded.exports['checkInByBookingRef'] = (ref: string) => real(ref, { now: () => new Date(now) });
+      loaded.exports['checkInByBookingRef'] = (ref: string) => real(ref, hostEnv, { now: () => new Date(now) });
     }
     return loaded.exports;
   }

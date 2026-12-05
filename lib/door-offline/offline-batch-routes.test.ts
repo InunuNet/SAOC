@@ -1185,15 +1185,16 @@ describe('F5 offline upload: reconciliation conflicts (B6, B7, B9, B8, B11)', ()
     assert.deepEqual(Object.keys(rec(world.db.get('tickets', 't1')?.['checkIns'])), [FRI]);
   });
 
-  test('real ticket issued in test mode on a live deploy is test-at-sync; with ticketing in test mode it applies', async () => {
+  test('real ticket issued in test mode at the live door is test-at-sync; at the beta door it applies', async () => {
     const live = makeWorld();
     seedTicket(live, 't1', { issuedInTestMode: true });
     assert.deepEqual(results((await live.batch(batchOf([ev()]))).body), [[true, 'test-at-sync']]);
     assert.equal(live.db.get('tickets', 't1')?.['status'], 'paid');
 
-    const sandbox = makeWorld({ ticketingTestMode: true });
+    // The door's mode is the request host's environment (doorIsLiveMode), not a global switch.
+    const sandbox = makeWorld();
     seedTicket(sandbox, 't1', { issuedInTestMode: true });
-    assert.deepEqual(results((await sandbox.batch(batchOf([ev()]))).body), [[true, null]]);
+    assert.deepEqual(results((await sandbox.batch(batchOf([ev()]), { 'x-forwarded-host': 'beta.saoc.co.za' })).body), [[true, null]]);
   });
 
   test('B9: an online admit committing between read and write makes the transaction retry and record duplicate-admit', async () => {

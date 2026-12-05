@@ -19,7 +19,7 @@ const showWindow = { startDate: new Date(`${today}T07:00:00.000Z`), endDate: new
 
 // Transpile real source in memory. Only named dependencies can load: no SDK, secrets,
 // process, network, dynamic imports, or application initialisation enter this sandbox.
-function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid: 'staff' } }, events = [], audits = [] } = {}) {
+function loader({ testMode = true, hostEnv = null, db, session = { ok: true, decodedToken: { uid: 'staff' } }, events = [], audits = [] } = {}) {
   const cache = new Map();
   const stubs = {
     'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ sentinel: 'serverTimestamp' }) }, Timestamp: { now: () => stamp, fromDate: (date) => ({ seconds: Math.floor(date.getTime() / 1000), nanoseconds: 0, toDate: () => new Date(date) }) } },
@@ -36,7 +36,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     // live-beta-split F4: the door takes the request environment; the real route reads it from the
     // host. A live door is env 'live', a test door env 'beta'. lib/deploy-env.ts itself is real.
-    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: testMode ? 'beta' : 'live' }) },
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: hostEnv ?? (testMode ? 'beta' : 'live') }), hostContextOfHeaders: () => ({ env: hostEnv ?? (testMode ? 'beta' : 'live') }) },
     '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async ({ error }) => { audits.push({ outcome: 'not-authorized', refusalReason: error }); return true; } },
     'node:crypto': require('node:crypto'),
@@ -46,7 +46,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     'react/jsx-runtime': require('react/jsx-runtime'),
     // The route's door-test and event-id collaborators read next/headers and Firestore: stubbed at the
     // boundary with the testing switch OFF, and any test-reference scan that reaches them fails loudly.
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => hostEnv ?? (testMode ? 'beta' : 'live') },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw Error('door-test audit is outside this harness'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw Error('door-test path is outside this harness'); } },
     '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => 'created' },
@@ -197,5 +197,21 @@ test('regressions: existing refusals and auth remain effective in both modes', a
       assert.equal(result.writes.length, 0);
       assert.equal(result.audits.length, 1);
     }
+  }
+});
+
+test('unknown door environment: the check-in route refuses with 503 and nothing is read or written', async () => {
+  const touched = [];
+  const audits = [];
+  const db = {
+    collection: () => { touched.push('collection'); return { where: () => ({ limit: () => ({ get: async () => { touched.push('read'); return { empty: true, docs: [] }; } }) }) }; },
+    runTransaction: async () => { touched.push('transaction'); throw Error('no transaction may start'); },
+  };
+  for (const testMode of [true, false]) {
+    const load = loader({ testMode, hostEnv: 'unknown', db, audits });
+    const response = await load('app/api/admin/checkin/route.ts').POST(new Request('http://fixture.invalid/api/admin/checkin', { method: 'POST', body: JSON.stringify({ bookingRef: 'ref' }) }));
+    assert.equal(response.status, 503, `testMode ${testMode}`);
+    assert.deepEqual(touched, [], 'no collection, read or transaction');
+    assert.equal(audits.length, 0);
   }
 });

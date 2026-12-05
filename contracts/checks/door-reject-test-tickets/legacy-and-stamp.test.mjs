@@ -124,15 +124,8 @@ test('legacy rows: untagged and ambiguous documents are refused at a live door a
   }
 });
 
-test('unknown door environment: nothing is admitted and nothing is written, for every row', async () => {
-  for (const row of golden.rows) {
-    const ticket = { ...row.ticket };
-    if (ticket.checkedInAt === 'stamp') ticket.checkedInAt = stamp;
-    const { result, writes } = await scan(ticket, { doorEnv: 'unknown' });
-    assert.equal(outcome(result), 'wrong-show', row.id);
-    assert.equal(writes.length, 0, row.id);
-  }
-});
+// The unknown-environment refusal lives in the three door routes (503), not in lib/checkin.ts; it is
+// pinned at the check-in route in admission.test.mjs ('unknown door environment: ...').
 
 test('real order guarantee: documents issued in live mode carry literal false and are admitted at a live door', async () => {
   const live = await issue({ paymentMode: 'live' });

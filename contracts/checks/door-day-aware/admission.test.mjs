@@ -32,9 +32,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP }, Timestamp: { now: () => timestamp(now), fromDate: (date) => timestamp(date) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     // The request's environment, from the strict host resolver; these rows run as the live site.
-    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live' }) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
-    '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: testMode ? 'beta' : 'live' }) },
     '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record) => { audits.push(record); if (auditFails) throw Error('audit unavailable'); return { id: 'audit' }; } }) },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
@@ -48,7 +46,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     // The capability gate (allowed above) and the check-in route import these door-test and testing-switch
     // modules. They read Firestore and next/headers, so they are stubbed, never loaded. The door-test
     // path is covered by lib/checkin-testing/test-checkin.test.ts; here any test-reference scan fails loudly.
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => (testMode ? 'beta' : 'live') },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw Error('door-test audit is outside this harness'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw Error('door-test path is outside this harness'); } },
     '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => 'created' },
@@ -80,7 +78,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
     }
     if (relative === 'lib/checkin.ts') {
       const real = loadedModule.exports.checkInByBookingRef;
-      loadedModule.exports.checkInByBookingRef = (ref) => real(ref, { now: () => { events.push({ kind: 'clock' }); return new Date(now); }, getContext: async () => { events.push({ kind: 'context' }); if (contextValue instanceof Error) throw contextValue; return contextValue; } });
+      loadedModule.exports.checkInByBookingRef = (ref, env) => real(ref, env, { now: () => { events.push({ kind: 'clock' }); return new Date(now); }, getContext: async () => { events.push({ kind: 'context' }); if (contextValue instanceof Error) throw contextValue; return contextValue; } });
     }
     return loadedModule.exports;
   }
@@ -277,32 +275,30 @@ test('route: retry yields one audit; day two preserves first stamp; sequential d
   refusal(unavailable, 403, 'wrong_day', 'Valid on Saturday 25 September 2027');
 });
 
-test('builders: both order and every ticket carry server-derived booleans', async () => {
-  for (const testMode of [true, false]) {
+test('builders: the supplied stamp, derived from the payment mode, lands verbatim on order and every ticket', async () => {
+  for (const mode of ['live', 'sandbox']) {
     const writes = [];
     const db = { collection: (name) => ({ doc: (id = 'new-order') => ({ id, name }) }), runTransaction: async (fn) => fn({ set: (ref, doc) => writes.push({ ref, doc }) }) };
-    const load = loader({ testMode, db });
+    const load = loader({ db });
+    const testMode = load('lib/deploy-env.ts').issuedInTestModeFor(mode);
+    assert.strictEqual(testMode, mode === 'sandbox');
     const builders = load('lib/checkout-reservation.ts');
-    const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null };
-    // Omitted, undefined and forged caller markers must not control server provenance.
-    for (const extra of [{}, { issuedInTestMode: undefined }, { issuedInTestMode: !testMode }]) {
-      const single = builders.buildReservationDocs({ ...input, ...extra });
-      hasMarker(single.order, testMode);
-      hasMarker(single.position, testMode);
-      const multi = builders.buildMultiReservationDocs({ ...input, ...extra, lineItems: [0, 1, 2].map((i) => ({ ticketType: 'day-visitor', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', amount: 100, bookingRef: `ref-${i}`, chosenDay: null })) });
-      hasMarker(multi.order, testMode);
-      assert.equal(multi.positions.length, 3);
-      multi.positions.forEach((doc) => hasMarker(doc, testMode));
-      const created = [];
-      builders.writeMultiReservationPair({ create: (ref, doc) => created.push(doc) }, { orderRef: { id: 'order' }, positionRefs: [0, 1, 2].map((id) => ({ id: String(id) })) }, multi);
-      assert.equal(created.length, 4);
-      created.forEach((doc) => hasMarker(doc, testMode));
-      await load('lib/orders.ts').createOrderWithPosition({ ...input, ...extra }, { db });
-    }
-    assert.equal(writes.length, 6);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 3);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 3);
+    const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null, issuedInTestMode: testMode };
+    const single = builders.buildReservationDocs(input);
+    hasMarker(single.order, testMode);
+    hasMarker(single.position, testMode);
+    const multi = builders.buildMultiReservationDocs({ ...input, lineItems: [0, 1, 2].map((i) => ({ ticketType: 'day-visitor', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', amount: 100, bookingRef: `ref-${i}`, chosenDay: null })) });
+    hasMarker(multi.order, testMode);
+    assert.equal(multi.positions.length, 3);
+    multi.positions.forEach((doc) => hasMarker(doc, testMode));
+    const created = [];
+    builders.writeMultiReservationPair({ create: (ref, doc) => created.push(doc) }, { orderRef: { id: 'order' }, positionRefs: [0, 1, 2].map((id) => ({ id: String(id) })) }, multi);
+    assert.equal(created.length, 4);
+    created.forEach((doc) => hasMarker(doc, testMode));
+    await load('lib/orders.ts').createOrderWithPosition(input, { db });
+    assert.equal(writes.length, 2);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 1);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 1);
     writes.forEach(({ doc }) => hasMarker(doc, testMode));
   }
 });
-
