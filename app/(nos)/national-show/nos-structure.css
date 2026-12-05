@@ -4937,7 +4937,7 @@ html[data-hub-sticky] {
 .nos-theme [data-sponsor-enquiry='nos'] input:not([type='checkbox']),
 .nos-theme [data-sponsor-enquiry='nos'] select,
 .nos-theme [data-sponsor-enquiry='nos'] textarea {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   min-height: 48px;
 }
