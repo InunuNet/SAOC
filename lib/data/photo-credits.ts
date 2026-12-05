@@ -936,4 +936,28 @@ export const PHOTO_CREDITS: readonly PhotoCredit[] = [
     sourceUrl: "https://unsplash.com/photos/53cWxkcffdw",
     changed: true,
   },
+  {
+    image: "/images/heroes/hero-studio-U112.jpg",
+    author: "Joseph Mutalwa",
+    licence: "Unsplash Licence",
+    licenceUrl: "https://unsplash.com/license",
+    sourceUrl: "https://unsplash.com/photos/qCLPXxA_spc",
+    changed: true,
+  },
+  {
+    image: "/images/heroes/hero-studio-U38.jpg",
+    author: "Jeffrey Hamilton",
+    licence: "Unsplash Licence",
+    licenceUrl: "https://unsplash.com/license",
+    sourceUrl: null,
+    changed: true,
+  },
+  {
+    image: "/images/heroes/hero-studio-U95.jpg",
+    author: "Tey Lovius",
+    licence: "Unsplash Licence",
+    licenceUrl: "https://unsplash.com/license",
+    sourceUrl: "https://unsplash.com/photos/E3_-vHoN8U4",
+    changed: true,
+  },
 ];
