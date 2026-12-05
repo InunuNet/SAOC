@@ -24,3 +24,10 @@ test('genuine ticket refusals keep their own message', () => {
   }
   assert.equal(classifyDoorResponse(200, { success: true }), 'none');
 });
+
+test('an auth refusal with an empty or unparseable body is still classified by status', () => {
+  // The scanner passes null when res.json() throws (empty or non-JSON body).
+  assert.equal(classifyDoorResponse(401, null), 'sign-in');
+  assert.equal(classifyDoorResponse(401, undefined), 'sign-in');
+  assert.equal(classifyDoorResponse(403, undefined), 'reload');
+});

@@ -169,8 +169,10 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookingRef: trimmed }),
       });
-      const data = (await res.json()) as CheckInResult;
-      const authOutcome = classifyDoorResponse(res.status, data);
+      // An auth refusal can arrive with an empty or non-JSON body (proxy, framework): classify by
+      // status first, so a body that fails to parse is never mistaken for a network error.
+      const parsed: unknown = await res.json().catch(() => null);
+      const authOutcome = classifyDoorResponse(res.status, parsed);
       if (authOutcome === 'sign-in') {
         window.location.assign(DOOR_LOGIN_URL);
         return;
@@ -179,6 +181,12 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         applyResult({ success: false, error: DOOR_RELOAD_MESSAGE });
         return;
       }
+      if (parsed === null || typeof parsed !== 'object') {
+        applyResult({ success: false, error: 'Network error — try again' });
+        return;
+      }
+      // Narrowed to an object above; the door API's body shape is CheckInResult.
+      const data = parsed as CheckInResult;
       if (data.success) lastAdmittedRef.current = { code: trimmed, at: Date.now() };
       applyResult(data);
     } catch {

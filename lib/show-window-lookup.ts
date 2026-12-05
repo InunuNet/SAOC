@@ -121,6 +121,8 @@ export class ShowWindowCache {
   read(now: Date): ShowWindow | null {
     if (!this.entry) return null;
     if (now.getTime() - this.entry.fetchedAt.getTime() >= this.ttlMs) return null;
+    // A window kept through failed refreshes still expires 7 days after the show ends.
+    if (this.entry.window && !windowStillValid(this.entry.window, now)) return null;
     return this.entry.window;
   }
 }
