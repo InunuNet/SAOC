@@ -88,14 +88,14 @@ test('production: without Sec-Fetch-Site the configured origins pass, other orig
 const HOST_ORIGINS: Record<string, [string, string]> = {
   'saoc.co.za': [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`],
   'nos.saoc.co.za': [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`],
-  'beta.saoc.co.za': [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'],
-  'beta-nos.saoc.co.za': [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'],
+  'beta.saoc.co.za': [`https://${SITE_HOST_BETA}`, 'https://beta.nos.saoc.co.za'],
+  'beta.nos.saoc.co.za': [`https://${SITE_HOST_BETA}`, 'https://beta.nos.saoc.co.za'],
 };
 const ALL_ORIGINS = [
   `https://${SITE_HOST_LIVE}`,
   `https://${SITE_HOST_NOS}`,
   `https://${SITE_HOST_BETA}`,
-  'https://beta-nos.saoc.co.za',
+  'https://beta.nos.saoc.co.za',
 ];
 
 test('production: each host allows exactly its own environment origins (4 hosts x 4 origins)', () => {

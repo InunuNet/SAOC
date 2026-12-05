@@ -36,7 +36,7 @@ test('the four public hostnames resolve to their environment and site', () => {
   assert.deepEqual(hosted('saoc.co.za'), { env: 'live', site: 'saoc' });
   assert.deepEqual(hosted('nos.saoc.co.za'), { env: 'live', site: 'nos' });
   assert.deepEqual(hosted('beta.saoc.co.za'), { env: 'beta', site: 'saoc' });
-  assert.deepEqual(hosted('beta-nos.saoc.co.za'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('beta.nos.saoc.co.za'), { env: 'beta', site: 'nos' });
 });
 
 test('case, port and a trailing dot are normalised', () => {
@@ -44,15 +44,41 @@ test('case, port and a trailing dot are normalised', () => {
   assert.deepEqual(hosted('beta.saoc.co.za.'), { env: 'beta', site: 'saoc' });
 });
 
+test('the show hosts match exactly: no suffix, subdomain, lookalike or hyphen form is accepted', () => {
+  assert.deepEqual(hosted('BETA.NOS.SAOC.CO.ZA'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('beta.nos.saoc.co.za.'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('beta.nos.saoc.co.za:443'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('NOS.SAOC.CO.ZA.:443'), { env: 'live', site: 'nos' });
+  for (const hostile of [
+    'x.nos.saoc.co.za',
+    'x.beta.nos.saoc.co.za',
+    'beta.beta.nos.saoc.co.za',
+    'beta.nos.saoc.co.za.evil.com',
+    'nos.saoc.co.za.evil.com',
+    'evilbeta.nos.saoc.co.za',
+    'evilnos.saoc.co.za',
+    'beta-nos.saoc.co.za',
+    'nos.beta.saoc.co.za',
+    'beta.nos.saoc.co.za@evil.com',
+    'beta.nos.saoc.co.za:443@evil.com',
+    'beta.nos.saoc.co.za..',
+    'beta.nos.saoc.co.za:',
+  ]) {
+    assert.deepEqual(hosted(hostile), UNKNOWN, hostile);
+    assert.deepEqual(hosted(PLATFORM_HOST, hostile), UNKNOWN, `xfh ${hostile}`);
+  }
+  assert.equal(normaliseHostname('Beta.Nos.Saoc.Co.Za.:443'), 'beta.nos.saoc.co.za');
+});
+
 test('the platform host is dropped and the forwarded custom domain decides', () => {
-  assert.deepEqual(hosted(PLATFORM_HOST, 'beta-nos.saoc.co.za'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted(PLATFORM_HOST, 'beta.nos.saoc.co.za'), { env: 'beta', site: 'nos' });
   assert.deepEqual(hosted(PLATFORM_HOST), UNKNOWN);
 });
 
 test('disagreeing Host and X-Forwarded-Host fail closed', () => {
   assert.deepEqual(hosted('beta.saoc.co.za', 'saoc.co.za'), UNKNOWN);
   assert.deepEqual(hosted(PLATFORM_HOST, 'saoc.co.za, beta.saoc.co.za'), UNKNOWN);
-  assert.deepEqual(hosted('beta.saoc.co.za', 'beta-nos.saoc.co.za'), UNKNOWN);
+  assert.deepEqual(hosted('beta.saoc.co.za', 'beta.nos.saoc.co.za'), UNKNOWN);
   assert.deepEqual(hosted('nos.saoc.co.za', 'evil.example'), UNKNOWN);
   assert.deepEqual(hosted('beta.saoc.co.za', 'localhost'), UNKNOWN);
 });
@@ -161,7 +187,7 @@ test('www redirects to the apex and cross-site hops stay on the table origins', 
   assert.equal(canonicalRedirectOrigin('beta.saoc.co.za'), null);
   assert.equal(
     resolveCrossSiteHop('/go/nos/tickets', '?a=1', 'beta'),
-    `${HTTPS}beta-nos.saoc.co.za/tickets?a=1`,
+    `${HTTPS}beta.nos.saoc.co.za/tickets?a=1`,
   );
   assert.equal(
     resolveCrossSiteHop('/go/nos//evil.example/x', '', 'live'),
@@ -214,7 +240,7 @@ test('every hop target is an absolute origin from the table, root and path, with
     ['/go/nos/tickets', '?q=1', 'live', `${HTTPS}nos.saoc.co.za/tickets?q=1`],
     ['/go/saoc', '', 'beta', `${HTTPS}beta.saoc.co.za/`],
     ['/go/saoc/about', '?q=1', 'beta', `${HTTPS}beta.saoc.co.za/about?q=1`],
-    ['/go/nos', '', 'beta', `${HTTPS}beta-nos.saoc.co.za/`],
+    ['/go/nos', '', 'beta', `${HTTPS}beta.nos.saoc.co.za/`],
   ];
   for (const [pathname, search, env, expected] of cases) {
     assert.equal(resolveCrossSiteHop(pathname, search, env), expected, `${env} ${pathname}`);

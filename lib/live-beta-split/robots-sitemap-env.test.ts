@@ -16,7 +16,7 @@ const SITE_HOST_NOS = 'nos.saoc.co.za';
 
 const PLATFORM_HOST = 'saoc-prod-1.europe-west4.run.app';
 const LIVE_HOSTS = ['saoc.co.za', 'nos.saoc.co.za'] as const;
-const BETA_HOSTS = ['beta.saoc.co.za', 'beta-nos.saoc.co.za'] as const;
+const BETA_HOSTS = ['beta.saoc.co.za', 'beta.nos.saoc.co.za'] as const;
 const DISALLOW_ALL = [{ userAgent: '*', disallow: '/' }];
 
 async function withEnv<T>(overrides: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
@@ -82,7 +82,7 @@ test('robots: live is disallow-all until the exact flag, then allows and lists i
     const nos = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'nos.saoc.co.za' });
     assert.equal(nos.sitemap, `https://${SITE_HOST_NOS}/sitemap.xml`);
     // Launch on live does not open beta.
-    const beta = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'beta-nos.saoc.co.za' });
+    const beta = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'beta.nos.saoc.co.za' });
     assert.deepEqual(rulesOf(beta), DISALLOW_ALL);
   });
 });

@@ -27,13 +27,13 @@ const CREDS = `Basic ${b64(`${USER}:${PASSWORD}`)}`;
 const PLATFORM_HOST = 'saoc-prod-1.europe-west4.run.app';
 const HOSTED_HOST = 'saoc-prod--saoc-webapp.europe-west4.hosted.app';
 const LIVE_HOSTS = ['saoc.co.za', 'nos.saoc.co.za'] as const;
-const BETA_HOSTS = ['beta.saoc.co.za', 'beta-nos.saoc.co.za'] as const;
+const BETA_HOSTS = ['beta.saoc.co.za', 'beta.nos.saoc.co.za'] as const;
 const PUBLIC_HOSTS = [...LIVE_HOSTS, ...BETA_HOSTS] as const;
 const SITE_OF: Record<string, string> = {
   'saoc.co.za': 'saoc',
   'nos.saoc.co.za': 'nos',
   'beta.saoc.co.za': 'saoc',
-  'beta-nos.saoc.co.za': 'nos',
+  'beta.nos.saoc.co.za': 'nos',
 };
 const EXEMPT = [
   '/api/tickets/itn',
@@ -145,7 +145,7 @@ test('beta: right credentials pass on every path class and EVERY response carrie
       }
     }
     // The redirect responses specifically (cross-site redirect, hop, www is live-only).
-    const cross = await proxy(req('/societies', { host: 'beta-nos.saoc.co.za', auth: CREDS }));
+    const cross = await proxy(req('/societies', { host: 'beta.nos.saoc.co.za', auth: CREDS }));
     assert.equal(isRedirect(cross), true);
     assert.equal(noindex(cross), true);
     const { proxied, routed } = await hopStep('/go/nos/tickets', { host: 'beta.saoc.co.za', auth: CREDS });
@@ -154,7 +154,7 @@ test('beta: right credentials pass on every path class and EVERY response carrie
     assert.equal(noindex(proxied), true, 'the pass-through still carries noindex');
     assert.equal(proxied.headers.get('cache-control'), 'private, no-store, max-age=0', 'and no-store');
     assert.equal(routed?.status, 308);
-    assert.equal(location(routed as Response), 'https://beta-nos.saoc.co.za/tickets');
+    assert.equal(location(routed as Response), 'https://beta.nos.saoc.co.za/tickets');
   });
 });
 
@@ -338,7 +338,7 @@ test('the six exempt paths pass without credentials on every known host and plat
           assert.equal(r.status, 200, `${host}${path} launch=${flag}`);
           assert.equal(isRedirect(r), false);
         }
-        const viaPlatform = await proxy(req(path, { host: PLATFORM_HOST, xfh: 'beta-nos.saoc.co.za', method: 'POST' }));
+        const viaPlatform = await proxy(req(path, { host: PLATFORM_HOST, xfh: 'beta.nos.saoc.co.za', method: 'POST' }));
         assert.equal(viaPlatform.status, 200);
         // On a beta host the pass still carries noindex.
         const beta = await proxy(req(path, { host: 'beta.saoc.co.za', method: 'POST' }));
@@ -415,7 +415,7 @@ test('www.saoc.co.za: 308 to the apex with path and query preserved, before the 
 test('www: path tricks never produce a Location on another host', async () => {
   await withEnv({}, async () => {
     for (const path of ['//evil.com', '//evil.com/x', '/\\evil.com', '/%2F%2Fevil.com', '/%5Cevil.com', '///evil.com', '/\\/evil.com', '/..//evil.com', '//evil.com@saoc.co.za', '/@evil.com', '/.evil.com', '/%2e%2e//evil.com']) {
-      for (const host of ['www.saoc.co.za', 'saoc.co.za', 'nos.saoc.co.za', 'beta.saoc.co.za', 'beta-nos.saoc.co.za']) {
+      for (const host of ['www.saoc.co.za', 'saoc.co.za', 'nos.saoc.co.za', 'beta.saoc.co.za', 'beta.nos.saoc.co.za']) {
         const r = await proxy(req(path, { host, auth: CREDS }));
         const loc = location(r);
         if (loc === null) continue;
@@ -441,7 +441,7 @@ test('www on a disagreeing or beta context is not redirected to the live apex', 
 
 test('SAOC-only paths on a show host redirect to the SAME environment SAOC origin', async () => {
   await withEnv({}, async () => {
-    for (const [host, origin] of [['beta-nos.saoc.co.za', `https://${SITE_HOST_BETA}`], ['nos.saoc.co.za', `https://${SITE_HOST_LIVE}`]] as const) {
+    for (const [host, origin] of [['beta.nos.saoc.co.za', `https://${SITE_HOST_BETA}`], ['nos.saoc.co.za', `https://${SITE_HOST_LIVE}`]] as const) {
       for (const path of ['/societies', '/societies/abc', '/judging', '/members', '/events', '/events/x?y=1', '/constitution']) {
         const r = await proxy(req(path, { host, auth: CREDS }));
         assert.equal(r.status, 308, `${host}${path}`);
@@ -454,7 +454,7 @@ test('SAOC-only paths on a show host redirect to the SAME environment SAOC origi
 
 test('a SHOW path on a SAOC host redirects to the same environment show origin, never across', async () => {
   await withEnv({}, async () => {
-    for (const [host, origin] of [['beta.saoc.co.za', 'https://beta-nos.saoc.co.za'], ['saoc.co.za', `https://${SITE_HOST_NOS}`]] as const) {
+    for (const [host, origin] of [['beta.saoc.co.za', 'https://beta.nos.saoc.co.za'], ['saoc.co.za', `https://${SITE_HOST_NOS}`]] as const) {
       for (const path of ['/national-show', '/national-show/tickets?x=1', '/tickets', '/tickets/buy', '/vsp', '/faq', '/plant-entry']) {
         const r = await proxy(req(path, { host, auth: CREDS }));
         assert.equal(r.status, 308, `${host}${path}`);
@@ -470,7 +470,7 @@ test('a SHOW path on a SAOC host redirects to the same environment show origin, 
 test('show paths on a SAOC host: 308 to the same-environment show origin with path and query kept', async () => {
   await withEnv({}, async () => {
     const query = '?ref=check&b=two';
-    for (const [host, origin] of [['beta.saoc.co.za', 'https://beta-nos.saoc.co.za'], ['saoc.co.za', `https://${SITE_HOST_NOS}`]] as const) {
+    for (const [host, origin] of [['beta.saoc.co.za', 'https://beta.nos.saoc.co.za'], ['saoc.co.za', `https://${SITE_HOST_NOS}`]] as const) {
       for (const path of ['/faq', '/plant-entry', '/tickets']) {
         const r = await proxy(req(`${path}${query}`, { host, auth: CREDS }));
         assert.equal(r.status, 308, `${host}${path}`);
@@ -487,10 +487,10 @@ test('show paths on a SAOC host: 308 to the same-environment show origin with pa
 test('/go hops: only the two listed destinations, same-environment origin, never from request values', async () => {
   await withEnv({}, async () => {
     const ok: Array<[string, string, string]> = [
-      ['beta.saoc.co.za', '/go/nos/tickets?a=1', 'https://beta-nos.saoc.co.za/tickets?a=1'],
-      ['beta-nos.saoc.co.za', '/go/saoc/about', `https://${SITE_HOST_BETA}/about`],
+      ['beta.saoc.co.za', '/go/nos/tickets?a=1', 'https://beta.nos.saoc.co.za/tickets?a=1'],
+      ['beta.nos.saoc.co.za', '/go/saoc/about', `https://${SITE_HOST_BETA}/about`],
       ['beta.saoc.co.za', '/go/saoc', `https://${SITE_HOST_BETA}/`],
-      ['beta.saoc.co.za', '/go/nos', 'https://beta-nos.saoc.co.za/'],
+      ['beta.saoc.co.za', '/go/nos', 'https://beta.nos.saoc.co.za/'],
     ];
     for (const [host, path, expected] of ok) {
       const { proxied, routed } = await hopStep(path, { host, auth: CREDS });
@@ -521,9 +521,9 @@ test('/go: absolute URLs, schemes and look-alike destinations are refused (never
       '/go/nos///evil.com/x', '/go/nos/%0d%0aLocation:%20https://evil.com', '/go/nos/%0d%0a',
       '/go/nos?to=https://evil.com', '/go/nos/x?next=https://evil.com', '/go/nos?next=//evil.com',
     ];
-    const allowed = new Set(['beta.saoc.co.za', 'beta-nos.saoc.co.za']);
+    const allowed = new Set(['beta.saoc.co.za', 'beta.nos.saoc.co.za']);
     let redirected = 0;
-    for (const host of ['beta.saoc.co.za', 'beta-nos.saoc.co.za']) {
+    for (const host of ['beta.saoc.co.za', 'beta.nos.saoc.co.za']) {
       for (const path of attacks) {
         const { routed } = await hopStep(path, { host, auth: CREDS });
         const loc = routed === null ? null : location(routed);
@@ -534,7 +534,7 @@ test('/go: absolute URLs, schemes and look-alike destinations are refused (never
         assert.equal(url.protocol, 'https:');
         assert.equal(url.username + url.password, '', `${host}${path} carries no userinfo: ${loc}`);
         // The target origin is the table's, so everything the request carried sits after the first single slash.
-        assert.ok(/^https:\/\/beta(-nos)?\.saoc\.co\.za\//.test(loc), `${host}${path} -> ${loc}`);
+        assert.ok(/^https:\/\/beta(\.nos)?\.saoc\.co\.za\//.test(loc), `${host}${path} -> ${loc}`);
         assert.doesNotMatch(loc, /[\r\n]/);
       }
     }
@@ -607,7 +607,7 @@ test('hop from a beta host is never delivered to a live origin and vice versa (m
 
 test('/about on a show host: not on the SAOC-only list, so it is rendered as a show page and not redirected (golden HR14 says 308 to /about, spec list says no)', async () => {
   await withEnv({}, async () => {
-    const r = await proxy(req('/about', { host: 'beta-nos.saoc.co.za', auth: CREDS }));
+    const r = await proxy(req('/about', { host: 'beta.nos.saoc.co.za', auth: CREDS }));
     assert.equal(r.status, 200);
     assert.match(r.headers.get('x-middleware-rewrite') ?? '', /\/national-show\/about$/);
   });
@@ -682,8 +682,8 @@ test('admin guard in production: only the request\'s own environment origins pas
   const post = (host: string, headers: Record<string, string>, method = 'POST') =>
     new Request(`https://${host}/api/admin/x`, { method, headers: { host, ...headers } });
   const envs = [
-    { hosts: ['saoc.co.za', 'nos.saoc.co.za'], own: [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`], other: [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'] },
-    { hosts: ['beta.saoc.co.za', 'beta-nos.saoc.co.za'], own: [`https://${SITE_HOST_BETA}`, 'https://beta-nos.saoc.co.za'], other: [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`] },
+    { hosts: ['saoc.co.za', 'nos.saoc.co.za'], own: [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`], other: [`https://${SITE_HOST_BETA}`, 'https://beta.nos.saoc.co.za'] },
+    { hosts: ['beta.saoc.co.za', 'beta.nos.saoc.co.za'], own: [`https://${SITE_HOST_BETA}`, 'https://beta.nos.saoc.co.za'], other: [`https://${SITE_HOST_LIVE}`, `https://${SITE_HOST_NOS}`] },
   ];
   const lookAlikes = [
     'https://old.saoc.co.za', `https://${SITE_HOST_WWW}`, `http://${SITE_HOST_LIVE}`, `http://${SITE_HOST_BETA}`,

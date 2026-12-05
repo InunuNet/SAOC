@@ -25,7 +25,7 @@ const SITE_HOST_WWW = 'www.saoc.co.za';
 const PLATFORM_HOST = 'saoc-prod-1.europe-west4.run.app';
 const HOSTED_HOST = 'saoc-prod--saoc-webapp.europe-west4.hosted.app';
 const LIVE_HOSTS = ['saoc.co.za', 'nos.saoc.co.za'] as const;
-const BETA_HOSTS = ['beta.saoc.co.za', 'beta-nos.saoc.co.za'] as const;
+const BETA_HOSTS = ['beta.saoc.co.za', 'beta.nos.saoc.co.za'] as const;
 const TABLE_HOSTS = [...LIVE_HOSTS, ...BETA_HOSTS] as const;
 const ORIGIN_OF = (host: string) => `https://${host}`;
 const EXEMPT = [
@@ -113,7 +113,7 @@ test('admin guard via the real session route: unknown hosts accept no origin, ev
       }
     }
     // A platform Host that carries a public forwarded host takes that host's environment only.
-    assert.equal(await adminSessionPost(PLATFORM_HOST, { 'x-forwarded-host': 'beta.saoc.co.za', origin: 'https://beta-nos.saoc.co.za' }), GUARD_PASSED);
+    assert.equal(await adminSessionPost(PLATFORM_HOST, { 'x-forwarded-host': 'beta.saoc.co.za', origin: 'https://beta.nos.saoc.co.za' }), GUARD_PASSED);
     assert.equal(await adminSessionPost(PLATFORM_HOST, { 'x-forwarded-host': 'beta.saoc.co.za', origin: `https://${SITE_HOST_LIVE}` }), GUARD_REFUSED);
     // A forged forwarded host that disagrees with Host is unknown: nothing passes.
     assert.equal(await adminSessionPost('saoc.co.za', { 'x-forwarded-host': 'beta.saoc.co.za', origin: `https://${SITE_HOST_LIVE}` }), GUARD_REFUSED);
@@ -244,7 +244,7 @@ async function vendorConfirmationLink(nosOrigin: string | undefined): Promise<st
 test('vendor registration confirmation: the photo link carries exactly the origin passed, beta or live', async () => {
   await withEnv({}, async () => {
     for (const [origin, host] of [
-      ['https://beta-nos.saoc.co.za', 'beta-nos.saoc.co.za'],
+      ['https://beta.nos.saoc.co.za', 'beta.nos.saoc.co.za'],
       [`https://${SITE_HOST_NOS}`, 'nos.saoc.co.za'],
     ] as const) {
       const link = await vendorConfirmationLink(origin);
@@ -312,7 +312,7 @@ async function supporterRegistration(nosOrigin: string | undefined): Promise<Sup
 test('supporter registration: the confirmation link carries exactly the origin passed, beta or live', async () => {
   await withEnv({}, async () => {
     for (const [origin, host] of [
-      ['https://beta-nos.saoc.co.za', 'beta-nos.saoc.co.za'],
+      ['https://beta.nos.saoc.co.za', 'beta.nos.saoc.co.za'],
       [`https://${SITE_HOST_NOS}`, 'nos.saoc.co.za'],
     ] as const) {
       const outcome = await supporterRegistration(origin);
