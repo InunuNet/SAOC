@@ -20,6 +20,7 @@ interface VendorFormFieldProps {
   disabled: boolean;
   required: boolean;
   min?: number;
+  max?: number;
   step?: number;
   placeholder?: string;
   maxLength?: number;
@@ -47,6 +48,7 @@ export function VendorFormField({
   disabled,
   required,
   min,
+  max,
   step,
   placeholder,
   maxLength,
@@ -107,6 +109,7 @@ export function VendorFormField({
           required={required}
           aria-required={required ? true : undefined}
           min={min}
+          max={max}
           step={step}
           value={value}
           onChange={(e) => onChange(e.target.value)}
