@@ -373,3 +373,8 @@ assertions:
         regression this assertion exists to close); the field renamed or removed without updating
         this check (existsSync guard on the file itself catches wholesale file loss).
       command: node contracts/checks/ozow-sandbox-toggle-f1/check-order-field-optional.mjs
+    - id: A13
+      description: >-
+        REPLACES retired A5 and A7 (2026-12-05, live-beta-split F2). The public status route and the TEST MODE banner were removed on purpose, so the property that outlives them is that the sandbox flag is read server-side only: the removed public route directory stays absent, and only the known admin and payment-initiator files under app/ or components/ read the flag helper or the banner constant.
+        FAILS ON: app/api/tickets/ozow-sandbox-test-mode existing again; any other file under app/ or components/ referencing isOzowSandboxTestModeEnabled, OZOW_SANDBOX_TEST_MODE_BANNER_TEXT or the ozow-sandbox-test-mode path (comments ignored).
+      command: node contracts/checks/ozow-sandbox-toggle-f1/check-sandbox-state-not-public.mjs
