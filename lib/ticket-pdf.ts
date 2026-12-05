@@ -3,6 +3,9 @@ import path from 'node:path';
 
 import fontkit from '@pdf-lib/fontkit';
 import {
+  concatTransformationMatrix,
+  popGraphicsState,
+  pushGraphicsState,
   PDFDocument,
   PDFFont,
   PDFImage,
@@ -108,9 +111,12 @@ const FOOTER_LINE = 'South African Orchid Council — saoc.co.za';
 const MARGIN_X = 13.9;
 const RIGHT_X = 196;
 const CONTENT_WIDTH = RIGHT_X - MARGIN_X;
-// The 110mm lockup prints the "WESTERN CAPE · 2027" line at about 7pt; the band grows to fit it.
-const HEADER_HEIGHT = 34;
-const HEADER_LOGO_WIDTH = 110;
+// The 150mm lockup prints the "WESTERN CAPE · 2027" line at about 9.5pt; the band grows to fit it.
+const HEADER_HEIGHT = 44;
+const HEADER_LOGO_WIDTH = 150;
+// The taller band pushes the card and the three info columns down; the footnote and footer keep
+// their place (the empty gap above the footnote absorbs the shift).
+const CONTENT_SHIFT_MM = 10;
 const CARD_TOP = 40;
 const CARD_BOTTOM = 143.9;
 const CARD_RADIUS = 3.7;
@@ -404,7 +410,7 @@ function drawHeader(ctx: Ctx, index: number, total: number): void {
   });
   drawText(ctx, 'ADMIT ONE', {
     x: RIGHT_X,
-    y: 13.6,
+    y: 18.6,
     font: ctx.fonts.bold,
     size: 7.5,
     color: BAND_TEXT,
@@ -413,7 +419,7 @@ function drawHeader(ctx: Ctx, index: number, total: number): void {
   });
   drawText(ctx, `Ticket ${index + 1} of ${total}`, {
     x: RIGHT_X,
-    y: 19.4,
+    y: 24.4,
     font: ctx.fonts.body,
     size: 8.5,
     color: BAND_TEXT,
@@ -750,7 +756,7 @@ function drawFooter(
   const { fonts, logos, pendingLabel } = ctx;
   const { visit } = input;
   const page = `Page ${index + 1} of ${input.positions.length}`;
-  drawText(ctx, INSTRUCTION, { x: MARGIN_X, y: CARD_BOTTOM + INSTRUCTION_GAP, font: fonts.body, size: 9, color: INK, maxWidth: CONTENT_WIDTH });
+  drawText(ctx, INSTRUCTION, { x: MARGIN_X, y: CARD_BOTTOM + INSTRUCTION_GAP + CONTENT_SHIFT_MM, font: fonts.body, size: 9, color: INK, maxWidth: CONTENT_WIDTH });
   fillRect(ctx, MARGIN_X, FOOTER_RULE_Y, CONTENT_WIDTH, 0.1, RULE);
 
   const { width, height } = logos.vertical;
@@ -796,10 +802,12 @@ function drawPage(
 ): void {
   fillRect(ctx, 0, 0, A4_WIDTH_MM, A4_HEIGHT_MM, GOLD_100);
   drawHeader(ctx, index, input.positions.length);
+  ctx.page.pushOperators(pushGraphicsState(), concatTransformationMatrix(1, 0, 0, 1, 0, -mm(CONTENT_SHIFT_MM)));
   drawCard(ctx, position);
   drawVenueColumn(ctx, input.visit);
   drawTimesColumn(ctx, position, input.visit);
   drawDatesColumn(ctx, input.visit);
+  ctx.page.pushOperators(popGraphicsState());
   drawEmergencyFootnote(ctx, input.visit);
   drawFooter(ctx, input, position, index);
 }

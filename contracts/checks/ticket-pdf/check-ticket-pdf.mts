@@ -122,7 +122,7 @@ if (cmd === 'render') {
 } else if (cmd === 'colours') {
   const pdf = await ensureFixturePdf();
   const png = PNG.sync.read(readFileSync(rasterise(pdf, 1, 'colours-page-1')));
-  const points: Array<[number, number, string]> = [[5, 5, '#211a57'], [5, 292, '#fbfaf0'], [5, 100, '#fbfaf0'], [20, 45, '#f3f2d6'], [190, 48, '#ffffff']];
+  const points: Array<[number, number, string]> = [[5, 5, '#211a57'], [5, 292, '#fbfaf0'], [5, 100, '#fbfaf0'], [20, 55, '#f3f2d6'], [190, 58, '#ffffff']];
   for (const [xmm, ymm, hex] of points) {
     const x = Math.round((xmm * RASTER_DPI) / 25.4), y = Math.round((ymm * RASTER_DPI) / 25.4);
     const o = (y * png.width + x) * 4;
