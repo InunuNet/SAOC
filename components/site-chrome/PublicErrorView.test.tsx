@@ -35,11 +35,41 @@ for (const [name, render] of CASES) {
     assert.ok(html.includes(PUBLIC_ERROR_COPY.lede), 'lede');
     assert.match(html, new RegExp(`<button[^>]*>${PUBLIC_ERROR_COPY.retryLabel}</button>`));
     assert.match(html, new RegExp(`<a[^>]*href="/"[^>]*>${PUBLIC_ERROR_COPY.homeLabel}</a>`));
-    for (const hidden of [SECRET, DIGEST, 'secretStackFrame']) {
+    for (const hidden of [SECRET, 'secretStackFrame']) {
       assert.ok(!html.includes(hidden), `leaked ${hidden}`);
     }
   });
 }
+
+test('shows the error number and a valid digest as the reference', () => {
+  const html = renderToStaticMarkup(<PublicErrorView site="saoc" error={boom()} reset={noop} />);
+  assert.match(html, /data-public-error-code/);
+  assert.ok(html.includes('Error 500'));
+  assert.match(
+    html,
+    new RegExp(`\\(reference <span[^>]*data-public-error-reference[^>]*>${DIGEST}</span>\\)`),
+  );
+});
+
+test('shows Error 500 alone when there is no digest', () => {
+  const html = renderToStaticMarkup(
+    <PublicErrorView site="saoc" error={new Error(SECRET)} reset={noop} />,
+  );
+  assert.ok(html.includes('Error 500'));
+  assert.ok(!html.includes('reference'));
+  assert.ok(!html.includes(SECRET));
+});
+
+test('hides a malformed digest', () => {
+  for (const bad of ['has space', '<script>', 'x'.repeat(65), '']) {
+    const error: Error & { digest?: string } = new Error(SECRET);
+    error.digest = bad;
+    const html = renderToStaticMarkup(<PublicErrorView site="nos" error={error} reset={noop} />);
+    assert.ok(html.includes('Error 500'));
+    assert.ok(!html.includes('reference'), `shown: ${bad}`);
+    assert.ok(!html.includes('script'), 'malformed digest leaked');
+  }
+});
 
 test('global-error renders its own html and body', () => {
   const html = renderToStaticMarkup(<GlobalErrorDocument error={boom()} reset={noop} />);

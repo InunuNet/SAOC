@@ -2,8 +2,9 @@
 // lib/public-error-copy.ts
 // Every visitor-facing string of the public error pages (app/(marketing), app/(nos), app/(shared)
 // error.tsx and app/global-error.tsx). One block, so a wording change is a one-line edit. The voice
-// is the 404's ("This orchid has left the bench."): short, warm, plain. Never add the error message,
-// stack or digest here: those stay out of the visitor's sight.
+// is the 404's ("This orchid has left the bench."): short, warm, plain. The digest is shown as an
+// opaque reference visitors can quote (Brad, 5 Dec); the error message and stack never are, so never
+// add them here.
 // =============================================================
 
 export const PUBLIC_ERROR_COPY = {
@@ -12,5 +13,8 @@ export const PUBLIC_ERROR_COPY = {
   retryLabel: 'Try again',
   homeLabel: 'Home',
   homeHref: '/',
+  statusCode: 500,
+  codeLabel: 'Error',
+  referenceLabel: 'reference',
   pageTitle: 'Something went wrong',
 } as const;

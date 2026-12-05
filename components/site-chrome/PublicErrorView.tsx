@@ -6,7 +6,8 @@
 // background, h2 heading size, left-aligned in the page container) with per-site buttons. Colours
 // and fonts switch by the `.nos-theme` scope, so the same tokens re-skin on NOS. A client component
 // (an error boundary must be one), so it cannot import the server-only heroes.
-// Shows only PUBLIC_ERROR_COPY: never the error message, stack or digest.
+// Shows PUBLIC_ERROR_COPY plus one quotable line, "Error 500 (reference <digest>)", where the digest
+// must pass PUBLIC_ERROR_DIGEST_PATTERN. Never the error message or stack.
 // =============================================================
 
 import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
@@ -26,6 +27,8 @@ interface PublicErrorViewProps extends PublicErrorProps {
   /** `auto` reads the host in the browser: for app/(shared), which serves both sites. */
   site: ErrorSite | 'auto';
 }
+
+export const PUBLIC_ERROR_DIGEST_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 const NOS_HOST_ENV = process.env.NEXT_PUBLIC_NOS_SITE_URL;
 
@@ -57,7 +60,32 @@ function useResolvedSite(site: ErrorSite | 'auto'): ErrorSite {
   return site === 'auto' ? detected : site;
 }
 
-function ErrorLayout({ children }: { children: ReactNode }) {
+function safeReference(digest: unknown): string | null {
+  return typeof digest === 'string' && PUBLIC_ERROR_DIGEST_PATTERN.test(digest) ? digest : null;
+}
+
+function ErrorCodeLine({ reference }: { reference: string | null }) {
+  return (
+    <p
+      data-public-error-code
+      className="mt-6 font-sans text-[13px] leading-[1.4] text-muted tabular-nums"
+    >
+      <span className="whitespace-nowrap">{`${PUBLIC_ERROR_COPY.codeLabel} ${PUBLIC_ERROR_COPY.statusCode}`}</span>
+      {reference ? (
+        <>
+          {' ('}
+          {PUBLIC_ERROR_COPY.referenceLabel}{' '}
+          <span data-public-error-reference className="select-all break-all">
+            {reference}
+          </span>
+          {')'}
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+function ErrorLayout({ children, reference }: { children: ReactNode; reference: string | null }) {
   return (
     <section data-public-error className="bg-parchment">
       <div className="mx-auto flex max-w-[var(--container-max)] flex-col items-start px-[var(--container-pad)] py-16 text-left lg:py-24">
@@ -66,6 +94,7 @@ function ErrorLayout({ children }: { children: ReactNode }) {
           {PUBLIC_ERROR_COPY.lede}
         </p>
         <div className="mt-8 flex flex-wrap gap-4">{children}</div>
+        <ErrorCodeLine reference={reference} />
       </div>
     </section>
   );
@@ -106,7 +135,7 @@ export function PublicErrorView({ error, reset, site }: PublicErrorViewProps) {
 
   const resolved = useResolvedSite(site);
   return (
-    <ErrorLayout>
+    <ErrorLayout reference={safeReference(error.digest)}>
       {resolved === 'nos' ? <NosActions reset={reset} /> : <SaocActions reset={reset} />}
     </ErrorLayout>
   );

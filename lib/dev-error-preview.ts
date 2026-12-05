@@ -9,3 +9,8 @@ export function throwUnlessProduction(label: string): never {
   if (process.env.NODE_ENV === 'production') notFound();
   throw new Error(`SECRET-PREVIEW-MARKER ${label}: this text must never appear on the page`);
 }
+
+/** The 404 preview. Identical in every environment: a production visitor just sees the real 404. */
+export function previewNotFound(): never {
+  notFound();
+}
