@@ -167,8 +167,6 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
       },
     },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
-    // Reads request headers, so it is stubbed with a fixed live environment.
-    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'live' }) },
     // Boundary stubs for what the route now also imports. The door-testing switch and request
     // scope live in request.ts, the event-id store and binding in Firestore: all stubbed, testing off.
     '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'live' },
@@ -225,7 +223,6 @@ function checkinCalls() {
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({}) },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => {} },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
-    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'live' }) },
     '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'beta' },
     '@/lib/checkin-testing/env': { isStoredEnv: (env) => env !== 'unknown' },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async (input) => { calls.audits.push(`test:${input.outcome}`); } },
