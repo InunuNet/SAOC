@@ -1351,3 +1351,34 @@ describe('F4 round 5 (config read time, params in every body, all-requests bucke
     assert.ok(Number(again.response.headers.get('retry-after')) <= retry, 'refusals by that bucket do not extend Retry-After');
   });
 });
+
+describe('Split F3 door list on an unknown environment (route level)', () => {
+  test('unknown: 503, no Firestore access, nothing created or written, no audit row, no rate bucket spent', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const route = makeRoute({ fake, hostEnv: 'unknown' });
+    // Far more requests than the all-requests bucket allows (120 an hour): a counted one would turn into a 429.
+    for (let i = 0; i < 130; i++) {
+      const { response, body } = await route();
+      assert.equal(response.status, 503);
+      assert.equal(body['success'], false);
+      assert.equal(body['code'], 'unavailable');
+      assert.equal(body['error'], 'Check-in failed. Please try again.');
+    }
+    assert.equal(fake.accesses, 0, 'no Firestore access of any kind');
+    assert.equal(fake.ticketReads, 0);
+    assert.deepEqual(fake.doorKeyWrites, []);
+    assert.deepEqual(fake.configCreates, []);
+    assert.equal(fake.config, null);
+    assert.equal(fake.stampKeyCreates, 0);
+    assert.deepEqual(fake.audits, []);
+    assert.deepEqual(fake.auditRaw, []);
+  });
+
+  test('the live list is unchanged and is not 503', async () => {
+    const fake = newFake(FRI_10_SAST);
+    seed(fake);
+    const { response } = await getManifest({ fake, hostEnv: 'live' });
+    assert.equal(response.status, 200);
+  });
+});
