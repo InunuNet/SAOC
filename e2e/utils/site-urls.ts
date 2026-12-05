@@ -28,7 +28,7 @@ export function newTabName(label: string): RegExp {
   return new RegExp(`^${escaped}(?:\\s*\\(opens in a new tab\\))?$`);
 }
 
-/** True for an absolute URL, i.e. a link that leaves the current site. */
+/** True for a link that leaves the current site: an absolute URL or a cross-site hop (/go/<site>/...). */
 export function isAbsolute(href: string): boolean {
-  return /^https?:\/\//.test(href);
+  return /^https?:\/\//.test(href) || /^\/go\/(saoc|nos)(\/|$)/.test(href);
 }

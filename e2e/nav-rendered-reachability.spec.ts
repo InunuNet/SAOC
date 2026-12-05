@@ -36,6 +36,8 @@ const SAOC_NAV_HREFS = Array.from(new Set([...collectHrefs(NAV), CONTACT_LINK.hr
 // The dev server resolves the SAOC origin from its own environment, which this process does not
 // share, so an absolute SAOC link is matched on its path and on not being a NOS-host link.
 function isSaocLink(href: string, pathname: string): boolean {
+  // A cross-site hop to the SAOC site (crossSiteHref): /go/saoc/<path>.
+  if (href === `/go/saoc${pathname}`) return true;
   const url = new URL(href, 'http://relative.invalid');
   return url.hostname !== 'relative.invalid' && !url.hostname.startsWith('nos.') && url.pathname === pathname;
 }
