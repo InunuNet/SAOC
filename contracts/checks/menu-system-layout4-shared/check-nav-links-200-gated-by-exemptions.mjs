@@ -187,6 +187,8 @@ function collectAllNavHrefs(items) {
 // by href elsewhere) or withheld. Show-internal hrefs go to the NOS host at their clean path.
 function fetchUrlFor(href, baseUrl, nosBaseUrl) {
   if (/^https?:\/\//.test(href)) return null;
+  // A cross-site hop (/go/nos/..., /go/saoc/...) answers a redirect to the other site, not a 200.
+  if (/^\/go\/(saoc|nos)(\/|$)/.test(href)) return null;
   if (href === PAST_SHOWS_HREF) return null;
   if (href === NOS_INTERNAL_PREFIX) return `${nosBaseUrl}/`;
   if (href.startsWith(`${NOS_INTERNAL_PREFIX}/`)) {

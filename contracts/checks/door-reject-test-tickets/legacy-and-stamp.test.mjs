@@ -26,14 +26,14 @@ const showWindow = { startDate: new Date(`${today}T07:00:00.000Z`), endDate: new
 function loader({ db } = {}) {
   const cache = new Map();
   const stubs = {
-    'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => stamp, fromDate: (date) => ({ seconds: Math.floor(date.getTime() / 1000), nanoseconds: 0 }) } },
+    'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ sentinel: 'serverTimestamp' }) }, Timestamp: { now: () => stamp, fromDate: (date) => ({ seconds: Math.floor(date.getTime() / 1000), nanoseconds: 0 }) } },
     'node:crypto': crypto,
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/checkin-context': { getCheckinContext: async () => ({ window: showWindow, daySelectionTypes: ['day-visitor', 'early-bird'], excludedDaysByType: {} }) },
     '@/lib/show-window-lookup': { computeShowDays: () => [today] },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR outside test scope'); } },
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/tickets-constants.ts', 'lib/deploy-env.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/tickets-constants.ts', 'lib/deploy-env.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/show-days.ts', 'lib/door-offline/admit-write.ts', 'lib/checkin-audit.ts', 'lib/door-offline/offline-audit.ts', 'lib/ticket-issuance-mode.ts']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;

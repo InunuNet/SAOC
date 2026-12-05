@@ -177,6 +177,7 @@ test.describe('chrome scope — each site wears only its own chrome', () => {
     // Brad 26 Nov: the link to the other site opens in a new tab.
     await expect(showLink).toHaveAttribute('target', '_blank');
     await expect(showLink).toHaveAttribute('rel', /noopener/);
-    expect(new URL((await showLink.getAttribute('href')) ?? '').hostname.startsWith('nos.')).toBe(true);
+    // The link is a hop (crossSiteHref), answered by a redirect to the NOS origin of this environment.
+    expect(await showLink.getAttribute('href')).toBe('/go/nos/');
   });
 });
