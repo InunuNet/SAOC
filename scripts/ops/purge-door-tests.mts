@@ -22,6 +22,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { isStoredEnv } from '../../lib/checkin-testing/env.ts';
+import { checkinEnvFor } from '../../lib/deploy-env.ts';
 import {
   DOOR_TEST_ATTEMPTS_COLLECTION,
   DOOR_TEST_TICKETS_COLLECTION,
@@ -114,8 +116,10 @@ function parseOptions(argv: string[]): Options {
   } catch (err) {
     throw new ExitError(2, `usage error: ${err instanceof Error ? err.message : 'bad arguments'}`);
   }
-  const env = ENVS.find((candidate) => candidate === values.env);
-  if (!env) throw new ExitError(2, '--env must be local, beta or live');
+  // The environment name goes through the app-wide model; an unknown one is refused, never purged.
+  const named = ENVS.find((candidate) => candidate === values.env);
+  const env = named ? checkinEnvFor(named) : 'unknown';
+  if (!isStoredEnv(env)) throw new ExitError(2, '--env must be local, beta or live');
   const opts: Options = {
     env,
     apply: values.apply === true,
@@ -275,6 +279,9 @@ async function runApply(opts: Options): Promise<void> {
 
   fs.mkdirSync(outDir, { recursive: true });
   const deleter = opts.fixture ? fixtureDeleter(read.snapshot) : await liveDeleter();
+  // The full selection is printed BEFORE the first delete, so an interrupted run still shows what was targeted.
+  say(`APPLY selection (${source}, env ${opts.env}): ${fresh.delete.length} document(s) to delete`);
+  for (const ref of fresh.delete) say(`  delete ${ref.collection}/${ref.id}`);
   for (const batch of chunk(fresh.delete, BATCH_LIMIT)) await deleter(batch);
   fs.writeFileSync(
     path.join(outDir, `apply-result-${stamp(clockNow)}.json`),

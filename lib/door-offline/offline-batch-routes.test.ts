@@ -359,7 +359,7 @@ const REAL = new Set([
   'app/api/admin/door/offline-batch/route.ts', 'app/api/admin/checkin/route.ts',
   'lib/admin-json-body.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
   'lib/checkin-audit.ts', 'lib/checkin-context.ts', 'lib/checkin-day-policy.ts', 'lib/show-days.ts',
-  'lib/tickets-constants.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts',
+  'lib/tickets-constants.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/request-deploy-env.ts',
   'lib/checkin-test-ticket-guard.ts', 'lib/checkin.ts',
   'lib/checkin-testing/env.ts', 'lib/checkin-testing/request.ts', 'lib/checkin-testing/switch.ts',
   'lib/checkin-testing/test-admission.ts', 'lib/checkin-testing/purge-select.ts',
@@ -452,7 +452,7 @@ function makeWorld(options: WorldOptions = {}): World {
     Uint8Array,
     ArrayBuffer,
     console: { log: nothing, info: nothing, warn: nothing, error: nothing },
-    process: { env: { NODE_ENV: 'test' } },
+    process: { env: { NODE_ENV: 'test', K_SERVICE: 'hosted-harness' } },
   });
 
   const repoStubs: Record<string, () => Rec> = {
@@ -550,7 +550,7 @@ function makeWorld(options: WorldOptions = {}): World {
     return { status: response.status, body: rec(await response.clone().json()), response };
   };
   const jsonRequest = (url: string, body: unknown, headers: Record<string, string>): Request =>
-    new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+    new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-host': 'saoc.co.za', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
   return {
     db,
@@ -733,7 +733,7 @@ describe('F5 offline upload: gates and request shape', () => {
   test('a body declared over 256 KB is refused 400 before anything is read', async () => {
     const world = makeWorld();
     seedTicket(world);
-    const request = new Request(BATCH_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': String(300 * 1024) }, body: JSON.stringify(batchOf([ev()])) });
+    const request = new Request(BATCH_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-host': 'saoc.co.za', 'content-length': String(300 * 1024) }, body: JSON.stringify(batchOf([ev()])) });
     const { status } = await world.rawBatch(request);
     assert.equal(status, 400);
     assert.equal(world.db.calls, 0);
@@ -750,7 +750,7 @@ describe('F5 offline upload: gates and request shape', () => {
         controller.close();
       },
     });
-    const request = new Request(BATCH_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: stream, duplex: 'half' } as RequestInit); // duplex is required by Node for a streamed body and is missing from the DOM RequestInit type
+    const request = new Request(BATCH_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-host': 'saoc.co.za' }, body: stream, duplex: 'half' } as RequestInit); // duplex is required by Node for a streamed body and is missing from the DOM RequestInit type
     assert.equal(request.headers.get('content-length'), null);
     const { status } = await world.rawBatch(request);
     assert.equal(status, 400);
@@ -849,6 +849,26 @@ describe('F5 offline upload: gates and request shape', () => {
     assert.equal(world.db.txCount, 0);
     assert.equal(world.db.commits.length, 0);
   });
+
+  // interfaces.md: "A 5xx body's results acknowledge the events they name; the rest stay." A 503
+  // with no results therefore acknowledges nothing: the phone keeps its whole queue and retries.
+  for (const [label, headers] of [
+    ['an unlisted host', { 'x-forwarded-host': 'evil.example' }],
+    ['a forwarded beta host sent to the live host', { host: 'saoc.co.za', 'x-forwarded-host': 'beta.saoc.co.za' }],
+  ] as const) {
+    test(`ENV6: a batch from an unknown environment (${label}) answers 503, decides and writes nothing, acknowledges nothing`, async () => {
+      const world = makeWorld();
+      seedTicket(world);
+      const { status, body } = await world.batch(batchOf([ev()]), { ...headers });
+      assert.equal(status, 503);
+      assert.equal(body['success'], false);
+      assert.equal(body['code'], 'unavailable');
+      assert.equal(Object.hasOwn(body, 'results'), false, 'no event is acknowledged, so the phone keeps all of them');
+      assert.equal(world.db.txCount, 0);
+      assert.equal(world.db.commits.length, 0);
+      assert.equal(world.db.get('tickets', 't1')?.['status'], 'paid');
+    });
+  }
 });
 
 describe('F5 offline upload: applying an admission (B3, B10) and attribution', () => {
