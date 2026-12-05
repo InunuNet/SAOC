@@ -6,6 +6,11 @@ import { Html5Qrcode, type CameraCapabilities } from 'html5-qrcode';
 import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorResultBanner';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
+import {
+  classifyDoorResponse,
+  DOOR_LOGIN_URL,
+  DOOR_RELOAD_MESSAGE,
+} from '@/lib/door-auth-refusal';
 import { qrBoxForViewfinder } from '@/lib/door-qrbox';
 import {
   claimScannerElement,
@@ -165,6 +170,15 @@ export function DoorScannerClient({ initialCheckedInCount }: DoorScannerClientPr
         body: JSON.stringify({ bookingRef: trimmed }),
       });
       const data = (await res.json()) as CheckInResult;
+      const authOutcome = classifyDoorResponse(res.status, data);
+      if (authOutcome === 'sign-in') {
+        window.location.assign(DOOR_LOGIN_URL);
+        return;
+      }
+      if (authOutcome === 'reload') {
+        applyResult({ success: false, error: DOOR_RELOAD_MESSAGE });
+        return;
+      }
       if (data.success) lastAdmittedRef.current = { code: trimmed, at: Date.now() };
       applyResult(data);
     } catch {

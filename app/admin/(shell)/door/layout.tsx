@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { getAdminSession } from '@/lib/admin-auth';
+import { DOOR_LOGIN_URL } from '@/lib/door-auth-refusal';
 
 /**
  * Server-side gate for the /admin/door subtree only — never the /admin root, which
@@ -10,7 +11,7 @@ import { getAdminSession } from '@/lib/admin-auth';
 export default async function DoorLayout({ children }: { children: React.ReactNode }) {
   const session = await getAdminSession();
   if (!session.ok) {
-    redirect('/admin/login');
+    redirect(DOOR_LOGIN_URL);
   }
   return children;
 }
