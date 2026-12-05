@@ -81,13 +81,13 @@ function SaocActions({ reset }: { reset: () => void }) {
 function NosActions({ reset }: { reset: () => void }) {
   return (
     <>
-      <Button type="button" variant="on-dark" onClick={reset} className={NOS_ERROR_ACTION_CLASS}>
+      <Button type="button" variant="primary" onClick={reset} className={NOS_ERROR_ACTION_CLASS}>
         {PUBLIC_ERROR_COPY.retryLabel}
       </Button>
       <Button
         as="a"
         href={PUBLIC_ERROR_COPY.homeHref}
-        variant="ghost-on-dark"
+        variant="ghost"
         className={NOS_ERROR_ACTION_CLASS}
       >
         {PUBLIC_ERROR_COPY.homeLabel}

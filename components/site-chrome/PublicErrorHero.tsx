@@ -4,11 +4,12 @@
 // Show. It is each site's typographic inner-page hero, so an error page is headed the way a page
 // with no hero photograph already is on that site:
 //   saoc  the PageHero type variant (components/ui/PageHero.tsx; /privacy, /terms, /media-kit):
-//         solid sage, its type and height, with the copy on the header's left axis (see below).
-//   nos   the NosHero type variant (components/nos/NosHero.tsx, R29): solid NOS ink, top-anchored
+//         solid pale brass (--accent-soft), its type and height, with the copy on the header's left axis (see below).
+//   nos   the NosHero type variant (components/nos/NosHero.tsx, R29): solid lilac-muted, top-anchored
 //         copy on the show axis.
-// The order is the same on all four pages: the hero (h1, lede, actions), then a light strip with the
-// error-code line ("Error 404", "Error 500 (reference …)"), so the code always sits in the same place.
+// The order is the same on all four pages, inside one mid-tone band (SAOC --accent-soft, NOS
+// --lilac-muted: neither the header's light ground nor the footer's dark one): h1, lede, the
+// error-code line ("Error 404", "Error 500 (reference …)"), then the actions. No separate strip.
 //
 // The markup restates the two heroes' DOM contract (`[data-page-hero]`, `.nos-hero`) rather than
 // importing them, and their own CSS styles it (app/globals.css, nos-theme.css): NosHero is an async
@@ -23,14 +24,14 @@ import { PUBLIC_ERROR_COPY } from '@/lib/public-error-copy';
 
 export type ErrorSite = 'saoc' | 'nos';
 
-// SAOC actions on the sage ground: the 404's existing on-dark pair (accent fill, ivory outline), with
-// the 44px target floor every SAOC button carries.
+// SAOC actions on the pale-brass band: the on-light pair (YearbookStrip), with the 44px target floor
+// every SAOC button carries.
 const SAOC_ACTION_BASE =
-  'inline-flex min-h-11 items-center justify-center font-sans text-[14px] font-medium px-6 py-3 transition-colors duration-150 outline-ivory focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ivory focus-visible:outline-offset-[3px]';
-export const SAOC_ERROR_PRIMARY_CLASS = `${SAOC_ACTION_BASE} border border-accent bg-accent text-ink hover:bg-accent-soft`;
-export const SAOC_ERROR_SECONDARY_CLASS = `${SAOC_ACTION_BASE} border border-ivory/40 text-ivory hover:bg-ivory/10`;
+  'inline-flex min-h-11 items-center justify-center font-sans text-[14px] font-medium px-6 py-3 transition-colors duration-150 outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]';
+export const SAOC_ERROR_PRIMARY_CLASS = `${SAOC_ACTION_BASE} border border-primary bg-primary text-ivory hover:bg-primary-800`;
+export const SAOC_ERROR_SECONDARY_CLASS = `${SAOC_ACTION_BASE} border border-primary text-primary hover:bg-primary hover:text-ivory`;
 
-// NOS actions (components/nos/Button, variants on-dark and ghost-on-dark): below 480px each one takes
+// NOS actions (components/nos/Button, variants primary and ghost): below 480px each one takes
 // the full width, 48px tall; the Button's own 50px floor stays above that.
 export const NOS_ERROR_ACTION_CLASS = 'w-full max-[479px]:min-h-[48px]! min-[480px]:w-auto';
 
@@ -75,6 +76,13 @@ function ErrorCodeLine({
   );
 }
 
+// The error line sits in the band, after the lede, at body size (16px) and the lede's colour family:
+// ink on the SAOC band, royal on the NOS band (spacing there is the copy grid's own gap).
+const SAOC_CODE_LINE_CLASS =
+  'mt-4 font-sans text-[16px] leading-[1.55] font-medium tabular-nums text-ink';
+const NOS_CODE_LINE_CLASS =
+  'font-sans text-[length:var(--fs-base)] leading-[1.55] font-semibold tabular-nums text-primary';
+
 // One vertical rhythm on both sites: the hero is content-tall, its copy top-anchored, with the NOS
 // inner hero's padding-block, clamp(48px, 4vw, 72px) (nos-theme.css `.nos-hero-inner`), above and
 // below. Below 1024px that is 48px, which is also PageHero's copy padding there. The heroes' own
@@ -85,13 +93,6 @@ const ERROR_HERO_PAD = 'py-[clamp(48px,4vw,72px)]';
 // The same value with `!`, written out whole so Tailwind's source scan generates it.
 const ERROR_HERO_PAD_IMPORTANT = 'py-[clamp(48px,4vw,72px)]!';
 
-// The code line sits in a snug light strip under the hero, on the same left axis as the h1: the
-// site's body ground (parchment) and muted text, 13px with tabular figures, 24px above and below.
-// The strip also ends the dark hero before the footer, which on SAOC is the same sage and would
-// otherwise run on from it. `!`: on NOS an unlayered rule gives the band after a hero a 64px top.
-const CODE_STRIP_CLASS = 'bg-parchment py-6!';
-const CODE_LINE_CLASS = 'font-sans text-[13px] leading-[1.4] text-muted tabular-nums';
-
 export function PublicErrorHero({
   site,
   heading,
@@ -100,7 +101,13 @@ export function PublicErrorHero({
   status,
   reference = null,
 }: PublicErrorHeroProps) {
-  const codeLine = <ErrorCodeLine status={status} reference={reference} className={CODE_LINE_CLASS} />;
+  const codeLine = (
+    <ErrorCodeLine
+      status={status}
+      reference={reference}
+      className={site === 'nos' ? NOS_CODE_LINE_CLASS : SAOC_CODE_LINE_CLASS}
+    />
+  );
 
   if (site === 'nos') {
     return (
@@ -108,28 +115,29 @@ export function PublicErrorHero({
         <section
           data-nos-hero="inner"
           data-nos-hero-variant="type"
-          className={`nos-on-dark nos-hero nos-hero-inner nos-hero-type min-h-0! ${ERROR_HERO_PAD_IMPORTANT}`}
+          className={`nos-hero nos-hero-inner nos-hero-type min-h-0! bg-[var(--lilac-muted)]! ${ERROR_HERO_PAD_IMPORTANT}`}
         >
           <div className="nos-hero-copy py-0!">
             <h1
               className={
-                heading.length > NOS_LONG_TITLE_CHARS ? 'nos-hero-title is-long' : 'nos-hero-title'
+                heading.length > NOS_LONG_TITLE_CHARS
+                  ? 'nos-hero-title is-long text-primary!'
+                  : 'nos-hero-title text-primary!'
               }
             >
               {heading}
             </h1>
-            <p data-nos-hero-lede="" data-nos-hero-text="lede" className="nos-hero-lede">
+            <p
+              data-nos-hero-lede=""
+              data-nos-hero-text="lede"
+              className="nos-hero-lede text-[var(--ink-700)]!"
+            >
               {lede}
             </p>
+            {codeLine}
             <div className="nos-hero-actions">{actions}</div>
           </div>
         </section>
-        <div className={CODE_STRIP_CLASS}>
-          {/* The NOS show axis, as `.nos-hero-copy` sets it. */}
-          <div className="mx-auto w-full max-w-[var(--nos-axis-max)] px-[var(--nos-axis-pad)]">
-            {codeLine}
-          </div>
-        </div>
       </div>
     );
   }
@@ -143,7 +151,7 @@ export function PublicErrorHero({
       <section
         data-page-hero
         data-page-hero-variant="type"
-        className="relative isolate flex min-h-0! items-start overflow-hidden bg-primary-800"
+        className="relative isolate flex min-h-0! items-start overflow-hidden bg-accent-soft"
       >
         {/* Not `data-page-hero-copy`: globals.css hangs PageHero's 52% column (and its 1440px zoom) on
             that attribute. The h1 and lede rules under `[data-page-hero]` still size the type. */}
@@ -151,21 +159,19 @@ export function PublicErrorHero({
           data-public-error-copy
           className={`saoc-container relative z-10 flex w-full flex-col items-start text-left ${ERROR_HERO_PAD}`}
         >
-          <h1 className="max-w-3xl font-serif tracking-[-0.015em] font-light leading-[1.05] text-ivory">
+          <h1 className="max-w-3xl font-serif tracking-[-0.015em] font-light leading-[1.05] text-primary-800">
             {heading}
           </h1>
           <p
             data-page-hero-lede
-            className="max-w-2xl font-sans leading-[1.55] text-ivory text-pretty"
+            className="max-w-2xl font-sans leading-[1.55] text-ink text-pretty"
           >
             {lede}
           </p>
+          {codeLine}
           <div className="mt-10 flex flex-wrap gap-4">{actions}</div>
         </div>
       </section>
-      <div className={CODE_STRIP_CLASS}>
-        <div className="saoc-container">{codeLine}</div>
-      </div>
     </div>
   );
 }
