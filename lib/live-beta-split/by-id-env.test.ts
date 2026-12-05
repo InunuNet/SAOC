@@ -144,22 +144,27 @@ test('BI4 undo-decline of the same environment still works', async () => {
 });
 
 // BI5: the admin newsletter unsubscribe finds only subscribers of its own environment.
-function newsletterTx(doc: Record<string, unknown> | null): NewsletterTx {
+function newsletterTx(doc: Record<string, unknown> | null, id = 'abc'): NewsletterTx {
   return {
     // The id is seeded into the cache, so the transaction itself is never called; the cast is
     // the only way to build a test double for Firestore's Transaction class.
     tx: {} as NewsletterTx['tx'],
-    docs: new Map(doc === null ? [] : [['abc', doc]]),
+    docs: new Map(doc === null ? [] : [[id, doc]]),
   };
 }
 
 test('BI5 admin newsletter lookup hides a subscriber of the other environment', async () => {
+  // Id form and stamp must agree: live = 'live-' + hash stamped live; beta = bare hash, not stamped live.
   const live = { email: 'a@b.test', status: 'subscribed', topics: ['events'], deployEnv: 'live' };
-  assert.equal(await findSubscriberById('abc', newsletterTx(live), 'beta'), null);
-  assert.equal(await findSubscriberById('abc', newsletterTx(live), 'unknown'), null);
-  const found = await findSubscriberById('abc', newsletterTx(live), 'live');
+  assert.equal(await findSubscriberById('live-abc', newsletterTx(live, 'live-abc'), 'beta'), null);
+  assert.equal(await findSubscriberById('live-abc', newsletterTx(live, 'live-abc'), 'unknown'), null);
+  const found = await findSubscriberById('live-abc', newsletterTx(live, 'live-abc'), 'live');
   assert.equal(found?.status, 'subscribed');
+  // A bare id stamped live is misfiled: neither environment finds it.
+  assert.equal(await findSubscriberById('abc', newsletterTx(live), 'live'), null);
+  assert.equal(await findSubscriberById('abc', newsletterTx(live), 'beta'), null);
   const unstamped = { email: 'a@b.test', status: 'subscribed', topics: ['events'] };
+  assert.equal(await findSubscriberById('live-abc', newsletterTx(unstamped, 'live-abc'), 'live'), null);
   assert.equal(await findSubscriberById('abc', newsletterTx(unstamped), 'live'), null);
   assert.ok(await findSubscriberById('abc', newsletterTx(unstamped), 'beta'));
 });

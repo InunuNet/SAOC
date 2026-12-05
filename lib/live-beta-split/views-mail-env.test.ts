@@ -161,10 +161,10 @@ const SUBSCRIBER = {
 describe('newsletter admin unsubscribe: subscriber by email hash', () => {
   beforeEach(resetWorld);
 
-  function unsub(side: Side): Promise<Response> {
+  function unsub(side: Side, docId: string = HASH): Promise<Response> {
     return load('app/api/admin/newsletter/unsubscribe/route').POST(
-      request(side, 'POST', '/api/admin/newsletter/unsubscribe', { id: HASH, topics: ['saoc'] }),
-      ctx(HASH),
+      request(side, 'POST', '/api/admin/newsletter/unsubscribe', { id: docId, topics: ['saoc'] }),
+      ctx(docId),
     );
   }
 
@@ -189,8 +189,10 @@ describe('newsletter admin unsubscribe: subscriber by email hash', () => {
   it('positive control: the same environment unsubscribes the topic', async () => {
     for (const env of ['beta', 'live'] as const) {
       resetWorld();
-      store.seed(`newsletterSubscribers/${HASH}`, { ...SUBSCRIBER, deployEnv: env });
-      const res = await unsub(env);
+      // Id form and stamp agree: live is 'live-' + hash, beta is the bare hash.
+      const docId = env === 'live' ? `live-${HASH}` : HASH;
+      store.seed(`newsletterSubscribers/${docId}`, { ...SUBSCRIBER, deployEnv: env });
+      const res = await unsub(env, docId);
       assert.equal(res.status, 200, `${env} subscriber from its own host`);
       assert.ok(store.writes.length > 0, 'the removal was not written');
     }
