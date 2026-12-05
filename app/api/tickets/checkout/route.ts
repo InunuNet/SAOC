@@ -82,6 +82,8 @@ import {
   SPEAKERS_PARTNER_FIXED_QUANTITY,
 } from '@/lib/speakers-partner';
 import {
+  BUYER_HOLD_SCAN_LIMIT,
+  HELD_SEAT_CAP_PER_ACTOR,
   MAX_LINE_ITEMS,
   NATIONAL_SHOW_ID,
   RESERVATION_TTL_MINUTES,
@@ -1458,15 +1460,17 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
       const requestedSeats = input.lineItems.length;
       // A hold whose gateway verdict is cancelled / failed / abandoned no longer counts (same rule
       // as the seat count, stillHoldsSeat), so the results are filtered in memory: no new index.
-      // No `.limit()`: a limit applied before the filter could be filled by dead holds and hide
-      // live ones, undercounting the cap. The read is bounded by the actor's unexpired holds.
+      // The scan is bounded by BUYER_HOLD_SCAN_LIMIT; a result that fills the bound cannot be
+      // trusted to show every live hold, so it fails closed as a full cap (holds expire in the TTL).
       const activeHoldsOf = async (field: string, value: string) => {
         const snapshot = await transaction.get(
           tickets
             .where('status', '==', RESERVED_STATUS)
             .where(field, '==', value)
             .where('expiresAt', '>', Timestamp.now())
+            .limit(BUYER_HOLD_SCAN_LIMIT)
         );
+        if (snapshot.docs.length >= BUYER_HOLD_SCAN_LIMIT) return { size: HELD_SEAT_CAP_PER_ACTOR + 1 };
         return { size: snapshot.docs.filter((doc) => stillHoldsSeat(doc.data())).length };
       };
       const overCap = await isOverHeldSeatCap(

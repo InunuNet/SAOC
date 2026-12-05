@@ -180,4 +180,14 @@ describe('the per-buyer hold cap', () => {
     seedHolds(constants.HELD_SEAT_CAP_PER_ACTOR, null);
     assert.equal((await post()).status, 429);
   });
+
+  test('a scan that fills the bound fails closed with the cap refusal', async () => {
+    seedHolds(constants.BUYER_HOLD_SCAN_LIMIT, 'cancelled');
+    assert.equal((await post()).status, 429);
+  });
+
+  test('one hold below the bound, dead holds still do not count', async () => {
+    seedHolds(constants.BUYER_HOLD_SCAN_LIMIT - 1, 'cancelled');
+    assert.equal((await post()).status, 201);
+  });
 });

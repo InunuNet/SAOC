@@ -26,3 +26,10 @@ export const MAX_LINE_ITEMS = 20;
  * unaffected while one script cannot sell out the 200-seat VIP or 500-seat early-bird pools.
  */
 export const HELD_SEAT_CAP_PER_ACTOR = 40;
+
+/**
+ * Most unexpired `reserved` holds one checkout reads per buyer actor when counting live holds. Dead
+ * (cancelled / failed / abandoned) holds are filtered in memory, so the read cannot stop at the cap;
+ * a result that fills this bound fails closed (cap refusal), as holds expire within the TTL.
+ */
+export const BUYER_HOLD_SCAN_LIMIT = 200;
