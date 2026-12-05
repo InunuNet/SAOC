@@ -2,7 +2,7 @@
   "items": [
     {
       "path": "saoc/mark/saoc-mark-colour.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-colour.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-colour.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -14,7 +14,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-greyscale.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-greyscale.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-greyscale.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -26,7 +26,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-greyscale-reversed.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-greyscale-reversed.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-greyscale-reversed.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -38,7 +38,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-duotone-indigo.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-duotone-indigo.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-duotone-indigo.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -51,7 +51,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-duotone-prussian.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-duotone-prussian.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-duotone-prussian.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -64,7 +64,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-duotone-viridian.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-duotone-viridian.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-duotone-viridian.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -77,7 +77,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-duotone-violet.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-duotone-violet.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-duotone-violet.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -90,7 +90,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-duotone-teal.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-duotone-teal.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-duotone-teal.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -103,7 +103,7 @@
     },
     {
       "path": "saoc/mark/saoc-mark-duotone-plum.png",
-      "href": "/downloads/media-kit/saoc/mark/saoc-mark-duotone-plum.png",
+      "href": "/api/admin/media-kit/saoc/mark/saoc-mark-duotone-plum.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -116,7 +116,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-colour-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-colour-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-colour-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -128,7 +128,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-greyscale-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-greyscale-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-greyscale-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -140,7 +140,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-indigo-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-indigo-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-indigo-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -153,7 +153,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-prussian-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-prussian-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-prussian-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -166,7 +166,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-viridian-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-viridian-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-viridian-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -179,7 +179,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-violet-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-violet-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-violet-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -192,7 +192,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-teal-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-teal-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-teal-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -205,7 +205,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-plum-on-light.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-plum-on-light.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-plum-on-light.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -218,7 +218,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-colour-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-colour-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-colour-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -230,7 +230,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-greyscale-reversed-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-greyscale-reversed-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-greyscale-reversed-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -242,7 +242,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-indigo-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-indigo-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-indigo-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -255,7 +255,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-prussian-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-prussian-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-prussian-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -268,7 +268,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-viridian-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-viridian-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-viridian-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -281,7 +281,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-violet-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-violet-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-violet-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -294,7 +294,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-teal-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-teal-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-teal-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -307,7 +307,7 @@
     },
     {
       "path": "saoc/chip/saoc-mark-duotone-plum-on-dark.png",
-      "href": "/downloads/media-kit/saoc/chip/saoc-mark-duotone-plum-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/chip/saoc-mark-duotone-plum-on-dark.png",
       "format": "PNG",
       "width": 512,
       "height": 512,
@@ -320,7 +320,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -334,7 +334,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-greyscale-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-greyscale-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-greyscale-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -348,7 +348,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-indigo-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-indigo-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-indigo-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -363,7 +363,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-prussian-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-prussian-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-prussian-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -378,7 +378,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-viridian-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-viridian-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-viridian-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -393,7 +393,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-violet-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-violet-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-violet-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -408,7 +408,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-teal-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-teal-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-teal-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -423,7 +423,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-plum-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-plum-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-plum-on-light.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -438,7 +438,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -452,7 +452,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-greyscale-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-greyscale-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-greyscale-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -466,7 +466,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-indigo-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-indigo-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-indigo-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -481,7 +481,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-prussian-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-prussian-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-prussian-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -496,7 +496,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-viridian-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-viridian-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-viridian-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -511,7 +511,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-violet-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-violet-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-violet-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -526,7 +526,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-teal-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-teal-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-teal-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -541,7 +541,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-plum-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-plum-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-duotone-plum-on-dark.png",
       "format": "PNG",
       "width": 4042,
       "height": 520,
@@ -556,7 +556,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-colour-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-colour-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-colour-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -570,7 +570,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-greyscale-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-greyscale-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-greyscale-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -584,7 +584,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-indigo-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-indigo-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-indigo-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -599,7 +599,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-prussian-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-prussian-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-prussian-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -614,7 +614,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-viridian-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-viridian-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-viridian-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -629,7 +629,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-violet-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-violet-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-violet-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -644,7 +644,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-teal-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-teal-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-teal-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -659,7 +659,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-plum-on-light.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-plum-on-light.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-plum-on-light.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -674,7 +674,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-colour-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-colour-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-colour-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -688,7 +688,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-greyscale-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-greyscale-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-greyscale-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -702,7 +702,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-indigo-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-indigo-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-indigo-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -717,7 +717,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-prussian-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-prussian-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-prussian-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -732,7 +732,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-viridian-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-viridian-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-viridian-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -747,7 +747,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-violet-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-violet-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-violet-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -762,7 +762,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-teal-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-teal-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-teal-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -777,7 +777,7 @@
     },
     {
       "path": "saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-plum-on-dark.png",
-      "href": "/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-plum-on-dark.png",
+      "href": "/api/admin/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-vertical-duotone-plum-on-dark.png",
       "format": "PNG",
       "width": 1915,
       "height": 1531,
@@ -792,7 +792,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-full-colour-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-full-colour-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-full-colour-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -804,7 +804,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-full-colour-reversed-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-full-colour-reversed-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-full-colour-reversed-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -816,7 +816,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-full-colour-reversed-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-full-colour-reversed-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-full-colour-reversed-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -828,7 +828,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-full-colour-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-full-colour-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-full-colour-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -840,7 +840,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-grayscale-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-grayscale-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-grayscale-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -852,7 +852,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-grayscale-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-grayscale-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-grayscale-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -864,7 +864,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-ink-olive-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-ink-olive-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-ink-olive-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -876,7 +876,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-ink-olive-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-ink-olive-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-ink-olive-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -888,7 +888,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-ink-purple-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-ink-purple-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-ink-purple-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -900,7 +900,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-ink-purple-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-ink-purple-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-ink-purple-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -912,7 +912,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-ink-violet-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-ink-violet-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-ink-violet-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -924,7 +924,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-ink-violet-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-ink-violet-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-ink-violet-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -936,7 +936,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-reversed-gold-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-reversed-gold-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-reversed-gold-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -948,7 +948,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-reversed-gold-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-reversed-gold-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-reversed-gold-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -960,7 +960,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-reversed-white-horizontal.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-reversed-white-horizontal.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-reversed-white-horizontal.png",
       "format": "PNG",
       "width": 4108,
       "height": 1008,
@@ -972,7 +972,7 @@
     },
     {
       "path": "nos/NOS-2027-logo-reversed-white-vertical.png",
-      "href": "/downloads/media-kit/nos/NOS-2027-logo-reversed-white-vertical.png",
+      "href": "/api/admin/media-kit/nos/NOS-2027-logo-reversed-white-vertical.png",
       "format": "PNG",
       "width": 3272,
       "height": 2876,
@@ -984,7 +984,7 @@
     },
     {
       "path": "nos/nos-disa-graminifolia-emblem.svg",
-      "href": "/downloads/media-kit/nos/nos-disa-graminifolia-emblem.svg",
+      "href": "/api/admin/media-kit/nos/nos-disa-graminifolia-emblem.svg",
       "format": "SVG",
       "width": null,
       "height": null,
@@ -995,7 +995,7 @@
     },
     {
       "path": "nos/nos-disa-graminifolia-emblem.png",
-      "href": "/downloads/media-kit/nos/nos-disa-graminifolia-emblem.png",
+      "href": "/api/admin/media-kit/nos/nos-disa-graminifolia-emblem.png",
       "format": "PNG",
       "width": 1254,
       "height": 1254,
@@ -1006,7 +1006,7 @@
     },
     {
       "path": "saoc/zip/saoc-everything.zip",
-      "href": "/downloads/media-kit/saoc/zip/saoc-everything.zip",
+      "href": "/api/admin/media-kit/saoc/zip/saoc-everything.zip",
       "format": "ZIP",
       "width": null,
       "height": null,
@@ -1018,7 +1018,7 @@
     },
     {
       "path": "saoc/zip/saoc-full-colour.zip",
-      "href": "/downloads/media-kit/saoc/zip/saoc-full-colour.zip",
+      "href": "/api/admin/media-kit/saoc/zip/saoc-full-colour.zip",
       "format": "ZIP",
       "width": null,
       "height": null,
@@ -1030,7 +1030,7 @@
     },
     {
       "path": "saoc/zip/saoc-greyscale.zip",
-      "href": "/downloads/media-kit/saoc/zip/saoc-greyscale.zip",
+      "href": "/api/admin/media-kit/saoc/zip/saoc-greyscale.zip",
       "format": "ZIP",
       "width": null,
       "height": null,
@@ -1042,7 +1042,7 @@
     },
     {
       "path": "saoc/zip/saoc-duotone.zip",
-      "href": "/downloads/media-kit/saoc/zip/saoc-duotone.zip",
+      "href": "/api/admin/media-kit/saoc/zip/saoc-duotone.zip",
       "format": "ZIP",
       "width": null,
       "height": null,
@@ -1054,7 +1054,7 @@
     },
     {
       "path": "saoc/zip/saoc-mark-only.zip",
-      "href": "/downloads/media-kit/saoc/zip/saoc-mark-only.zip",
+      "href": "/api/admin/media-kit/saoc/zip/saoc-mark-only.zip",
       "format": "ZIP",
       "width": null,
       "height": null,
@@ -1066,7 +1066,7 @@
     },
     {
       "path": "nos/nos-all-logos.zip",
-      "href": "/downloads/media-kit/nos/nos-all-logos.zip",
+      "href": "/api/admin/media-kit/nos/nos-all-logos.zip",
       "format": "ZIP",
       "width": null,
       "height": null,

@@ -175,7 +175,7 @@ if (cmd === 'families') {
   }
   if (saoc) {
     // D exports are pure resizes of the media-kit-complete lockups: same aspect ratio as the source
-    const KIT = 'public/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-';
+    const KIT = 'private/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-';
     for (const [exp, src] of [
       ['public/images/email/saoc-horizontal-colour-on-light-560.png', `${KIT}light.png`],
       ['public/images/email/saoc-horizontal-colour-on-dark-440.png', `${KIT}dark.png`],
