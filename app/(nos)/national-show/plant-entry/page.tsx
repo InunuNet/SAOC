@@ -6,6 +6,7 @@ import { Button } from '@/components/nos/Button';
 import { NOS_NAV } from '@/components/nos-chrome/nos-nav';
 import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
+import { AsideCard, AsideCta, AsideLinks } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { NOS_CONTACT_PATH, nosPath } from '@/lib/nos-paths';
@@ -30,13 +31,12 @@ export const revalidate = 60;
 // stay in place. The card beside the text is the Vendors card; its links are nav labels only.
 const PAGE_TITLE = 'Plant Entry';
 const FACTS_LABELS = ['Dates', 'Venue'] as const;
-const CARD_TITLE_ID = 'plant-entry-card-title';
 // PENDING BRAD (B1): the card title. Interim value is the panel's existing hidden label.
 const CARD_TITLE = 'More on Plant Entry';
 const ENTRY_FORM_HEADING = 'Plant Entry Form';
 const ENTRY_FORM_HREF = '/plant-entry/form';
 const ENTRY_FORM_LABEL = 'Plant entry form';
-const GATEWAY_IDS = ['programme', 'vendors', 'faq'] as const;
+const GATEWAY_IDS = ['vendors', 'faq'] as const;
 const CONTACT_LABEL = 'Contact';
 
 const STANDFIRST = [
@@ -125,31 +125,17 @@ export default async function ExhibitorEntryGuidePage() {
 
       <DocumentLayout
         aside={
-          <nav
-            data-plant-entry-card=""
-            className="nos-sp-card"
-            aria-labelledby={CARD_TITLE_ID}
-          >
-            <h2 id={CARD_TITLE_ID} className="nos-sp-card-title">
-              {CARD_TITLE}
-            </h2>
-            <ul className="nos-sx-cats">
-              {GATEWAY.map((leaf) => (
-                <li key={leaf.id}>
-                  <Link href={nosPath(leaf.href)}>{leaf.label}</Link>
-                </li>
-              ))}
-            </ul>
-            <Button<typeof Link>
-              as={Link}
+          <AsideCard heading={CARD_TITLE} data-plant-entry-card="">
+            <AsideLinks
+              items={GATEWAY.map((leaf) => ({ label: leaf.label, href: nosPath(leaf.href) }))}
+            />
+            <AsideCta
+              site="nos"
               href={ENTRY_FORM_HREF}
-              className="nos-sp-card-cta"
+              label={ENTRY_FORM_LABEL}
               data-plant-entry-card-cta=""
-            >
-              {ENTRY_FORM_LABEL}
-              <Arrow />
-            </Button>
-          </nav>
+            />
+          </AsideCard>
         }
       >
         {STANDFIRST.map((paragraph) => (
@@ -188,7 +174,6 @@ export default async function ExhibitorEntryGuidePage() {
             <Button<typeof Link>
               as={Link}
               href={ENTRY_FORM_HREF}
-              className="nos-sp-card-cta"
               data-plant-entry-form=""
             >
               {ENTRY_FORM_LABEL}

@@ -1,6 +1,10 @@
 @import 'tailwindcss';
 
 :root {
+  /* F11 rule G: the one aside page grid, read by .doc-layout and the NOS hub, what-to-expect and contact grids. */
+  --doc-grid-columns: minmax(0, 7fr) minmax(0, 5fr);
+  --doc-grid-gap: clamp(40px, 6vw, 80px);
+
   /* ---------- Palette — Sage & Paper ---------- */
   --primary: #384138; /* deep sage — headlines, primary buttons, dark sections */
   --primary-800: #22281f; /* near-ink sage — hovers, very-light-tint text */
@@ -855,8 +859,8 @@ h3.font-serif {
 @media (min-width: 1024px) {
   .doc-layout {
     display: grid;
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    gap: clamp(40px, 6vw, 80px);
+    grid-template-columns: var(--doc-grid-columns);
+    gap: var(--doc-grid-gap);
     align-items: start;
     padding-top: 64px;
   }
@@ -960,27 +964,174 @@ h3.font-serif {
   padding-top: 0;
 }
 
-/* The one aside: a white card, sticky under the 97px header from 1024px. A theme with a different
-   header sets --doc-aside-top, --doc-index-top and --doc-scroll-margin; the fallbacks are SAOC's. */
-.doc-aside {
+/* F11: the one aside card (components/ui/AsideCard.tsx). Every floating sidebar on both sites is
+   this card. SAOC values here; .nos-theme restates brand values in nos-structure.css. */
+.aside-card {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
   background: #fff;
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-float);
   padding: clamp(24px, 3vw, 36px);
 }
 @media (min-width: 1024px) {
-  .doc-aside {
+  .aside-card {
     position: sticky;
     top: var(--doc-aside-top, 112px);
+    max-height: calc(100vh - var(--doc-aside-top, 112px) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
-.doc-aside-heading {
-  margin: 0 0 12px;
+.aside-card-title {
+  margin: 0;
   font-family: var(--serif);
   font-size: 22px;
   font-weight: 400;
   line-height: 1.25;
   color: var(--ink);
+  text-wrap: pretty;
+}
+.aside-card-subline {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.375rem;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.aside-card-group {
+  display: grid;
+  gap: 12px;
+}
+.aside-card-group-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.aside-card-links,
+.aside-card-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.aside-card-links li,
+.aside-card-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.aside-card-links li {
+  padding-block: 0;
+}
+.aside-card-links li::before,
+.aside-card-list li::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--accent);
+}
+.aside-card-links a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.aside-card-links a:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.aside-card-facts {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+.aside-card-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: baseline;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.aside-card-facts dt {
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.aside-card-facts dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+@media (max-width: 639.98px) {
+  .aside-card-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .aside-card-facts dd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.aside-card-prose {
+  display: grid;
+  gap: 12px;
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+.aside-card-prose > * {
+  margin: 0;
+}
+.aside-card-prose a,
+.aside-card-facts dd a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.aside-card-prose a:hover,
+.aside-card-facts dd a:hover {
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+}
+.aside-card a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.aside-card-ticket .nk-wrap {
+  max-width: 440px;
+}
+.aside-card-cta {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
 }
 
 /* Index aside: the h2 index of a long document, rows of at least 44px with hairlines between. */
@@ -1026,7 +1177,7 @@ h3.font-serif {
   .doc-layout--index [data-doc-main] .doc-h2[id] {
     scroll-margin-top: calc(var(--doc-index-top, 97px) + 64px - var(--scroll-padding-top, 0px));
   }
-  .doc-aside[data-doc-aside-kind='index'] {
+  .aside-card[data-doc-aside-kind='index'] {
     position: sticky;
     top: var(--doc-index-top, 97px);
     z-index: 20;
@@ -1036,6 +1187,22 @@ h3.font-serif {
     box-shadow: none;
     background: var(--parchment);
     border-bottom: 1px solid var(--rule);
+  }
+  .aside-card[data-doc-aside-kind='index'] {
+    display: block;
+    max-height: none;
+    overflow: visible;
+  }
+  .aside-card[data-doc-aside-kind='index'] > .aside-card-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
   [data-doc-index] {
     flex-direction: row;
@@ -1051,23 +1218,6 @@ h3.font-serif {
     flex: none;
     border-bottom: 0;
     white-space: nowrap;
-  }
-}
-
-/* Opt-in aside variants (off by default). Bare: the aside drops its card (background, padding,
-   shadow). Aside-first: DocumentLayout renders the aside before the prose, so it shows and tabs
-   first below 1024; from 1024 the grid rule above keeps it in the right column. Either one caps
-   the aside at 440px below 1024. */
-.doc-aside.doc-aside--bare {
-  background: none;
-  padding: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-@media (max-width: 1023.98px) {
-  .doc-layout--aside-first > [data-doc-aside],
-  .doc-aside.doc-aside--bare {
-    max-width: 440px;
   }
 }
 

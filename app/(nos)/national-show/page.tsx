@@ -12,6 +12,7 @@ import { NosSection } from '@/components/nos/NosSection';
 import { NosSubNav } from '@/components/nos/NosSubNav';
 import { subNavGroupFor } from '@/components/nos/nos-subnav-groups';
 import { StatusMarker } from '@/components/show/_shared/StatusMarker';
+import { AsideCard, AsideCta, AsideFacts, AsideSubline } from '@/components/ui/AsideCard';
 import { JsonLd, nationalShowEventJsonLd } from '@/components/seo/JsonLd';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import {
@@ -120,7 +121,7 @@ const CLOSING = "Whether your passion lies in conservation, scientific discovery
 const FACT_LABELS = ['Dates', 'Venue'] as const;
 const ABOUT_HEADING = '2027 South African National Orchid Show';
 const ABOUT_LINK_LABEL = 'About the show';
-const WTE_LINK_LABEL = 'What to expect';
+const TICKETS_BOOK_LABEL = 'See ticket prices and book';
 // The Plant Entry and Vendors links close the plant-entry band (Brad 2026-11-09; the Exhibit band is gone).
 // The labels are home-page overrides; the nav keeps its own.
 const EXHIBIT_LINKS = [
@@ -251,7 +252,6 @@ export default async function NationalShowPage() {
   });
 
   const aboutLink = leafFor('about-the-show');
-  const wteLink = leafFor('what-to-expect');
   // The row the inner pages have, with no current item: the home is not one of its leaves.
   const subNavGroup = subNavGroupFor(aboutLink.href, await getVisibleNav());
 
@@ -341,26 +341,16 @@ export default async function NationalShowPage() {
 
       {/* Brad 2026-10-29: the show-dates card floats beside every band from the intro to the closing,
           like the What to expect card. .nos-hm-float is the sticky track (see nos-structure.css). */}
-      <div className="nos-hm-float">
+      <div className="nos-hm-float" data-doc-layout="">
       <div data-hm-visit-card-track="" className="nos-hm-float-track">
-        <div data-hm-visit-card="" className="ds-card nos-hm-card">
-          <p className="nos-hm-card-label">{DATES_LABEL}</p>
-          <p className="nos-hm-card-dates">{DATES_LINE}</p>
-          <dl>
-            {HOURS.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <Link href={nosPath(wteLink.href)} className="nos-hm-link">
-            {WTE_LINK_LABEL} <span aria-hidden="true">&rarr;</span>
-          </Link>
-        </div>
+        <AsideCard heading={DATES_LABEL} data-hm-visit-card="">
+          <AsideSubline>{DATES_LINE}</AsideSubline>
+          <AsideFacts rows={HOURS.map(([label, value]) => ({ label, value }))} />
+          <AsideCta site="nos" href="/tickets" label={TICKETS_BOOK_LABEL} />
+        </AsideCard>
       </div>
 
-      <div className="nos-hm-bands">
+      <div className="nos-hm-bands" data-doc-main="">
       <NosSection data-hm-section="intro" aria-labelledby="hm-intro-h">
         <h2 id="hm-intro-h" className="nos-hm-h2">
           {LANDING_INTRO.tagline}
