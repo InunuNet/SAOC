@@ -1480,6 +1480,10 @@
   {
    "contract": "contracts/contract-live-beta-split-static.yaml",
    "id": "W2"
+  },
+  {
+   "contract": "contracts/contract-live-beta-split-static.yaml",
+   "id": "W3"
   }
  ]
 }

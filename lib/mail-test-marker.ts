@@ -11,12 +11,12 @@ export function isTestMailEnv(env: DeployEnv): boolean {
 }
 
 /** Prefixes a subject exactly once; a subject that already carries the prefix is returned as is. */
-export function withTestSubjectPrefix(subject: string): string {
+export function markTestMailSubject(subject: string): string {
   if (subject.startsWith(TEST_MAIL_SUBJECT_PREFIX)) return subject;
   return `${TEST_MAIL_SUBJECT_PREFIX} ${subject}`;
 }
 
 /** The subject to send for a mail belonging to `env`. */
 export function subjectForEnv(env: DeployEnv, subject: string): string {
-  return isTestMailEnv(env) ? withTestSubjectPrefix(subject) : subject;
+  return isTestMailEnv(env) ? markTestMailSubject(subject) : subject;
 }

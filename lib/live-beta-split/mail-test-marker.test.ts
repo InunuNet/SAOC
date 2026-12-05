@@ -17,7 +17,7 @@ import type { MailBudgetStore } from '@/lib/mail-budget';
 import {
   TEST_MAIL_SUBJECT_PREFIX,
   subjectForEnv,
-  withTestSubjectPrefix,
+  markTestMailSubject,
 } from '@/lib/mail-test-marker';
 
 const PREFIX = '[Testing only, not live]';
@@ -88,7 +88,7 @@ for (const [kind, subject] of Object.entries(SUBJECTS)) {
 }
 
 test('a subject that already carries the prefix is not doubled on beta', async (t) => {
-  const already = withTestSubjectPrefix(SUBJECTS.ticket);
+  const already = markTestMailSubject(SUBJECTS.ticket);
   assert.equal(await sent(t, 'beta', already), `${PREFIX} ${SUBJECTS.ticket}`);
 });
 
@@ -103,8 +103,8 @@ test('mailerFor(beta) marks and mailerFor(live) does not', async (t) => {
 
 test('the prefix constant and helpers agree and never double', () => {
   assert.equal(TEST_MAIL_SUBJECT_PREFIX, PREFIX);
-  const once = withTestSubjectPrefix('Hello');
-  assert.equal(withTestSubjectPrefix(once), once);
+  const once = markTestMailSubject('Hello');
+  assert.equal(markTestMailSubject(once), once);
   assert.equal(subjectForEnv('live', 'Hello'), 'Hello');
   assert.equal(subjectForEnv('unknown', 'Hello'), 'Hello');
 });
