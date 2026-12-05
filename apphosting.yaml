@@ -147,15 +147,28 @@ env:
   # the value into the bundle. If EITHER is unset, proxy.ts fails closed in
   # production -- every request on every host (including the real
   # saoc.co.za apex) is denied until SITE_PUBLIC_LAUNCH is explicitly set to
-  # 'true' (see lib/beta-public-launch.ts; that flag is NOT added here --
-  # it stays absent from this file until the council actually decides to
-  # launch publicly) -- never "no auth required". See
+  # 'true' (see lib/beta-public-launch.ts and the go-live switches
+  # below) -- never "no auth required". See
   # docs/beta-password-wall.md.
   # Beta-only preview of the labelled AI placeholder prose on the National Show pages, kept
   # on for Lee-Ann's review. Safe at launch: withholdPlaceholderProse() in
   # lib/data/show-pages.ts withholds whenever SITE_PUBLIC_LAUNCH=true, or whenever the beta
   # basic-auth wall is not configured, so production never shows the placeholders.
   - variable: SHOW_PLACEHOLDER_PREVIEW
+    value: "true"
+    availability:
+      - RUNTIME
+
+  # Go-live switches (live-beta-split spec; lib/deploy-env.ts wallPolicy and paymentModeFor).
+  # Plain RUNTIME variables, read per request, exact value 'true'. Beta hosts stay walled and
+  # sandbox whatever these say. Merge only after the go-live preconditions in the PR body.
+  # SITE_PUBLIC_LAUNCH lifts the wall and noindex on the live hosts only.
+  - variable: SITE_PUBLIC_LAUNCH
+    value: "true"
+    availability:
+      - RUNTIME
+  # LIVE_PAYMENTS_ENABLED turns live-host payments from off to live.
+  - variable: LIVE_PAYMENTS_ENABLED
     value: "true"
     availability:
       - RUNTIME

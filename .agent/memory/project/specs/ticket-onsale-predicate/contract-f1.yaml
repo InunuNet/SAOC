@@ -42,7 +42,7 @@ assertions:
       command: pnpm exec node --require ./contracts/checks/ticket-onsale-predicate/_mocks/register.cjs --import tsx contracts/checks/ticket-onsale-predicate/check-jsonld-offers.mts
       timeout_seconds: 120
     - id: A6
-      description: TICKETING_PAYMENTS_LIVE is still false and SITE_PUBLIC_LAUNCH is not set in apphosting.yaml
+      description: No code edit can launch payments; apphosting.yaml pins SITE_PUBLIC_LAUNCH and LIVE_PAYMENTS_ENABLED (go-live PR #334, Brad merges; before it, these flags had to be absent) once each, "true", RUNTIME only
       command: sh contracts/checks/ticket-onsale-predicate/check-no-live-flag-flip.sh
       timeout_seconds: 30
     - id: A7

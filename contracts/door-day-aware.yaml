@@ -40,5 +40,5 @@ assertions:
       description: Lint the specified implementation surface and contract checks; expand this list for any additional files touched by implementation.
       command: pnpm exec eslint lib/checkin-day-policy.ts lib/checkin-context.ts lib/checkin.ts lib/checkin-audit.ts app/api/admin/checkin/route.ts types/index.ts components/admin/DoorResultBanner.tsx components/admin/DoorScannerClient.tsx contracts/checks/door-day-aware/*.test.mjs
     - id: A8
-      description: Payments launch flag remains unchanged by door policy.
-      command: 'test -z "$(grep LIVE_PAYMENTS_ENABLED apphosting.yaml)"'
+      description: Launch flags stay pinned by door policy (go-live PR #334, Brad merges; before it, these flags had to be absent) - SITE_PUBLIC_LAUNCH and LIVE_PAYMENTS_ENABLED declared once, "true", RUNTIME only.
+      command: node scripts/checks/go-live-flags.mjs
