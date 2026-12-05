@@ -48,7 +48,8 @@ const ALLOWED = new Set([
   'lib/show-window-lookup.ts', 'lib/show-resolution.ts', 'lib/checkin-test-ticket-guard.ts',
   'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts',
   'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'app/api/admin/checkin/route.ts',
-  'components/admin/DoorResultBanner.tsx', 'sanity/queries.ts',
+  'components/admin/DoorResultBanner.tsx', 'sanity/queries.ts', 'lib/show-days.ts', 'lib/booking-ref-normalize.ts',
+  'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts', 'lib/door-offline/attempt-store.ts',
 ]);
 
 // Returns a module loader over the real repo source. Only ALLOWED files and the stubs below load.
@@ -56,13 +57,17 @@ function makeLoader({ db, audits = [], now, traits = [], traitsFail = false }: L
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const stubs: Record<string, unknown> = {
-    'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => stamp(now), fromDate: (d: Date) => stamp(d.toISOString()) } },
+    'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ sentinel: 'serverTimestamp' }) }, Timestamp: { now: () => stamp(now), fromDate: (d: Date) => stamp(d.toISOString()) } },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/ticketing-test-mode': { isTicketingTestMode: () => true },
     '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => true },
     '@/lib/admin-auth': { getAdminSession: async () => ({ ok: true, decodedToken: { uid: 'staff' } }), isAdminToken: () => true, hasCapability: () => true },
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record: Json) => { audits.push(record); return { id: 'audit' }; } }) },
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => true },
+    // The testing switch is door-test territory (F3); these rows are about the real-ticket rules, so it is off.
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test path is outside these rows'); } },
+    '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test path is outside these rows'); } },
     'node:crypto': nodeRequire('node:crypto'),
     'next/server': { NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) } },
     'react/jsx-runtime': nodeRequire('react/jsx-runtime'),

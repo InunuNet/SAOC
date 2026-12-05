@@ -6,21 +6,23 @@ import {
   type TicketRegistrationView,
   type TicketRow,
 } from '@/components/admin/TicketsTable';
-import { requireAdminPage } from '@/lib/admin-page-guard';
+import { requireAdminPage, strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { initAdmin } from '@/lib/firebase-admin';
 
 // Firestore is read at request time only; see app/admin/(shell)/page.tsx.
 export const dynamic = 'force-dynamic';
 
 export default async function AdminTicketsPage() {
-  await requireAdminPage('search-buyers');
+  const session = await requireAdminPage('search-buyers');
+  // Shown only to someone the void route will accept (strict, no legacy no-roles fallback).
+  const canVoid = await strictCapabilityAllowed(session.decodedToken, 'issue-refund');
 
   const tickets = await fetchTickets();
 
   return (
     <PageShell>
       <PageHeader title="Tickets" />
-      <TicketsTable tickets={tickets} />
+      <TicketsTable tickets={tickets} canVoid={canVoid} />
     </PageShell>
   );
 }
@@ -76,6 +78,7 @@ async function fetchTickets(): Promise<TicketRow[]> {
     const data = doc.data();
     // DocumentData is untyped; purchasedAt is written as a Timestamp or null (lib/orders.ts).
     const purchasedAt = data['purchasedAt'] as Timestamp | null | undefined;
+    const voidedAt = data['voidedAt'] as Timestamp | null | undefined; // written by lib/ticket-void.ts
     return {
       id: doc.id,
       bookingRef: data['bookingRef'] as string,
@@ -84,6 +87,7 @@ async function fetchTickets(): Promise<TicketRow[]> {
       ticketType: data['ticketType'] as string,
       status: data['status'] as string,
       purchasedAt: purchasedAt ? new Date(purchasedAt.toMillis()).toISOString() : null,
+      voidedAt: voidedAt ? new Date(voidedAt.toMillis()).toISOString() : null,
       registration: registrationView(data['registration']),
       paymentModeMismatch:
         typeof data['orderId'] === 'string' ? (mismatchByOrder.get(data['orderId']) ?? null) : null,

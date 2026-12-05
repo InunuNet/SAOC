@@ -31,12 +31,16 @@ export type CheckinAttemptOutcome =
   | 'wrong-show'
   | 'test_ticket'
   | 'unpaid'
+  | 'void'
   | 'already-checked-in'
   | 'not_show_day'
   | 'wrong_day'
   | 'malformed'
   | 'not-authorized'
-  | 'infra-error';
+  | 'infra-error'
+  // Offline door (F5): a phone refused a voided ticket, or its offline grant had expired.
+  | 'void'
+  | 'offline-expired';
 
 export type CheckinAttemptSource = 'online' | 'offline-queued';
 

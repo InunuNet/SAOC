@@ -9,6 +9,7 @@ import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
 import { TICKET_COLUMNS } from './table/columns';
 import { TableToolbar, type FilterOption } from './table/TableToolbar';
+import { TicketVoidControl, VOIDED_LABEL } from './TicketVoidControl';
 
 /** Serialisable view of a ticket: Firestore Timestamps never cross into this client module. */
 export interface TicketRow {
@@ -19,6 +20,8 @@ export interface TicketRow {
   ticketType: string;
   status: string;
   purchasedAt: string | null;
+  /** When the ticket was voided for the door (POST /api/admin/tickets/void); null when it is not. */
+  voidedAt?: string | null;
   /** Dietary and contact details from the registration form; null for every other ticket. */
   registration?: TicketRegistrationView | null;
   /** The order's `paymentModeMismatch` as mode/provider/IsTest, or null (split F4). */
@@ -52,6 +55,19 @@ const STATUS_OPTIONS: readonly FilterOption[] = [
 
 const EMPTY_TEXT = 'No tickets have been sold yet.';
 
+// WORDING GAP (spec offline-door-checkin B9 G11): no approved word for a voided ticket's state.
+// Single plain word in the spec's own term; the pill uses the existing muted "cancelled" style.
+// Same list as lib/ticket-void.ts VOIDABLE_STATUSES (server-only module); the route decides.
+const VOIDABLE_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in', 'refunded', 'cancelled']);
+
+function TicketStatusPill({ row }: { row: TicketRow }) {
+  return row.voidedAt ? (
+    <StatusPill status={row.status} tone="cancelled" label={VOIDED_LABEL} />
+  ) : (
+    <StatusPill status={row.status} />
+  );
+}
+
 function matchesSearch(row: TicketRow, needle: string): boolean {
   return [row.bookingRef, row.attendeeName, row.attendeeEmail, row.ticketType].some((value) =>
     value.toLowerCase().includes(needle),
@@ -60,9 +76,11 @@ function matchesSearch(row: TicketRow, needle: string): boolean {
 
 interface TicketsTableProps {
   tickets: TicketRow[];
+  /** Decided on the server from the admin's `issue-refund` capability; the void route enforces it again. */
+  canVoid?: boolean;
 }
 
-export function TicketsTable({ tickets }: TicketsTableProps) {
+export function TicketsTable({ tickets, canVoid = false }: TicketsTableProps) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(ALL_STATUSES);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -85,7 +103,7 @@ export function TicketsTable({ tickets }: TicketsTableProps) {
       case 'purchased':
         return formatAdminDate(row.purchasedAt);
       case 'status':
-        return <StatusPill status={row.status} />;
+        return <TicketStatusPill row={row} />;
       default:
         return null;
     }
@@ -136,7 +154,7 @@ export function TicketsTable({ tickets }: TicketsTableProps) {
         emptyText={EMPTY_TEXT}
         card={(row) => ({
           title: row.attendeeName,
-          status: <StatusPill status={row.status} />,
+          status: <TicketStatusPill row={row} />,
           fields: [
             { label: 'Booking ref', value: row.bookingRef },
             { label: 'Ticket type', value: row.ticketType },
@@ -150,6 +168,11 @@ export function TicketsTable({ tickets }: TicketsTableProps) {
         subtitle={opened?.attendeeEmail}
         onClose={() => setOpenId(null)}
         rowId={opened?.id}
+        footer={
+          opened && canVoid && !opened.voidedAt && VOIDABLE_STATUSES.has(opened.status) ? (
+            <TicketVoidControl key={opened.id} bookingRef={opened.bookingRef} />
+          ) : undefined
+        }
       >
         {opened ? <TicketDetail row={opened} /> : null}
       </DetailDrawer>
@@ -168,12 +191,13 @@ function TicketDetail({ row }: { row: TicketRow }) {
         items={[
           { label: 'Booking ref', value: row.bookingRef },
           { label: 'Ticket type', value: row.ticketType },
-          { label: 'Status', value: <StatusPill status={row.status} /> },
+          { label: 'Status', value: <TicketStatusPill row={row} /> },
           { label: 'Purchased', value: formatAdminDateTime(row.purchasedAt) },
           // WORDING GAP (split F4): the raw field name is the label; no admin wording exists yet.
           ...(row.paymentModeMismatch
             ? [{ label: 'paymentModeMismatch', value: row.paymentModeMismatch }]
             : []),
+          ...(row.voidedAt ? [{ label: VOIDED_LABEL, value: formatAdminDateTime(row.voidedAt) }] : []),
         ]}
       />
       {registration ? (

@@ -23,22 +23,39 @@ function capabilityGate(granted, asked) {
   };
 }
 
+// Pure modules (string and plain-data functions, no I/O, no request scope, read in full) that a route
+// may load for real instead of a stub. Nothing that reaches Firestore, next/headers or the
+// request is ever listed here: those are stubbed at the boundary.
+const PURE_MODULES = {
+  '@/lib/booking-ref-normalize': 'lib/booking-ref-normalize.ts',
+  '@/lib/door-offline/offline-audit': 'lib/door-offline/offline-audit.ts',
+};
+
 function loadRoute(file, stubs) {
-  const source = readFileSync(path.join(ROOT, file), 'utf8');
-  const code = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const loaded = { exports: {} };
-  const resolve = (name) => {
-    assert.ok(Object.hasOwn(stubs, name), `Unapproved module: ${name}`);
-    return stubs[name];
+  const cache = new Map();
+  const load = (relative) => {
+    if (cache.has(relative)) return cache.get(relative).exports;
+    const source = readFileSync(path.join(ROOT, relative), 'utf8');
+    const code = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const loaded = { exports: {} };
+    cache.set(relative, loaded);
+    const resolve = (name) => {
+      if (Object.hasOwn(stubs, name)) return stubs[name];
+      // offline-audit.ts imports the audit builder relatively; same stub as its alias spelling.
+      if (name === '../checkin-audit' && Object.hasOwn(stubs, '@/lib/checkin-audit')) return stubs['@/lib/checkin-audit'];
+      assert.ok(Object.hasOwn(PURE_MODULES, name), `Unapproved module: ${name}`);
+      return load(PURE_MODULES[name]);
+    };
+    vm.runInNewContext(
+      code,
+      { module: loaded, exports: loaded.exports, require: resolve, Response, String, Array, Date, Object, RegExp, console },
+      { filename: relative, timeout: 5000 },
+    );
+    return loaded.exports;
   };
-  vm.runInNewContext(
-    code,
-    { module: loaded, exports: loaded.exports, require: resolve, Response, String, Array, Date, Object, console },
-    { filename: file, timeout: 5000 },
-  );
-  return loaded.exports;
+  return load(file);
 }
 
 const jsonResponse = (body, init) => new Response(JSON.stringify(body), init);
@@ -152,6 +169,13 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
     // Reads request headers, so it is stubbed with a fixed live environment.
     '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'live' }) },
+    // Boundary stubs for what the route now also imports. The door-testing switch and request
+    // scope live in request.ts, the event-id store and binding in Firestore: all stubbed, testing off.
+    '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit reached'); } },
+    '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test admit reached'); } },
+    '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => { throw new Error('event-id store reached'); } },
+    '@/lib/door-offline/admit-write': { EVENT_ID_CONFLICT: 'event-id-conflict' },
     // The cross-site guard and body reader have their own tests (lib/admin-request-guard.test.ts,
     // lib/admin-json-body.test.ts).
     '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
