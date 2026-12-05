@@ -3,10 +3,10 @@
 // =============================================================
 // components/site-chrome/PublicErrorView.tsx
 // The public error state for SAOC and the National Orchid Show. A client component (an error
-// boundary must be one), so it cannot import the server-only heroes. It renders the same DOM and
-// classes as their typographic variants (PageHero `data-page-hero-variant="type"`, NosHero
-// `data-nos-hero-variant="type"`) and the same action classes as the 404 pages, so the visuals
-// come from the approved handoff and nothing new is added.
+// boundary must be one), so it cannot import the server-only heroes. It renders the NOS DOM and
+// classes of NosHero's typographic variant; the SAOC one is a left-aligned container section on the
+// light bone token (the PageHero's two-column layout leaves its left half empty and its sage matches
+// the footer). Only handoff tokens are used.
 // Shows only PUBLIC_ERROR_COPY: never the error message, stack or digest.
 // =============================================================
 
@@ -31,9 +31,9 @@ interface PublicErrorViewProps extends PublicErrorProps {
 const NOS_HOST_ENV = process.env.NEXT_PUBLIC_NOS_SITE_URL;
 
 const PRIMARY_CLASS =
-  'font-sans text-[14px] font-medium border border-accent bg-accent px-6 py-3 text-ink transition-colors duration-150 hover:bg-accent-soft outline-ivory focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ivory focus-visible:outline-offset-[3px]';
+  'font-sans text-[14px] font-medium border border-primary bg-primary px-6 py-3 text-ivory transition-colors duration-150 hover:bg-primary-800 outline-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink focus-visible:outline-offset-[3px]';
 const SECONDARY_CLASS =
-  'font-sans text-[14px] font-medium border border-ivory/40 px-6 py-3 text-ivory transition-colors duration-150 hover:bg-ivory/10 outline-ivory focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ivory focus-visible:outline-offset-[3px]';
+  'font-sans text-[14px] font-medium border border-primary px-6 py-3 text-ink transition-colors duration-150 hover:bg-primary/10 outline-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink focus-visible:outline-offset-[3px]';
 
 function nosHostname(): string | null {
   if (!NOS_HOST_ENV) return null;
@@ -60,19 +60,12 @@ function useResolvedSite(site: ErrorSite | 'auto'): ErrorSite {
 
 function SaocErrorSection({ reset }: { reset: () => void }) {
   return (
-    <section
-      data-page-hero
-      data-page-hero-variant="type"
-      className="relative isolate flex items-center overflow-hidden bg-primary-800"
-    >
-      <div
-        data-page-hero-copy
-        className="relative z-10 flex w-full flex-col items-start px-[var(--container-pad)] text-left lg:ml-[52%] lg:w-[min(48%,max(calc(var(--container-max)/2_-_2%),calc(var(--u)*651)))] lg:pl-0"
-      >
-        <h1 className="max-w-3xl font-serif tracking-[-0.015em] font-light leading-[1.05] text-ivory">
+    <section data-saoc-error className="bg-bone">
+      <div className="mx-auto flex max-w-[var(--container-max)] flex-col items-start px-[var(--container-pad)] py-20 text-left lg:py-28">
+        <h1 className="max-w-3xl font-serif text-[clamp(36px,5vw,64px)] font-light leading-[1.05] tracking-[-0.015em] text-ink">
           {PUBLIC_ERROR_COPY.heading}
         </h1>
-        <p data-page-hero-lede className="max-w-2xl font-sans leading-[1.55] text-ivory text-pretty">
+        <p className="mt-5 max-w-2xl font-sans text-[16px] leading-[1.55] text-ink text-pretty">
           {PUBLIC_ERROR_COPY.lede}
         </p>
         <div className="mt-10 flex flex-wrap gap-4">
