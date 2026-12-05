@@ -1,7 +1,8 @@
 // m3-f3-sanity-volume F3a: read-only Cache-Control probe for both hosts.
 //   --selftest              offline: classifier against the golden's selftest vectors
 //   --spawn                 local `next start` (launched, Sanity stubbed), both hosts via Host header
-//   --live --mode walled|launched [--payments testing|live]
+//   --live --mode walled|launched --payments testing|live
+//                           (--payments is required: the shell says nothing about the deployment)
 //                           GET beta.saoc.co.za and nos.saoc.co.za (Basic Auth from env)
 // GET only. Exit 0 pass, 1 mismatch, 2 setup error, 77 skip (live credentials absent).
 import { readFileSync } from 'node:fs';
@@ -261,14 +262,14 @@ try {
       console.error('--live needs --mode walled|launched');
       process.exit(EXIT_SETUP);
     }
-    const override = args.includes('--payments') ? args[args.indexOf('--payments') + 1] : null;
-    if (override !== null && !PAYMENTS_MODES.includes(override)) {
-      console.error('--payments needs testing|live');
+    const payments = args.includes('--payments') ? args[args.indexOf('--payments') + 1] : null;
+    if (!PAYMENTS_MODES.includes(payments)) {
+      console.error('--live needs --payments testing|live');
       process.exit(EXIT_SETUP);
     }
-    process.exit(await liveMode(mode, override ?? readPaymentsMode()));
+    process.exit(await liveMode(mode, payments));
   }
-  console.error('usage: cache-headers-probe.mjs --selftest | --spawn | --live --mode walled|launched [--payments testing|live]');
+  console.error('usage: cache-headers-probe.mjs --selftest | --spawn | --live --mode walled|launched --payments testing|live');
   process.exit(EXIT_SETUP);
 } catch (error) {
   console.error('cache-headers-probe failed:', error instanceof Error ? error.message : error);

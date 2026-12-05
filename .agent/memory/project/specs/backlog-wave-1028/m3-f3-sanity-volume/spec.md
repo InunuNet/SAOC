@@ -58,7 +58,7 @@ Sanity publish still triggers the tag webhook for immediate refresh (if the webh
   assert `launched` expectations), `--live --mode walled|launched` (GET `https://beta.saoc.co.za` and `https://nos.saoc.co.za` paths from the golden;
   Basic Auth read inside node from `BETA_BASIC_AUTH_USER/PASSWORD`, never printed; exit 77 when absent).
 - Read-only: GET/HEAD only, no body. Exit 0 pass, 1 mismatch, 2 setup error, 77 skip. Print route, class, observed header, verdict.
-- `docs/launch-checklist.md` Performance block gains: `- [ ] Cache headers: run node scripts/checks/cache-headers-probe.mjs --live --mode launched`
+- `docs/launch-checklist.md` Performance block gains: `- [ ] Cache headers: run node scripts/checks/cache-headers-probe.mjs --live --mode launched --payments testing`
   (ISR routes `s-maxage=60`, per-request routes `no-store`). Note beside it: while the beta wall is up only `--mode walled` can pass.
 
 ## Measurement harness (dev implements)
