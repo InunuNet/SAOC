@@ -13,9 +13,9 @@ import ts from 'typescript';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const ROUTE = 'app/api/admin/export-csv/route.ts';
 
-// lib/deploy-env.ts is pure (no imports, no I/O), so the real module is loaded.
-function loadPureDeployEnv() {
-  const code = ts.transpileModule(readFileSync(path.join(ROOT, 'lib/deploy-env.ts'), 'utf8'), {
+// lib/deploy-env.ts and lib/admin-ticket-status.ts are pure (no imports, no I/O): loaded for real.
+function loadPureModule(file) {
+  const code = ts.transpileModule(readFileSync(path.join(ROOT, file), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const mod = { exports: {} };
@@ -32,7 +32,13 @@ function loadRoute(session) {
     '@/lib/admin-capability-gate': { adminHasCapability: async () => true },
     '@/lib/csv-field': { csvField: (value) => value, CSV_BYTE_ORDER_MARK: '\uFEFF' },
     '@/lib/admin-format': { formatAdminDateTime: (value) => String(value) },
-    '@/lib/deploy-env': loadPureDeployEnv(),
+    '@/lib/deploy-env': loadPureModule('lib/deploy-env.ts'),
+    '@/lib/admin-ticket-status': loadPureModule('lib/admin-ticket-status.ts'),
+    // Order lookup is Firestore I/O; the stub finds no verdicts and keeps the stored status.
+    '@/lib/admin-ticket-status-server': {
+      fetchOrderVerdicts: async () => new Map(),
+      displayStatusForTicket: (data) => ({ state: data.status, label: data.status, reason: null }),
+    },
     // Reads the request headers, so it is stubbed as the environment under test.
     '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'live', site: 'saoc' }) },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
