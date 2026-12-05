@@ -703,6 +703,21 @@ test('dev wall bypass: production + localhost keeps the wall', async () => {
   });
 });
 
+test('dev wall bypass: /go/nos/tickets on localhost hops to nos.localhost in development + K_SERVICE', async () => {
+  await withEnv({ NODE_ENV: 'development' }, async () => {
+    const { proxied, routed } = await hopStep('/go/nos/tickets', { host: 'localhost:3002' });
+    assert.equal(proxied.status, 200);
+    assert.ok(routed, 'the proxy passes the hop on');
+    assert.equal(routed.status, 308);
+    assert.equal(location(routed), 'http://nos.localhost:3002/tickets');
+  });
+  await withEnv({ NODE_ENV: 'production' }, async () => {
+    const { proxied, routed } = await hopStep('/go/nos/tickets', { host: 'localhost:3002' });
+    assert.equal(proxied.status, 401);
+    assert.equal(routed, null);
+  });
+});
+
 test('dev wall bypass: production + dev.saoc.co.za keeps the wall; so does test', async () => {
   await withEnv({ NODE_ENV: 'production' }, async () => {
     assert.equal((await proxy(req('/', { host: 'dev.saoc.co.za' }))).status, 401);

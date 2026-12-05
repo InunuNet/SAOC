@@ -90,7 +90,7 @@ export function isPlatformHostname(hostname: string): boolean {
 // production build this reads `'production' !== 'development'` and the dev branch is dead code;
 // a deployed server can never take it. A host outside the local table (beta.saoc.co.za, a LAN IP)
 // is never helped by this: classifyHostname still finds no local match for it.
-export function isHostedRuntime(): boolean {
+export function isHostedHostRuntime(): boolean {
   return Boolean(process.env.K_SERVICE) && process.env.NODE_ENV !== 'development';
 }
 
