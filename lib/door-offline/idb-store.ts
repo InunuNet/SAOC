@@ -3,19 +3,21 @@
 // has COMPLETED, so "durably written" means the browser confirmed it. Failures become StoreError
 // (quota, unavailable, failed) and never carry scan data.
 import type { OfflineEntry } from './decide';
-import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './entry-merge';
-import { isEntry, isMark, isStoredMeta } from './stored-validate';
+import { planDecision } from './entry-merge';
+import { isDay, isEntry, isLastParams, isMark, isStoredMeta } from './stored-validate';
 import {
   markId,
-  nextRetired,
+  markIsExpired,
+  offDayAfterApply,
+  paramsOf,
   StoreError,
   type ApplyListOptions,
+  type DecisionOutcome,
+  type DecisionRequest,
+  type DecisionState,
   type DoorLocalStore,
-  type DoorMark,
+  type PullStart,
   type QueuedScan,
-  type RecordGuard,
-  type RecordOutcome,
-  type RetiredParams,
   type StoredListMeta,
   type StoreFailureKind,
 } from './store';
@@ -29,7 +31,8 @@ const MARK_STORE = 'marks';
 const LIST_META_KEY = 'list';
 const DEVICE_KEY = 'device';
 const SIGNED_OUT_KEY = 'signedOut';
-const RETIRED_KEY = 'retired';
+const LAST_PARAMS_KEY = 'lastParams';
+const OFFLINE_OFF_KEY = 'offlineOffDay';
 
 function failureKind(error: unknown): StoreFailureKind {
   const name = error instanceof DOMException || error instanceof Error ? error.name : '';
@@ -60,34 +63,34 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-/** Every mark of one key, read inside `tx`. */
+/** Every marked day of one key, read inside `tx`. */
 async function marksOf(tx: IDBTransaction, k: string): Promise<string[]> {
-  const range = IDBKeyRange.bound(`${k}|`, `${k}|\uffff`);
+  const range = IDBKeyRange.bound(`${k}|`, `${k}|￿`);
   const found: unknown[] = await request(tx.objectStore(MARK_STORE).getAll(range));
   return found.filter(isMark).map((mark) => mark.day).sort();
 }
 
-function isRetired(value: unknown): value is RetiredParams {
-  if (typeof value !== 'object' || value === null) return false;
-  const item = value as Record<string, unknown>; // untrusted stored bytes, each field checked here
-  return typeof item.salt === 'string' && typeof item.iterations === 'number' && typeof item.day === 'string';
+/** The stored list (invalid reads as absent) and the signed-out marker, inside `tx`. */
+async function readListAndMarker(tx: IDBTransaction): Promise<{ meta: StoredListMeta | null; signedOut: boolean }> {
+  const store = tx.objectStore(META_STORE);
+  const [found, marker]: [unknown, unknown] = await Promise.all([
+    request(store.get(LIST_META_KEY)),
+    request(store.get(SIGNED_OUT_KEY)),
+  ]);
+  // Boundary: stored bytes are untrusted after eviction or a version change.
+  return { meta: isStoredMeta(found) ? found : null, signedOut: marker === true };
 }
 
-async function readRetired(tx: IDBTransaction): Promise<RetiredParams[]> {
-  const found: unknown = await request(tx.objectStore(META_STORE).get(RETIRED_KEY));
-  return Array.isArray(found) ? found.filter(isRetired) : [];
+async function readOfflineOffDay(tx: IDBTransaction): Promise<string | null> {
+  const found: unknown = await request(tx.objectStore(META_STORE).get(OFFLINE_OFF_KEY));
+  return isDay(found) ? found : null;
 }
 
-/**
- * Marks of earlier days go. A salt or iterations change does NOT drop marks: the old parameters are
- * kept as retired until the end of that list's day, so the old keys still resolve (ruling 1).
- */
-async function pruneMarks(tx: IDBTransaction, meta: StoredListMeta, prior: unknown): Promise<void> {
+/** Marks of earlier days than the 7 kept ones go; only a full list apply calls this. */
+async function pruneMarks(tx: IDBTransaction, listDay: string): Promise<void> {
   const markStore = tx.objectStore(MARK_STORE);
-  const retired = nextRetired(await readRetired(tx), isStoredMeta(prior) ? prior : null, meta);
-  tx.objectStore(META_STORE).put(retired, RETIRED_KEY);
   const all: unknown[] = await request(markStore.getAll());
-  for (const mark of all) if (isMark(mark) && mark.day < meta.listDay) markStore.delete(mark.id);
+  for (const mark of all) if (isMark(mark) && markIsExpired(mark.day, listDay)) markStore.delete(mark.id);
 }
 
 function openDatabase(factory: IDBFactory, onClosed: () => void): Promise<IDBDatabase> {
@@ -103,20 +106,15 @@ function openDatabase(factory: IDBFactory, onClosed: () => void): Promise<IDBDat
     };
     opening.onsuccess = () => {
       const db = opening.result;
-      // A sign-out that deletes the database must never wait on this page's open connection.
       db.onversionchange = () => {
         db.close();
-        onClosed(); // the next use opens a fresh connection (it fails cleanly while the db is gone)
+        onClosed(); // the next use opens a fresh connection
       };
       resolve(db);
     };
     opening.onerror = () => reject(opening.error);
     opening.onblocked = () => reject(new DOMException('blocked', 'InvalidStateError'));
   });
-}
-
-function mark(k: string, day: string): DoorMark {
-  return { id: markId(k, day), k, day };
 }
 
 function byScanTime(a: QueuedScan, b: QueuedScan): number {
@@ -167,98 +165,77 @@ class IndexedDbDoorStore implements DoorLocalStore {
     }
   }
 
-  readMeta(): Promise<StoredListMeta | null> {
+  async readMeta(): Promise<StoredListMeta | null> {
+    return (await this.readPullStart()).meta;
+  }
+
+  readPullStart(): Promise<PullStart> {
     return this.run([META_STORE], 'readonly', async (tx) => {
-      const store = tx.objectStore(META_STORE);
-      const [found, signedOut]: [unknown, unknown] = await Promise.all([
-        request(store.get(LIST_META_KEY)),
-        request(store.get(SIGNED_OUT_KEY)),
-      ]);
-      // Boundary: stored bytes are untrusted after eviction or a version change.
-      return signedOut !== true && isStoredMeta(found) ? found : null;
+      const { meta, signedOut } = await readListAndMarker(tx);
+      return { meta: signedOut ? null : meta, signedOut };
     });
   }
 
-  writeMeta(meta: StoredListMeta): Promise<void> {
-    return this.run([META_STORE], 'readwrite', async (tx) => {
-      tx.objectStore(META_STORE).put(meta, LIST_META_KEY);
+  readDecisionState(): Promise<DecisionState> {
+    return this.run([META_STORE], 'readonly', async (tx) => {
+      const { meta, signedOut } = await readListAndMarker(tx);
+      return { meta: signedOut ? null : meta, offlineOffDay: await readOfflineOffDay(tx) };
     });
   }
 
-  getEntry(k: string): Promise<OfflineEntry | null> {
-    return this.run([ENTRY_STORE, MARK_STORE], 'readonly', async (tx) => {
-      const found: unknown = await request(tx.objectStore(ENTRY_STORE).get(k));
-      return isEntry(found) ? mergeEntry(found, await marksOf(tx, k)) : null;
-    });
-  }
-
-  markedDays(k: string): Promise<string[]> {
-    return this.run([MARK_STORE], 'readonly', (tx) => marksOf(tx, k));
-  }
-
-  applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options?: ApplyListOptions): Promise<void> {
-    return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE, MARK_STORE], 'readwrite', async (tx) => {
-      const signedOut: unknown = await request(tx.objectStore(META_STORE).get(SIGNED_OUT_KEY));
-      if (signedOut === true && options?.clearSignedOut !== true) return; // signed out: write nothing
-      tx.objectStore(META_STORE).delete(SIGNED_OUT_KEY);
-      await pruneMarks(tx, meta, await request(tx.objectStore(META_STORE).get(LIST_META_KEY)));
-      const queue = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by recordScan
-      const pending = pendingAdmissionDays(queue);
+  applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options: ApplyListOptions): Promise<void> {
+    return this.run([META_STORE, ENTRY_STORE, MARK_STORE], 'readwrite', async (tx) => {
+      const metaStore = tx.objectStore(META_STORE);
+      const { signedOut } = await readListAndMarker(tx);
+      if (signedOut && !options.signedOutAtStart) return; // signed out during this pull: write nothing
+      if (signedOut) metaStore.delete(SIGNED_OUT_KEY);
+      const last: unknown = await request(metaStore.get(LAST_PARAMS_KEY));
+      const offDay = offDayAfterApply(isLastParams(last) ? last : null, meta, full);
+      if (offDay !== null) metaStore.put(offDay, OFFLINE_OFF_KEY);
+      metaStore.put({ params: paramsOf(meta), day: meta.listDay }, LAST_PARAMS_KEY);
       const entryStore = tx.objectStore(ENTRY_STORE);
-      if (full) entryStore.clear();
-      for (const entry of entries) entryStore.put(mergeEntry(entry, pending.get(entry.k)));
-      tx.objectStore(META_STORE).put(meta, LIST_META_KEY);
+      if (full) {
+        entryStore.clear();
+        await pruneMarks(tx, meta.listDay);
+      }
+      for (const entry of entries) entryStore.put(entry);
+      metaStore.put(meta, LIST_META_KEY);
     });
   }
 
-  recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome> {
+  runDecision(decision: DecisionRequest): Promise<DecisionOutcome> {
     return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE, MARK_STORE], 'readwrite', async (tx) => {
       // Everything is read INSIDE this transaction: the check and the write cannot be split by
       // another scan, another tab or a sync (IndexedDB serialises overlapping readwrite scopes).
-      const metaStore = tx.objectStore(META_STORE);
-      const [rawMeta, signedOut]: [unknown, unknown] = await Promise.all([
-        request(metaStore.get(LIST_META_KEY)),
-        request(metaStore.get(SIGNED_OUT_KEY)),
-      ]);
-      const rawEntry: unknown = decided === null ? null : await request(tx.objectStore(ENTRY_STORE).get(decided.k));
-      const marked = decided === null ? [] : await marksOf(tx, decided.k);
-      const plan = planRecord({
-        scan,
-        current: isEntry(rawEntry) ? mergeEntry(rawEntry, marked) : null,
-        meta: isStoredMeta(rawMeta) ? rawMeta : null,
-        signedOut: signedOut === true,
-        guard,
+      const { meta, signedOut } = await readListAndMarker(tx);
+      const rawEntry: unknown = await request(tx.objectStore(ENTRY_STORE).get(decision.k));
+      const plan = planDecision(decision, {
+        meta,
+        signedOut,
+        offlineOffDay: await readOfflineOffDay(tx),
+        entry: isEntry(rawEntry) ? rawEntry : null,
+        markedDays: await marksOf(tx, decision.k),
       });
-      if (plan.outcome !== 'recorded') return plan.outcome;
-      tx.objectStore(QUEUE_STORE).put(scan);
-      if (plan.entry !== null) {
-        tx.objectStore(ENTRY_STORE).put(plan.entry);
-        if (scan.day !== null) tx.objectStore(MARK_STORE).put(mark(plan.entry.k, scan.day));
+      if (plan.kind === 'cannot-decide') return { kind: 'cannot-decide' };
+      tx.objectStore(QUEUE_STORE).put(plan.row);
+      if (plan.mark !== null) {
+        tx.objectStore(MARK_STORE).put({ id: markId(plan.mark.k, plan.mark.day), k: plan.mark.k, day: plan.mark.day });
       }
-      if (plan.meta !== null) metaStore.put(plan.meta, LIST_META_KEY);
-      return plan.outcome;
+      if (plan.meta !== null) tx.objectStore(META_STORE).put(plan.meta, LIST_META_KEY);
+      return { kind: 'decided', decision: plan.decision, entry: plan.entry };
     });
   }
 
   markAdmitted(k: string, day: string): Promise<void> {
-    return this.run([ENTRY_STORE, MARK_STORE], 'readwrite', async (tx) => {
-      tx.objectStore(MARK_STORE).put(mark(k, day));
-      const found: unknown = await request(tx.objectStore(ENTRY_STORE).get(k));
-      const next = markedEntry(isEntry(found) ? found : null, day);
-      if (next !== null) tx.objectStore(ENTRY_STORE).put(next);
+    return this.run([MARK_STORE], 'readwrite', async (tx) => {
+      tx.objectStore(MARK_STORE).put({ id: markId(k, day), k, day });
     });
   }
 
-  retiredParams(): Promise<RetiredParams[]> {
-    return this.run([META_STORE], 'readonly', (tx) => readRetired(tx));
-  }
-
-  raiseHighWater(ms: number): Promise<void> {
+  setOfflineOffDay(day: string): Promise<void> {
     return this.run([META_STORE], 'readwrite', async (tx) => {
-      const metaStore = tx.objectStore(META_STORE);
-      const found: unknown = await request(metaStore.get(LIST_META_KEY));
-      if (!isStoredMeta(found)) return;
-      metaStore.put({ ...found, highWaterMs: Math.max(found.highWaterMs ?? 0, ms) }, LIST_META_KEY);
+      const current = await readOfflineOffDay(tx);
+      if (current === null || current < day) tx.objectStore(META_STORE).put(day, OFFLINE_OFF_KEY);
     });
   }
 
@@ -272,8 +249,15 @@ class IndexedDbDoorStore implements DoorLocalStore {
 
   queuedScans(limit: number): Promise<QueuedScan[]> {
     return this.run([QUEUE_STORE], 'readonly', async (tx) => {
-      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by recordScan
+      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by runDecision
       return all.sort(byScanTime).slice(0, limit);
+    });
+  }
+
+  queuedAdmitKeys(day: string): Promise<string[]> {
+    return this.run([QUEUE_STORE], 'readonly', async (tx) => {
+      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by runDecision
+      return all.filter((scan) => scan.outcome === 'admit' && scan.day === day).map((scan) => scan.k);
     });
   }
 
@@ -288,11 +272,9 @@ class IndexedDbDoorStore implements DoorLocalStore {
   }
 
   wipeList(): Promise<void> {
-    return this.run([META_STORE, ENTRY_STORE, MARK_STORE], 'readwrite', async (tx) => {
+    return this.run([META_STORE, ENTRY_STORE], 'readwrite', async (tx) => {
       tx.objectStore(ENTRY_STORE).clear();
-      tx.objectStore(MARK_STORE).clear();
       tx.objectStore(META_STORE).delete(LIST_META_KEY);
-      tx.objectStore(META_STORE).delete(RETIRED_KEY);
     });
   }
 
@@ -314,21 +296,4 @@ class IndexedDbDoorStore implements DoorLocalStore {
 export function openIndexedDbStore(factory: IDBFactory | undefined = globalThis.indexedDB): DoorLocalStore {
   if (!factory) throw new StoreError('unavailable');
   return new IndexedDbDoorStore(factory);
-}
-
-/**
- * Last resort of a sign-out whose wipe keeps failing: delete the whole database. This takes the
- * unsent queue with it, so the caller does it only when the queue is empty.
- */
-export function deleteDoorDatabase(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (!factory) {
-      reject(new StoreError('unavailable'));
-      return;
-    }
-    const deleting = factory.deleteDatabase(DB_NAME);
-    deleting.onsuccess = () => resolve();
-    deleting.onerror = () => reject(toStoreError(deleting.error));
-    deleting.onblocked = () => reject(new StoreError('failed'));
-  });
 }

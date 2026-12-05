@@ -14,19 +14,16 @@ import { useRouter } from 'next/navigation';
  */
 async function wipeDoorListBestEffort(): Promise<void> {
   try {
-    const [{ openIndexedDbStore, deleteDoorDatabase }, { wipeDoorPhoneOnSignOut }] = await Promise.all([
+    const [{ openIndexedDbStore }, { wipeDoorPhoneOnSignOut }] = await Promise.all([
       import('@/lib/door-offline/idb-store'),
       import('@/lib/door-offline/sign-out'),
     ]);
     // A failed wipe (result 'failed', logged without data) leaves the signed-out marker set: the
-    // remaining list reads as absent (idb-store.ts readMeta) and no pull can write over it until a
-    // successful authenticated pull lifts the marker. The next door page start wipes it again and
-    // shows a failure through the storage-failure state (controller.ts wipeUnusableList). G14: no
+    // remaining list reads as absent (idb-store.ts readMeta) and no pull can write over it until the
+    // apply of a pull that began with the marker lifts it. The next door page start wipes it again
+    // and shows a failure through the storage-failure state (controller.ts start). G14: no
     // wording of its own.
-    await wipeDoorPhoneOnSignOut({
-      store: openIndexedDbStore(),
-      deleteDatabase: () => deleteDoorDatabase(),
-    });
+    await wipeDoorPhoneOnSignOut({ store: openIndexedDbStore() });
   } catch (error) {
     // No IndexedDB at all: there is nothing on this phone to wipe.
     console.error('Door sign-out: wipe skipped', {

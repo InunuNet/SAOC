@@ -1,10 +1,11 @@
-// The phone's sync halves (spec B5, B8): pull the list (full or delta) and upload the queue.
-// Network, store and clocks are all injected so the loop is testable without a browser. Nothing
-// here is allowed to throw for a network problem: a bad network is a result, "offline".
+// The phone's sync halves (spec B5, B8; scanner v1 R1, R5, R6): pull the list (full or delta) and
+// upload the queue. Network, store and clocks are all injected so the loop is testable without a
+// browser. Nothing here is allowed to throw for a network problem: a bad network is a result,
+// "offline". A 401 or 403 is only REPORTED here; the controller runs the one signed-out path.
 import { measureClockOffsetMs, offsetIsUsable } from './clock';
 import { capGrant } from './grant';
 import { parseManifest, type ParsedManifest } from './manifest-wire';
-import type { DoorLocalStore, QueuedScan, StoredListMeta } from './store';
+import { paramsOf, type DoorLocalStore, type QueuedScan, type StoredListMeta } from './store';
 
 export const MANIFEST_PATH = '/api/admin/door/manifest';
 export const BATCH_PATH = '/api/admin/door/offline-batch';
@@ -22,13 +23,16 @@ export const OFFLINE_PROBE_MS = 20_000;
  */
 export const ONLINE_DELTA_MS = 120_000;
 export const UPLOAD_BATCH_SIZE = 200;
-const MAX_UPLOAD_ROUNDS = 50;
-/** Requests one upload round may make, halving included; the rest waits for the next round. */
+/** Requests one upload round may make; the rest waits for the next round (R6). */
 export const MAX_UPLOAD_REQUESTS_PER_ROUND = 8;
+/** R6: the next round waits at least this long after a 400/413 or a cap hit. */
+export const UPLOAD_HOLD_MS = 120_000;
 const DEFAULT_RETRY_AFTER_MS = 60_000;
 const MS_PER_SECOND = 1000;
 const SAST_OFFSET_MS = 2 * 60 * 60 * 1000;
 const ISO_DAY_LENGTH = 10;
+/** The list's own SAST day ends at 22:00 UTC (R5). */
+const SAST_DAY_END_UTC = 'T22:00:00.000Z';
 /** After a failure the server answered or timed out on: first retry waits one normal interval. */
 const BACKOFF_BASE_MS = ONLINE_DELTA_MS;
 /** With a list the failing request is a delta (60 an hour allowed): the normal interval is the cap. */
@@ -45,29 +49,6 @@ export interface SyncDeps {
   now: () => number;
   /** Aborts every request in flight (sign-out, page leaving). */
   signal?: AbortSignal;
-  /** Aborts the requests in flight and installs a fresh signal for the next ones (sign-out). */
-  abortInFlight?: () => void;
-}
-
-/**
- * The ONE signed-out path (401 or 403 from any route): abort what is in flight, set the signed-out
- * marker (the list reads as absent and nothing refills it), then wipe the list. The queue stays.
- * Both steps are always tried; a failure of either is thrown after the other ran.
- */
-export async function handleSignedOut(deps: SyncDeps): Promise<void> {
-  deps.abortInFlight?.();
-  let failure: unknown;
-  try {
-    await deps.store.setSignedOut(true);
-  } catch (error) {
-    failure = error;
-  }
-  try {
-    await deps.store.wipeList();
-  } catch (error) {
-    failure ??= error;
-  }
-  if (failure !== undefined) throw failure;
 }
 
 export type PullResult =
@@ -80,11 +61,25 @@ export type PullResult =
 export type UploadResult =
   | { kind: 'done'; sent: number }
   | { kind: 'offline'; sent: number }
-  /** The per-round request cap was reached with events left; the next round carries on. */
+  /** The request cap was reached with events left, or the server rejected a batch: hold, then go on. */
   | { kind: 'capped'; sent: number }
   | { kind: 'sign-in-needed'; sent: number }
   | { kind: 'forbidden'; sent: number }
   | { kind: 'rate-limited'; sent: number; retryAfterMs: number };
+
+/**
+ * The only thing that survives between upload rounds (R6): the batch size of probe mode and the
+ * ids the server rejected on their own. Memory only; a reload starts normal and finds them again.
+ */
+export interface UploadState {
+  /** UPLOAD_BATCH_SIZE normally; 1 after a rejected batch, doubling back up on every good request. */
+  size: number;
+  rejectedThisSession: Set<string>;
+}
+
+export function newUploadState(): UploadState {
+  return { size: UPLOAD_BATCH_SIZE, rejectedThisSession: new Set() };
+}
 
 /**
  * Wait after `consecutiveFailures` failed pulls. With a list the first failure is probed again
@@ -167,11 +162,14 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-function buildMeta(
-  manifest: ParsedManifest,
-  prior: StoredListMeta | null,
-  clockOffsetMs: number
-): StoredListMeta {
+/** R5: the list is usable until the grant or the end of the list's own SAST day, whichever is first. */
+function listGrantIso(manifest: ParsedManifest, listDay: string): string {
+  const capped = capGrant(manifest.grantExpiresAtMs, manifest.serverNowMs);
+  return new Date(Math.min(capped, Date.parse(`${listDay}${SAST_DAY_END_UTC}`))).toISOString();
+}
+
+function buildMeta(manifest: ParsedManifest, prior: StoredListMeta | null, clockOffsetMs: number): StoredListMeta {
+  const listDay = manifest.full || prior === null ? sastDay(manifest.serverNowMs) : prior.listDay;
   return {
     showId: manifest.showId,
     salt: manifest.salt,
@@ -181,55 +179,72 @@ function buildMeta(
     excludedDaysByType: manifest.excludedDaysByType,
     testing: manifest.testing,
     liveMode: manifest.liveMode,
-    grantExpiresAt: new Date(capGrant(manifest.grantExpiresAtMs, manifest.serverNowMs)).toISOString(),
+    grantExpiresAt: listGrantIso(manifest, listDay),
     uid: manifest.uid,
     cursor: manifest.cursor,
     listStamp: manifest.listStamp,
     complete: manifest.complete,
     pending: manifest.pending,
-    listDay: manifest.full || prior === null ? sastDay(manifest.serverNowMs) : prior.listDay,
+    listDay,
     lastSyncServerAt: new Date(manifest.serverNowMs).toISOString(),
     clockOffsetMs,
-    // A good answer resets the floor to the server's own time (it may move back, ruling d).
-    highWaterMs: manifest.serverNowMs,
+    lastSeenMs: manifest.serverNowMs, // R2: a list apply writes the server's own time
   };
 }
 
-/** A delta only continues the list this phone holds; anything else needs a full download. */
+/**
+ * A delta continues the list this phone holds only if it is the same show, account, key parameters
+ * and SAST day (R1, R5). Anything else is discarded and answered with one full pull.
+ */
 function deltaFits(manifest: ParsedManifest, prior: StoredListMeta | null): boolean {
-  return prior !== null && manifest.showId === prior.showId && manifest.uid === prior.uid;
+  return (
+    prior !== null &&
+    manifest.showId === prior.showId &&
+    manifest.uid === prior.uid &&
+    paramsOf(manifest) === paramsOf(prior) &&
+    sastDay(manifest.serverNowMs) === prior.listDay
+  );
 }
 
-function paramsDiffer(manifest: ParsedManifest, prior: StoredListMeta): boolean {
-  return manifest.salt !== prior.salt || manifest.iterations !== prior.iterations;
+/** Ask for a delta only for this account's list on its own SAST day (R5). */
+function wantsDelta(prior: StoredListMeta | null, sessionUid: string, nowMs: number): prior is StoredListMeta {
+  return prior !== null && prior.uid === sessionUid && sastDay(nowMs + prior.clockOffsetMs) === prior.listDay;
 }
 
 /**
- * Pulls the manifest. A delta whenever a list for this staff member exists (a full list is rate
- * limited and heavy); a full list otherwise. A `full: true` answer REPLACES the list and its
- * salt and iterations, whichever was asked for.
+ * Pulls the manifest: a delta when the held list is this account's and still of today, a full list
+ * otherwise. A delta that does not fit is discarded and the same round makes ONE full pull. A
+ * `full: true` answer REPLACES the list and its salt and iterations. The apply is given whether the
+ * pull BEGAN with the signed-out marker set (R7).
  */
 export async function pullList(deps: SyncDeps, sessionUid: string): Promise<PullResult> {
+  const start = await deps.store.readPullStart();
+  return pullOnce(deps, sessionUid, start.meta, start.signedOut, false);
+}
+
+async function pullOnce(
+  deps: SyncDeps,
+  sessionUid: string,
+  prior: StoredListMeta | null,
+  signedOutAtStart: boolean,
+  forceFull: boolean
+): Promise<PullResult> {
   const signal = deps.signal; // the signal of THIS pull: a sign-out installs a new one for later
-  const prior = await deps.store.readMeta();
-  const wantDelta = prior !== null && prior.uid === sessionUid;
-  const url = wantDelta ? `${MANIFEST_PATH}?since=${encodeURIComponent(prior.cursor)}` : MANIFEST_PATH;
+  const delta = !forceFull && wantsDelta(prior, sessionUid, deps.now());
+  const url = delta ? `${MANIFEST_PATH}?since=${encodeURIComponent(prior.cursor)}` : MANIFEST_PATH;
   const startedAt = deps.now();
   const answer = await timedRequest(
     deps.fetchImpl,
     url,
     { method: 'GET', cache: 'no-store' },
-    wantDelta ? DELTA_TIMEOUT_MS : FULL_TIMEOUT_MS,
+    delta ? DELTA_TIMEOUT_MS : FULL_TIMEOUT_MS,
     (status) => status === 200,
     signal
   );
   const endedAt = deps.now();
   if (answer === null) return { kind: 'offline' };
   const { response } = answer;
-  if (response.status === 401 || response.status === 403) {
-    await handleSignedOut(deps); // spec B8: the list goes, the queue stays
-    return { kind: 'unauthorized', status: response.status };
-  }
+  if (response.status === 401 || response.status === 403) return { kind: 'unauthorized', status: response.status };
   if (response.status === 429) return { kind: 'rate-limited', retryAfterMs: retryAfterMs(response, deps.now()) };
   if (response.status !== 200) return { kind: 'offline' };
   const manifest = parseManifest(answer.body);
@@ -238,17 +253,11 @@ export async function pullList(deps: SyncDeps, sessionUid: string): Promise<Pull
   if (!offsetIsUsable(offset)) return { kind: 'clock-unusable' };
   if (signal?.aborted) return { kind: 'offline' }; // signed out or leaving: write nothing
   if (!manifest.full && !deltaFits(manifest, prior)) {
-    await deps.store.wipeList(); // a delta for another show or account cannot be merged
-    return { kind: 'offline' };
+    // Another show, account, key parameters or day: never merged. One full pull, in this round.
+    return forceFull ? { kind: 'offline' } : pullOnce(deps, sessionUid, prior, signedOutAtStart, true);
   }
-  if (!manifest.full && prior !== null && paramsDiffer(manifest, prior)) {
-    // The key derivation changed: old keys no longer match. Drop the list (never the queue) and
-    // ask for a full one at once; the full list carries every admission the server knows.
-    await deps.store.wipeList();
-    return pullList(deps, sessionUid);
-  }
-  const meta = buildMeta(manifest, prior, offset);
-  await deps.store.applyList(meta, manifest.entries, manifest.full, { clearSignedOut: true });
+  const meta = buildMeta(manifest, manifest.full ? null : prior, offset);
+  await deps.store.applyList(meta, manifest.entries, manifest.full, { signedOutAtStart });
   return { kind: 'ok', full: manifest.full, meta };
 }
 
@@ -314,114 +323,61 @@ function acknowledgedIds(body: unknown, sent: Set<string>): string[] {
   return ids;
 }
 
-interface UploadTally {
-  sent: number;
-  requests: number;
-}
-
-/** Kept between rounds, per phone store, when the caller passes no plan of its own. */
-const PLANS = new WeakMap<object, UploadPlan>();
-
-function planFor(store: object): UploadPlan {
-  const known = PLANS.get(store);
-  if (known !== undefined) return known;
-  const fresh: UploadPlan = { batchSize: UPLOAD_BATCH_SIZE };
-  PLANS.set(store, fresh);
-  return fresh;
-}
-
-/** Kept by the caller between rounds: the batch size shrinks while the server rejects whole batches. */
-export interface UploadPlan {
-  batchSize: number;
-}
-
-type UploadStop = Exclude<UploadResult, { kind: 'done' }>;
-
-/**
- * One request for `chunk`. Returns the reason to stop the whole upload, or null to carry on. A
- * batch the server rejects as a whole (400, 413) is halved until the bad event stands alone: the
- * good events are acknowledged and removed, the bad one is put in `quarantine` and stays on the
- * phone (it is never deleted without an acknowledgement, and still counts as unsent).
- */
-async function uploadChunk(
-  deps: SyncDeps,
-  deviceId: string,
-  chunk: QueuedScan[],
-  quarantine: Set<string>,
-  tally: UploadTally,
-  plan: UploadPlan
-): Promise<UploadStop | null> {
-  if (tally.requests >= MAX_UPLOAD_REQUESTS_PER_ROUND) return { kind: 'capped', sent: tally.sent };
-  tally.requests += 1;
-  const answer = await timedRequest(
-    deps.fetchImpl,
-    BATCH_PATH,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceId, events: chunk.map(wireEvent) }),
-    },
-    UPLOAD_TIMEOUT_MS,
-    (status) => status !== 429 && status !== 401 && status !== 403,
-    deps.signal
-  );
-  if (answer === null) return { kind: 'offline', sent: tally.sent };
-  const { response, body } = answer;
-  if (response.status === 401 || response.status === 403) {
-    await handleSignedOut(deps);
-    return response.status === 401
-      ? { kind: 'sign-in-needed', sent: tally.sent }
-      : { kind: 'forbidden', sent: tally.sent };
-  }
-  if (response.status === 429) {
-    return { kind: 'rate-limited', sent: tally.sent, retryAfterMs: retryAfterMs(response, deps.now()) };
-  }
-  if (BATCH_REJECTED_STATUSES.includes(response.status)) {
-    if (chunk.length === 1) {
-      quarantine.add(chunk[0].eventId);
-      plan.batchSize = UPLOAD_BATCH_SIZE; // the poison event is isolated: the rest goes at full size
-      return null;
-    }
-    const middle = Math.ceil(chunk.length / 2);
-    plan.batchSize = Math.min(plan.batchSize, middle);
-    for (const half of [chunk.slice(0, middle), chunk.slice(middle)]) {
-      const stop = await uploadChunk(deps, deviceId, half, quarantine, tally, plan);
-      if (stop !== null) return stop;
-    }
-    return null;
-  }
-  const acknowledged = acknowledgedIds(body, new Set(chunk.map((scan) => scan.eventId)));
-  if (acknowledged.length > 0) {
-    await deps.store.removeScans(acknowledged);
-    tally.sent += acknowledged.length;
-  }
-  // A 5xx may still carry the results of the events processed before the fault (kept above).
-  if (response.status !== 200 || acknowledged.length < chunk.length) return { kind: 'offline', sent: tally.sent };
-  return null;
+/** Doubles the probe size after a good request, back up to the normal batch size (R6). */
+function growProbe(state: UploadState): void {
+  state.size = Math.min(state.size * 2, UPLOAD_BATCH_SIZE);
 }
 
 /**
- * Uploads the queue oldest first in batches. A queued scan is removed only when the server named
- * its eventId in `results`; every other outcome leaves it queued for the next try (spec B8).
- * `quarantine` holds events the server rejected on their own; the caller keeps it between rounds
- * so one bad event is not re-sent every round and never blocks the good events behind it.
+ * One upload round (R6): at most MAX_UPLOAD_REQUESTS_PER_ROUND requests, oldest first, in batches
+ * of `state.size`. A queued scan is removed only when the server named its eventId in `results`
+ * with a decided outcome (spec B8). A batch the server rejects as a whole (400, 413) puts the next
+ * rounds in probe mode: size 1, doubling back to 200; a rejection AT size 1 isolates that event in
+ * `rejectedThisSession` (it stays on the phone, is not re-sent this session and never blocks the
+ * good events). After a rejection or a cap hit the result is `capped`: the caller waits
+ * UPLOAD_HOLD_MS before the next round.
  */
 export async function uploadQueue(
   deps: SyncDeps,
   deviceId: string,
-  quarantine: Set<string> = new Set(),
-  plan: UploadPlan = planFor(deps.store)
+  state: UploadState = newUploadState()
 ): Promise<UploadResult> {
-  const tally: UploadTally = { sent: 0, requests: 0 };
-  for (let round = 0; round < MAX_UPLOAD_ROUNDS; round += 1) {
-    const waiting = await deps.store.queuedScans(plan.batchSize + quarantine.size);
-    const batch = waiting.filter((scan) => !quarantine.has(scan.eventId)).slice(0, plan.batchSize);
-    if (batch.length === 0) {
-      plan.batchSize = UPLOAD_BATCH_SIZE;
-      return { kind: 'done', sent: tally.sent };
+  let sent = 0;
+  for (let requests = 0; requests < MAX_UPLOAD_REQUESTS_PER_ROUND; requests += 1) {
+    const rejected = state.rejectedThisSession;
+    const waiting = await deps.store.queuedScans(state.size + rejected.size);
+    const batch = waiting.filter((scan) => !rejected.has(scan.eventId)).slice(0, state.size);
+    if (batch.length === 0) return { kind: 'done', sent };
+    const answer = await timedRequest(
+      deps.fetchImpl,
+      BATCH_PATH,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId, events: batch.map(wireEvent) }),
+      },
+      UPLOAD_TIMEOUT_MS,
+      (status) => status !== 429 && status !== 401 && status !== 403,
+      deps.signal
+    );
+    if (answer === null) return { kind: 'offline', sent };
+    const { response, body } = answer;
+    if (response.status === 401) return { kind: 'sign-in-needed', sent };
+    if (response.status === 403) return { kind: 'forbidden', sent };
+    if (response.status === 429) return { kind: 'rate-limited', sent, retryAfterMs: retryAfterMs(response, deps.now()) };
+    if (BATCH_REJECTED_STATUSES.includes(response.status)) {
+      if (batch.length === 1) rejected.add(batch[0].eventId);
+      state.size = 1;
+      return { kind: 'capped', sent };
     }
-    const stop = await uploadChunk(deps, deviceId, batch, quarantine, tally, plan);
-    if (stop !== null) return stop;
+    const acknowledged = acknowledgedIds(body, new Set(batch.map((scan) => scan.eventId)));
+    if (acknowledged.length > 0) {
+      await deps.store.removeScans(acknowledged);
+      sent += acknowledged.length;
+    }
+    // A 5xx may still carry the results of the events processed before the fault (kept above).
+    if (response.status !== 200 || acknowledged.length < batch.length) return { kind: 'offline', sent };
+    growProbe(state);
   }
-  return { kind: 'done', sent: tally.sent };
+  return { kind: 'capped', sent };
 }

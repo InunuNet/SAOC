@@ -15,6 +15,7 @@ const INITIAL: DoorState = {
   notPersistent: false,
   signInNeeded: false,
   clockWarning: false,
+  offlineOff: false,
 };
 
 async function requestPersistence(): Promise<boolean> {
@@ -44,7 +45,6 @@ export function useDoorOffline(sessionUid: string | null): {
         now: () => Date.now(),
         sessionUid,
         newId: () => crypto.randomUUID(),
-        monotonic: () => performance.now(),
         setTimer: (fn, ms) => setTimeout(fn, ms),
         clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), // handle came from setTimer above
         requestPersistence,

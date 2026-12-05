@@ -3,18 +3,22 @@
 // covered by the headless browser runs). `failWrites` makes every write reject like a full disk,
 // leaving the state untouched, which is what an aborted transaction does.
 import type { OfflineEntry } from './decide';
-import { markedEntry, mergeEntry, pendingAdmissionDays, planRecord } from './entry-merge';
+import { planDecision } from './entry-merge';
 import {
   StoreError,
   markId,
-  nextRetired,
+  markIsExpired,
+  offDayAfterApply,
+  paramsOf,
   type ApplyListOptions,
+  type DecisionOutcome,
+  type DecisionRequest,
+  type DecisionState,
   type DoorLocalStore,
   type DoorMark,
+  type LastParams,
+  type PullStart,
   type QueuedScan,
-  type RecordGuard,
-  type RecordOutcome,
-  type RetiredParams,
   type StoredListMeta,
   type StoreFailureKind,
 } from './store';
@@ -24,7 +28,8 @@ export class MemoryDoorStore implements DoorLocalStore {
   entries = new Map<string, OfflineEntry>();
   queue = new Map<string, QueuedScan>();
   marks = new Map<string, DoorMark>();
-  retired: RetiredParams[] = [];
+  lastParams: LastParams | null = null;
+  offlineOffDay: string | null = null;
   deviceId: string | null = null;
   failWrites: StoreFailureKind | null = null;
   signedOut = false;
@@ -40,73 +45,69 @@ export class MemoryDoorStore implements DoorLocalStore {
       entries: [...this.entries.values()],
       queue: [...this.queue.values()],
       marks: [...this.marks.values()],
+      lastParams: this.lastParams,
+      offlineOffDay: this.offlineOffDay,
       deviceId: this.deviceId,
     });
+  }
+
+  /** Test-only: put a decided scan straight into the queue. */
+  enqueue(scan: QueuedScan): void {
+    this.queue.set(scan.eventId, structuredClone(scan));
   }
 
   async readMeta(): Promise<StoredListMeta | null> {
     return this.meta === null || this.signedOut ? null : structuredClone(this.meta);
   }
 
-  async writeMeta(meta: StoredListMeta): Promise<void> {
+  async readPullStart(): Promise<PullStart> {
+    return { meta: await this.readMeta(), signedOut: this.signedOut };
+  }
+
+  async readDecisionState(): Promise<DecisionState> {
+    return { meta: await this.readMeta(), offlineOffDay: this.offlineOffDay };
+  }
+
+  async applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options: ApplyListOptions): Promise<void> {
     this.guardWrite();
-    this.meta = structuredClone(meta);
-  }
-
-  async getEntry(k: string): Promise<OfflineEntry | null> {
-    const found = this.entries.get(k);
-    return found === undefined ? null : mergeEntry(structuredClone(found), await this.markedDays(k));
-  }
-
-  async markedDays(k: string): Promise<string[]> {
-    return [...this.marks.values()].filter((mark) => mark.k === k).map((mark) => mark.day).sort();
-  }
-
-  private putMark(k: string, day: string): void {
-    this.marks.set(markId(k, day), { id: markId(k, day), k, day });
-  }
-
-  async applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options?: ApplyListOptions): Promise<void> {
-    this.guardWrite();
-    if (this.signedOut && options?.clearSignedOut !== true) return;
+    if (this.signedOut && !options.signedOutAtStart) return;
     this.signedOut = false;
-    const pending = pendingAdmissionDays([...this.queue.values()]);
-    if (full) this.entries.clear();
-    this.retired = nextRetired(this.retired, this.meta, meta);
-    for (const [id, mark] of this.marks) if (mark.day < meta.listDay) this.marks.delete(id);
-    for (const entry of entries) this.entries.set(entry.k, mergeEntry(structuredClone(entry), pending.get(entry.k)));
+    const offDay = offDayAfterApply(this.lastParams, meta, full);
+    if (offDay !== null) this.offlineOffDay = offDay;
+    this.lastParams = { params: paramsOf(meta), day: meta.listDay };
+    if (full) {
+      this.entries.clear();
+      for (const [id, mark] of this.marks) if (markIsExpired(mark.day, meta.listDay)) this.marks.delete(id);
+    }
+    for (const entry of entries) this.entries.set(entry.k, structuredClone(entry));
     this.meta = structuredClone(meta);
   }
 
-  async recordScan(scan: QueuedScan, decided: OfflineEntry | null, guard?: RecordGuard): Promise<RecordOutcome> {
+  async runDecision(request: DecisionRequest): Promise<DecisionOutcome> {
     this.guardWrite();
-    const stored = decided === null ? undefined : this.entries.get(decided.k);
-    const current = stored === undefined || decided === null ? null : mergeEntry(structuredClone(stored), await this.markedDays(decided.k));
-    const plan = planRecord({ scan, current, meta: this.meta, signedOut: this.signedOut, guard });
-    if (plan.outcome !== 'recorded') return plan.outcome;
-    this.queue.set(scan.eventId, structuredClone(scan));
-    if (plan.entry !== null) {
-      this.entries.set(plan.entry.k, structuredClone(plan.entry));
-      if (scan.day !== null) this.putMark(plan.entry.k, scan.day);
-    }
+    const stored = this.entries.get(request.k);
+    const plan = planDecision(request, {
+      meta: this.meta === null ? null : structuredClone(this.meta),
+      signedOut: this.signedOut,
+      offlineOffDay: this.offlineOffDay,
+      entry: stored === undefined ? null : structuredClone(stored),
+      markedDays: [...this.marks.values()].filter((mark) => mark.k === request.k).map((mark) => mark.day).sort(),
+    });
+    if (plan.kind === 'cannot-decide') return { kind: 'cannot-decide' };
+    this.queue.set(plan.row.eventId, structuredClone(plan.row));
+    if (plan.mark !== null) this.marks.set(markId(plan.mark.k, plan.mark.day), { id: markId(plan.mark.k, plan.mark.day), ...plan.mark });
     if (plan.meta !== null) this.meta = structuredClone(plan.meta);
-    return 'recorded';
+    return { kind: 'decided', decision: plan.decision, entry: plan.entry };
   }
 
   async markAdmitted(k: string, day: string): Promise<void> {
     this.guardWrite();
-    this.putMark(k, day);
-    const next = markedEntry(this.entries.get(k) ?? null, day);
-    if (next !== null) this.entries.set(k, structuredClone(next));
+    this.marks.set(markId(k, day), { id: markId(k, day), k, day });
   }
 
-  async retiredParams(): Promise<RetiredParams[]> {
-    return structuredClone(this.retired);
-  }
-
-  async raiseHighWater(ms: number): Promise<void> {
+  async setOfflineOffDay(day: string): Promise<void> {
     this.guardWrite();
-    if (this.meta !== null) this.meta = { ...this.meta, highWaterMs: Math.max(this.meta.highWaterMs ?? 0, ms) };
+    if (this.offlineOffDay === null || this.offlineOffDay < day) this.offlineOffDay = day;
   }
 
   async setSignedOut(signedOut: boolean): Promise<void> {
@@ -118,6 +119,10 @@ export class MemoryDoorStore implements DoorLocalStore {
       .sort((a, b) => (a.deviceScannedAt === b.deviceScannedAt ? (a.eventId < b.eventId ? -1 : 1) : a.deviceScannedAt < b.deviceScannedAt ? -1 : 1))
       .slice(0, limit)
       .map((scan) => structuredClone(scan));
+  }
+
+  async queuedAdmitKeys(day: string): Promise<string[]> {
+    return [...this.queue.values()].filter((scan) => scan.outcome === 'admit' && scan.day === day).map((scan) => scan.k);
   }
 
   async queueSize(): Promise<number> {
@@ -132,8 +137,6 @@ export class MemoryDoorStore implements DoorLocalStore {
   async wipeList(): Promise<void> {
     this.guardWrite();
     this.entries.clear();
-    this.marks.clear();
-    this.retired = [];
     this.meta = null;
   }
 

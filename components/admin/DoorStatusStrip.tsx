@@ -20,6 +20,7 @@ export function DoorStatusStrip({ state }: { state: DoorState }) {
     state.signInNeeded ||
     state.storageFailure !== null ||
     state.clockWarning ||
+    state.offlineOff ||
     !state.listReady ||
     state.notPersistent;
   const synced = state.lastSyncAt === null ? null : SAST_TIME.format(new Date(state.lastSyncAt));
@@ -29,6 +30,7 @@ export function DoorStatusStrip({ state }: { state: DoorState }) {
       data-door-list-ready={state.listReady}
       data-door-sign-in-needed={state.signInNeeded}
       data-door-clock-warning={state.clockWarning}
+      data-door-offline-off={state.offlineOff}
       data-door-storage-failure={state.storageFailure ?? 'none'}
       data-door-not-persistent={state.notPersistent}
       className={`mt-3 flex items-center justify-between gap-3 rounded-[2px] px-3 py-2 font-mono text-[13px] ${

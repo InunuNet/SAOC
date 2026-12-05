@@ -1,77 +1,69 @@
-// Pure rule shared by every store: an incoming list entry must not forget an admission this phone
-// made and has not uploaded yet. Without it a delta that was cut before the server applied the
-// queued scan would overwrite the local admission and the ticket could be used a second time.
-import type { OfflineEntry } from './decide';
-import {
-  listVersion,
-  type QueuedScan,
-  type RecordGuard,
-  type RecordOutcome,
-  type StoredListMeta,
-} from './store';
+// Pure rules shared by every store. `mergeEntry` puts this phone's admitted days on a list entry at
+// decision time (the list itself is never written by a scan). `planDecision` is the whole of the
+// decision transaction (O7 to O10) over what the store just read INSIDE its transaction.
+import type { OfflineDecision, OfflineEntry } from './decide';
+import type { DecisionRequest, QueuedScan, StoredListMeta } from './store';
+import { listVersion } from './store';
 
-/** Days this phone admitted per key whose scan is still waiting for the server. */
-export function pendingAdmissionDays(queue: QueuedScan[]): Map<string, string[]> {
-  const days = new Map<string, string[]>();
-  for (const scan of queue) {
-    if (scan.outcome !== 'admit' || scan.day === null) continue;
-    days.set(scan.k, [...(days.get(scan.k) ?? []), scan.day]);
-  }
-  return days;
-}
-
-export function mergeEntry(incoming: OfflineEntry, pendingDays: string[] | undefined): OfflineEntry {
-  if (pendingDays === undefined || pendingDays.length === 0 || incoming.s === 'void') return incoming;
-  const days = Array.from(new Set([...incoming.c, ...pendingDays])).sort();
+/** The entry with `markedDays` merged in: a mark always counts as checked in, unless void. */
+export function mergeEntry(incoming: OfflineEntry, markedDays: string[] | undefined): OfflineEntry {
+  if (markedDays === undefined || markedDays.length === 0 || incoming.s === 'void') return incoming;
+  const days = Array.from(new Set([...incoming.c, ...markedDays])).sort();
   return { ...incoming, s: 'checked-in', c: days };
 }
 
-/** The entry after this phone admitted `day` on it. */
-export function withAdmission(entry: OfflineEntry, day: string): OfflineEntry {
-  return { ...entry, s: 'checked-in', c: Array.from(new Set([...entry.c, day])).sort() };
-}
-
-/** The entry after a server-recorded admission: null when there is nothing to mark. */
-export function markedEntry(current: OfflineEntry | null, day: string): OfflineEntry | null {
-  if (current === null || current.s === 'void') return null;
-  return withAdmission(current, day);
-}
-
-export interface RecordPlan {
-  outcome: RecordOutcome;
-  /** The entry to write (only when `recorded` and the scan admits). */
-  entry: OfflineEntry | null;
-  /** The header to write back with a raised high-water mark (only when `recorded`). */
-  meta: StoredListMeta | null;
-}
-
-/**
- * The decision of recordScan, shared by every store, over what the store just read INSIDE its
- * transaction. Pure: the store does the reads and, for `recorded`, the writes.
- */
-export function planRecord(input: {
-  scan: QueuedScan;
-  current: OfflineEntry | null;
+/** What the transaction read: the header, the signed-out marker, `offlineOffDay`, the entry and its marks. */
+export interface DecisionSnapshot {
   meta: StoredListMeta | null;
   signedOut: boolean;
-  guard: RecordGuard | undefined;
-}): RecordPlan {
-  const { scan, current, meta, signedOut, guard } = input;
-  const none = { entry: null, meta: null };
-  if (guard !== undefined && (meta === null || signedOut || listVersion(meta) !== guard.version)) {
-    return { outcome: 'stale', ...none };
+  offlineOffDay: string | null;
+  entry: OfflineEntry | null;
+  markedDays: string[];
+}
+
+export type DecisionPlan =
+  | { kind: 'cannot-decide' }
+  | {
+      kind: 'decided';
+      decision: OfflineDecision;
+      /** The entry the decision was made on (marks merged), for the answer only: never written. */
+      entry: OfflineEntry | null;
+      /** The queue row to write. */
+      row: QueuedScan;
+      /** The admission mark to write (admission only). */
+      mark: { k: string; day: string } | null;
+      /** The header to write back with `lastSeenMs` raised (admission only). */
+      meta: StoredListMeta | null;
+    };
+
+const CANNOT: DecisionPlan = { kind: 'cannot-decide' };
+
+/** O7: may this phone still decide on the list the checks were made on? */
+function mayDecide(request: DecisionRequest, snapshot: DecisionSnapshot): snapshot is DecisionSnapshot & { meta: StoredListMeta } {
+  const { meta, signedOut, offlineOffDay } = snapshot;
+  if (signedOut || meta === null) return false;
+  if (listVersion(meta) !== request.version || meta.uid !== request.sessionUid) return false;
+  return offlineOffDay === null || offlineOffDay < meta.listDay;
+}
+
+/** O7 to O10, pure. Never a second pass: anything unexpected is `cannot-decide` with nothing written. */
+export function planDecision(request: DecisionRequest, snapshot: DecisionSnapshot): DecisionPlan {
+  if (!mayDecide(request, snapshot)) return CANNOT;
+  const { meta } = snapshot;
+  const entry = snapshot.entry === null ? null : mergeEntry(snapshot.entry, snapshot.markedDays);
+  const decision = request.decide(entry, meta);
+  if (!decision.ok && decision.code === 'undecidable-offline') return CANNOT; // O8
+  if (!decision.ok) {
+    return { kind: 'decided', decision, entry, row: { ...request.scan, outcome: decision.code, day: null }, mark: null, meta: null }; // O9
   }
-  let entry: OfflineEntry | null = null;
-  if (scan.outcome === 'admit' && scan.day !== null) {
-    const usable = current !== null && current.s !== 'void';
-    // Without a guard the caller only queues (no decision to protect): nothing to mark or refuse.
-    if (!usable && guard !== undefined) return { outcome: 'stale', ...none };
-    if (usable && current.c.includes(scan.day)) return { outcome: 'already-admitted', ...none };
-    entry = usable ? withAdmission(current, scan.day) : null;
-  }
-  const raised =
-    guard !== undefined && meta !== null
-      ? { ...meta, highWaterMs: Math.max(meta.highWaterMs ?? 0, guard.effectiveMs) }
-      : null;
-  return { outcome: 'recorded', entry, meta: raised };
+  // O10: an offline admission always carries the list's own day (R5); anything else cannot be trusted.
+  if (decision.day !== meta.listDay || entry === null) return CANNOT;
+  return {
+    kind: 'decided',
+    decision,
+    entry,
+    row: { ...request.scan, outcome: 'admit', day: decision.day },
+    mark: { k: entry.k, day: decision.day },
+    meta: { ...meta, lastSeenMs: Math.max(meta.lastSeenMs, request.effectiveMs) },
+  };
 }

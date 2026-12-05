@@ -1,18 +1,16 @@
-// One offline scan on the phone (spec B2, B9, B10). The raw scan (a booking reference) lives in
-// memory only: it derives the key and the proof, and is never stored, queued or logged.
-// "Admitted" is returned only after the queue transaction completed; a failed write is a visible
-// `storage-failed`, never an admission.
+// One offline scan on the phone (spec B2, B9, B10; scanner v1 decision table O1 to O11). The raw
+// scan (a booking reference) lives in memory only: it derives the key and the proof, and is never
+// stored, queued or logged. "Admitted" is returned only after the one decision transaction
+// completed; a failed write is a visible `storage-failed`, never an admission.
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
+import { sastDay } from '../checkin-day-policy';
 import { decideOffline, type OfflineDecision, type OfflineEntry } from './decide';
 import { deriveDoorKeys, doorScanProof } from './door-key';
-import { mergeEntry } from './entry-merge';
 import {
   listVersion,
   StoreError,
   type DoorLocalStore,
   type QueuedScan,
-  type RecordGuard,
-  type RecordOutcome,
   type StoreFailureKind,
   type StoredListMeta,
 } from './store';
@@ -21,7 +19,7 @@ export type OfflineScanResult =
   | { kind: 'admitted'; day: string; ticketType: string; firstAdmission: boolean }
   | { kind: 'refused'; code: Exclude<Extract<OfflineDecision, { ok: false }>['code'], 'undecidable-offline'> }
   // Not a refusal: the phone cannot know. The door asks online or by hand. Never queued.
-  | { kind: 'cannot-decide' }
+  | { kind: 'cannot-decide'; clockWarning?: true }
   | { kind: 'storage-failed'; failure: StoreFailureKind };
 
 export interface OfflineScanInput {
@@ -30,45 +28,35 @@ export interface OfflineScanInput {
   rawScan: string;
   /** Shared with the online attempt of the same scan, so the server de-duplicates. */
   eventId: string;
-  /** Phone clock in ms; the stored server offset is added here. */
+  /** Phone clock in ms; the stored server offset is added here, once per scan (R2). */
   phoneNowMs: number;
   /** The signed-in staff uid of this page. */
   sessionUid: string;
-  /** The page's own floor: the stored high-water mark advanced by monotonic time (ruling 2). */
-  floorMs?: number;
-  /** Online admissions whose mark could not be written yet; they still count (ruling 3). */
-  memoryMarks?: readonly PendingMark[];
+  /** The page's session flag set when an online mark failed and offlineOffDay could not be written (R3). */
+  offlineOffThisSession: boolean;
 }
 
-/** An admission mark (key and day only) held in memory until its write succeeds. */
-export interface PendingMark {
-  k: string;
-  day: string;
-}
+/** A phone clock this far behind `lastSeenMs` is a clock someone set back (R2). */
+export const CLOCK_BEHIND_TOLERANCE_MS = 5 * 60_000;
+
+const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+const CANNOT_DECIDE: OfflineScanResult = { kind: 'cannot-decide' };
 
 function toDate(iso: string): Date {
   return new Date(iso);
 }
 
-/** A phone clock this far behind the high-water mark is a clock someone set back (ruling d). */
-export const CLOCK_BEHIND_TOLERANCE_MS = 5 * 60_000;
-
-function highWaterOf(meta: StoredListMeta): number {
-  const mark = meta.highWaterMs;
-  return typeof mark === 'number' && Number.isFinite(mark) ? mark : 0;
+/** effectiveNow of R2: the phone clock plus the last measured distance to the server. */
+export function effectiveNowMs(meta: StoredListMeta, phoneNowMs: number): number {
+  return phoneNowMs + meta.clockOffsetMs;
 }
 
-/** Effective time: the server-corrected phone time, never below the stored high-water mark. */
-export function effectiveNowMs(meta: StoredListMeta, phoneNowMs: number, floorMs = 0): number {
-  return Math.max(phoneNowMs + meta.clockOffsetMs, highWaterOf(meta), floorMs);
+/** R5: the moment the list stops being usable: the grant, or the end of the list's own SAST day. */
+function grantMs(meta: StoredListMeta): number {
+  return Date.parse(meta.grantExpiresAt);
 }
 
-/** True when the corrected phone clock is more than 5 minutes behind what this phone already saw. */
-export function clockBehindHighWater(meta: StoredListMeta, phoneNowMs: number, floorMs = 0): boolean {
-  return phoneNowMs + meta.clockOffsetMs < Math.max(highWaterOf(meta), floorMs) - CLOCK_BEHIND_TOLERANCE_MS;
-}
-
-function decisionInput(meta: StoredListMeta, entry: Parameters<typeof decideOffline>[0]['entry'], effectiveMs: number) {
+function decisionInput(meta: StoredListMeta, entry: OfflineEntry | null, effectiveMs: number) {
   return {
     entry,
     now: new Date(effectiveMs),
@@ -86,177 +74,135 @@ function decisionInput(meta: StoredListMeta, entry: Parameters<typeof decideOffl
   };
 }
 
+function clockIsBehind(meta: StoredListMeta, effectiveMs: number): boolean {
+  return effectiveMs < meta.lastSeenMs - CLOCK_BEHIND_TOLERANCE_MS;
+}
+
 function storageFailure(error: unknown): OfflineScanResult {
   const failure: StoreFailureKind = error instanceof StoreError ? error.kind : 'failed';
   return { kind: 'storage-failed', failure };
 }
 
-/** A different account's list, or none at all, is never used to decide. */
-function listUsable(meta: StoredListMeta | null, sessionUid: string): meta is StoredListMeta {
-  return meta !== null && meta.uid === sessionUid;
+/** O2 to O5: everything that can be checked on the header alone, in table order. */
+function headerVerdict(
+  state: { meta: StoredListMeta | null; offlineOffDay: string | null },
+  input: OfflineScanInput,
+  effectiveOf: (meta: StoredListMeta) => number
+): OfflineScanResult | null {
+  const { meta, offlineOffDay } = state;
+  if (meta === null || meta.uid !== input.sessionUid) return CANNOT_DECIDE; // O2
+  if (input.offlineOffThisSession || (offlineOffDay !== null && offlineOffDay >= meta.listDay)) {
+    return CANNOT_DECIDE; // O3
+  }
+  const effectiveMs = effectiveOf(meta);
+  if (clockIsBehind(meta, effectiveMs)) return { kind: 'cannot-decide', clockWarning: true }; // O4
+  if (sastDay(new Date(effectiveMs)) !== meta.listDay && effectiveMs < grantMs(meta)) return CANNOT_DECIDE; // O5
+  return null;
 }
-
-/** The keys of the same normalised reference under every retired list's parameters (ruling 1). */
-async function retiredKeys(store: DoorLocalStore, normalized: string): Promise<string[]> {
-  const retired = await store.retiredParams();
-  return Promise.all(
-    retired.map(async (params) => (await deriveDoorKeys(normalized, params.salt, params.iterations)).k)
-  );
-}
-
-/**
- * The entry with every day this phone marked for the ticket under ANY key it has had today: the old
- * list's keys (retired parameters) and marks still held in memory. A hit under either key counts.
- */
-async function withRetiredMarks(
-  store: DoorLocalStore,
-  entry: OfflineEntry | null,
-  oldKeys: string[],
-  memoryMarks: readonly PendingMark[]
-): Promise<OfflineEntry | null> {
-  if (entry === null) return null;
-  const days = new Set<string>();
-  for (const key of oldKeys) for (const day of await store.markedDays(key)) days.add(day);
-  for (const held of memoryMarks) if (held.k === entry.k || oldKeys.includes(held.k)) days.add(held.day);
-  return days.size === 0 ? entry : mergeEntry(entry, [...days]);
-}
-
-/** Two passes: a list that changed under the first pass is read again once, never guessed at. */
-const MAX_DECISION_PASSES = 2;
 
 export async function scanOffline(input: OfflineScanInput): Promise<OfflineScanResult> {
+  const { store, rawScan, eventId, phoneNowMs, sessionUid } = input;
+  let state;
   try {
-    for (let pass = 0; pass < MAX_DECISION_PASSES; pass += 1) {
-      const result = await decideOnce(input);
-      if (result !== 'stale') return result;
-    }
-    return { kind: 'cannot-decide' };
+    state = await store.readDecisionState(); // O1
   } catch (error) {
     return storageFailure(error);
   }
-}
+  const verdict = headerVerdict(state, input, (meta) => effectiveNowMs(meta, phoneNowMs));
+  if (verdict !== null) return verdict;
+  const { meta } = state;
+  if (meta === null) return CANNOT_DECIDE; // narrowed by headerVerdict; keeps the type honest
+  const effectiveMs = effectiveNowMs(meta, phoneNowMs);
 
-async function decideOnce(input: OfflineScanInput): Promise<OfflineScanResult | 'stale'> {
-  const { store, rawScan, eventId, phoneNowMs, sessionUid } = input;
-  const meta = await store.readMeta();
-  if (!listUsable(meta, sessionUid)) return { kind: 'cannot-decide' };
-  const normalized = normalizeManualBookingRef(rawScan);
-  const { k, scanKey } = await deriveDoorKeys(normalized, meta.salt, meta.iterations);
-  const entry = await withRetiredMarks(
-    store,
-    await store.getEntry(k),
-    await retiredKeys(store, normalized),
-    input.memoryMarks ?? []
-  );
-  const effectiveMs = effectiveNowMs(meta, phoneNowMs, input.floorMs);
-  const decision = decideOffline(decisionInput(meta, entry, effectiveMs));
-  if (!decision.ok && decision.code === 'undecidable-offline') {
-    // An unknown key on an incomplete list: the same re-check as every other path, because a list
-    // that arrived meanwhile may know the ticket. Decide again once, never guess.
-    const again = await store.readMeta();
-    return again !== null && listVersion(again) === listVersion(meta) ? { kind: 'cannot-decide' } : 'stale';
+  let k: string;
+  let scanProof: string;
+  try {
+    const keys = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
+    k = keys.k;
+    scanProof = await doorScanProof(keys.scanKey, eventId, k);
+  } catch {
+    return CANNOT_DECIDE; // O6
   }
 
   const scan: QueuedScan = {
     eventId,
     k,
-    outcome: decision.ok ? 'admit' : decision.code,
-    day: decision.ok ? decision.day : null,
+    outcome: 'admit',
+    day: null,
     deviceScannedAt: new Date(phoneNowMs).toISOString(),
     clockOffsetMs: meta.clockOffsetMs,
     scannedByUid: sessionUid,
     listStamp: meta.listStamp,
-    scanProof: await doorScanProof(scanKey, eventId, k),
+    scanProof,
   };
-  if (!decision.ok) {
-    const recorded = await recordRefusal(store, scan, { version: listVersion(meta), effectiveMs });
-    // A refusal on a list that was replaced meanwhile (false "not on this phone") is decided again.
-    return recorded === 'stale' ? 'stale' : { kind: 'refused', code: decision.code };
-  }
-  if (entry === null) return { kind: 'cannot-decide' }; // an admission always has an entry
-  // The check and the write are ONE store transaction (it re-reads the entry and the list there).
-  const outcome = await store.recordScan(scan, entry, { version: listVersion(meta), effectiveMs });
-  if (outcome === 'stale') return 'stale';
-  if (outcome === 'already-admitted') return { kind: 'refused', code: 'already-checked-in' };
-  return {
-    kind: 'admitted',
-    day: decision.day,
-    ticketType: entry.t,
-    firstAdmission: decision.firstAdmission,
-  };
-}
-
-/** A refusal is audit data: the answer on screen never depends on it being stored. */
-async function recordRefusal(
-  store: DoorLocalStore,
-  scan: QueuedScan,
-  guard: RecordGuard
-): Promise<RecordOutcome> {
   try {
-    return await store.recordScan(scan, null, guard);
-  } catch {
-    // Best effort by design (spec B10): the refusal is still shown; only its audit row is lost.
-    return 'recorded';
+    const outcome = await store.runDecision({
+      k,
+      version: listVersion(meta),
+      sessionUid,
+      effectiveMs,
+      scan,
+      decide: (entry, stored) => decideOffline(decisionInput(stored, entry, effectiveMs)),
+    }); // O7 to O10
+    if (outcome.kind === 'cannot-decide') return CANNOT_DECIDE;
+    const { decision, entry } = outcome;
+    if (decision.ok) {
+      return {
+        kind: 'admitted',
+        day: decision.day,
+        ticketType: entry === null ? '' : entry.t,
+        firstAdmission: decision.firstAdmission,
+      };
+    }
+    if (decision.code === 'undecidable-offline') return CANNOT_DECIDE;
+    return { kind: 'refused', code: decision.code };
+  } catch (error) {
+    return storageFailure(error); // O11
   }
 }
 
 /**
- * An online scan of a ticket this phone already marked for the day is answered here, without
- * asking the server (ruling A). Only a mark can produce this answer; anything else is null.
+ * R4: true only when this phone's own queue holds an admission of this ticket for the list's day,
+ * today is that day and the clock check passes. Any error means false, so the POST is sent.
  */
-export async function localAlreadyCheckedIn(
+export async function queuedHere(
   store: DoorLocalStore,
   rawScan: string,
   phoneNowMs: number,
-  sessionUid: string,
-  held: { floorMs?: number; memoryMarks?: readonly PendingMark[] } = {}
-): Promise<OfflineScanResult | null> {
-  const meta = await store.readMeta();
-  if (!listUsable(meta, sessionUid)) return null;
-  const normalized = normalizeManualBookingRef(rawScan);
-  const { k } = await deriveDoorKeys(normalized, meta.salt, meta.iterations);
-  const entry = await withRetiredMarks(
-    store,
-    await store.getEntry(k),
-    await retiredKeys(store, normalized),
-    held.memoryMarks ?? []
-  );
-  if (entry === null) return null;
-  const decision = decideOffline(decisionInput(meta, entry, effectiveNowMs(meta, phoneNowMs, held.floorMs)));
-  return !decision.ok && decision.code === 'already-checked-in'
-    ? { kind: 'refused', code: 'already-checked-in' }
-    : null;
+  sessionUid: string
+): Promise<boolean> {
+  try {
+    const { meta } = await store.readDecisionState();
+    if (meta === null || meta.uid !== sessionUid) return false;
+    const effectiveMs = effectiveNowMs(meta, phoneNowMs);
+    if (clockIsBehind(meta, effectiveMs) || sastDay(new Date(effectiveMs)) !== meta.listDay) return false;
+    const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
+    return (await store.queuedAdmitKeys(meta.listDay)).includes(k);
+  } catch {
+    return false;
+  }
 }
 
-const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
-
 /**
- * An admission the SERVER recorded (online 200) leaves the same local mark an offline one does, under
- * the current key and under every retired one, so going offline or reloading before the next delta
- * cannot admit the ticket again. Key and day only; the reference is hashed and dropped. Returns the
- * marks whose write failed (empty when all are stored): the caller keeps them in memory and retries.
+ * R3: an admission the SERVER recorded (online 200) leaves the same durable mark an offline one
+ * does, under the current key only. Key and day only; the reference is hashed and dropped.
+ * 'skipped': no list for this account or a malformed day. 'failed': the write failed, so the caller
+ * falls back to offlineOffDay and then to the session flag.
  */
 export async function markOnlineAdmission(
   store: DoorLocalStore,
   rawScan: string,
   day: string,
   sessionUid: string
-): Promise<{ failed: PendingMark[]; failure: StoreFailureKind | null }> {
-  const none = { failed: [], failure: null };
-  if (!DAY_SHAPE.test(day)) return none;
-  const meta = await store.readMeta();
-  if (!listUsable(meta, sessionUid)) return none;
-  const normalized = normalizeManualBookingRef(rawScan);
-  const { k } = await deriveDoorKeys(normalized, meta.salt, meta.iterations);
-  const failed: PendingMark[] = [];
-  let failure: StoreFailureKind | null = null;
-  for (const key of [k, ...(await retiredKeys(store, normalized))]) {
-    try {
-      await store.markAdmitted(key, day);
-    } catch (error) {
-      failed.push({ k: key, day });
-      failure = error instanceof StoreError ? error.kind : 'failed';
-    }
+): Promise<'marked' | 'skipped' | 'failed'> {
+  if (!DAY_SHAPE.test(day)) return 'skipped';
+  try {
+    const { meta } = await store.readDecisionState();
+    if (meta === null || meta.uid !== sessionUid) return 'skipped';
+    const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
+    await store.markAdmitted(k, day);
+    return 'marked';
+  } catch {
+    return 'failed';
   }
-  return { failed, failure };
 }
