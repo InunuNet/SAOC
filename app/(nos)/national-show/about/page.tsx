@@ -22,6 +22,9 @@ import { SaocText } from '@/components/nos/SaocText';
 export const revalidate = 60;
 
 const PAGE_TITLE = 'About the show';
+const CARD_TITLE_ID = 'about-card-title';
+// The card title follows the Plant Entry card's pattern ("More on <page>"); the page title is the nav label.
+const CARD_TITLE = `More on ${PAGE_TITLE}`;
 // The theme, as her second paragraph quotes it, set off in the hero.
 const THEME = '\u201cFrom Wild Origins to Cultivated Excellence: The Future of Orchids\u201d';
 // Dates and Venue only: S3a turns bright from mid-frame, and a third cell would land on white petal.
@@ -101,16 +104,15 @@ export default async function NationalShowAboutPage() {
       />
 
       <DocumentLayout
-        asideBare
         aside={
-          <nav aria-label="Around the show" className="nos-ab-gateway">
-            <ul>
+          <nav className="nos-sp-card" aria-labelledby={CARD_TITLE_ID}>
+            <h2 id={CARD_TITLE_ID} className="nos-sp-card-title">
+              {CARD_TITLE}
+            </h2>
+            <ul className="nos-sx-cats">
               {GATEWAY.map((leaf) => (
                 <li key={leaf.id}>
-                  <Link href={nosPath(leaf.href)}>
-                    {leaf.label}
-                    <span aria-hidden="true">&rarr;</span>
-                  </Link>
+                  <Link href={nosPath(leaf.href)}>{leaf.label}</Link>
                 </li>
               ))}
             </ul>
