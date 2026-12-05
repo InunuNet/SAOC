@@ -163,9 +163,9 @@ export class DoorController {
    */
   private async wipeUnusableList(): Promise<void> {
     try {
-      const start = await this.deps.store.readPullStart();
-      const otherAccount = start.meta !== null && start.meta.uid !== this.deps.sessionUid;
-      if (start.signedOut || otherAccount) await this.deps.store.wipeList();
+      const state = await this.deps.store.readState();
+      const otherAccount = state.meta !== null && state.meta.uid !== this.deps.sessionUid;
+      if (state.signedOut || otherAccount) await this.deps.store.wipeList();
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
     }
@@ -193,7 +193,7 @@ export class DoorController {
     this.timer = null;
     this.update({ signInNeeded: true });
     try {
-      await this.deps.store.setSignedOut(true);
+      await this.deps.store.setSignedOut();
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
     }
@@ -221,7 +221,7 @@ export class DoorController {
   private async refreshFromStore(): Promise<void> {
     try {
       const [{ meta, offlineOffDay }, queued] = await Promise.all([
-        this.deps.store.readDecisionState(),
+        this.deps.store.readState(),
         this.deps.store.queueSize(),
       ]);
       const mine = meta !== null && meta.uid === this.deps.sessionUid;

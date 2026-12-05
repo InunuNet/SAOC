@@ -43,21 +43,20 @@ export interface LastParams {
   day: string;
 }
 
-/** `signedOutAtStart`: the pull that applies BEGAN with the signed-out marker set (R7). */
-export interface ApplyListOptions {
-  signedOutAtStart: boolean;
-}
-
-/** The first store read of a pull: the list as `readMeta` gives it, and whether the marker was set. */
-export interface PullStart {
+/** What every store read starts from: the list, the signed-out marker and `offlineOffDay` (O1). */
+export interface StoredState {
+  /** null when `signedOut` is set, or the stored list is absent or invalid. */
   meta: StoredListMeta | null;
   signedOut: boolean;
+  offlineOffDay: string | null;
 }
 
-/** What the offline decision starts from (O1): the list and the day offline decisions are off for. */
-export interface DecisionState {
-  meta: StoredListMeta | null;
-  offlineOffDay: string | null;
+/** What a list apply is given. `signedOutAtStart`: the pull BEGAN with the signed-out marker (R7). */
+export interface ApplyListInput {
+  meta: StoredListMeta;
+  entries: OfflineEntry[];
+  full: boolean;
+  signedOutAtStart: boolean;
 }
 
 /** Changes whenever the list is replaced, merged into or wiped; never when only bookkeeping moves. */
@@ -122,26 +121,44 @@ export interface QueuedScan {
   scanProof: string;
 }
 
-/**
- * Everything the decision transaction needs. `scan.outcome` and `scan.day` are placeholders: the
- * transaction writes the row with the outcome the decision gives (O9, O10).
- */
-export interface DecisionRequest {
+/** The result of one offline scan. `cannot-decide` is not a refusal: the phone cannot know. */
+export type OfflineScanResult =
+  | { kind: 'admitted'; day: string; ticketType: string; firstAdmission: boolean }
+  | { kind: 'refused'; code: Exclude<Extract<OfflineDecision, { ok: false }>['code'], 'undecidable-offline'> }
+  | { kind: 'cannot-decide'; clockWarning?: true }
+  | { kind: 'storage-failed'; failure: StoreFailureKind };
+
+/** A scan built before the transaction (O1 to O6). Memory only; `k` is a key, never a reference. */
+export interface PreparedScan {
+  eventId: string;
   k: string;
-  /** `listVersion(meta)` of the list the phone's checks (O2 to O6) were made on. */
-  version: string;
+  scanProof: string;
+  phoneNowMs: number;
   sessionUid: string;
-  /** effectiveNow of this scan (R2). */
-  effectiveMs: number;
-  scan: QueuedScan;
-  /** Pure and synchronous: the day policy over the entry the transaction itself read. */
-  decide: (entry: OfflineEntry | null, meta: StoredListMeta) => OfflineDecision;
+  /** `listVersion(meta)` as read at O1. */
+  version: string;
 }
 
-/** `cannot-decide`: nothing was written. `decided`: the row (and for an admission the mark) is stored. */
-export type DecisionOutcome =
-  | { kind: 'cannot-decide' }
-  | { kind: 'decided'; decision: OfflineDecision; entry: OfflineEntry | null };
+/** What `recordDecision` reads inside its own transaction. */
+export interface DecisionSnapshot {
+  meta: StoredListMeta | null;
+  signedOut: boolean;
+  offlineOffDay: string | null;
+  /** `entries[k]`, validated. */
+  entry: OfflineEntry | null;
+  /** Every mark of `k`, sorted. */
+  markedDays: string[];
+}
+
+/** What `recordDecision` writes: nothing, or the queue row, an admission's mark and `lastSeenMs`. */
+export interface DecisionPlan {
+  result: Exclude<OfflineScanResult, { kind: 'storage-failed' }>;
+  write: null | {
+    scan: QueuedScan;
+    mark: { k: string; day: string } | null;
+    lastSeenMs: number | null;
+  };
+}
 
 export type StoreFailureKind = 'quota' | 'unavailable' | 'failed';
 
@@ -157,46 +174,33 @@ export class StoreError extends Error {
   }
 }
 
+/** Every method is ONE transaction; a rejection means nothing was written (StoreError, no scan data). */
 export interface DoorLocalStore {
-  /** The list, or null when there is none, it is invalid, or the signed-out marker is set (R7). */
-  readMeta(): Promise<StoredListMeta | null>;
-  /** One read-only transaction: the list as `readMeta` gives it, and the signed-out marker. */
-  readPullStart(): Promise<PullStart>;
-  /** One read-only transaction: the list as `readMeta` gives it, and `offlineOffDay` (O1). */
-  readDecisionState(): Promise<DecisionState>;
+  /** The list (null while signed out), the signed-out marker and `offlineOffDay`. */
+  readState(): Promise<StoredState>;
+  /**
+   * ONE readwrite transaction over meta, entries, marks and queue (O7 to O10): reads the snapshot,
+   * asks `plan`, and writes what the plan says. List entries are never written.
+   */
+  recordDecision(
+    prepared: PreparedScan,
+    plan: (snapshot: DecisionSnapshot) => DecisionPlan
+  ): Promise<OfflineScanResult>;
   /**
    * One transaction: header, entries, `lastParams`, `offlineOffDay` (R1) and, for a full list, the
    * marks older than 7 days. `full` clears the old entries first; a delta upserts by key. While the
-   * signed-out marker is set it writes nothing, unless the pull began with the marker set
-   * (`signedOutAtStart`): then it clears the marker and applies (R7).
+   * signed-out marker is set it writes nothing and answers 'signed-out', unless the pull began with
+   * the marker set (`signedOutAtStart`): then it clears the marker and applies (R7).
    */
-  applyList(
-    meta: StoredListMeta,
-    entries: OfflineEntry[],
-    full: boolean,
-    options: ApplyListOptions
-  ): Promise<void>;
-  /**
-   * ONE readwrite transaction over meta, entries, marks and queue (O7 to O10). It re-reads the
-   * list, the signed-out marker and `offlineOffDay`; if the phone may no longer decide on the list
-   * of `request.version`, or the decision is undecidable, it writes nothing and answers
-   * `cannot-decide`. A refusal writes the queue row; an admission writes the queue row, the mark
-   * and `lastSeenMs`. A rejection means NOTHING was written. List entries are never written.
-   */
-  runDecision(request: DecisionRequest): Promise<DecisionOutcome>;
+  applyList(input: ApplyListInput): Promise<'applied' | 'signed-out'>;
   /** An admission the server itself recorded (online): the durable mark only, no queue row. */
   markAdmitted(k: string, day: string): Promise<void>;
   /** `offlineOffDay`: raised, never lowered (R3). */
   setOfflineOffDay(day: string): Promise<void>;
-  /**
-   * Sign-out marker. While set, the list reads as absent and applyList writes nothing for a pull
-   * that did not begin with it. The queue is never touched.
-   */
-  setSignedOut(signedOut: boolean): Promise<void>;
+  /** Sets the sign-out marker. Only `applyList` of a pull that began with it clears it. */
+  setSignedOut(): Promise<void>;
   /** Oldest first. */
   queuedScans(limit: number): Promise<QueuedScan[]>;
-  /** Keys of the queued admissions of `day` (R4). */
-  queuedAdmitKeys(day: string): Promise<string[]>;
   queueSize(): Promise<number>;
   /** Called only for event ids the server acknowledged. */
   removeScans(eventIds: string[]): Promise<void>;

@@ -204,8 +204,8 @@ function wantsDelta(prior: StoredListMeta | null, sessionUid: string, nowMs: num
  * pull BEGAN with the signed-out marker set (R7).
  */
 export async function pullList(deps: SyncDeps, sessionUid: string): Promise<PullResult> {
-  const start = await deps.store.readPullStart();
-  return pullOnce(deps, sessionUid, start.meta, start.signedOut, false);
+  const state = await deps.store.readState();
+  return pullOnce(deps, sessionUid, state.meta, state.signedOut, false);
 }
 
 async function pullOnce(
@@ -243,7 +243,8 @@ async function pullOnce(
     return forceFull ? { kind: 'offline' } : pullOnce(deps, sessionUid, prior, signedOutAtStart, true);
   }
   const meta = buildMeta(manifest, manifest.full ? null : prior, offset);
-  await deps.store.applyList(meta, manifest.entries, manifest.full, { signedOutAtStart });
+  const applied = await deps.store.applyList({ meta, entries: manifest.entries, full: manifest.full, signedOutAtStart });
+  if (applied === 'signed-out') return { kind: 'offline' }; // signed out during this pull: nothing was written
   return { kind: 'ok', full: manifest.full, meta };
 }
 

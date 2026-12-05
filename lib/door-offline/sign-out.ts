@@ -32,7 +32,7 @@ async function wipeWithRetry(store: DoorLocalStore): Promise<boolean> {
 export async function wipeDoorPhoneOnSignOut(deps: SignOutDeps): Promise<SignOutWipe> {
   stopAllDoorControllers();
   try {
-    await deps.store.setSignedOut(true);
+    await deps.store.setSignedOut();
   } catch {
     // The marker is a second line of defence; the wipe below is the main one.
   }

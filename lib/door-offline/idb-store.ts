@@ -2,8 +2,6 @@
 // bytes an entry, so 5,000 tickets stay under 1 MB). Every write resolves only when its transaction
 // has COMPLETED, so "durably written" means the browser confirmed it. Failures become StoreError
 // (quota, unavailable, failed) and never carry scan data.
-import type { OfflineEntry } from './decide';
-import { planDecision } from './entry-merge';
 import { isDay, isEntry, isLastParams, isMark, isStoredMeta } from './stored-validate';
 import {
   markId,
@@ -11,14 +9,15 @@ import {
   offDayAfterApply,
   paramsOf,
   StoreError,
-  type ApplyListOptions,
-  type DecisionOutcome,
-  type DecisionRequest,
-  type DecisionState,
+  type ApplyListInput,
+  type DecisionPlan,
+  type DecisionSnapshot,
   type DoorLocalStore,
-  type PullStart,
+  type OfflineScanResult,
+  type PreparedScan,
   type QueuedScan,
   type StoredListMeta,
+  type StoredState,
   type StoreFailureKind,
 } from './store';
 
@@ -165,29 +164,19 @@ class IndexedDbDoorStore implements DoorLocalStore {
     }
   }
 
-  async readMeta(): Promise<StoredListMeta | null> {
-    return (await this.readPullStart()).meta;
-  }
-
-  readPullStart(): Promise<PullStart> {
+  readState(): Promise<StoredState> {
     return this.run([META_STORE], 'readonly', async (tx) => {
       const { meta, signedOut } = await readListAndMarker(tx);
-      return { meta: signedOut ? null : meta, signedOut };
+      return { meta: signedOut ? null : meta, signedOut, offlineOffDay: await readOfflineOffDay(tx) };
     });
   }
 
-  readDecisionState(): Promise<DecisionState> {
-    return this.run([META_STORE], 'readonly', async (tx) => {
-      const { meta, signedOut } = await readListAndMarker(tx);
-      return { meta: signedOut ? null : meta, offlineOffDay: await readOfflineOffDay(tx) };
-    });
-  }
-
-  applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options: ApplyListOptions): Promise<void> {
+  applyList(input: ApplyListInput): Promise<'applied' | 'signed-out'> {
+    const { meta, entries, full, signedOutAtStart } = input;
     return this.run([META_STORE, ENTRY_STORE, MARK_STORE], 'readwrite', async (tx) => {
       const metaStore = tx.objectStore(META_STORE);
       const { signedOut } = await readListAndMarker(tx);
-      if (signedOut && !options.signedOutAtStart) return; // signed out during this pull: write nothing
+      if (signedOut && !signedOutAtStart) return 'signed-out'; // signed out during this pull: write nothing
       if (signedOut) metaStore.delete(SIGNED_OUT_KEY);
       const last: unknown = await request(metaStore.get(LAST_PARAMS_KEY));
       const offDay = offDayAfterApply(isLastParams(last) ? last : null, meta, full);
@@ -200,29 +189,36 @@ class IndexedDbDoorStore implements DoorLocalStore {
       }
       for (const entry of entries) entryStore.put(entry);
       metaStore.put(meta, LIST_META_KEY);
+      return 'applied';
     });
   }
 
-  runDecision(decision: DecisionRequest): Promise<DecisionOutcome> {
+  recordDecision(
+    prepared: PreparedScan,
+    plan: (snapshot: DecisionSnapshot) => DecisionPlan
+  ): Promise<OfflineScanResult> {
     return this.run([META_STORE, ENTRY_STORE, QUEUE_STORE, MARK_STORE], 'readwrite', async (tx) => {
       // Everything is read INSIDE this transaction: the check and the write cannot be split by
       // another scan, another tab or a sync (IndexedDB serialises overlapping readwrite scopes).
       const { meta, signedOut } = await readListAndMarker(tx);
-      const rawEntry: unknown = await request(tx.objectStore(ENTRY_STORE).get(decision.k));
-      const plan = planDecision(decision, {
+      const rawEntry: unknown = await request(tx.objectStore(ENTRY_STORE).get(prepared.k));
+      const decided = plan({
         meta,
         signedOut,
         offlineOffDay: await readOfflineOffDay(tx),
         entry: isEntry(rawEntry) ? rawEntry : null,
-        markedDays: await marksOf(tx, decision.k),
+        markedDays: await marksOf(tx, prepared.k),
       });
-      if (plan.kind === 'cannot-decide') return { kind: 'cannot-decide' };
-      tx.objectStore(QUEUE_STORE).put(plan.row);
-      if (plan.mark !== null) {
-        tx.objectStore(MARK_STORE).put({ id: markId(plan.mark.k, plan.mark.day), k: plan.mark.k, day: plan.mark.day });
+      const { write } = decided;
+      if (write === null) return decided.result;
+      tx.objectStore(QUEUE_STORE).put(write.scan);
+      if (write.mark !== null) {
+        tx.objectStore(MARK_STORE).put({ id: markId(write.mark.k, write.mark.day), k: write.mark.k, day: write.mark.day });
       }
-      if (plan.meta !== null) tx.objectStore(META_STORE).put(plan.meta, LIST_META_KEY);
-      return { kind: 'decided', decision: plan.decision, entry: plan.entry };
+      if (write.lastSeenMs !== null && meta !== null) {
+        tx.objectStore(META_STORE).put({ ...meta, lastSeenMs: write.lastSeenMs }, LIST_META_KEY);
+      }
+      return decided.result;
     });
   }
 
@@ -239,25 +235,16 @@ class IndexedDbDoorStore implements DoorLocalStore {
     });
   }
 
-  setSignedOut(signedOut: boolean): Promise<void> {
+  setSignedOut(): Promise<void> {
     return this.run([META_STORE], 'readwrite', async (tx) => {
-      const metaStore = tx.objectStore(META_STORE);
-      if (signedOut) metaStore.put(true, SIGNED_OUT_KEY);
-      else metaStore.delete(SIGNED_OUT_KEY);
+      tx.objectStore(META_STORE).put(true, SIGNED_OUT_KEY);
     });
   }
 
   queuedScans(limit: number): Promise<QueuedScan[]> {
     return this.run([QUEUE_STORE], 'readonly', async (tx) => {
-      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by runDecision
+      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by recordDecision
       return all.sort(byScanTime).slice(0, limit);
-    });
-  }
-
-  queuedAdmitKeys(day: string): Promise<string[]> {
-    return this.run([QUEUE_STORE], 'readonly', async (tx) => {
-      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by runDecision
-      return all.filter((scan) => scan.outcome === 'admit' && scan.day === day).map((scan) => scan.k);
     });
   }
 

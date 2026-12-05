@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { DoorController, type ControllerDeps } from '@/lib/door-offline/controller';
-import { deriveDoorKeys } from '@/lib/door-offline/door-key';
+import { deriveDoorKeys, doorScanProof } from '@/lib/door-offline/door-key';
 import { MemoryDoorStore } from '@/lib/door-offline/memory-store.test-helper';
 import { markOnlineAdmission, queuedHere, scanOffline } from '@/lib/door-offline/offline-scan';
 import { wipeDoorPhoneOnSignOut } from '@/lib/door-offline/sign-out';
-import { listVersion, type QueuedScan, type StoredListMeta } from '@/lib/door-offline/store';
+import { planDecision } from '@/lib/door-offline/scan-plan';
+import { listVersion, type PreparedScan, type QueuedScan, type StoredListMeta } from '@/lib/door-offline/store';
 import {
   BATCH_PATH,
   MANIFEST_PATH,
@@ -55,12 +56,12 @@ function metaFor(overrides: Partial<StoredListMeta> = {}): StoredListMeta {
 async function loadedStore(overrides: Partial<StoredListMeta> = {}): Promise<MemoryDoorStore> {
   const store = new MemoryDoorStore();
   const { k } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
-  await store.applyList(
-    metaFor(overrides),
-    [{ k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false }],
-    true,
-    { signedOutAtStart: false }
-  );
+  await store.applyList({
+    meta: metaFor(overrides),
+    entries: [{ k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false }],
+    full: true,
+    signedOutAtStart: false,
+  });
   return store;
 }
 
@@ -101,7 +102,7 @@ test('O10: an admitted ticket is refused on a second scan, with queue rows, a ma
   assert.deepEqual(await scan(store, EVENT_B), { kind: 'refused', code: 'already-checked-in' });
   assert.equal(await store.queueSize(), 2);
   assert.equal(store.marks.size, 1);
-  assert.equal((await store.readMeta())?.lastSeenMs, NOW_MS);
+  assert.equal((await store.readState()).meta?.lastSeenMs, NOW_MS);
   for (const entry of store.entries.values()) assert.deepEqual(entry.c, [], 'a scan never writes a list entry');
   const rows = await store.queuedScans(10);
   assert.deepEqual(rows.map((row) => [row.outcome, row.day]), [['admit', DAY], ['already-checked-in', null]]);
@@ -174,49 +175,38 @@ test('R2 O4: a clock more than 5 minutes behind lastSeenMs cannot decide and war
   assert.equal(await behind.queueSize(), 0);
   const within = await loadedStore({ lastSeenMs: NOW_MS + FIVE_MINUTES_MS - 1000 });
   assert.equal((await scan(within, EVENT_A)).kind, 'admitted');
-  assert.equal((await within.readMeta())?.lastSeenMs, NOW_MS + FIVE_MINUTES_MS - 1000, 'an admission only raises it');
+  assert.equal((await within.readState()).meta?.lastSeenMs, NOW_MS + FIVE_MINUTES_MS - 1000, 'an admission only raises it');
 });
 
 test('O7: a list that changed between the checks and the transaction is not decided on', async () => {
   const store = await loadedStore();
-  const meta = await store.readMeta();
+  const { meta } = await store.readState();
   assert.notEqual(meta, null);
   if (meta === null) return;
-  const stale = listVersion({ ...meta, cursor: 'older' });
   const { k, scanKey } = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
-  assert.ok(scanKey.length > 0);
-  const outcome = await store.runDecision({
-    k,
-    version: stale,
-    sessionUid: UID,
-    effectiveMs: NOW_MS,
-    scan: queuedRow(EVENT_A, k),
-    decide: () => ({ ok: true, day: DAY, firstAdmission: true }),
-  });
-  assert.deepEqual(outcome, { kind: 'cannot-decide' });
+  const scanProof = await doorScanProof(scanKey, EVENT_A, k);
+  const prepared = (version: string): PreparedScan => ({ eventId: EVENT_A, k, scanProof, phoneNowMs: NOW_MS, sessionUid: UID, version });
+  const record = (version: string) => store.recordDecision(prepared(version), (snapshot) => planDecision(snapshot, prepared(version)));
+  assert.deepEqual(await record(listVersion({ ...meta, cursor: 'older' })), { kind: 'cannot-decide' });
   assert.equal(await store.queueSize(), 0);
   store.signedOut = true;
-  const signedOut = await store.runDecision({
-    k,
-    version: listVersion(meta),
-    sessionUid: UID,
-    effectiveMs: NOW_MS,
-    scan: queuedRow(EVENT_A, k),
-    decide: () => ({ ok: true, day: DAY, firstAdmission: true }),
-  });
-  assert.deepEqual(signedOut, { kind: 'cannot-decide' });
+  assert.deepEqual(await record(listVersion(meta)), { kind: 'cannot-decide' });
+  assert.equal(await store.queueSize(), 0);
+  store.signedOut = false;
+  assert.equal((await record(listVersion(meta))).kind, 'admitted');
 });
 
 test('R1: only a same-day FULL apply with different key parameters writes offlineOffDay', async () => {
   const store = await loadedStore();
-  const options = { signedOutAtStart: false };
-  await store.applyList(metaFor({ cursor: 'c2' }), [], false, options);
+  const apply = (meta: StoredListMeta, full: boolean, store: MemoryDoorStore) =>
+    store.applyList({ meta, entries: [], full, signedOutAtStart: false });
+  await apply(metaFor({ cursor: 'c2' }), false, store);
   assert.equal(store.offlineOffDay, null);
-  await store.applyList(metaFor({ salt: 'dd'.repeat(16) }), [], true, options);
+  await apply(metaFor({ salt: 'dd'.repeat(16) }), true, store);
   assert.equal(store.offlineOffDay, DAY);
   assert.deepEqual(store.lastParams, { params: `${ITERATIONS}:${'dd'.repeat(16)}`, day: DAY });
   const nextDay = await loadedStore();
-  await nextDay.applyList(metaFor({ salt: 'ee'.repeat(16), listDay: '2027-09-25' }), [], true, options);
+  await apply(metaFor({ salt: 'ee'.repeat(16), listDay: '2027-09-25' }), true, nextDay);
   assert.equal(nextDay.offlineOffDay, null, 'a new day starts clean');
 });
 
@@ -230,9 +220,9 @@ test('R3: an online mark counts offline; a wipe keeps marks; a full apply drops 
   assert.equal(store.marks.size, 1);
   await store.markAdmitted('old', '2027-09-10');
   await store.markAdmitted('edge', '2027-09-17');
-  await store.applyList(metaFor(), [], false, { signedOutAtStart: false });
+  await store.applyList({ meta: metaFor(), entries: [], full: false, signedOutAtStart: false });
   assert.equal(store.marks.size, 3, 'a delta removes nothing');
-  await store.applyList(metaFor(), [], true, { signedOutAtStart: false });
+  await store.applyList({ meta: metaFor(), entries: [], full: true, signedOutAtStart: false });
   assert.deepEqual([...store.marks.values()].map((mark) => mark.k).sort(), ['edge', (await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS)).k].sort());
   store.failWrites = 'failed';
   assert.equal(await markOnlineAdmission(store, BOOKING_REF, DAY, UID), 'failed', 'a failed write is reported so the caller falls back');
@@ -291,7 +281,7 @@ test('R5: a full apply stamps the day and caps the grant at the end of that SAST
   const store = new MemoryDoorStore();
   const result = await pullList(depsWith(store, async () => jsonResponse(manifestBody(true))), UID);
   assert.equal(result.kind, 'ok');
-  const meta = await store.readMeta();
+  const meta = (await store.readState()).meta;
   assert.equal(meta?.listDay, DAY);
   assert.equal(meta?.grantExpiresAt, '2027-09-24T20:00:00.000Z', 'serverNow plus the grant cap, before the day end');
   assert.equal(meta?.lastSeenMs, NOW_MS);
@@ -340,15 +330,15 @@ test('R7: 401 and 403 on the manifest are reported; the list is wiped by the con
 
 test('R7: while the marker is set a pull that did not begin with it writes nothing; one that did clears it', async () => {
   const store = await loadedStore();
-  await store.setSignedOut(true);
-  assert.equal(await store.readMeta(), null, 'the list reads as absent');
-  await store.applyList(metaFor({ cursor: 'late' }), [], false, { signedOutAtStart: false });
+  await store.setSignedOut();
+  assert.equal((await store.readState()).meta, null, 'the list reads as absent');
+  assert.equal(await store.applyList({ meta: metaFor({ cursor: 'late' }), entries: [], full: false, signedOutAtStart: false }), 'signed-out');
   assert.equal(store.signedOut, true);
   assert.equal(store.meta?.cursor, 'c1');
   const pulled = await pullList(depsWith(store, async () => jsonResponse(manifestBody(true))), UID);
   assert.equal(pulled.kind, 'ok');
   assert.equal(store.signedOut, false);
-  assert.equal((await store.readMeta())?.cursor, 'c2');
+  assert.equal((await store.readState()).meta?.cursor, 'c2');
 });
 
 test('R7: sign-out wipes the list only, with one retry, and reports wiped or failed', async () => {
@@ -367,14 +357,6 @@ test('R7: sign-out wipes the list only, with one retry, and reports wiped or fai
   assert.equal(await wipeDoorPhoneOnSignOut({ store: failing }), 'failed');
   assert.equal(failing.signedOut, true, 'the marker is still set');
 });
-
-function ackAll(urlSeen: number[]): typeof fetch {
-  return async (_url, init) => {
-    const sent = JSON.parse(String(init?.body)) as { events: { eventId: string }[] };
-    urlSeen.push(sent.events.length);
-    return jsonResponse({ results: sent.events.map((event) => ({ eventId: event.eventId, recorded: true, conflict: null })) });
-  };
-}
 
 function poisonRoute(poison: string, sent: string[][]): typeof fetch {
   return async (_url, init) => {

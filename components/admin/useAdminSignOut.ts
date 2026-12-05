@@ -19,7 +19,7 @@ async function wipeDoorListBestEffort(): Promise<void> {
       import('@/lib/door-offline/sign-out'),
     ]);
     // A failed wipe (result 'failed', logged without data) leaves the signed-out marker set: the
-    // remaining list reads as absent (idb-store.ts readMeta) and no pull can write over it until the
+    // remaining list reads as absent (idb-store.ts readState) and no pull can write over it until the
     // apply of a pull that began with the marker lifts it. The next door page start wipes it again
     // and shows a failure through the storage-failure state (controller.ts start). G14: no
     // wording of its own.

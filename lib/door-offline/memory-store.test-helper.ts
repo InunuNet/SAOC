@@ -3,23 +3,23 @@
 // covered by the headless browser runs). `failWrites` makes every write reject like a full disk,
 // leaving the state untouched, which is what an aborted transaction does.
 import type { OfflineEntry } from './decide';
-import { planDecision } from './entry-merge';
 import {
   StoreError,
   markId,
   markIsExpired,
   offDayAfterApply,
   paramsOf,
-  type ApplyListOptions,
-  type DecisionOutcome,
-  type DecisionRequest,
-  type DecisionState,
+  type ApplyListInput,
+  type DecisionPlan,
+  type DecisionSnapshot,
   type DoorLocalStore,
   type DoorMark,
   type LastParams,
-  type PullStart,
+  type OfflineScanResult,
+  type PreparedScan,
   type QueuedScan,
   type StoredListMeta,
+  type StoredState,
   type StoreFailureKind,
 } from './store';
 
@@ -56,21 +56,18 @@ export class MemoryDoorStore implements DoorLocalStore {
     this.queue.set(scan.eventId, structuredClone(scan));
   }
 
-  async readMeta(): Promise<StoredListMeta | null> {
-    return this.meta === null || this.signedOut ? null : structuredClone(this.meta);
+  async readState(): Promise<StoredState> {
+    return {
+      meta: this.meta === null || this.signedOut ? null : structuredClone(this.meta),
+      signedOut: this.signedOut,
+      offlineOffDay: this.offlineOffDay,
+    };
   }
 
-  async readPullStart(): Promise<PullStart> {
-    return { meta: await this.readMeta(), signedOut: this.signedOut };
-  }
-
-  async readDecisionState(): Promise<DecisionState> {
-    return { meta: await this.readMeta(), offlineOffDay: this.offlineOffDay };
-  }
-
-  async applyList(meta: StoredListMeta, entries: OfflineEntry[], full: boolean, options: ApplyListOptions): Promise<void> {
+  async applyList(input: ApplyListInput): Promise<'applied' | 'signed-out'> {
+    const { meta, entries, full, signedOutAtStart } = input;
     this.guardWrite();
-    if (this.signedOut && !options.signedOutAtStart) return;
+    if (this.signedOut && !signedOutAtStart) return 'signed-out';
     this.signedOut = false;
     const offDay = offDayAfterApply(this.lastParams, meta, full);
     if (offDay !== null) this.offlineOffDay = offDay;
@@ -81,23 +78,28 @@ export class MemoryDoorStore implements DoorLocalStore {
     }
     for (const entry of entries) this.entries.set(entry.k, structuredClone(entry));
     this.meta = structuredClone(meta);
+    return 'applied';
   }
 
-  async runDecision(request: DecisionRequest): Promise<DecisionOutcome> {
-    this.guardWrite();
-    const stored = this.entries.get(request.k);
-    const plan = planDecision(request, {
+  async recordDecision(
+    prepared: PreparedScan,
+    plan: (snapshot: DecisionSnapshot) => DecisionPlan
+  ): Promise<OfflineScanResult> {
+    const stored = this.entries.get(prepared.k);
+    const decided = plan({
       meta: this.meta === null ? null : structuredClone(this.meta),
       signedOut: this.signedOut,
       offlineOffDay: this.offlineOffDay,
       entry: stored === undefined ? null : structuredClone(stored),
-      markedDays: [...this.marks.values()].filter((mark) => mark.k === request.k).map((mark) => mark.day).sort(),
+      markedDays: [...this.marks.values()].filter((mark) => mark.k === prepared.k).map((mark) => mark.day).sort(),
     });
-    if (plan.kind === 'cannot-decide') return { kind: 'cannot-decide' };
-    this.queue.set(plan.row.eventId, structuredClone(plan.row));
-    if (plan.mark !== null) this.marks.set(markId(plan.mark.k, plan.mark.day), { id: markId(plan.mark.k, plan.mark.day), ...plan.mark });
-    if (plan.meta !== null) this.meta = structuredClone(plan.meta);
-    return { kind: 'decided', decision: plan.decision, entry: plan.entry };
+    const { write } = decided;
+    if (write === null) return decided.result;
+    this.guardWrite(); // a failed transaction writes nothing, so the check comes before every write
+    this.queue.set(write.scan.eventId, structuredClone(write.scan));
+    if (write.mark !== null) this.marks.set(markId(write.mark.k, write.mark.day), { id: markId(write.mark.k, write.mark.day), ...write.mark });
+    if (write.lastSeenMs !== null && this.meta !== null) this.meta = { ...this.meta, lastSeenMs: write.lastSeenMs };
+    return decided.result;
   }
 
   async markAdmitted(k: string, day: string): Promise<void> {
@@ -110,8 +112,8 @@ export class MemoryDoorStore implements DoorLocalStore {
     if (this.offlineOffDay === null || this.offlineOffDay < day) this.offlineOffDay = day;
   }
 
-  async setSignedOut(signedOut: boolean): Promise<void> {
-    this.signedOut = signedOut;
+  async setSignedOut(): Promise<void> {
+    this.signedOut = true;
   }
 
   async queuedScans(limit: number): Promise<QueuedScan[]> {
@@ -119,10 +121,6 @@ export class MemoryDoorStore implements DoorLocalStore {
       .sort((a, b) => (a.deviceScannedAt === b.deviceScannedAt ? (a.eventId < b.eventId ? -1 : 1) : a.deviceScannedAt < b.deviceScannedAt ? -1 : 1))
       .slice(0, limit)
       .map((scan) => structuredClone(scan));
-  }
-
-  async queuedAdmitKeys(day: string): Promise<string[]> {
-    return [...this.queue.values()].filter((scan) => scan.outcome === 'admit' && scan.day === day).map((scan) => scan.k);
   }
 
   async queueSize(): Promise<number> {

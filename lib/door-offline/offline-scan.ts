@@ -4,23 +4,21 @@
 // completed; a failed write is a visible `storage-failed`, never an admission.
 import { normalizeManualBookingRef } from '../booking-ref-normalize';
 import { sastDay } from '../checkin-day-policy';
-import { decideOffline, type OfflineDecision, type OfflineEntry } from './decide';
 import { deriveDoorKeys, doorScanProof } from './door-key';
+import { effectiveNowMs, planDecision } from './scan-plan';
 import {
   listVersion,
   StoreError,
   type DoorLocalStore,
-  type QueuedScan,
-  type StoreFailureKind,
+  type OfflineScanResult,
+  type PreparedScan,
   type StoredListMeta,
+  type StoredState,
+  type StoreFailureKind,
 } from './store';
 
-export type OfflineScanResult =
-  | { kind: 'admitted'; day: string; ticketType: string; firstAdmission: boolean }
-  | { kind: 'refused'; code: Exclude<Extract<OfflineDecision, { ok: false }>['code'], 'undecidable-offline'> }
-  // Not a refusal: the phone cannot know. The door asks online or by hand. Never queued.
-  | { kind: 'cannot-decide'; clockWarning?: true }
-  | { kind: 'storage-failed'; failure: StoreFailureKind };
+export type { OfflineScanResult };
+export { effectiveNowMs };
 
 export interface OfflineScanInput {
   store: DoorLocalStore;
@@ -42,36 +40,9 @@ export const CLOCK_BEHIND_TOLERANCE_MS = 5 * 60_000;
 const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 const CANNOT_DECIDE: OfflineScanResult = { kind: 'cannot-decide' };
 
-function toDate(iso: string): Date {
-  return new Date(iso);
-}
-
-/** effectiveNow of R2: the phone clock plus the last measured distance to the server. */
-export function effectiveNowMs(meta: StoredListMeta, phoneNowMs: number): number {
-  return phoneNowMs + meta.clockOffsetMs;
-}
-
 /** R5: the moment the list stops being usable: the grant, or the end of the list's own SAST day. */
 function grantMs(meta: StoredListMeta): number {
   return Date.parse(meta.grantExpiresAt);
-}
-
-function decisionInput(meta: StoredListMeta, entry: OfflineEntry | null, effectiveMs: number) {
-  return {
-    entry,
-    now: new Date(effectiveMs),
-    window: meta.window
-      ? { startDate: toDate(meta.window.startDate), endDate: toDate(meta.window.endDate) }
-      : null,
-    daySelectionTypes: meta.daySelectionTypes,
-    excludedDaysByType: meta.excludedDaysByType,
-    testing: meta.testing
-      ? { on: meta.testing.on, startedAt: toDate(meta.testing.startedAt), endsAt: toDate(meta.testing.endsAt) }
-      : null,
-    grantExpiresAt: toDate(meta.grantExpiresAt),
-    listComplete: meta.complete,
-    listServerNow: toDate(meta.lastSyncServerAt),
-  };
 }
 
 function clockIsBehind(meta: StoredListMeta, effectiveMs: number): boolean {
@@ -85,7 +56,7 @@ function storageFailure(error: unknown): OfflineScanResult {
 
 /** O2 to O5: everything that can be checked on the header alone, in table order. */
 function headerVerdict(
-  state: { meta: StoredListMeta | null; offlineOffDay: string | null },
+  state: Pick<StoredState, 'meta' | 'offlineOffDay'>,
   input: OfflineScanInput,
   effectiveOf: (meta: StoredListMeta) => number
 ): OfflineScanResult | null {
@@ -102,9 +73,9 @@ function headerVerdict(
 
 export async function scanOffline(input: OfflineScanInput): Promise<OfflineScanResult> {
   const { store, rawScan, eventId, phoneNowMs, sessionUid } = input;
-  let state;
+  let state: StoredState;
   try {
-    state = await store.readDecisionState(); // O1
+    state = await store.readState(); // O1
   } catch (error) {
     return storageFailure(error);
   }
@@ -112,50 +83,17 @@ export async function scanOffline(input: OfflineScanInput): Promise<OfflineScanR
   if (verdict !== null) return verdict;
   const { meta } = state;
   if (meta === null) return CANNOT_DECIDE; // narrowed by headerVerdict; keeps the type honest
-  const effectiveMs = effectiveNowMs(meta, phoneNowMs);
 
-  let k: string;
-  let scanProof: string;
+  let prepared: PreparedScan;
   try {
     const keys = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
-    k = keys.k;
-    scanProof = await doorScanProof(keys.scanKey, eventId, k);
+    const scanProof = await doorScanProof(keys.scanKey, eventId, keys.k);
+    prepared = { eventId, k: keys.k, scanProof, phoneNowMs, sessionUid, version: listVersion(meta) };
   } catch {
     return CANNOT_DECIDE; // O6
   }
-
-  const scan: QueuedScan = {
-    eventId,
-    k,
-    outcome: 'admit',
-    day: null,
-    deviceScannedAt: new Date(phoneNowMs).toISOString(),
-    clockOffsetMs: meta.clockOffsetMs,
-    scannedByUid: sessionUid,
-    listStamp: meta.listStamp,
-    scanProof,
-  };
   try {
-    const outcome = await store.runDecision({
-      k,
-      version: listVersion(meta),
-      sessionUid,
-      effectiveMs,
-      scan,
-      decide: (entry, stored) => decideOffline(decisionInput(stored, entry, effectiveMs)),
-    }); // O7 to O10
-    if (outcome.kind === 'cannot-decide') return CANNOT_DECIDE;
-    const { decision, entry } = outcome;
-    if (decision.ok) {
-      return {
-        kind: 'admitted',
-        day: decision.day,
-        ticketType: entry === null ? '' : entry.t,
-        firstAdmission: decision.firstAdmission,
-      };
-    }
-    if (decision.code === 'undecidable-offline') return CANNOT_DECIDE;
-    return { kind: 'refused', code: decision.code };
+    return await store.recordDecision(prepared, (snapshot) => planDecision(snapshot, prepared)); // O7 to O10
   } catch (error) {
     return storageFailure(error); // O11
   }
@@ -172,12 +110,13 @@ export async function queuedHere(
   sessionUid: string
 ): Promise<boolean> {
   try {
-    const { meta } = await store.readDecisionState();
+    const { meta } = await store.readState();
     if (meta === null || meta.uid !== sessionUid) return false;
     const effectiveMs = effectiveNowMs(meta, phoneNowMs);
     if (clockIsBehind(meta, effectiveMs) || sastDay(new Date(effectiveMs)) !== meta.listDay) return false;
     const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
-    return (await store.queuedAdmitKeys(meta.listDay)).includes(k);
+    const queued = await store.queuedScans(Infinity);
+    return queued.some((scan) => scan.outcome === 'admit' && scan.day === meta.listDay && scan.k === k);
   } catch {
     return false;
   }
@@ -197,7 +136,7 @@ export async function markOnlineAdmission(
 ): Promise<'marked' | 'skipped' | 'failed'> {
   if (!DAY_SHAPE.test(day)) return 'skipped';
   try {
-    const { meta } = await store.readDecisionState();
+    const { meta } = await store.readState();
     if (meta === null || meta.uid !== sessionUid) return 'skipped';
     const { k } = await deriveDoorKeys(normalizeManualBookingRef(rawScan), meta.salt, meta.iterations);
     await store.markAdmitted(k, day);
