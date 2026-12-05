@@ -1481,7 +1481,10 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
           if (snapshot.docs.length < BUYER_HOLD_SCAN_PAGE) return { size: live };
           cursor = snapshot.docs[snapshot.docs.length - 1];
         }
-        return { size: HELD_SEAT_CAP_PER_ACTOR + 1 };
+        // Every page was full: fail closed only if a document really exists beyond the ceiling.
+        if (!cursor) return { size: live };
+        const beyond = await transaction.get(base.limit(1).startAfter(cursor));
+        return { size: beyond.empty ? live : HELD_SEAT_CAP_PER_ACTOR + 1 };
       };
       const overCap = await isOverHeldSeatCap(
         {

@@ -197,8 +197,15 @@ describe('the per-buyer hold cap', () => {
     assert.equal((await post()).status, 429);
   });
 
-  test('a scan that hits the page ceiling with more to read fails closed', async () => {
-    seedHolds(constants.BUYER_HOLD_SCAN_PAGE * constants.BUYER_HOLD_SCAN_MAX_PAGES + 1, 'cancelled');
-    assert.equal((await post()).status, 429);
-  });
+  const ceiling = constants.BUYER_HOLD_SCAN_PAGE * constants.BUYER_HOLD_SCAN_MAX_PAGES;
+  for (const [count, status] of [
+    [ceiling - 1, 201],
+    [ceiling, 201],
+    [ceiling + 1, 429],
+  ] as const) {
+    test(`${count} released holds (ceiling ${ceiling}) gives ${status}`, async () => {
+      seedHolds(count, 'cancelled');
+      assert.equal((await post()).status, status);
+    });
+  }
 });
