@@ -68,3 +68,58 @@ test('a child follows its own stamp, not its parent', () => {
   assert.equal(hardGuard('tickets', snap.collections.tickets.oddKid, NOW, { parentIsTest: true }).ok, false);
   assert.equal(hardGuard('tickets', snap.collections.tickets.kid, NOW, { parentIsTest: true }).ok, true);
 });
+
+// ---- Live-stamped records are never purge candidates (orphans included) ----
+
+const heldRefs = (snap: Snapshot): string[] =>
+  Object.values(selectPurge(snap, NOW).heldBack)
+    .flat()
+    .map((r) => `${r.collection}/${r.id}`);
+
+test('orphan ticket stamped exactly false (reserved, expired, no gateway markers) is in no selected class and is held', () => {
+  const snap = snapshot(
+    {},
+    { liveOrphan: { orderId: 'gone', status: 'reserved', issuedInTestMode: false, expiresAt: LAPSED } },
+  );
+  const sel = selectPurge(snap, NOW);
+  assert.deepEqual(selectedIds(snap), []);
+  assert.equal(sel.classes.orphanPositions.count, 0, 'R4 never takes a live-stamped orphan');
+  assert.ok(heldRefs(snap).includes('tickets/liveOrphan'), 'listed in a held list for the operator');
+  assert.equal(sel.totals.selected, 0);
+});
+
+test('control: the same orphan stamped true, or with no stamp, is still selected by R4', () => {
+  const base = { orderId: 'gone', status: 'reserved', expiresAt: LAPSED };
+  const snap = snapshot({}, { stamped: { ...base, issuedInTestMode: true }, legacy: { ...base } });
+  assert.deepEqual(selectedIds(snap).sort(), ['tickets/legacy', 'tickets/stamped']);
+  assert.equal(selectPurge(snap, NOW).classes.orphanPositions.count, 2);
+});
+
+test('a live-stamped paid vendor stand order is never selected (R5) and a live-stamped ticket is never cascaded (R3)', () => {
+  const snap = snapshot(
+    { parent: { status: 'paid', issuedInTestMode: true } },
+    {
+      kid: { orderId: 'parent', status: 'paid', issuedInTestMode: true },
+      liveKid: { orderId: 'parent', status: 'paid', issuedInTestMode: false },
+    },
+    { vsoLive: { status: 'paid', issuedInTestMode: false, expectedGatewayAmount: 0.01 } },
+  );
+  const sel = selectPurge(snap, NOW);
+  assert.equal(sel.classes.sandboxVendorStandOrders.count, 0);
+  assert.deepEqual(sel.classes.orderPositions.docs.map((d) => d.id), ['kid']);
+  assert.equal(selectedIds(snap).includes('tickets/liveKid'), false);
+  assert.equal(selectedIds(snap).includes('vendorStandOrders/vsoLive'), false);
+});
+
+test('a snapshot with no live-stamped orphan produces the same manifest shape as before (no new held key)', () => {
+  const snap = snapshot(
+    { o1: { status: 'paid', issuedInTestMode: true } },
+    { t1: { orderId: 'o1', status: 'paid', issuedInTestMode: true } },
+  );
+  assert.deepEqual(Object.keys(selectPurge(snap, NOW).heldBack).sort(), [
+    'orphanPositionsNotPurgeable',
+    'paidWithoutTestEvidence',
+    'reservedExpiredWithGatewayRef',
+    'vendorStandOrdersPaidWithoutTestEvidence',
+  ]);
+});
