@@ -200,3 +200,63 @@ export function healthyServer(timers: FakeTimers): Handler {
     return json({ success: true });
   };
 }
+
+// ---- Scanner v1 adapter (binding names from interfaces.md "Store interface (binding names)") ----
+// The v1 store interface differs from the stand-in's pre-v1 type, so the rows reach it through this
+// one local type. Every name below is taken from the golden table, never from the dev's code.
+export interface V1State {
+  meta: (StoredListMeta & { lastSeenMs: number }) | null;
+  signedOut: boolean;
+  offlineOffDay: string | null;
+}
+export interface V1Store {
+  readState(): Promise<V1State>;
+  applyList(input: { meta: StoredListMeta; entries: OfflineEntry[]; full: boolean; signedOutAtStart: boolean }): Promise<'applied' | 'signed-out'>;
+  markAdmitted(k: string, day: string): Promise<void>;
+  setOfflineOffDay(day: string): Promise<void>;
+  setSignedOut(): Promise<void>;
+  wipeList(): Promise<void>;
+  queuedScans(limit: number): Promise<QueuedScan[]>;
+  queueSize(): Promise<number>;
+  removeScans(eventIds: string[]): Promise<void>;
+}
+
+/** The stand-in seen through the v1 interface. */
+export const v1 = (store: MemoryDoorStore): V1Store => store as unknown as V1Store; // v1 names, pre-v1 class type
+
+/** SAST wall time (UTC+2) to epoch ms. */
+export const sast = (day: string, hms: string): number => Date.parse(`${day}T${hms}+02:00`);
+export const sastDayOf = (ms: number): string => new Date(ms + 2 * HOUR).toISOString().slice(0, 10);
+
+/** G(t) from the vectors fixtures: min(t + 12 h, first 02:00 SAST strictly after t, 00:00 SAST ending listDay). */
+export function grantG(tMs: number): number {
+  const dayStart = Date.parse(`${sastDayOf(tMs)}T00:00:00+02:00`);
+  let twoAm = dayStart + 2 * HOUR;
+  if (twoAm <= tMs) twoAm += 24 * HOUR;
+  return Math.min(tMs + 12 * HOUR, twoAm, dayStart + 24 * HOUR);
+}
+
+/** Stored meta after applying a list served at tMs (offset 0), per the fixtures. */
+export function metaAt(tMs: number, over: Partial<StoredListMeta & { lastSeenMs: number }> = {}): StoredListMeta {
+  const base = meta(tMs, { listDay: sastDayOf(tMs), grantExpiresAt: new Date(grantG(tMs)).toISOString(), ...over });
+  return { ...base, lastSeenMs: over.lastSeenMs ?? tMs } as StoredListMeta; // lastSeenMs is a v1 field
+}
+
+export async function applyAt(store: MemoryDoorStore, tMs: number, entries: OfflineEntry[], over: Partial<StoredListMeta & { lastSeenMs: number }> = {}, full = true) {
+  return v1(store).applyList({ meta: metaAt(tMs, over), entries, full, signedOutAtStart: false });
+}
+
+/** Wrap the stand-in: each named method runs its hook first (throw to reject, or do a side effect), then delegates. */
+export function intercept(store: MemoryDoorStore, hooks: Record<string, (...args: unknown[]) => Promise<void> | void>): MemoryDoorStore {
+  return new Proxy(store, {
+    get(target, prop, receiver) {
+      const original: unknown = Reflect.get(target, prop, target);
+      const hook = typeof prop === 'string' ? hooks[prop] : undefined;
+      if (hook === undefined || typeof original !== 'function') return typeof original === 'function' ? original.bind(target) : Reflect.get(target, prop, receiver);
+      return async (...args: unknown[]) => {
+        await hook(...args);
+        return (original as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}

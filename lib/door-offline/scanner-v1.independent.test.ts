@@ -10,11 +10,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { scanOffline } from './offline-scan';
-import type { DoorMark, StoredListMeta } from './store';
-import { BATCH_PATH, uploadQueue } from './sync';
-import { entry, fakeFetch, independent, json, meta, queued, T0, UID } from './scanner-test-kit';
 import { MemoryDoorStore } from './memory-store.test-helper';
+import { scanOffline } from './offline-scan';
+import { applyAt, entry, fakeFetch, independent, json, queued, sast, T0, UID, v1 } from './scanner-test-kit';
+import type { StoredListMeta } from './store';
+import { BATCH_PATH, uploadQueue } from './sync';
 
 const PENDING_DEV = { todo: 'awaiting the dev v1 head' };
 
@@ -26,34 +26,19 @@ const kB = independent(REF_B, 'x').k;
 const DAY24 = '2027-09-24';
 const DAY25 = '2027-09-25';
 
-/** SAST wall time (UTC+2) to epoch ms. */
-const sast = (day: string, hms: string): number => Date.parse(`${day}T${hms}+02:00`);
+// ---- adapter: stand-in internals and v1 names live in scanner-test-kit.ts (v1, applyAt, grantG) ----
+type Over = Partial<StoredListMeta & { lastSeenMs: number }>;
 
-// ---- adapter: the only place that touches stand-in fields or v1 META keys ----
-// The v1 META key `lastSeenMs` is named by interfaces.md R2; StoredListMeta gains it as a required
-// field in the rebuild, so the cast below is only for the pre-rebuild type.
-type V1Meta = StoredListMeta & { lastSeenMs: number };
-
-function metaV1(syncAtMs: number, listDay: string, over: Partial<V1Meta> = {}): StoredListMeta {
-  const base = meta(syncAtMs, { listDay, ...over });
-  return { ...base, lastSeenMs: over.lastSeenMs ?? syncAtMs } as StoredListMeta; // lastSeenMs is a v1 field
-}
-
-async function listAt(day: string, hms: string, entries = [entry({ k: kA, t: 'weekend' }), entry({ k: kB, t: 'general' })], over: Partial<V1Meta> = {}) {
+async function listAt(day: string, hms: string, entries = [entry({ k: kA, t: 'weekend' }), entry({ k: kB, t: 'general' })], over: Over = {}) {
   const store = new MemoryDoorStore();
   const syncAt = sast(day, hms);
-  await store.applyList(metaV1(syncAt, day, { excludedDaysByType: { weekend: [] }, ...over }), entries, true);
+  await applyAt(store, syncAt, entries, { excludedDaysByType: { weekend: [] }, ...over });
   return { store, syncAt };
 }
 
-const lastSeenOf = (store: MemoryDoorStore): number | undefined => (store.meta as V1Meta | null)?.lastSeenMs; // v1 field
+const lastSeenOf = async (store: MemoryDoorStore): Promise<number | undefined> => (await v1(store).readState()).meta?.lastSeenMs;
 const queueRows = (store: MemoryDoorStore) => [...store.queue.values()].map((r) => [r.k, r.outcome, r.day]);
 const markIds = (store: MemoryDoorStore) => [...store.marks.keys()].sort();
-
-function addMark(store: MemoryDoorStore, k: string, day: string): void {
-  const mark: DoorMark = { id: `${k}|${day}`, k, day };
-  store.marks.set(mark.id, mark);
-}
 
 let ids = 0;
 function offlineScan(store: MemoryDoorStore, ref: string, phoneNowMs: number) {
@@ -70,7 +55,7 @@ describe('SV01-SV02 basic offline admission, same-day rescan, reload (R3, O9, O1
     assert.deepEqual(second, { kind: 'refused', code: 'already-checked-in' });
     assert.deepEqual(queueRows(store), [[kA, 'admit', DAY24], [kA, 'already-checked-in', null]]);
     assert.deepEqual(markIds(store), [`${kA}|${DAY24}`]);
-    assert.equal(lastSeenOf(store), sast(DAY24, '10:00:00'));
+    assert.equal(await lastSeenOf(store), sast(DAY24, '10:00:00'));
   });
 
   it('SV02: a rescan after a reload (same store, nothing in memory) is still already-checked-in, marks unchanged', PENDING_DEV, async () => {
@@ -85,7 +70,7 @@ describe('SV01-SV02 basic offline admission, same-day rescan, reload (R3, O9, O1
 
 describe('SV07-SV08 a list never decides across 00:00 (R5, O5)', () => {
   it('SV07: grant 22:00Z; 23:59:59 admits, 00:00:01 refuses offline-expired and queues the audit row', PENDING_DEV, async () => {
-    const { store } = await listAt(DAY24, '23:00:00', undefined, { grantExpiresAt: '2027-09-24T22:00:00.000Z' });
+    const { store } = await listAt(DAY24, '23:00:00');
     const a = await offlineScan(store, REF_A, sast(DAY24, '23:59:59'));
     const b = await offlineScan(store, REF_B, sast(DAY25, '00:00:01'));
     assert.equal(a.kind, 'admitted');
@@ -94,7 +79,7 @@ describe('SV07-SV08 a list never decides across 00:00 (R5, O5)', () => {
   });
 
   it('SV08: a list fetched at 00:30 SAST runs to 02:00 and admits on its own day (the 25th)', PENDING_DEV, async () => {
-    const { store } = await listAt(DAY25, '00:30:00', undefined, { grantExpiresAt: '2027-09-25T00:00:00.000Z' });
+    const { store } = await listAt(DAY25, '00:30:00');
     const a = await offlineScan(store, REF_A, sast(DAY25, '01:59:00'));
     const b = await offlineScan(store, REF_B, sast(DAY25, '02:00:01'));
     assert.deepEqual(a, { kind: 'admitted', day: DAY25, ticketType: 'weekend', firstAdmission: true });
@@ -114,10 +99,10 @@ describe('SV15-SV17 the clock: one comparison, only a pull and an admission writ
   it('SV15: a clock set back 30 min below lastSeenMs is cannot-decide; set back 4 min it admits', PENDING_DEV, async () => {
     const { store } = await listAt(DAY24, '14:00:00');
     await offlineScan(store, REF_A, sast(DAY24, '15:00:00'));
-    const seen = lastSeenOf(store);
+    const seen = await lastSeenOf(store);
     const back30 = await offlineScan(store, REF_B, sast(DAY24, '14:31:00'));
     assert.deepEqual(back30, { kind: 'cannot-decide' });
-    assert.equal(lastSeenOf(store), seen, 'a refusal never writes lastSeenMs');
+    assert.equal(await lastSeenOf(store), seen, 'a refusal never writes lastSeenMs');
     assert.deepEqual(queueRows(store), [[kA, 'admit', DAY24]]);
     const back4 = await offlineScan(store, REF_B, sast(DAY24, '14:56:00'));
     assert.equal(back4.kind, 'admitted');
@@ -133,17 +118,16 @@ describe('SV15-SV17 the clock: one comparison, only a pull and an admission writ
     const { store, syncAt } = await listAt(DAY24, '10:00:00');
     const ahead = await offlineScan(store, REF_A, sast(DAY24, '22:00:00'));
     assert.deepEqual(ahead, { kind: 'refused', code: 'offline-expired' });
-    assert.equal(lastSeenOf(store), syncAt);
+    assert.equal(await lastSeenOf(store), syncAt);
     const corrected = await offlineScan(store, REF_A, sast(DAY24, '10:30:00'));
     assert.equal(corrected.kind, 'admitted');
   });
 });
 
 describe('SV23 incomplete list (rule a)', () => {
-  it('a listed ticket is admitted, an absent one is cannot-decide and queues nothing', async () => {
+  it('a listed ticket is admitted, an absent one is cannot-decide and queues nothing', PENDING_DEV, async () => {
     const store = new MemoryDoorStore();
-    const syncAt = sast(DAY24, '09:00:00');
-    await store.applyList(metaV1(syncAt, DAY24, { complete: false, excludedDaysByType: { weekend: [] } }), [entry({ k: kA, t: 'weekend' })], true);
+    await applyAt(store, sast(DAY24, '09:00:00'), [entry({ k: kA, t: 'weekend' })], { complete: false, excludedDaysByType: { weekend: [] } });
     assert.equal((await offlineScan(store, REF_A, sast(DAY24, '10:00:00'))).kind, 'admitted');
     assert.deepEqual(await offlineScan(store, REF_B, sast(DAY24, '10:01:00')), { kind: 'cannot-decide' });
     assert.deepEqual(queueRows(store), [[kA, 'admit', DAY24]]);
@@ -153,18 +137,18 @@ describe('SV23 incomplete list (rule a)', () => {
 describe('SV40-SV41 marks survive a replace and are pruned after 7 days (R3, RR9)', () => {
   it('SV40: a once-only ticket marked on the 23rd is refused on the 25th from a fresh full list (RR9)', PENDING_DEV, async () => {
     const store = new MemoryDoorStore();
-    addMark(store, kB, '2027-09-23');
-    await store.applyList(metaV1(sast(DAY25, '08:00:00'), DAY25), [entry({ k: kB, t: 'general' })], true);
+    await v1(store).markAdmitted(kB, '2027-09-23');
+    await applyAt(store, sast(DAY25, '08:00:00'), [entry({ k: kB, t: 'general' })]);
     const result = await offlineScan(store, REF_B, sast(DAY25, '09:00:00'));
     assert.deepEqual(result, { kind: 'refused', code: 'already-checked-in' });
   });
 
   it('SV41: a multi-day ticket marked on the 24th admits on the 25th; the full apply prunes only marks older than 7 days', PENDING_DEV, async () => {
     const store = new MemoryDoorStore();
-    addMark(store, kA, DAY24);
-    addMark(store, 'x'.repeat(64), '2027-09-10');
-    addMark(store, 'y'.repeat(64), '2027-09-17');
-    await store.applyList(metaV1(sast(DAY25, '08:00:00'), DAY25, { excludedDaysByType: { weekend: [] } }), [entry({ k: kA, t: 'weekend' })], true);
+    await v1(store).markAdmitted(kA, DAY24);
+    await v1(store).markAdmitted('x'.repeat(64), '2027-09-10');
+    await v1(store).markAdmitted('y'.repeat(64), '2027-09-17');
+    await applyAt(store, sast(DAY25, '08:00:00'), [entry({ k: kA, t: 'weekend' })], { excludedDaysByType: { weekend: [] } });
     assert.deepEqual(markIds(store), [`${kA}|${DAY24}`, `${'y'.repeat(64)}|2027-09-17`].sort());
     const result = await offlineScan(store, REF_A, sast(DAY25, '09:00:00'));
     assert.deepEqual(result, { kind: 'admitted', day: DAY25, ticketType: 'weekend', firstAdmission: false });
