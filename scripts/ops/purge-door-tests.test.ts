@@ -100,6 +100,38 @@ test('PG4: a valid apply deletes only the selected test documents and keeps the 
   assert.deepEqual(left.tickets, SNAPSHOT.collections.tickets);
 });
 
+test('PG-unknown: an unknown environment name is refused and nothing is written', () => {
+  const fixture = prepare();
+  const res = run(['--env', 'staging', '--fixture', fixture, '--out-dir', '.tmp/sandbox/door-purge-test/out']);
+  assert.equal(res.status, USAGE);
+  assert.equal(fs.existsSync(path.join(WORK, 'out')), false);
+});
+
+test('PG-env: apply without an explicit --env is refused before anything is read or deleted', () => {
+  const fixture = prepare();
+  const { manifest, token } = dry(fixture);
+  const res = run(['--fixture', fixture, '--apply', '--now', T0, '--manifest', manifest, '--out-dir', '.tmp/sandbox/door-purge-test/out'], token);
+  assert.equal(res.status, USAGE);
+  assert.deepEqual(JSON.parse(fs.readFileSync(fixture, 'utf8')), SNAPSHOT);
+});
+
+test('PG-print: apply prints every id it will delete before it reports the result', () => {
+  const fixture = prepare();
+  const { manifest, token } = dry(fixture);
+  const res = run(
+    ['--env', 'beta', '--fixture', fixture, '--apply', '--now', T0, '--manifest', manifest, '--fixture-out', '.tmp/sandbox/door-purge-test/after.json', '--out-dir', '.tmp/sandbox/door-purge-test/out'],
+    token,
+  );
+  assert.equal(res.status, 0, res.stderr);
+  const selection = res.stdout.indexOf('APPLY selection');
+  const complete = res.stdout.indexOf('APPLY complete');
+  assert.ok(selection >= 0 && selection < complete);
+  for (const id of ['doorTestAttempts/x', 'doorTestTickets/a', 'doorTestTickets/b']) {
+    const at = res.stdout.indexOf(`delete ${id}`);
+    assert.ok(at > selection && at < complete, id);
+  }
+});
+
 test('PG-drift: a document added after the dry run fails the digest gate', () => {
   const fixture = prepare();
   const { manifest, token } = dry(fixture);

@@ -25,7 +25,7 @@ type Json = Record<string, unknown>;
 const ALLOWED = new Set([
   'app/api/admin/tickets/void/route.ts', 'lib/ticket-void.ts', 'lib/admin-page-guard.ts',
   'lib/admin-roles.ts', 'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
-  'lib/admin-json-body.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/tickets-constants.ts',
+  'lib/admin-json-body.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/tickets-constants.ts',
   // The online door, to prove it refuses a voided ticket in the right place.
   'app/api/admin/checkin/route.ts', 'lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-test-ticket-guard.ts',
   'lib/checkin-audit.ts', 'components/admin/DoorResultBanner.tsx', 'lib/show-days.ts',
@@ -170,7 +170,7 @@ function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Opt
     }
     vm.runInNewContext(code, {
       module: loaded, exports: loaded.exports, require: resolve, console: { ...console, error: process.env.DEBUG_VOID ? console.error : () => undefined },
-      Date: PinnedDate, process: { env: { NODE_ENV: 'test' } }, URL, TextEncoder, Uint8Array,
+      Date: PinnedDate, process: { env: { NODE_ENV: 'test', K_SERVICE: 'hosted-harness' } }, URL, TextEncoder, Uint8Array,
     }, { filename: relative, timeout: 10_000 });
     if (relative === 'lib/show-window-lookup.ts') {
       // The window comes from the fixture, not Sanity; computeShowDays stays the real function.

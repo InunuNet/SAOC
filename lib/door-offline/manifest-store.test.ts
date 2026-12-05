@@ -23,7 +23,7 @@ type Json = Record<string, unknown>;
 const ALLOWED = new Set([
   'lib/door-offline/manifest-store.ts', 'lib/door-offline/manifest-build.ts',
   'lib/door-offline/door-key.ts', 'lib/door-offline/list-stamp.ts', 'lib/door-offline/manifest-entry.ts',
-  'lib/booking-ref-normalize.ts', 'lib/show-days.ts', 'lib/checkin-context.ts', 'lib/checkin-day-policy.ts',
+  'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/show-days.ts', 'lib/checkin-context.ts', 'lib/checkin-day-policy.ts',
   'lib/checkin-test-ticket-guard.ts', 'lib/tickets-constants.ts', 'sanity/queries.ts',
 ]);
 
@@ -148,7 +148,7 @@ function load(db: FakeDb, entry = 'lib/door-offline/manifest-store.ts'): Json {
     };
     vm.runInNewContext(code, {
       module: loaded, exports: loaded.exports, require: resolve, console: { log() {}, info() {}, debug() {}, warn() {}, error() {} },
-      Date, process: { env: { NODE_ENV: 'test' } }, URL, TextEncoder, Uint8Array, Buffer, crypto: globalThis.crypto,
+      Date, process: { env: { NODE_ENV: 'test', K_SERVICE: 'hosted-harness' } }, URL, TextEncoder, Uint8Array, Buffer, crypto: globalThis.crypto,
     }, { filename: relative, timeout: 20_000 });
     return loaded.exports;
   }

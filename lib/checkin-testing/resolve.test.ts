@@ -6,6 +6,7 @@ import { isCheckinTestingOn } from './switch';
 
 const T0 = new Date('2026-12-10T09:00:00.000Z');
 const ON_DOC = {
+  env: 'beta',
   on: true,
   startedAt: new Date('2026-12-10T08:00:00.000Z'),
   endsAt: new Date('2026-12-11T08:00:00.000Z'),
@@ -57,16 +58,30 @@ test('environments are cached separately', async () => {
 });
 
 test('a missing, off, or malformed document is off', async () => {
-  for (const doc of [undefined, { on: false }, { on: 'true', startedAt: T0, endsAt: T0 }, { on: true }]) {
+  for (const doc of [
+    undefined,
+    { env: 'local', on: false },
+    { env: 'local', on: 'true', startedAt: T0, endsAt: T0 },
+    { env: 'local', on: true },
+  ]) {
     clearCheckinTestingCache('local');
     assert.equal(await getCheckinTestingState('local', T0, async () => doc), null);
   }
+});
+
+test('a document stored for another environment, or none, reads as off', async () => {
+  clearCheckinTestingCache('live');
+  assert.equal(await getCheckinTestingState('live', T0, async () => ON_DOC), null);
+  clearCheckinTestingCache('live');
+  const noEnv = { on: true, startedAt: ON_DOC.startedAt, endsAt: ON_DOC.endsAt };
+  assert.equal(await getCheckinTestingState('live', T0, async () => noEnv), null);
 });
 
 test('Firestore Timestamps are converted to Dates', async () => {
   clearCheckinTestingCache('local');
   const stamp = (d: Date) => ({ toDate: () => d });
   const state = await getCheckinTestingState('local', T0, async () => ({
+    env: 'local',
     on: true,
     startedAt: stamp(ON_DOC.startedAt),
     endsAt: stamp(ON_DOC.endsAt),

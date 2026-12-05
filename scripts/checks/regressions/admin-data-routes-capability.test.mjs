@@ -170,6 +170,8 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
     // Boundary stubs for what the route now also imports. The door-testing switch and request
     // scope live in request.ts, the event-id store and binding in Firestore: all stubbed, testing off.
     '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'live' },
+    // env.ts reads the process environment (isHostedRuntime); only its pure narrowing is needed here.
+    '@/lib/checkin-testing/env': { isStoredEnv: (env) => env !== 'unknown' },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit reached'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test admit reached'); } },
     '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => { throw new Error('event-id store reached'); } },
@@ -196,4 +198,68 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
   assert.equal(admitted.status, 200);
   assert.equal((await admitted.json()).success, true);
   assert.deepEqual(audits, ['limited:Forbidden', 'admit']);
+});
+
+// The merged check-in route keeps BOTH sides: a scanned test reference is normalised and routed to the
+// door-test path (never the real one), AND the phone's event id is carried into whichever path decides.
+// One test per side, so dropping either line fails exactly that side.
+function checkinCalls() {
+  const calls = { real: [], test: [], audits: [] };
+  const stubs = {
+    'next/server': { NextResponse: { json: jsonResponse } },
+    '@/lib/admin-auth': { getAdminSession: async () => SESSION_OK },
+    '@/lib/admin-capability-gate': capabilityGate(['scan-checkin'], []),
+    '@/lib/checkin': {
+      REFUSALS: { test_ticket: { error: 'refused', httpStatus: 409 } },
+      checkInByBookingRef: async (ref, options) => {
+        calls.real.push({ ref, options });
+        return { ok: true, firstAdmission: true, day: '2027-09-24', ticket: { bookingRef: ref, showId: 'show', orderId: 'order' } };
+      },
+    },
+    '@/lib/checkin-audit': {
+      recordCheckinAttempt: async (_store, attempt) => (calls.audits.push(attempt.outcome), { recorded: true }),
+      logAuditWriteFailure: () => {},
+    },
+    '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({}) },
+    '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => {} },
+    '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
+    '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'beta' },
+    '@/lib/checkin-testing/env': { isStoredEnv: (env) => env !== 'unknown' },
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async (input) => { calls.audits.push(`test:${input.outcome}`); } },
+    '@/lib/checkin-testing/test-checkin': {
+      checkInTestTicket: async (ref, env, _now, options) => {
+        calls.test.push({ ref, env, options });
+        return { ok: true, firstAdmission: true, ticket: { bookingRef: ref } };
+      },
+    },
+    '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => {} },
+    '@/lib/door-offline/admit-write': { EVENT_ID_CONFLICT: 'event-id-conflict' },
+    '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
+    '@/lib/admin-json-body': { readAdminJsonObject: async (req) => ({ ok: true, body: await req.json() }) },
+  };
+  return { calls, route: loadRoute('app/api/admin/checkin/route.ts', stubs) };
+}
+const EVENT_ID = '11111111-1111-4111-8111-111111111111';
+const scanBody = (body) => ({ headers: new Headers(), json: async () => body });
+
+test('checkin merge, routing side: a test reference is normalised and decided on the door-test path only', async () => {
+  const { calls, route } = checkinCalls();
+  const response = await route.POST(scanBody({ bookingRef: '  test-2027-abcdefghjkmo  ' }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).test, true);
+  assert.equal(calls.real.length, 0, 'a test reference never reaches the real path');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.test.map((call) => [call.ref, call.env]))), [['TEST-2027-ABCDEFGHJKM0', 'beta']]);
+  assert.deepEqual([...calls.audits], ['test:admit']);
+});
+
+test('checkin merge, event id side: the phone event id is carried into the real path and the test path', async () => {
+  const real = checkinCalls();
+  assert.equal((await real.route.POST(scanBody({ bookingRef: 'SAOC-2027-ABCDEFGHJKMN', eventId: EVENT_ID }))).status, 200);
+  assert.deepEqual(JSON.parse(JSON.stringify(real.calls.real.map((call) => call.options))), [{ eventId: EVENT_ID }]);
+  assert.equal(real.calls.test.length, 0);
+
+  const test_ = checkinCalls();
+  assert.equal((await test_.route.POST(scanBody({ bookingRef: 'TEST-2027-ABCDEFGHJKMN', eventId: EVENT_ID }))).status, 200);
+  assert.deepEqual(JSON.parse(JSON.stringify(test_.calls.test.map((call) => call.options))), [{ eventId: EVENT_ID }]);
+  assert.equal(test_.calls.real.length, 0);
 });
