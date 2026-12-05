@@ -42,6 +42,10 @@ for (const dir of ['emails', 'lib']) {
     if (!SOURCE_EXT.test(file)) continue;
     const text = stripComments(readFileSync(file, 'utf8'));
     if (/\.enterWith\s*\(/.test(text)) problems.push(`${relative(ROOT, file)}: calls enterWith`);
+    const rel = relative(ROOT, file);
+    if (rel !== 'lib/email.ts' && !TEST_FILE.test(file) && /(?<![.\w])(render|renderAsync)\s*\(/.test(text)) {
+      problems.push(`${rel}: render( outside lib/email.ts sendEmail`);
+    }
     if (/\.run\s*\(/.test(text) && /new AsyncLocalStorage/.test(text)
         && !file.endsWith('emails/_shared/email-origins.tsx')) {
       problems.push(`${relative(ROOT, file)}: binds origins outside emails/_shared/email-origins.tsx`);
