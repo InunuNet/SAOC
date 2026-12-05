@@ -2,16 +2,17 @@ import { NextResponse } from 'next/server';
 
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
-import { checkInByBookingRef, type CheckinRefusalCode } from '@/lib/checkin';
+import { checkInByBookingRef, REFUSALS, type CheckinRefusalCode } from '@/lib/checkin';
 import {
   logAuditWriteFailure,
   recordCheckinAttempt,
   type CheckinAttemptOutcome,
 } from '@/lib/checkin-audit';
 import { createFirestoreCheckinAttemptsStore } from '@/lib/checkin-audit-store';
-import { isTestBookingRef } from '@/lib/booking-ref-normalize';
+import { testScanReference } from '@/lib/booking-ref-normalize';
 import { recordDoorTestAttempt } from '@/lib/checkin-testing/test-audit';
 import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
+import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -148,9 +149,11 @@ export async function POST(request: Request) {
   // A TEST reference never reaches the real path: it is decided against doorTestTickets only and
   // audited in doorTestAttempts only (offline-door-checkin T3). Any other value, including a
   // malformed TEST-looking one, goes to the real path, which never reads the test collections.
-  if (bookingRef !== null && isTestBookingRef(bookingRef.toUpperCase())) {
-    return handleTestScan(request, bookingRef.toUpperCase(), scannedByUid, eventId);
-  }
+  // The branch uses the SAME normalisation as the real lookup (case, O to 0, I and L to 1), so the
+  // two paths are mutually exclusive: what normalises to the test form is only ever a test scan.
+  // The event id rides along so the door-test path audits and deduplicates under it (main's side).
+  const testRef = bookingRef === null ? null : testScanReference(bookingRef);
+  if (testRef !== null) return handleTestScan(request, testRef, scannedByUid, eventId);
 
   let result: Awaited<ReturnType<typeof checkInByBookingRef>>;
   try {
@@ -220,6 +223,14 @@ async function handleTestScan(
   eventId: string | null
 ): Promise<NextResponse> {
   const env = deployEnvForHeaders(request.headers);
+  if (!isStoredEnv(env)) {
+    // An unknown environment scans nothing and writes nothing (not even an audit row).
+    const refusal = REFUSALS.test_ticket;
+    return NextResponse.json(
+      { success: false, code: 'test_ticket', error: refusal.error },
+      { status: refusal.httpStatus }
+    );
+  }
   const now = new Date();
   try {
     const result = await checkInTestTicket(bookingRef, env, now, { eventId });
