@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { Timestamp } from 'firebase-admin/firestore';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import { generateTestBookingRef, isLookupableRef } from '@/lib/booking-ref';
 import { FakeFirestore } from '@/lib/checkin-testing/fake-firestore.test-helper';
@@ -153,4 +154,19 @@ test('a TEST reference is never a lookupable real reference', () => {
   assert.equal(isLookupableRef(ref), false);
   assert.equal(isLookupableRef(ref.toLowerCase()), false);
   assert.equal(isLookupableRef('SAOC-2027-ABCDEFGHJKMN'), true);
+});
+
+test('TT13: a door-test mail keeps its test marking, the subject prefix and the notice block', async () => {
+  const db = new FakeFirestore();
+  const { sent, mailer } = recordingMailer();
+  await issueDoorTestTickets(request(1), { env: 'beta', issuedByUid: 'owner1', now: NOW }, {
+    db: db.asFirestore(),
+    mailer,
+    generateQrPngBuffer: fakeQr,
+  });
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].subject.startsWith('[Testing only, not live] '));
+  const html = renderToStaticMarkup(sent[0].react);
+  assert.ok(html.includes('Testing only, not live'));
+  assert.ok(html.includes('No real payment is taken'));
 });

@@ -82,6 +82,20 @@ jobs:
       - name: Secret bundle loader tests
         run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts
 
+      # Run by directory glob so a new test file in the folder is picked up without editing this
+      # file. Offline: no credentials, network, build or server.
+      - name: Live/beta split unit tests
+        run: pnpm exec tsx --test lib/live-beta-split/*.test.ts
+
+      # The door suites (lib/door-offline, lib/checkin-testing, contracts/checks/door-day-aware and
+      # door-reject-test-tickets) arrive with PR #333, together with their repaired sandbox loaders.
+
+      # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
+      # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
+      # contracts/checks/{public-endpoint-hardening 7, ticket-path-hardening 8, settlement-flags 2,
+      # vendor-code-verify-race 2, cross-site-links-new-tab 1, scripts-apply-polarity 1,
+      # stranded-alert-noise 1, vendor-photos-optional 1}. Add each by glob once proven green offline.
+
       # These import .ts/.tsx and mock modules, so they need tsx; plain node cannot load them.
       - name: Checkout terms consent tests
         run: pnpm exec tsx --test --experimental-test-module-mocks scripts/checks/checkout-terms/*.test.mjs
