@@ -108,8 +108,9 @@ const FOOTER_LINE = 'South African Orchid Council — saoc.co.za';
 const MARGIN_X = 13.9;
 const RIGHT_X = 196;
 const CONTENT_WIDTH = RIGHT_X - MARGIN_X;
-const HEADER_HEIGHT = 29.8;
-const HEADER_LOGO_WIDTH = 70.3;
+// The 110mm lockup prints the "WESTERN CAPE · 2027" line at about 7pt; the band grows to fit it.
+const HEADER_HEIGHT = 34;
+const HEADER_LOGO_WIDTH = 110;
 const CARD_TOP = 40;
 const CARD_BOTTOM = 143.9;
 const CARD_RADIUS = 3.7;
@@ -403,7 +404,7 @@ function drawHeader(ctx: Ctx, index: number, total: number): void {
   });
   drawText(ctx, 'ADMIT ONE', {
     x: RIGHT_X,
-    y: 11.5,
+    y: 13.6,
     font: ctx.fonts.bold,
     size: 7.5,
     color: BAND_TEXT,
@@ -412,7 +413,7 @@ function drawHeader(ctx: Ctx, index: number, total: number): void {
   });
   drawText(ctx, `Ticket ${index + 1} of ${total}`, {
     x: RIGHT_X,
-    y: 17.3,
+    y: 19.4,
     font: ctx.fonts.body,
     size: 8.5,
     color: BAND_TEXT,

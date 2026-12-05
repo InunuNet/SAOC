@@ -70,14 +70,17 @@ const CONTAINER_WIDTH = 600;
 const STACK_BREAKPOINT = 620;
 const GUTTER = 40;
 const NARROW_GUTTER = 20;
-/** Transparent left inset baked into the 560px NOS header PNG, as displayed at 280px (measured:
- *  26px of 560). The header cell's left padding is cut by exactly this so the artwork, not the
- *  PNG edge, lines up with the text edge. The asset itself is never cropped. */
-// Header cell left padding after the inset cut: 40 - 13 on desktop, 20 - 13 at <=620.
-const HEADER_PAD_LEFT = '27px';
-const HEADER_PAD_LEFT_NARROW = '7px';
-const HEADER_LOGO_WIDTH = 280;
-const HEADER_LOGO_HEIGHT = 69;
+/** Transparent left inset baked into the 1120px NOS header PNG, as displayed at 560px (measured:
+ *  192 of 4108 of its width, 26px at 560). The header cell's left padding is cut by exactly this
+ *  so the artwork, not the PNG edge, lines up with the text edge. The asset is never cropped.
+ *  The 560px lockup shows the "WESTERN CAPE · 2027" line at about a 12px type size. */
+// Header cell padding after the inset cut: 40 - 26 = 14 on desktop (right 26 so the 560 logo fits
+// the 600 card exactly); 20 - 15 = 5 at <=620, where the logo scales down to the cell width.
+const HEADER_PAD_LEFT = '14px';
+const HEADER_PAD_RIGHT = '26px';
+const HEADER_PAD_LEFT_NARROW = '5px';
+const HEADER_LOGO_WIDTH = 560;
+const HEADER_LOGO_HEIGHT = 137;
 const FOOTER_MARK_HEIGHT = 48;
 // 48px tall at the vertical mark's 109:96 aspect; an explicit width keeps Outlook from guessing.
 const FOOTER_MARK_WIDTH = 55;
@@ -139,11 +142,11 @@ function Header({ theme: t }: { theme: ShellTheme }) {
         align="left"
         style={{
           backgroundColor: t.header,
-          padding: `28px ${GUTTER}px 28px ${HEADER_PAD_LEFT}`,
+          padding: `28px ${HEADER_PAD_RIGHT} 28px ${HEADER_PAD_LEFT}`,
         }}
       >
         <Img
-          src={logoUrl(saoc, 'nos-full-colour-reversed-horizontal-560.png')}
+          src={logoUrl(saoc, 'nos-full-colour-reversed-horizontal-1120.png')}
           alt={NOS_LOGO_ALT}
           width={HEADER_LOGO_WIDTH}
           height={HEADER_LOGO_HEIGHT}
