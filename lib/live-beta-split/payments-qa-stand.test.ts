@@ -182,9 +182,21 @@ describe('check 12: stand payment initiate', () => {
           state.store.seed('vendorStandOrders', SUB, { status, issuedInTestMode: stamp, attemptId: 'old-attempt', gatewayPending: null });
           const before = JSON.stringify(order());
           setHost(host);
-          const response = await initiate();
+          const warnings: unknown[][] = [];
+          const savedWarn = console.warn;
+          console.warn = (...args: unknown[]) => void warnings.push(args);
+          let response: Response;
+          try {
+            response = await initiate();
+          } finally {
+            console.warn = savedWarn;
+          }
           assert.equal(response.status, 403, 'the existing generic refusal');
           assert.equal(state.store.writes.length, 0);
+          const malformed = warnings.filter((args) => String(args[0]).includes('malformed environment stamp'));
+          assert.equal(malformed.length, 1, 'one warning');
+          assert.equal(malformed[0][0], '[vendors/stand-payment/initiate] Stand order has a malformed environment stamp; refused.');
+          assert.deepEqual(malformed[0][1], { vendorSubmissionId: SUB }, 'only the submission id');
           assert.equal(JSON.stringify(order()), before);
         });
       }
