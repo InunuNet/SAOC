@@ -129,12 +129,10 @@ async function admit(
   const doc = snapshot.docs[0];
   const data = doc.data();
 
-  // The event id is bound to ONE ticket inside this transaction (door-offline/event-binding.ts): the
-  // same ticket is an idempotent replay with its first answer, any other ticket is refused.
-  const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
-  if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
-  if (binding?.kind === 'replay') return replayResult(doc.id, data, binding.binding);
-
+  // Every decision that depends on the request's environment comes BEFORE the replay return, so a
+  // replay can never hand an admitted answer to a door whose environment would refuse the ticket
+  // (a test ticket admitted on beta, replayed with the same event id on live). A refused scan
+  // reads no binding and writes nothing.
   if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
 
   if (decideTestTicketAdmission({
@@ -142,6 +140,12 @@ async function admit(
     // live-beta-split F4: only a beta door admits test tickets; live rejects them.
     liveMode: doorIsLiveMode(env),
   }) === 'reject_test_ticket') return refuse('test_ticket');
+
+  // The event id is bound to ONE ticket inside this transaction (door-offline/event-binding.ts): the
+  // same ticket is an idempotent replay with its first answer, any other ticket is refused.
+  const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
+  if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
+  if (binding?.kind === 'replay') return replayResult(doc.id, data, binding.binding);
 
   // Door plan F6: a voided ticket (voidedAt set by POST /api/admin/tickets/void) is refused after
   // the test-ticket check and before the day rules, whatever its status or days.

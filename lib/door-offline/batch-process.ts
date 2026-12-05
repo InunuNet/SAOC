@@ -14,6 +14,7 @@ import {
 } from 'firebase-admin/firestore';
 
 import { CHECKIN_ATTEMPTS_COLLECTION } from '../checkin-audit';
+import { decideTestTicketAdmission } from '../checkin-test-ticket-guard';
 import type { CheckinContext } from '../checkin-context';
 import type { DeployEnv } from '../checkin-testing/env';
 import { DOOR_TEST_ATTEMPTS_COLLECTION, DOOR_TEST_TICKETS_COLLECTION } from '../checkin-testing/purge-select';
@@ -294,10 +295,22 @@ async function bindEvent(db: Firestore, transaction: Transaction, event: QueuedE
  * that answers already-applied and writes nothing, so the first audit is never rewritten. Any other
  * repeat (a refusal, another ticket, no binding, an unreadable one) stays a duplicate-upload.
  */
-async function isSameTicketReplay(db: Firestore, transaction: Transaction, event: QueuedEvent): Promise<boolean> {
+async function isSameTicketReplay(
+  db: Firestore,
+  transaction: Transaction,
+  event: QueuedEvent,
+  ctx: BatchContext
+): Promise<boolean> {
   // Real tickets only: a replayed door-test event stays a duplicate-upload (author row, test audit collection).
   const found = await findByDoorKey(db, transaction, TICKETS_COLLECTION, event.k);
   if (found === null) return false;
+  // The environment decision comes before the replay answer: a ticket this door would refuse (a test
+  // stamp on a live door) is never answered already-applied, so a replay cannot cross environments.
+  const refused = decideTestTicketAdmission({
+    issuedInTestMode: found.data()['issuedInTestMode'],
+    liveMode: ctx.liveMode,
+  }) === 'reject_test_ticket';
+  if (refused) return false;
   return (await readEventBinding(transaction, db, event.eventId, found.ref.path)).kind === 'replay';
 }
 
@@ -308,7 +321,7 @@ export async function processQueuedEvent(rawEvent: QueuedEvent, ctx: BatchContex
     const realAudit = await transaction.get(db.collection(CHECKIN_ATTEMPTS_COLLECTION).doc(event.eventId));
     const testAudit = await transaction.get(db.collection(DOOR_TEST_ATTEMPTS_COLLECTION).doc(event.eventId));
     const spent = auditSpendsEventId(realAudit.exists, realAudit.data()) || auditSpendsEventId(testAudit.exists, testAudit.data());
-    if (spent && event.outcome === 'admit' && (await isSameTicketReplay(db, transaction, event))) {
+    if (spent && event.outcome === 'admit' && (await isSameTicketReplay(db, transaction, event, ctx))) {
       return { eventId: event.eventId, recorded: false, conflict: 'already-applied' };
     }
     const decided = await bindEvent(db, transaction, event, await decide(db, transaction, event, ctx, spent));

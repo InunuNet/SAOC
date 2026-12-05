@@ -232,7 +232,9 @@ function classifyOrphans(
     const orphan = isNil(orderId) || typeof orderId !== 'string' || !Object.hasOwn(orders, orderId);
     if (!orphan) continue;
     const reservedAndLapsed = ticket.status === 'reserved' && (isNil(ticket.expiresAt) || isExpired(ticket, nowMs));
-    if (reservedAndLapsed) selected.push(id);
+    // The purge never selects a live-stamped record in any class: a live orphan is held for the operator.
+    if (reservedAndLapsed && stampEnv(ticket) === 'live') held.push(id);
+    else if (reservedAndLapsed) selected.push(id);
     else if (SETTLED_TICKET_STATUSES.includes(String(ticket.status)) || ticket.status === 'reserved') {
       held.push(id);
     }

@@ -173,8 +173,8 @@ export async function GET(request: Request) {
       showId: NATIONAL_SHOW_ID,
       serverNow,
       since,
-      // live-beta-split F4: only a beta door lists test tickets as admissible; every other
-      // environment (live, local, unknown) is live mode, the stricter side.
+      // live-beta-split F4: a beta or local door lists test tickets as admissible; live and unknown
+      // are live mode, the stricter side (unknown is refused with 503 before this point).
       liveMode: doorIsLiveMode(env),
       uid,
     });
