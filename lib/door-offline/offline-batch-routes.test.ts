@@ -2179,6 +2179,9 @@ describe('Split F3 door refusal on an unknown environment (online check-in and o
 describe('replay across environments: an event id admitted at a beta door never opens a live door for the same test ticket', () => {
   const BETA = { 'x-forwarded-host': 'beta.saoc.co.za' };
 
+  // structuredClone drops the FakeTs prototype, so a deep compare against the live document would differ for the wrong reason.
+  const snap = (doc: unknown): string => JSON.stringify(doc, (_k, v: unknown) => (v instanceof FakeTs ? v.date.toISOString() : v));
+
   // The stamp is either true or absent (a legacy document): both read as beta, neither is valid at a live door.
   const seedBetaTicket = (world: World, stamp: 'true' | 'missing', over: Rec = {}): void => {
     seedTicket(world, 't1', over);
@@ -2200,8 +2203,8 @@ describe('replay across environments: an event id admitted at a beta door never 
       seedBetaTicket(world, stamp);
       const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, BETA);
       assert.equal(first.status, 200, 'a beta door admits a test ticket');
-      const ticketBefore = structuredClone(world.db.get('tickets', 't1'));
-      const bindingBefore = structuredClone(world.db.get('doorEventBindings', uuid(1)));
+      const ticketBefore = snap(world.db.get('tickets', 't1'));
+      const bindingBefore = snap(world.db.get('doorEventBindings', uuid(1)));
       const commitsBefore = world.db.commits.length;
 
       const replay = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
@@ -2209,8 +2212,8 @@ describe('replay across environments: an event id admitted at a beta door never 
       assert.notEqual(replay.body['ok'], true);
       assert.equal(replay.body['error'], 'Test ticket — not valid for entry');
       assert.equal(replay.body['ticket'], undefined, 'no ticket detail is replayed to a live door');
-      assert.deepEqual(world.db.get('tickets', 't1'), ticketBefore, 'the ticket is untouched');
-      assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), bindingBefore, 'the binding is as it was');
+      assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is untouched');
+      assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is as it was');
       assert.equal(world.db.commits.length, commitsBefore, 'no ticket or binding write');
     });
 
@@ -2231,9 +2234,9 @@ describe('replay across environments: an event id admitted at a beta door never 
       seedBetaTicket(world, stamp);
       const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, BETA);
       assert.equal(first.status, 200);
-      const ticketBefore = structuredClone(world.db.get('tickets', 't1'));
-      const bindingBefore = structuredClone(world.db.get('doorEventBindings', uuid(1)));
-      const auditBefore = structuredClone(world.db.get('checkinAttempts', uuid(1)));
+      const ticketBefore = snap(world.db.get('tickets', 't1'));
+      const bindingBefore = snap(world.db.get('doorEventBindings', uuid(1)));
+      const auditBefore = snap(world.db.get('checkinAttempts', uuid(1)));
 
       const { status, body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
       assert.equal(status, 200);
@@ -2241,9 +2244,9 @@ describe('replay across environments: an event id admitted at a beta door never 
       assert.notEqual(conflict, 'already-applied', 'a live door never acknowledges a test-ticket admission');
       assert.notEqual(conflict, null, 'and never applies one');
       assert.equal(conflict, 'test-at-sync', 'the answer the live door gives this ticket with a fresh event id, decided before any replay or duplicate handling');
-      assert.deepEqual(world.db.get('tickets', 't1'), ticketBefore, 'the ticket is untouched');
-      assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), bindingBefore, 'the binding is as it was');
-      assert.deepEqual(world.db.get('checkinAttempts', uuid(1)), auditBefore, 'the first admission audit is not rewritten');
+      assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is untouched');
+      assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is as it was');
+      assert.equal(snap(world.db.get('checkinAttempts', uuid(1))), auditBefore, 'the first admission audit is not rewritten');
     });
   }
 
