@@ -31,6 +31,7 @@ import {
   canonicalRedirectOrigin,
   classifyHostname,
   hostContext,
+  isHostedRuntime,
   isPlatformHostname,
   normaliseHostname,
   originsFor,
@@ -343,7 +344,7 @@ function hostContextOfRequest(request: NextRequest): HostContext {
   return hostContext({
     host: request.headers.get('host'),
     forwardedHost: request.headers.get('x-forwarded-host'),
-    hostedRuntime: Boolean(process.env.K_SERVICE),
+    hostedRuntime: isHostedRuntime(),
   });
 }
 
@@ -416,7 +417,7 @@ function unauthorised(): Response {
 // *.hosted.app, which payment providers' proxies and Cloud Scheduler present). A malformed
 // name, or a well-formed name that is neither, is 401 even here; so is a request naming no host.
 function exemptHostAllowed(request: NextRequest): boolean {
-  const hostedRuntime = Boolean(process.env.K_SERVICE);
+  const hostedRuntime = isHostedRuntime();
   const names: string[] = [];
   const host = request.headers.get('host');
   if (host !== null) names.push(host);

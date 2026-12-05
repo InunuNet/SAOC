@@ -675,6 +675,43 @@ test('the local table never classifies on the hosted runtime (K_SERVICE set)', a
   });
 });
 
+// A dev server can carry K_SERVICE from a local env file; withEnv sets K_SERVICE by default, so
+// these four cases model exactly that: hosted-looking env, differing only in NODE_ENV and host.
+test('dev wall bypass: development + local dev hosts skip the wall (K_SERVICE set, no credentials)', async () => {
+  await withEnv({ NODE_ENV: 'development' }, async () => {
+    for (const host of ['localhost:3002', '127.0.0.1:3002', 'dev.saoc.co.za', 'nos.localhost:3002']) {
+      const r = await proxy(req('/', { host }));
+      assert.equal(r.status, 200, host);
+      assert.equal(r.headers.get('www-authenticate'), null, host);
+    }
+  });
+});
+
+test('dev wall bypass: development + beta.saoc.co.za (or a LAN IP) keeps the wall', async () => {
+  await withEnv({ NODE_ENV: 'development' }, async () => {
+    for (const host of ['beta.saoc.co.za', 'beta.nos.saoc.co.za', '192.168.1.20:3002']) {
+      const r = await proxy(req('/', { host }));
+      assert.equal(r.status, 401, host);
+      assert.match(r.headers.get('www-authenticate') ?? '', /^Basic realm="SAOC Beta"/, host);
+    }
+  });
+});
+
+test('dev wall bypass: production + localhost keeps the wall', async () => {
+  await withEnv({ NODE_ENV: 'production' }, async () => {
+    assert.equal((await proxy(req('/', { host: 'localhost:3002' }))).status, 401);
+  });
+});
+
+test('dev wall bypass: production + dev.saoc.co.za keeps the wall; so does test', async () => {
+  await withEnv({ NODE_ENV: 'production' }, async () => {
+    assert.equal((await proxy(req('/', { host: 'dev.saoc.co.za' }))).status, 401);
+  });
+  await withEnv({ NODE_ENV: 'test' }, async () => {
+    assert.equal((await proxy(req('/', { host: 'dev.saoc.co.za' }))).status, 401);
+  });
+});
+
 // ------------------------------------------------------------------ admin origins
 
 test('admin guard in production: only the request\'s own environment origins pass; every look-alike is 403', async () => {
