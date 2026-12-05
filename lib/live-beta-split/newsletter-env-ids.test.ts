@@ -18,7 +18,7 @@ import { NextRequest } from 'next/server';
 
 import { generateUnsubscribeToken, newsletterDocId, newsletterDocIdFor, normaliseNewsletterEmail } from '../newsletter';
 import { countSubscribedSubscribers, listAllSubscribers } from '../newsletter-store';
-import { resetWorld, store } from './split-harness';
+import { resetWorld, session, store } from './split-harness';
 
 type Side = 'beta' | 'live';
 type AnySide = Side | 'local' | 'unknown';
@@ -763,6 +763,16 @@ describe('newsletter: unknown environment refused first on every route', { timeo
       });
     }
   }
+
+  it('U-csv with no session an unknown host is still answered 401, with nothing read', async () => {
+    session.current = { ok: false, reason: 'no-session' };
+    const response = await SIX_ROUTES[SIX_ROUTES.length - 1].call({ ...UNKNOWN_VARIANTS[0], noOrigin: true });
+    assert.equal(response.status, 401);
+    assert.equal(await response.text(), 'Unauthorized');
+    assert.deepEqual(store.reads, []);
+    assert.deepEqual(store.queries, []);
+    assert.equal(store.transactions, 0);
+  });
 
   it('U-csv an unknown host never receives a CSV body, and a known host does', async () => {
     const refused = await SIX_ROUTES[SIX_ROUTES.length - 1].call(UNKNOWN_VARIANTS[0]);
