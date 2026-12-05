@@ -173,7 +173,8 @@ describe('newsletter admin unsubscribe: subscriber by email hash', () => {
       store.seed(`newsletterSubscribers/${HASH}`, { ...SUBSCRIBER, ...cross.stamp });
       const before = store.snapshot();
       const res = await unsub(cross.side);
-      assert.equal(res.status, 404);
+      // An unknown host is refused first (403 Forbidden); every other cross-environment id is not found.
+      assert.equal(res.status, cross.side === 'unknown' ? 403 : 404);
       assert.deepEqual(store.snapshot(), before);
       assert.deepEqual(store.writes, []);
     });

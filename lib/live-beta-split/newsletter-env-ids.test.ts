@@ -638,3 +638,174 @@ describe('newsletter crafted addresses', { timeout: FLOOR_MS * 40 }, () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Unknown environment on ALL SIX newsletter routes: refused first, nothing read, opened or written.
+// Token links are environment-blind between KNOWN environments only.
+// ---------------------------------------------------------------------------------------------
+
+interface HostVariant {
+  name: string;
+  host: string;
+  forwardedHost?: string;
+  /** A non-browser client sends no Origin, so it passes the cross-site guard and reaches the environment check. */
+  noOrigin?: boolean;
+}
+
+// A host that is not on the table, and two where Host and X-Forwarded-Host disagree (a disagreement is unknown).
+const UNKNOWN_VARIANTS: HostVariant[] = [
+  { name: 'an unknown host', host: HOSTS.unknown },
+  { name: 'the live host with a beta X-Forwarded-Host', host: HOSTS.live, forwardedHost: HOSTS.beta },
+  { name: 'an unknown host with a beta X-Forwarded-Host', host: HOSTS.unknown, forwardedHost: HOSTS.beta },
+];
+
+function requestFor(variant: HostVariant, method: 'POST' | 'GET', url: string, body?: unknown): NextRequest {
+  currentHost = variant.host;
+  requestCount += 1;
+  return new NextRequest(`https://${variant.host}${url}`, {
+    method,
+    headers: {
+      host: variant.host,
+      ...(variant.forwardedHost === undefined ? {} : { 'x-forwarded-host': variant.forwardedHost }),
+      'content-type': 'application/json',
+      ...(variant.noOrigin === true ? {} : { origin: `https://${variant.host}` }),
+      'x-forwarded-for': `10.3.${Math.floor(requestCount / 250)}.${requestCount % 250}`,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+type CsvRoute = { GET: (req: NextRequest) => Promise<Response> };
+
+interface SixRoute {
+  name: string;
+  /** The refusal body: JSON for the five JSON routes, plain text for the export. */
+  refusal: string;
+  call(variant: HostVariant): Promise<Response>;
+}
+
+const SIX_ROUTES: SixRoute[] = [
+  {
+    name: 'subscribe',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/newsletter/subscribe/route').POST(requestFor(variant, 'POST', '/api/newsletter/subscribe', { email: EMAIL, source: 'saoc-footer', topics: ['saoc'] })),
+  },
+  {
+    name: 'unsubscribe by email form',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/newsletter/unsubscribe-email/route').POST(requestFor(variant, 'POST', '/api/newsletter/unsubscribe-email', { email: EMAIL })),
+  },
+  {
+    name: 'one-click unsubscribe (live token)',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/newsletter/unsubscribe/route').POST(requestFor(variant, 'POST', '/api/newsletter/unsubscribe', { token: LIVE_TOKEN })),
+  },
+  {
+    name: 'one-click unsubscribe (beta token)',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/newsletter/unsubscribe/route').POST(requestFor(variant, 'POST', '/api/newsletter/unsubscribe', { token: BETA_TOKEN })),
+  },
+  {
+    name: 'preferences by token (live token)',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/newsletter/preferences/route').POST(requestFor(variant, 'POST', '/api/newsletter/preferences', { token: LIVE_TOKEN, topics: [] })),
+  },
+  {
+    name: 'preferences by token (beta token)',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/newsletter/preferences/route').POST(requestFor(variant, 'POST', '/api/newsletter/preferences', { token: BETA_TOKEN, topics: [] })),
+  },
+  {
+    name: 'admin unsubscribe (live id)',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/admin/newsletter/unsubscribe/route').POST(requestFor(variant, 'POST', '/api/admin/newsletter/unsubscribe', { id: LIVE_ID, topics: ['saoc'] })),
+  },
+  {
+    name: 'admin unsubscribe (bare id)',
+    refusal: '{"error":"Forbidden"}',
+    call: (variant) => load('app/api/admin/newsletter/unsubscribe/route').POST(requestFor(variant, 'POST', '/api/admin/newsletter/unsubscribe', { id: BARE_ID, topics: ['saoc'] })),
+  },
+  {
+    name: 'admin export-csv',
+    refusal: 'Forbidden',
+    call: (variant) => (load('app/api/admin/newsletter/export-csv/route') as unknown as CsvRoute).GET(requestFor(variant, 'GET', '/api/admin/newsletter/export-csv')),
+  },
+];
+
+describe('newsletter: unknown environment refused first on every route', { timeout: FLOOR_MS * 60 }, () => {
+  beforeEach(() => {
+    resetWorld();
+    seed(LIVE_ID, subscriber('live', LIVE_TOKEN));
+    seed(BARE_ID, subscriber('beta', BETA_TOKEN));
+    store.clearReads();
+  });
+
+  for (const route of SIX_ROUTES) {
+    // Admin routes run the cross-site guard first, which already refuses a browser Origin from an
+    // unknown host. A non-browser client (no Origin) passes it, so the environment check itself is
+    // what refuses: both shapes are pinned.
+    const shapes = route.name.startsWith('admin') ? [false, true] : [false];
+    for (const variant of shapes.flatMap((noOrigin) => UNKNOWN_VARIANTS.map((v) => ({ ...v, name: noOrigin ? `${v.name} (no Origin)` : v.name, noOrigin })))) {
+      it(`U ${route.name} from ${variant.name}: 403 ${route.refusal}, no read, query, transaction or write, records untouched`, async () => {
+        const before = store.snapshot();
+        const response = await route.call(variant);
+        assert.equal(response.status, HTTP_FORBIDDEN);
+        const body = await response.text();
+        assert.equal(body, route.refusal);
+        assert.ok(!body.includes(EMAIL), 'the refusal carries an address');
+        assert.deepEqual(store.reads, [], 'a document was read');
+        assert.deepEqual(store.queries, [], 'a query ran');
+        assert.equal(store.transactions, 0, 'a transaction was opened');
+        assert.deepEqual(store.writes, [], 'a write reached the store');
+        assert.deepEqual(store.snapshot(), before);
+        assert.equal(at(LIVE_ID)?.status, 'subscribed');
+        assert.equal(at(BARE_ID)?.status, 'subscribed');
+      });
+    }
+  }
+
+  it('U-csv an unknown host never receives a CSV body, and a known host does', async () => {
+    const refused = await SIX_ROUTES[SIX_ROUTES.length - 1].call(UNKNOWN_VARIANTS[0]);
+    assert.equal(refused.headers.get('cache-control'), 'no-store');
+    assert.ok(!(await refused.clone().text()).includes('@'), 'the refusal looks like a CSV');
+    for (const side of SIDES) {
+      const response = await (load('app/api/admin/newsletter/export-csv/route') as unknown as CsvRoute).GET(
+        requestFor({ name: side, host: HOSTS[side] }, 'GET', '/api/admin/newsletter/export-csv'),
+      );
+      assert.equal(response.status, HTTP_OK);
+      assert.ok((await response.text()).includes(EMAIL), `${side} export lost its own record`);
+    }
+  });
+});
+
+describe('newsletter: the same six requests from the known hosts behave as before', { timeout: FLOOR_MS * 60 }, () => {
+  beforeEach(() => resetWorld());
+
+  for (const side of SIDES) {
+    it(`K requests from the ${side} host are answered 200, and the token routes act on the token's own record`, async () => {
+      seed(LIVE_ID, subscriber('live', LIVE_TOKEN, ['saoc', 'nos']));
+      seed(BARE_ID, subscriber('beta', BETA_TOKEN, ['saoc', 'nos']));
+      const variant: HostVariant = { name: side, host: HOSTS[side] };
+      const ownId = OWN_ID[side];
+      const otherId = OWN_ID[side === 'beta' ? 'live' : 'beta'];
+      const otherToken = TOKENS[side === 'beta' ? 'live' : 'beta'];
+      // preferences with the OTHER environment's token, opened on this host: acts on that token's record only.
+      const prefs = await load('app/api/newsletter/preferences/route').POST(requestFor(variant, 'POST', '/api/newsletter/preferences', { token: otherToken, topics: ['saoc'] }));
+      assert.equal(prefs.status, HTTP_OK);
+      assert.deepEqual(at(otherId)?.topics, ['saoc']);
+      assert.deepEqual(at(ownId)?.topics, ['saoc', 'nos']);
+      const oneClick = await load('app/api/newsletter/unsubscribe/route').POST(requestFor(variant, 'POST', '/api/newsletter/unsubscribe', { token: otherToken }));
+      assert.equal(oneClick.status, HTTP_OK);
+      assert.equal(at(otherId)?.status, 'unsubscribed');
+      assert.equal(at(ownId)?.status, 'subscribed');
+      const admin = await load('app/api/admin/newsletter/unsubscribe/route').POST(requestFor(variant, 'POST', '/api/admin/newsletter/unsubscribe', { id: ownId, topics: ['saoc'] }));
+      assert.equal(admin.status, HTTP_OK);
+      for (const route of SIX_ROUTES.filter((candidate) => ['subscribe', 'unsubscribe by email form'].includes(candidate.name))) {
+        const response = await route.call(variant);
+        assert.equal(response.status, HTTP_OK, `${route.name} from ${side}`);
+      }
+      const csv = await (load('app/api/admin/newsletter/export-csv/route') as unknown as CsvRoute).GET(requestFor(variant, 'GET', '/api/admin/newsletter/export-csv'));
+      assert.equal(csv.status, HTTP_OK);
+    });
+  }
+});
