@@ -37,6 +37,9 @@
     "lib/checkin-testing/test-marking.ts": [
       "Testing only, not live",
       "No real payment is taken"
+    ],
+    "lib/mail-test-marker.ts": [
+      "Testing only, not live"
     ]
   },
   "allowanceVectors": [
@@ -86,6 +89,30 @@
       "id": "W8",
       "file": "components/lib/checkin-testing/test-marking.ts",
       "needle": "No real payment is taken",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W9",
+      "file": "lib/mail-test-marker.ts",
+      "needle": "Testing only, not live",
+      "expected": "allowed"
+    },
+    {
+      "id": "W10",
+      "file": "lib/mail-test-marker.ts",
+      "needle": "No real payment is taken",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W11",
+      "file": "lib/mail-test-marker.ts",
+      "needle": "withTestSubjectPrefix",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W12",
+      "file": "lib/mail-test-marker.tsx",
+      "needle": "Testing only, not live",
       "expected": "forbidden"
     }
   ],

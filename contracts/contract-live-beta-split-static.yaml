@@ -4,8 +4,8 @@ goal: >-
   Tracked, plain-node twins of two live-beta-split assertions so the static-contract-gate job
   guards them on GitHub. The spec folder .agent/memory/project/specs/live-beta-split/ is untracked
   project memory, so its contract and goldens never reach CI. W1 keeps every test-wording string
-  and render symbol out of shipped source (with the one by-path allowance for the door-test
-  marking file); W2 keeps the door-test marking modules imported only from
+  and render symbol out of shipped source (with by-path allowances for the door-test
+  marking file and the env-gated mail marker); W2 keeps the door-test marking modules imported only from
   lib/checkin-testing/** and emails/_shared/DoorTestNotice.tsx.
 created_at: '2026-12-05'
 autonomy: high
@@ -19,8 +19,11 @@ assertions:
   phase: 4
   checks:
     - id: W1
-      description: no test wording or its render path ships under app, components, lib, emails (4 strings, 12 symbols); the 7 removed files stay deleted; the only tolerated string is the two door-test strings in lib/checkin-testing/test-marking.ts (exact path, vectors W1-W8 in the golden)
+      description: no test wording or its render path ships under app, components, lib, emails (4 strings, 12 symbols); the 7 removed files stay deleted; the only tolerated strings are the two door-test strings in lib/checkin-testing/test-marking.ts and the env-gated mail prefix 'Testing only, not live' in lib/mail-test-marker.ts (exact paths, vectors W1-W12 in the golden; render symbols stay forbidden everywhere)
       command: node contracts/checks/live-beta-split/check-wording.mjs
     - id: W2
       description: door-test marking modules are imported only from lib/checkin-testing/** and emails/_shared/DoorTestNotice.tsx
       command: node contracts/checks/door-test-marking/check-import-boundary.mjs
+    - id: W3
+      description: the beta/local mail subject marker never marks live or unknown mail, marks beta and local exactly once, and lib/mail-test-marker is imported only from lib/email.ts and lib/checkin-testing/**
+      command: node contracts/checks/live-beta-split/check-mail-marker.mjs
