@@ -470,12 +470,14 @@ describe('Split F5 void by id and the door per host environment (route level)', 
     assert.equal(snapshot(fake), before);
   });
 
-  test('online door, unknown host: is refused 503 and nothing is written (golden: unknown admits nothing)', async () => {
+  test('online door, unknown host: refused 503 unavailable, nothing written (Split F3 door refusal)', async () => {
     const fake = newFake();
     seed(fake, { issuedInTestMode: false });
     const before = snapshot(fake);
     const door = await scan({ fake, roles: ['door-staff'], hostEnv: 'unknown' }, REF);
     assert.equal(door.response.status, 503);
+    assert.equal(door.body['code'], 'unavailable');
+    assert.equal(door.body['error'], 'Check-in failed. Please try again.');
     assert.equal(snapshot(fake), before);
   });
 });

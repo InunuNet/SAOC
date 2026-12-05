@@ -1372,11 +1372,12 @@ describe('Split F5 door list per host environment (route level)', () => {
     assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
   });
 
-  test('unknown: refused 503 before anything is read, never a list', async () => {
+  test('unknown: refused 503 unavailable, never a ticket (Split F3 door refusal)', async () => {
     const fake = newFake(FRI_10_SAST);
     seed(fake);
     const { response, body } = await getManifest({ fake, hostEnv: 'unknown' });
     assert.equal(response.status, 503);
-    assert.equal(body.code, 'unavailable');
+    assert.equal(body['code'], 'unavailable');
+    assert.equal(fake.ticketReads, 0);
   });
 });
