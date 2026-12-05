@@ -150,6 +150,8 @@ test('checkin: 403 and an audit record without scan-checkin, admission proceeds 
       },
     },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
+    // Reads request headers, so it is stubbed with a fixed live environment.
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: 'live' }) },
     // The cross-site guard and body reader have their own tests (lib/admin-request-guard.test.ts,
     // lib/admin-json-body.test.ts).
     '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },

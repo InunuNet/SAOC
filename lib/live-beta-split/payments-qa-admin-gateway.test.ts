@@ -168,3 +168,35 @@ describe('check 11c: no setting can name a mode', () => {
     assert.deepEqual(beta, { gateway: 'payfast', mode: 'sandbox' });
   });
 });
+
+describe('check 11d: exactly one key, and the stored choice is read in sandbox only', () => {
+  test('a beta PUT carrying any extra key is 400 and writes nothing', async () => {
+    state.headers = { host: 'beta.saoc.co.za' };
+    for (const body of [
+      { gateway: 'payfast', extra: 1 },
+      { gateway: 'payfast', mode: 'live' },
+      { gateway: 'payfast', isTest: true },
+    ]) {
+      assert.equal((await put(body)).status, 400, JSON.stringify(body));
+    }
+    nothingWritten();
+    assert.equal(storedGateway(), 'ozow');
+  });
+
+  const nonSandbox: Array<[string, string | undefined, string]> = [
+    ['live with the flag off (payments off)', undefined, 'saoc.co.za'],
+    ['live with the flag on', 'true', 'saoc.co.za'],
+    ['an unknown host', 'true', 'evil.example.com'],
+  ];
+  for (const [label, flag, host] of nonSandbox) {
+    test(`GET on ${label} reports ozow even with payfast stored`, async () => {
+      if (flag === undefined) delete process.env['LIVE_PAYMENTS_ENABLED'];
+      else process.env['LIVE_PAYMENTS_ENABLED'] = flag;
+      state.store.seed('adminSettings', 'activePaymentGateway', { gateway: 'payfast' });
+      state.headers = { host };
+      const body = (await (await route.GET()).json()) as { gateway: string; mode: string };
+      assert.equal(body.gateway, 'ozow');
+      assert.notEqual(body.mode, 'sandbox');
+    });
+  }
+});
