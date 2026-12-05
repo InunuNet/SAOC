@@ -13,7 +13,7 @@ import {
   type EventBinding,
 } from '@/lib/door-offline/admit-write';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
-import { doorIsLiveMode, type DeployEnv } from '@/lib/deploy-env';
+import { doorIsLiveMode, doorRefusesEnvironment, type DeployEnv } from '@/lib/deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import type { Ticket, TicketStatus, TicketType } from '@/types/index';
 
@@ -135,7 +135,10 @@ async function admit(
   if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
   if (binding?.kind === 'replay') return replayResult(doc.id, data, binding.binding);
 
-  if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
+  // An unknown door environment admits nothing and writes nothing: no ticket belongs to it.
+  if (doorRefusesEnvironment(env) || (data['showId'] as string) !== NATIONAL_SHOW_ID) {
+    return refuse('wrong-show');
+  }
 
   if (decideTestTicketAdmission({
     issuedInTestMode: data['issuedInTestMode'],
