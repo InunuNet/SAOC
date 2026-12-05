@@ -2175,3 +2175,101 @@ describe('Split F3 door refusal on an unknown environment (online check-in and o
     assert.equal((await beta.online({ bookingRef: TEST_REF, eventId: uuid(1), deviceId: 'phone-A' }, { 'x-forwarded-host': 'beta.saoc.co.za' })).status, 200);
   });
 });
+
+describe('replay across environments: an event id admitted at a beta door never opens a live door for the same test ticket', () => {
+  const BETA = { 'x-forwarded-host': 'beta.saoc.co.za' };
+
+  // structuredClone drops the FakeTs prototype, so a deep compare against the live document would differ for the wrong reason.
+  const snap = (doc: unknown): string => JSON.stringify(doc, (_k, v: unknown) => (v instanceof FakeTs ? v.date.toISOString() : v));
+
+  // The stamp is either true or absent (a legacy document): both read as beta, neither is valid at a live door.
+  const seedBetaTicket = (world: World, stamp: 'true' | 'missing', over: Rec = {}): void => {
+    seedTicket(world, 't1', over);
+    if (stamp === 'true') {
+      world.db.patch('tickets', 't1', { issuedInTestMode: true });
+    } else {
+      world.db.seed('tickets', 't1', {
+        bookingRef: REF, showId: SHOW_ID, doorKey: KEY_A, orderId: 'order-1', ticketType: 'weekend-pass', status: 'paid',
+        chosenDay: null, checkIns: null, checkedInAt: null, attendeeName: 'Guest Person', attendeeEmail: 'guest.person@example.invalid',
+        amount: 45000, m_payment_id: 'mp-secret-1', pf_payment_id: 'pf-secret-1', purchasedAt: new FakeTs(new Date('2027-01-01T00:00:00Z')),
+        ...over,
+      });
+    }
+  };
+
+  for (const stamp of ['true', 'missing'] as const) {
+    test(`online (stamp ${stamp}): the same booking reference and event id from a LIVE host is the test-ticket refusal, writes nothing and leaves the binding`, async () => {
+      const world = makeWorld();
+      seedBetaTicket(world, stamp);
+      const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, BETA);
+      assert.equal(first.status, 200, 'a beta door admits a test ticket');
+      const ticketBefore = snap(world.db.get('tickets', 't1'));
+      const bindingBefore = snap(world.db.get('doorEventBindings', uuid(1)));
+      const commitsBefore = world.db.commits.length;
+
+      const replay = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+      assert.equal(replay.status, 403);
+      assert.notEqual(replay.body['ok'], true);
+      assert.equal(replay.body['error'], 'Test ticket — not valid for entry');
+      assert.equal(replay.body['ticket'], undefined, 'no ticket detail is replayed to a live door');
+      assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is untouched');
+      assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is as it was');
+      assert.equal(world.db.commits.length, commitsBefore, 'no ticket or binding write');
+    });
+
+    test(`online control (stamp ${stamp}): the same replay from the BETA host is still the idempotent success`, async () => {
+      const world = makeWorld();
+      seedBetaTicket(world, stamp);
+      const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, BETA);
+      assert.equal(first.status, 200);
+      const commitsBefore = world.db.commits.length;
+      const again = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, BETA);
+      assert.equal(again.status, 200);
+      assert.equal(again.body['firstAdmission'], first.body['firstAdmission']);
+      assert.equal(world.db.commits.length, commitsBefore, 'a replay writes nothing');
+    });
+
+    test(`offline (stamp ${stamp}): an upload from a LIVE host carrying an event id bound by a beta admission is a refusal for that ticket, never an applied or acknowledged admission`, async () => {
+      const world = makeWorld();
+      seedBetaTicket(world, stamp);
+      const first = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, BETA);
+      assert.equal(first.status, 200);
+      const ticketBefore = snap(world.db.get('tickets', 't1'));
+      const bindingBefore = snap(world.db.get('doorEventBindings', uuid(1)));
+      const auditBefore = snap(world.db.get('checkinAttempts', uuid(1)));
+
+      const { status, body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]));
+      assert.equal(status, 200);
+      const [conflict] = conflicts(body);
+      assert.notEqual(conflict, 'already-applied', 'a live door never acknowledges a test-ticket admission');
+      assert.notEqual(conflict, null, 'and never applies one');
+      // specs/offline-door-checkin/goldens/interfaces.md:182-184 puts duplicate-upload FIRST in the reconcile order and :204-212
+      // defines the binding rules: an event id already spent answers duplicate-upload whatever else is wrong with the ticket
+      // (a fresh event id for the same ticket answers test-at-sync, pinned by the row "a test ticket issued on beta, uploaded to the live host").
+      assert.equal(conflict, 'duplicate-upload', 'an already-bound event id is a duplicate-upload with nothing applied');
+      assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is untouched');
+      assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is as it was');
+      assert.equal(snap(world.db.get('checkinAttempts', uuid(1))), auditBefore, 'the first admission audit is not rewritten');
+    });
+  }
+
+  test('offline control: the same upload from the BETA host is still already-applied', async () => {
+    const world = makeWorld();
+    seedBetaTicket(world, 'true');
+    await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' }, BETA);
+    const { body } = await world.batch(batchOf([ev({ eventId: uuid(1), k: KEY_A })]), BETA);
+    assert.deepEqual(conflicts(body), ['already-applied']);
+  });
+
+  test('wrong show before replay (online): a ticket of another show whose event id is already bound replays nothing', async () => {
+    const world = makeWorld();
+    seedTicket(world, 't1', { showId: 'other-show' });
+    world.db.seed('doorEventBindings', uuid(1), { ticketPath: 'tickets/t1', day: FRI, firstAdmission: true });
+    const commitsBefore = world.db.commits.length;
+    const { status, body } = await world.online({ bookingRef: REF, eventId: uuid(1), deviceId: 'phone-A' });
+    assert.equal(status, 403);
+    assert.equal(body['error'], 'This ticket is not for this show.');
+    assert.equal(body['ticket'], undefined);
+    assert.equal(world.db.commits.length, commitsBefore);
+  });
+});
