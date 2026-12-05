@@ -69,7 +69,7 @@ function scan(
   store: MemoryDoorStore,
   eventId: string,
   rawScan = BOOKING_REF,
-  extra: { uid?: string; phoneNowMs?: number; off?: boolean } = {}
+  extra: { uid?: string; phoneNowMs?: number } = {}
 ) {
   return scanOffline({
     store,
@@ -77,7 +77,6 @@ function scan(
     eventId,
     phoneNowMs: extra.phoneNowMs ?? NOW_MS,
     sessionUid: extra.uid ?? UID,
-    offlineOffThisSession: extra.off ?? false,
   });
 }
 
@@ -157,16 +156,14 @@ test('O2: a missing list or another account cannot decide offline', async () => 
   assert.deepEqual(await scan(store, EVENT_A, BOOKING_REF, { uid: 'someone-else' }), { kind: 'cannot-decide' });
 });
 
-test('O3: offlineOffDay of the list day, or the session flag, stops offline decisions', async () => {
+test('O3: offlineOffDay of the list day stops offline decisions (the session flag is the controller\'s)', async () => {
   const store = await loadedStore();
   await store.setOfflineOffDay(DAY);
   assert.deepEqual(await scan(store, EVENT_A), { kind: 'cannot-decide' });
-  const flagged = await loadedStore();
-  assert.deepEqual(await scan(flagged, EVENT_A, BOOKING_REF, { off: true }), { kind: 'cannot-decide' });
   const earlier = await loadedStore();
   await earlier.setOfflineOffDay('2027-09-23');
   assert.equal((await scan(earlier, EVENT_A)).kind, 'admitted', 'an earlier day does not turn today off');
-  assert.equal(await store.queueSize() + (await flagged.queueSize()), 0);
+  assert.equal(await store.queueSize(), 0);
 });
 
 test('R2 O4: a clock more than 5 minutes behind lastSeenMs cannot decide and warns; within 5 minutes it can', async () => {

@@ -341,13 +341,14 @@ export class DoorController {
   }
 
   private decideHere(rawScan: string, eventId: string): Promise<OfflineScanResult> {
+    // O3: the session flag is controller state, checked before scanOffline is called.
+    if (this.offlineOffThisSession) return Promise.resolve({ kind: 'cannot-decide' });
     return scanOffline({
       store: this.deps.store,
       rawScan,
       eventId,
       phoneNowMs: this.deps.now(), // sampled once per scan (R2)
       sessionUid: this.deps.sessionUid,
-      offlineOffThisSession: this.offlineOffThisSession,
     });
   }
 

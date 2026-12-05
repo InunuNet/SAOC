@@ -30,8 +30,6 @@ export interface OfflineScanInput {
   phoneNowMs: number;
   /** The signed-in staff uid of this page. */
   sessionUid: string;
-  /** The page's session flag set when an online mark failed and offlineOffDay could not be written (R3). */
-  offlineOffThisSession: boolean;
 }
 
 /** A phone clock this far behind `lastSeenMs` is a clock someone set back (R2). */
@@ -62,7 +60,7 @@ function headerVerdict(
 ): OfflineScanResult | null {
   const { meta, offlineOffDay } = state;
   if (meta === null || meta.uid !== input.sessionUid) return CANNOT_DECIDE; // O2
-  if (input.offlineOffThisSession || (offlineOffDay !== null && offlineOffDay >= meta.listDay)) {
+  if (offlineOffDay !== null && offlineOffDay >= meta.listDay) {
     return CANNOT_DECIDE; // O3
   }
   const effectiveMs = effectiveOf(meta);
