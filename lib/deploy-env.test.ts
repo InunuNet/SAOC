@@ -19,6 +19,7 @@ import {
   paymentModeFor,
   paymentRecordHoldsSeatIn,
   paymentRecordVisibleIn,
+  originsFor,
   resolveCrossSiteHop,
   wallPolicy,
 } from './deploy-env';
@@ -168,4 +169,30 @@ test('www redirects to the apex and cross-site hops stay on the table origins', 
   );
   assert.equal(resolveCrossSiteHop('/go/nosx', '', 'live'), null);
   assert.equal(resolveCrossSiteHop('/go/nos/tickets', '', 'unknown'), null);
+});
+
+test('every hop target is an absolute origin from the table, root and path, with query', () => {
+  const cases: Array<[string, string, 'live' | 'beta', string]> = [
+    ['/go/saoc', '', 'live', `${HTTPS}saoc.co.za/`],
+    ['/go/saoc/about', '?q=1', 'live', `${HTTPS}saoc.co.za/about?q=1`],
+    ['/go/nos', '', 'live', `${HTTPS}nos.saoc.co.za/`],
+    ['/go/nos/tickets', '?q=1', 'live', `${HTTPS}nos.saoc.co.za/tickets?q=1`],
+    ['/go/saoc', '', 'beta', `${HTTPS}beta.saoc.co.za/`],
+    ['/go/saoc/about', '?q=1', 'beta', `${HTTPS}beta.saoc.co.za/about?q=1`],
+    ['/go/nos', '', 'beta', `${HTTPS}beta-nos.saoc.co.za/`],
+  ];
+  for (const [pathname, search, env, expected] of cases) {
+    assert.equal(resolveCrossSiteHop(pathname, search, env), expected, `${env} ${pathname}`);
+  }
+  const local = originsFor('local');
+  assert.equal(resolveCrossSiteHop('/go/saoc', '', 'local'), `${local.saoc}/`);
+  assert.equal(
+    resolveCrossSiteHop('/go/saoc/about', '?q=1', 'local'),
+    `${local.saoc}/about?q=1`,
+  );
+  assert.equal(resolveCrossSiteHop('/go/nos', '', 'local'), `${local.nos}/`);
+  assert.equal(
+    resolveCrossSiteHop('/go/nos/tickets', '?q=1', 'local'),
+    `${local.nos}/tickets?q=1`,
+  );
 });
