@@ -2307,6 +2307,8 @@ describe('replay across environments: an event id admitted at a beta door never 
       assert.deepEqual(conflicts(body), ['already-applied']);
       assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is not rewritten');
       assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is not rewritten');
+      // The lost first audit is written now, recording the replay as already-applied with nothing applied (as before this fix).
+      assert.equal(world.db.get('checkinAttempts', uuid(1))?.['conflict'], 'already-applied', 'the missing audit is written with the already-applied conflict');
     });
   };
   const noPrep = (): void => undefined;
