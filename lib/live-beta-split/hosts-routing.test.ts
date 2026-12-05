@@ -12,9 +12,10 @@ import test from 'node:test';
 import { NextRequest } from 'next/server';
 
 import { isSameSiteAdminRequest } from '../admin-request-guard';
-import { crossSiteHref, hostContext, originsFor, wallPolicy } from '../deploy-env';
+import { crossSiteHref, doorRefusesEnvironment, hostContext, originsFor, wallPolicy } from '../deploy-env';
 import { opensInNewTab } from '../link-target';
 import { requestSiteUrl } from '../request-origins';
+import { GET as goGet } from '../../app/go/[...path]/route';
 import { proxy } from '../../proxy';
 
 const SITE_HOST_BETA = 'beta.saoc.co.za';
@@ -76,6 +77,18 @@ function noindex(response: Response): boolean {
 }
 
 const LAUNCHED = { SITE_PUBLIC_LAUNCH: 'true' };
+
+/**
+ * A hop is two steps since 74e384b4: the proxy lets it through the wall (no redirect of its own, so
+ * Next cannot relativise it) and app/go/[...path]/route.ts sends the 308. Follows both and returns
+ * the route's answer; the proxy step must be a pass-through, never a redirect or a refusal.
+ */
+async function followHop(host: string, pathAndQuery: string, headers: Record<string, string> = {}): Promise<Response> {
+  const passed = await proxy(get(host, pathAndQuery, headers));
+  assert.equal(passed.headers.get('location'), null, 'the proxy does not redirect a hop');
+  assert.equal(passed.headers.get('x-middleware-next'), '1', 'the proxy passes the hop on to the route');
+  return goGet(get(host, pathAndQuery, headers));
+}
 
 test('HR1 beta without credentials is 401 and noindex even when launched', async () => {
   await withEnv(LAUNCHED, async () => {
@@ -253,9 +266,7 @@ test('HR27 www redirect decides one effective host: apex and www mixes are 401, 
 
 test('HR11 a hop from beta lands on the beta show origin', async () => {
   await withEnv({}, async () => {
-    const response = await proxy(
-      get('beta.saoc.co.za', '/go/nos/tickets', { authorization: CREDS }),
-    );
+    const response = await followHop('beta.saoc.co.za', '/go/nos/tickets', { authorization: CREDS });
     assert.equal(response.status, 308);
     assert.equal(response.headers.get('location'), 'https://beta-nos.saoc.co.za/tickets');
   });
@@ -263,7 +274,7 @@ test('HR11 a hop from beta lands on the beta show origin', async () => {
 
 test('HR12 a hop from live lands on the live show origin', async () => {
   await withEnv(LAUNCHED, async () => {
-    const response = await proxy(get('saoc.co.za', '/go/nos/tickets'));
+    const response = await followHop('saoc.co.za', '/go/nos/tickets');
     assert.equal(response.status, 308);
     assert.equal(response.headers.get('location'), `https://${SITE_HOST_NOS}/tickets`);
   });
@@ -437,4 +448,73 @@ test('HR23 apphosting.yaml carries the live origins and no retired switch', () =
   ]) {
     assert.doesNotMatch(yaml, new RegExp(`^\\s*- variable: ${retired}\\b`, 'm'), retired);
   }
+});
+
+// Split F3 root hop: the rendered href for a site root has no trailing slash, and following it costs
+// exactly one 308 straight to the other site's origin (the e2e hop specs follow the same path in a browser).
+test('HR-ROOT the root hop href has no trailing slash', () => {
+  assert.equal(crossSiteHref('nos', '/'), '/go/nos');
+  assert.equal(crossSiteHref('saoc', '/'), '/go/saoc');
+  assert.equal(crossSiteHref('nos', '/tickets'), '/go/nos/tickets');
+  assert.equal(crossSiteHref('saoc', '/contact'), '/go/saoc/contact');
+});
+
+test('HR-ROOT-FOLLOW a root hop is one 308 to the other site of the same environment, in both directions', async () => {
+  const beta = { authorization: CREDS };
+  await withEnv(LAUNCHED, async () => {
+    const toNos = await followHop(SITE_HOST_LIVE, crossSiteHref('nos', '/'));
+    assert.equal(toNos.status, 308);
+    assert.equal(toNos.headers.get('location'), `https://${SITE_HOST_NOS}/`);
+    const toSaoc = await followHop(SITE_HOST_NOS, crossSiteHref('saoc', '/'));
+    assert.equal(toSaoc.status, 308);
+    assert.equal(toSaoc.headers.get('location'), `https://${SITE_HOST_LIVE}/`);
+  });
+  await withEnv({}, async () => {
+    const toNos = await followHop(SITE_HOST_BETA, crossSiteHref('nos', '/'), beta);
+    assert.equal(toNos.status, 308);
+    assert.equal(toNos.headers.get('location'), 'https://beta-nos.saoc.co.za/');
+    const toSaoc = await followHop('beta-nos.saoc.co.za', crossSiteHref('saoc', '/'), beta);
+    assert.equal(toSaoc.status, 308);
+    assert.equal(toSaoc.headers.get('location'), `https://${SITE_HOST_BETA}/`);
+  });
+});
+
+test('HR-ROOT-ONE-HOP the hop lands on the other origin itself: following it again is not another /go hop', async () => {
+  await withEnv(LAUNCHED, async () => {
+    const first = await followHop(SITE_HOST_LIVE, crossSiteHref('nos', '/'));
+    const target = new URL(first.headers.get('location') ?? '');
+    assert.doesNotMatch(target.pathname, /^\/go(\/|$)/);
+    assert.equal(target.host, SITE_HOST_NOS);
+  });
+});
+
+test('HR-GO-UNKNOWN the hop route refuses an unknown host and an unknown target', async () => {
+  const stranger = await goGet(get('evil.example', '/go/nos/tickets'));
+  assert.equal(stranger.status, 404);
+  assert.equal(stranger.headers.get('location'), null);
+  await withEnv(LAUNCHED, async () => {
+    const wrong = await goGet(get(SITE_HOST_LIVE, '/go/evil/x'));
+    assert.equal(wrong.status, 404);
+    assert.equal(wrong.headers.get('location'), null);
+  });
+});
+
+test('HR-DOOR doorRefusesEnvironment is true for every unknown-host vector and false for live, beta and local', () => {
+  const unknown = [
+    { host: null, forwardedHost: null },
+    { host: 'evil.example', forwardedHost: null },
+    { host: null, forwardedHost: 'beta.saoc.co.za, saoc.co.za' },
+    { host: SITE_HOST_LIVE, forwardedHost: SITE_HOST_BETA },
+    { host: SITE_HOST_BETA, forwardedHost: SITE_HOST_LIVE },
+    { host: `${SITE_HOST_LIVE}, ${SITE_HOST_BETA}`, forwardedHost: null },
+    { host: null, forwardedHost: '' },
+  ];
+  for (const input of unknown) {
+    const { env } = hostContext({ ...input, hostedRuntime: true });
+    assert.equal(env, 'unknown', JSON.stringify(input));
+    assert.equal(doorRefusesEnvironment(env), true, JSON.stringify(input));
+  }
+  assert.equal(doorRefusesEnvironment(hostContext({ host: SITE_HOST_LIVE, hostedRuntime: true }).env), false);
+  assert.equal(doorRefusesEnvironment(hostContext({ host: SITE_HOST_BETA, hostedRuntime: true }).env), false);
+  assert.equal(doorRefusesEnvironment(hostContext({ host: 'localhost:3000', hostedRuntime: false }).env), false);
 });

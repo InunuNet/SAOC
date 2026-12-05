@@ -19,6 +19,7 @@ import {
   paymentModeFor,
   paymentRecordHoldsSeatIn,
   paymentRecordVisibleIn,
+  originsFor,
   resolveCrossSiteHop,
   wallPolicy,
 } from './deploy-env';
@@ -168,4 +169,65 @@ test('www redirects to the apex and cross-site hops stay on the table origins', 
   );
   assert.equal(resolveCrossSiteHop('/go/nosx', '', 'live'), null);
   assert.equal(resolveCrossSiteHop('/go/nos/tickets', '', 'unknown'), null);
+});
+
+test('no hop path or query can change the origin of the target (open redirect vectors)', () => {
+  // Paths are given as the route handler sees them: the pathname of `new URL(request.url)`, where
+  // a backslash is already a slash and dot segments and %-escapes are as the URL parser leaves them.
+  const hostile = [
+    '/go/nos//evil.example',
+    '/go/nos///evil.example/x',
+    '/go/nos/%2F%2Fevil.example',
+    '/go/nos/%5Cevil.example',
+    new URL('http://h/go/nos/\\evil.example').pathname,
+    '/go/nos/@evil.example',
+    '/go/nos/https:/evil.example',
+    '/go/nos/https://evil.example',
+    '/go/nos/..%2F..%2F',
+    '/go/nos/a%0d%0aSet-Cookie:x=1',
+    '/go/nos/:@evil.example/',
+  ];
+  for (const env of ['live', 'beta'] as const) {
+    const expected = originsFor(env).nos;
+    for (const pathname of hostile) {
+      for (const search of ['', '?next=https://evil.example', '?a=%0d%0a']) {
+        const hop = resolveCrossSiteHop(pathname, search, env);
+        assert.ok(hop !== null && hop.startsWith(`${expected}/`), `${env} ${pathname}${search}`);
+        assert.equal(new URL(hop).origin, expected, `${env} ${pathname}${search}`);
+        assert.ok(!/[\r\n]/.test(hop), `${env} ${pathname}${search} carries a line break`);
+      }
+    }
+  }
+  // Dot segments are resolved by the URL parser before the pattern: the result no longer starts
+  // with /go/, so it is not a hop at all.
+  assert.equal(
+    resolveCrossSiteHop(new URL('http://h/go/nos/../../evil.example').pathname, '', 'live'),
+    null,
+  );
+});
+
+test('every hop target is an absolute origin from the table, root and path, with query', () => {
+  const cases: Array<[string, string, 'live' | 'beta', string]> = [
+    ['/go/saoc', '', 'live', `${HTTPS}saoc.co.za/`],
+    ['/go/saoc/about', '?q=1', 'live', `${HTTPS}saoc.co.za/about?q=1`],
+    ['/go/nos', '', 'live', `${HTTPS}nos.saoc.co.za/`],
+    ['/go/nos/tickets', '?q=1', 'live', `${HTTPS}nos.saoc.co.za/tickets?q=1`],
+    ['/go/saoc', '', 'beta', `${HTTPS}beta.saoc.co.za/`],
+    ['/go/saoc/about', '?q=1', 'beta', `${HTTPS}beta.saoc.co.za/about?q=1`],
+    ['/go/nos', '', 'beta', `${HTTPS}beta-nos.saoc.co.za/`],
+  ];
+  for (const [pathname, search, env, expected] of cases) {
+    assert.equal(resolveCrossSiteHop(pathname, search, env), expected, `${env} ${pathname}`);
+  }
+  const local = originsFor('local');
+  assert.equal(resolveCrossSiteHop('/go/saoc', '', 'local'), `${local.saoc}/`);
+  assert.equal(
+    resolveCrossSiteHop('/go/saoc/about', '?q=1', 'local'),
+    `${local.saoc}/about?q=1`,
+  );
+  assert.equal(resolveCrossSiteHop('/go/nos', '', 'local'), `${local.nos}/`);
+  assert.equal(
+    resolveCrossSiteHop('/go/nos/tickets', '?q=1', 'local'),
+    `${local.nos}/tickets?q=1`,
+  );
 });
