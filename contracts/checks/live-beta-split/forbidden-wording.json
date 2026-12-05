@@ -1,0 +1,101 @@
+{
+  "about": "live-beta-split F2 golden. After F2 none of these strings or symbols may appear in any shipped source file under the scan roots (tests, specs and fixtures excluded). Brad, 4 Dec 2026: all test wording comes out, on live and on beta alike. Admin-only payment settings wording is NOT here: F4 decides it per environment. Tracked copy for the static gate (plain node, no install); the door-mark vectors that need tsx stay in the spec folder.",
+  "scanRoots": [
+    "app",
+    "components",
+    "lib",
+    "emails"
+  ],
+  "excludeFilePatterns": [
+    "\\.test\\.[cm]?[jt]sx?$",
+    "\\.spec\\.[cm]?[jt]sx?$",
+    "/__fixtures__/",
+    "/fixtures/"
+  ],
+  "visibleStrings": [
+    "Testing only, not live",
+    "No real payment is taken",
+    "R0.01 is charged instead of the displayed price",
+    "TEST MODE"
+  ],
+  "renderSymbols": [
+    "TicketingTestBar",
+    "TicketingTestPayNotice",
+    "TestingNotice",
+    "OzowSandboxTestModeBanner",
+    "OZOW_SANDBOX_TEST_MODE_BANNER_TEXT",
+    "withTestSubjectPrefix",
+    "ticketingTestMetadata",
+    "TICKETING_TEST_TITLE_PREFIX",
+    "TICKETING_TEST_BANNER_HEADLINE",
+    "TICKETING_TEST_BANNER_SUBLINE",
+    "drawTestBand",
+    "drawTestWatermark"
+  ],
+  "allowedByPath": {
+    "about": "Door-test tickets keep their test marking (team-lead ruling, 5 Dec 2026). Exact repo-relative path match only, no globs or prefixes. Applies to visibleStrings only: renderSymbols stay forbidden in every file.",
+    "lib/checkin-testing/test-marking.ts": [
+      "Testing only, not live",
+      "No real payment is taken"
+    ]
+  },
+  "allowanceVectors": [
+    {
+      "id": "W1",
+      "file": "lib/checkin-testing/test-marking.ts",
+      "needle": "Testing only, not live",
+      "expected": "allowed"
+    },
+    {
+      "id": "W2",
+      "file": "lib/checkin-testing/test-marking.ts",
+      "needle": "No real payment is taken",
+      "expected": "allowed"
+    },
+    {
+      "id": "W3",
+      "file": "lib/checkin-testing/test-marking.ts",
+      "needle": "TEST MODE",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W4",
+      "file": "lib/checkin-testing/test-marking.ts",
+      "needle": "TestingNotice",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W5",
+      "file": "app/x.tsx",
+      "needle": "Testing only, not live",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W6",
+      "file": "lib/checkin-testing/other.ts",
+      "needle": "Testing only, not live",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W7",
+      "file": "lib/checkin-testing/test-marking.ts.bak",
+      "needle": "Testing only, not live",
+      "expected": "forbidden"
+    },
+    {
+      "id": "W8",
+      "file": "components/lib/checkin-testing/test-marking.ts",
+      "needle": "No real payment is taken",
+      "expected": "forbidden"
+    }
+  ],
+  "removedFiles": [
+    "components/tickets/TicketingTestBar.tsx",
+    "components/tickets/TicketingTestBarView.tsx",
+    "components/tickets/TicketingTestPayNotice.tsx",
+    "components/tickets/OzowSandboxTestModeBanner.tsx",
+    "emails/_shared/TestingNotice.tsx",
+    "lib/ticketing-test-metadata.ts",
+    "app/api/tickets/ozow-sandbox-test-mode/route.ts"
+  ]
+}
