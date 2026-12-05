@@ -12,7 +12,6 @@ import { buildManifest, planManifest } from '@/lib/door-offline/manifest-build';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, type AttemptStore } from '@/lib/newsletter-rate-store';
-import { requestHostContext } from '@/lib/request-deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 /**
@@ -129,7 +128,8 @@ export async function GET(request: Request) {
 
   // First decision after authentication: an unknown environment serves no list and reads nothing,
   // so the phone keeps the list it already holds.
-  if (doorRefusesEnvironment(deployEnvForHeaders(request.headers))) {
+  const env = deployEnvForHeaders(request.headers);
+  if (doorRefusesEnvironment(env)) {
     console.error('[admin/door/manifest] Unknown deploy environment:', { operation: 'resolve deploy environment' });
     return json({ success: false, code: 'unavailable', error: 'Check-in failed. Please try again.' }, 503);
   }
@@ -175,7 +175,7 @@ export async function GET(request: Request) {
       since,
       // live-beta-split F4: only a beta door lists test tickets as admissible; every other
       // environment (live, local, unknown) is live mode, the stricter side.
-      liveMode: doorIsLiveMode((await requestHostContext()).env),
+      liveMode: doorIsLiveMode(env),
       uid,
     });
     return json(manifest, 200);
