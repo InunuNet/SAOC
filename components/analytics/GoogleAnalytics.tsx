@@ -1,10 +1,10 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
-import { shouldLoadAnalytics } from '@/lib/analytics';
+import { applyAnalyticsGate, shouldLoadAnalytics } from '@/lib/analytics';
 
 const noSubscription = () => () => {};
 const browserHostname = () => window.location.hostname;
@@ -17,6 +17,16 @@ export function GoogleAnalytics() {
   const pathname = usePathname();
   const hostname = useSyncExternalStore(noSubscription, browserHostname, serverHostname);
 
-  if (hostname === null || !shouldLoadAnalytics(hostname, pathname)) return null;
+  const allowed = hostname !== null && shouldLoadAnalytics(hostname, pathname);
+
+  // Next keeps the injected script and gtag after a client navigation, so leaving the gate must
+  // switch sending off (and entering it again back on).
+  useEffect(() => {
+    if (hostname === null) return;
+    // cast: Window has no index signature and gtag's global opt-out flag is not in lib.dom
+    applyAnalyticsGate(window as unknown as Record<string, unknown>, allowed);
+  }, [allowed, hostname]);
+
+  if (!allowed) return null;
   return <GoogleAnalyticsTag />;
 }

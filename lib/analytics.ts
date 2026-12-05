@@ -10,7 +10,33 @@ import { ENV_HOSTS, normaliseHostname } from '@/lib/deploy-env';
 // A GA4 measurement ID is public by design (it ships in every page's HTML), not a secret.
 export const GA_MEASUREMENT_ID = 'G-HY8N215P91';
 
-const NON_PUBLIC_PREFIXES: readonly string[] = ['/admin', '/studio', '/door'];
+// Never analysed: non-public surfaces, and pages whose URL carries a booking reference, recovery
+// or payment token, or an unsubscribe token in the query (page_location would send it to Google).
+const NON_PUBLIC_PREFIXES: readonly string[] = [
+  '/admin',
+  '/studio',
+  '/door',
+  '/tickets/confirmation',
+  '/tickets/recover',
+  '/tickets/order',
+  '/tickets/cancelled',
+  '/national-show/vendors/register',
+  '/national-show/vendors/payment',
+  '/national-show/vendors/photos',
+  '/unsubscribe',
+  '/newsletter/unsubscribe',
+];
+
+// gtag honours window['ga-disable-<ID>'] = true by sending nothing, including Enhanced
+// measurement history page_views. Used when a client navigation leaves the gate.
+export function disableFlagName(): string {
+  return `ga-disable-${GA_MEASUREMENT_ID}`;
+}
+
+// Sets the opt-out flag on `target` (window in the browser): true when sending is not allowed.
+export function applyAnalyticsGate(target: Record<string, unknown>, allowed: boolean): void {
+  target[disableFlagName()] = !allowed;
+}
 
 function underPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -35,11 +61,13 @@ export function gtagLoaderSrc(): string {
 }
 
 export function gtagInlineScript(): string {
-  // Default config: cookie_domain 'auto' puts _ga on .saoc.co.za, shared by saoc and nos hosts.
+  // No linker or cookie_domain: 'auto' puts _ga on .saoc.co.za, shared by saoc and nos hosts.
   return (
     'window.dataLayer=window.dataLayer||[];' +
     'function gtag(){dataLayer.push(arguments);}' +
     "gtag('js',new Date());" +
-    `gtag('config','${GA_MEASUREMENT_ID}');`
+    // page_location without query or hash, so no identifier reaches Google on the first page_view.
+    `gtag('config','${GA_MEASUREMENT_ID}',` +
+    '{page_location:location.origin+location.pathname});'
   );
 }

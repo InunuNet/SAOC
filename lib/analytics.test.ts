@@ -5,6 +5,7 @@ import { Children, type ReactElement } from 'react';
 
 import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
 import {
+  applyAnalyticsGate,
   GA_MEASUREMENT_ID,
   gtagInlineScript,
   gtagLoaderSrc,
@@ -54,7 +55,7 @@ test('the tag carries the measurement ID with the default config (no linker)', (
   assert.equal(GA_MEASUREMENT_ID, 'G-HY8N215P91');
   assert.ok(gtagLoaderSrc().endsWith('?id=G-HY8N215P91'));
   const script = gtagInlineScript();
-  assert.ok(script.includes("gtag('config','G-HY8N215P91');"));
+  assert.ok(script.includes("gtag('config','G-HY8N215P91',"));
   assert.ok(!script.includes('linker'));
   assert.ok(!script.includes('cookie_domain'));
 });
@@ -68,4 +69,37 @@ test('the rendered tag elements carry the measurement ID', () => {
   }>[]; // cast: Children.toArray types its result as the generic ReactNode union
   assert.ok(loader.props.src?.includes('G-HY8N215P91'));
   assert.ok(config.props.children?.includes("gtag('config','G-HY8N215P91'"));
+});
+
+test('pages whose URL carries an identifier or token never load the tag', () => {
+  for (const path of [
+    '/tickets/confirmation',
+    '/tickets/recover',
+    '/tickets/order',
+    '/tickets/cancelled',
+    '/national-show/vendors/register',
+    '/national-show/vendors/payment',
+    '/national-show/vendors/payment/status',
+    '/national-show/vendors/photos',
+    '/unsubscribe',
+    '/newsletter/unsubscribe',
+  ]) {
+    assert.equal(shouldLoadAnalytics('nos.saoc.co.za', path), false, path);
+  }
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/tickets'), true);
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/national-show/vendors/apply'), true);
+});
+
+test('the first page_view sends a location without query or hash', () => {
+  assert.ok(gtagInlineScript().includes('page_location:location.origin+location.pathname'));
+});
+
+test('leaving the gate sets the opt-out flag and re-entering clears it', () => {
+  const target: Record<string, unknown> = {};
+  applyAnalyticsGate(target, true);
+  assert.equal(target['ga-disable-G-HY8N215P91'], false);
+  applyAnalyticsGate(target, false); // client navigation from / into /admin
+  assert.equal(target['ga-disable-G-HY8N215P91'], true);
+  applyAnalyticsGate(target, true);
+  assert.equal(target['ga-disable-G-HY8N215P91'], false);
 });
