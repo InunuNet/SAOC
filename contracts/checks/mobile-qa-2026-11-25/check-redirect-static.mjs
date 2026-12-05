@@ -14,13 +14,19 @@
 // row 'show paths on a SAOC host: 308 to the same-environment show origin with path and query kept',
 // run by the CI build job step "Proxy request tests (live/beta split)".
 //
-// Usage: node check-redirect.mjs [path/to/proxy.ts]   (the optional path exists for mutation runs)
+// The cross-site hop is made by app/go/[...path]/route.ts (a proxy redirect is relativised by Next),
+// so this check reads that file too: no literal origin or host, no header read of its own, and a
+// Location that comes only from resolveCrossSiteHop. The proxy must pass a hop through, never
+// redirect it.
+//
+// Usage: node check-redirect-static.mjs [path/to/proxy.ts [path/to/route.ts]]   (the optional paths exist for mutation runs)
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const target = process.argv[2] ?? path.join(ROOT, 'proxy.ts');
+const routeTarget = process.argv[3] ?? path.join(ROOT, 'app', 'go', '[...path]', 'route.ts');
 const source = readFileSync(target, 'utf8');
 // Comments may name the headers they forbid; the code checks must not trip on them.
 const code = source.replace(/\/\/[^\n]*/g, '');
@@ -78,6 +84,52 @@ const FORBIDDEN = [
 ];
 for (const [pattern, label] of FORBIDDEN) {
   if (pattern.test(region)) failures.push(`the redirect-building code reads ${label}`);
+}
+
+// 6. The proxy passes a hop through; it never redirects one (a proxy Location can be relativised).
+if (/redirectTo\(\s*hop\s*\)/.test(code)) failures.push('proxy.ts redirects a hop itself; the route handler must');
+if (!/const hop = resolveCrossSiteHop\(pathname, search, context\.env\);\s*if \(hop !== null\) \{\s*return withEnvironmentHeaders\(\s*NextResponse\.next\(\)/.test(code)) {
+  failures.push('proxy.ts does not pass a hop through with NextResponse.next() and the environment headers');
+}
+
+// 7. The route handler: Location only from the resolver, no host or header read of its own.
+let routeSource = '';
+try {
+  routeSource = readFileSync(routeTarget, 'utf8');
+} catch {
+  failures.push(`cannot read the route handler ${routeTarget}`);
+}
+const routeCode = routeSource.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+if (routeSource !== '') {
+  const ROUTE_FORBIDDEN = [
+    [/https?:\/\//, 'a literal origin'],
+    [/NEXT_PUBLIC/, 'a NEXT_PUBLIC variable'],
+    [/process\.env/, 'process.env'],
+    [/\.get\(\s*['"`](host|x-forwarded[^'"`]*|origin|referer)['"`]/i, 'a host, forwarded, origin or referer header read'],
+    [/x-forwarded/i, 'a forwarded header'],
+    [/\.(host|hostname|origin)\b/, 'a URL host or origin'],
+    [/searchParams/, 'a query value'],
+    [/\b(origins|originsFor|ENV_ORIGINS)\b/, 'the origin table directly instead of the resolver'],
+  ];
+  for (const [pattern, label] of ROUTE_FORBIDDEN) {
+    if (pattern.test(routeCode)) failures.push(`the route handler reads ${label}`);
+  }
+  if (!/const hop = resolveCrossSiteHop\(url\.pathname, url\.search, env\);/.test(routeCode)) {
+    failures.push('the route handler hop is not resolveCrossSiteHop(url.pathname, url.search, env)');
+  }
+  if (!/const \{ env \} = hostContextOfHeaders\(request\.headers\);/.test(routeCode)) {
+    failures.push('the route handler env is not hostContextOfHeaders(request.headers).env');
+  }
+  if (!/hop === null\) return new NextResponse\(null, \{ status: 404 \}\)/.test(routeCode)) {
+    failures.push('the route handler does not answer 404 when the resolver returns null');
+  }
+  if (!/status: PERMANENT_REDIRECT, headers: \{ Location: hop \}/.test(routeCode) || !/const PERMANENT_REDIRECT = 308;/.test(routeCode)) {
+    failures.push('the route handler does not answer 308 with Location: hop');
+  }
+  const locations = [...routeCode.matchAll(/Location\s*:\s*([^,}\s]+)/g)].map((m) => m[1]);
+  if (locations.length !== 1 || locations[0] !== 'hop') failures.push(`the route handler sets Location from ${locations.join(', ') || 'nothing'}, not only hop`);
+  const exported = [...routeCode.matchAll(/export\s+(?:async\s+)?(?:function|const)\s+([A-Z]+)\b/g)].map((m) => m[1]);
+  if (exported.join(',') !== 'GET') failures.push(`the route handler exports ${exported.join(',') || 'nothing'}, expected GET only`);
 }
 
 if (failures.length > 0) {

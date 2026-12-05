@@ -577,9 +577,16 @@ test('/go route: the Location never follows a forwarded host or any query value'
 test('/go on a wall: no credentials gives 401, not a redirect (the hop runs after the wall)', async () => {
   await withEnv({}, async () => {
     for (const host of [...BETA_HOSTS, ...LIVE_HOSTS]) {
-      const r = await proxy(req('/go/nos/tickets', { host }));
-      assert.equal(r.status, 401, host);
-      assert.equal(location(r), null);
+      const { proxied, routed } = await hopStep('/go/nos/tickets', { host });
+      assert.equal(proxied.status, 401, host);
+      assert.equal(location(proxied), null);
+      assert.equal(routed, null, `${host}: the route is never reached behind the wall`);
+    }
+    // An unknown host is refused by the proxy as well, and the route is not reached.
+    for (const opts of [{ host: 'evil.example' }, { host: 'saoc.co.za', xfh: 'beta.saoc.co.za' }] satisfies Opts[]) {
+      const { proxied, routed } = await hopStep('/go/nos/tickets', { ...opts, auth: CREDS });
+      assert.equal(proxied.status, 401, JSON.stringify(opts));
+      assert.equal(routed, null);
     }
   });
 });
