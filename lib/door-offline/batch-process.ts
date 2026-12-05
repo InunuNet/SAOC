@@ -271,6 +271,26 @@ function writeOutcome(
 }
 
 /**
+ * The door's outright, environment-dependent refusals, the same ones the online door applies before any
+ * replay answer. A real ticket: another show, or a test stamp this door refuses (decideTestTicketAdmission
+ * with ctx.liveMode). A door-test ticket: issued in another environment (decideTestTicketDoorAdmission:
+ * other-env). Void and day rules are deliberately not here.
+ */
+function doorRefusesTicketOutright(
+  ticketRef: FirebaseFirestore.DocumentReference,
+  ticketData: DocumentData,
+  ctx: BatchContext
+): boolean {
+  if (!ticketRef.path.startsWith(`${TICKETS_COLLECTION}/`)) return ticketData['env'] !== ctx.env;
+  const wrongShow = strOrNull(ticketData['showId']) !== ctx.showId;
+  const refused = decideTestTicketAdmission({
+    issuedInTestMode: ticketData['issuedInTestMode'],
+    liveMode: ctx.liveMode,
+  }) === 'reject_test_ticket';
+  return wrongShow || refused;
+}
+
+/**
  * The ONE place the offline path recognises a same-ticket binding as a replay. The door's outright
  * refusals come first, in the order the online door applies them: another show, then a test stamp on
  * a live door. A binding for this ticket that the door refuses is a conflict (duplicate-upload,
@@ -287,16 +307,7 @@ async function replayStateForDoor(
 ): Promise<EventBindingState> {
   const state = await readEventBinding(transaction, db, eventId, ticketRef.path);
   if (state.kind !== 'replay') return state;
-  if (!ticketRef.path.startsWith(`${TICKETS_COLLECTION}/`)) {
-    // A door-test ticket bound in another environment is never a replay here (decideTestTicketDoorAdmission: other-env).
-    return ticketData['env'] === ctx.env ? state : { kind: 'conflict' };
-  }
-  const wrongShow = strOrNull(ticketData['showId']) !== ctx.showId;
-  const refused = decideTestTicketAdmission({
-    issuedInTestMode: ticketData['issuedInTestMode'],
-    liveMode: ctx.liveMode,
-  }) === 'reject_test_ticket';
-  return wrongShow || refused ? { kind: 'conflict' } : state;
+  return doorRefusesTicketOutright(ticketRef, ticketData, ctx) ? { kind: 'conflict' } : state;
 }
 
 /**
@@ -321,7 +332,14 @@ async function bindEvent(
     return bound.kind === 'free' ? decided : { ...decided, result: { ...decided.result, apply: null, conflict: 'duplicate-upload' } };
   }
   const state = await replayStateForDoor(transaction, db, event.eventId, decided.ticketRef, decided.ticketData, ctx);
-  if (state.kind === 'free') return decided;
+  if (state.kind === 'free') {
+    // The pure reconciles recognise a replay from checkinEventIds before the environment decision; whatever
+    // recognised it, no already-applied leaves for a ticket this door refuses outright.
+    if (decided.result.conflict !== 'already-applied' || !doorRefusesTicketOutright(decided.ticketRef, decided.ticketData, ctx)) {
+      return decided;
+    }
+    return { ...decided, result: { ...decided.result, apply: null, conflict: 'duplicate-upload' } };
+  }
   const conflict = state.kind === 'conflict' ? 'duplicate-upload' : 'already-applied';
   return { ...decided, result: { ...decided.result, apply: null, conflict } };
 }
