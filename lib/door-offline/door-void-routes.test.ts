@@ -23,7 +23,7 @@ const root = path.resolve(__dirname, '../..');
 type Json = Record<string, unknown>;
 
 const ALLOWED = new Set([
-  'app/api/admin/tickets/void/route.ts', 'lib/ticket-void.ts', 'lib/admin-page-guard.ts',
+  'app/api/admin/tickets/void/route.ts', 'lib/ticket-void.ts', 'lib/admin-page-guard.ts', 'lib/admin-login-redirect.ts', 'lib/safe-next-path.ts',
   'lib/admin-roles.ts', 'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
   'lib/admin-json-body.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/tickets-constants.ts',
   // The online door, to prove it refuses a voided ticket in the right place.
@@ -130,6 +130,8 @@ function makeLoader({ fake, session, roles = ['manager'], hostEnv = 'live' }: Op
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit reached from a void test'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test admit reached from a void test'); } },
     'next/navigation': { redirect: () => undefined, notFound: () => undefined },
+    // The guard reads the proxy's path header only on the signed-out redirect; no void row signs out.
+    'next/headers': { headers: async () => new Headers() },
     '@/lib/admin-auth': {
       getAdminSession: async () => { fake.sessionCalls += 1; return session ?? { ok: true, decodedToken: token }; },
       isAdminToken: () => true,
