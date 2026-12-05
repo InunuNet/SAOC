@@ -30,9 +30,9 @@ interface PublicErrorViewProps extends PublicErrorProps {
 const NOS_HOST_ENV = process.env.NEXT_PUBLIC_NOS_SITE_URL;
 
 const PRIMARY_CLASS =
-  'font-sans text-[14px] font-medium border border-primary bg-primary px-6 py-3 text-ivory transition-colors duration-150 hover:bg-primary-800 outline-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink focus-visible:outline-offset-[3px]';
+  'font-sans text-[14px] font-medium border border-primary bg-primary inline-flex min-h-11 items-center justify-center rounded-[2px] px-[22px] py-[14px] tracking-[0.01em] text-ivory transition-colors duration-150 hover:bg-primary-800 outline-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink focus-visible:outline-offset-[3px]';
 const SECONDARY_CLASS =
-  'font-sans text-[14px] font-medium border border-primary px-6 py-3 text-ink transition-colors duration-150 hover:bg-primary/10 outline-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink focus-visible:outline-offset-[3px]';
+  'font-sans text-[14px] font-medium border border-primary inline-flex min-h-11 items-center justify-center rounded-[2px] px-[22px] py-[14px] tracking-[0.01em] text-ink transition-colors duration-150 hover:bg-primary/10 outline-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ink focus-visible:outline-offset-[3px]';
 
 function nosHostname(): string | null {
   if (!NOS_HOST_ENV) return null;
@@ -61,8 +61,8 @@ function ErrorLayout({ children }: { children: ReactNode }) {
   return (
     <section data-public-error className="bg-parchment">
       <div className="mx-auto flex max-w-[var(--container-max)] flex-col items-start px-[var(--container-pad)] py-16 text-left lg:py-24">
-        <h1 className="h2 max-w-3xl">{PUBLIC_ERROR_COPY.heading}</h1>
-        <p className="mt-4 max-w-2xl font-sans text-[16px] leading-[1.55] text-ink text-pretty">
+        <h1 className="doc-h2 font-light! max-w-3xl">{PUBLIC_ERROR_COPY.heading}</h1>
+        <p className="max-w-2xl font-sans text-[16px] leading-[1.55] text-ink text-pretty">
           {PUBLIC_ERROR_COPY.lede}
         </p>
         <div className="mt-8 flex flex-wrap gap-4">{children}</div>
