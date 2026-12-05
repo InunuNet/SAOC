@@ -4,7 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 
 import { getAdminSession } from '@/lib/admin-auth';
-import { mediaKitContentType, resolveMediaKitFile } from '@/lib/media-kit-file';
+import { mediaKitContentType, resolveMediaKitFileOnDisk } from '@/lib/media-kit-file';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store, max-age=0' };
 
@@ -22,7 +22,7 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
   }
 
   const { path: segments } = await context.params;
-  const file = resolveMediaKitFile(segments);
+  const file = await resolveMediaKitFileOnDisk(segments);
   if (!file) return refuse(404);
 
   const info = await stat(file).catch(() => null);
