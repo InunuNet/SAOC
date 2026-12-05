@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { Children, type ReactElement } from 'react';
+
+import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
+import {
+  GA_MEASUREMENT_ID,
+  gtagInlineScript,
+  gtagLoaderSrc,
+  shouldLoadAnalytics,
+} from '@/lib/analytics';
+
+test('loads on live public pages', () => {
+  for (const host of ['saoc.co.za', 'www.saoc.co.za', 'nos.saoc.co.za', 'SAOC.co.za:443']) {
+    assert.equal(shouldLoadAnalytics(host, '/'), true, host);
+    assert.equal(shouldLoadAnalytics(host, '/national-show/tickets'), true, host);
+  }
+});
+
+test('never loads on beta, dev or local hosts', () => {
+  for (const host of [
+    'beta.saoc.co.za',
+    'beta.nos.saoc.co.za',
+    'dev.saoc.co.za',
+    'localhost',
+    '127.0.0.1',
+    'nos.localhost',
+    'saoc.co.za.evil.example',
+    'svc-abc.a.run.app',
+    '',
+  ]) {
+    assert.equal(shouldLoadAnalytics(host, '/'), false, host);
+  }
+});
+
+test('never loads on admin, studio or door paths', () => {
+  for (const path of [
+    '/admin',
+    '/admin/login',
+    '/admin/door',
+    '/Admin/settings',
+    '/studio',
+    '/studio/desk/event',
+    '/door',
+    '/door/scan',
+  ]) {
+    assert.equal(shouldLoadAnalytics('saoc.co.za', path), false, path);
+  }
+  assert.equal(shouldLoadAnalytics('saoc.co.za', '/administration'), true);
+});
+
+test('the tag carries the measurement ID and the cross-domain linker', () => {
+  assert.equal(GA_MEASUREMENT_ID, 'G-HY8N215P91');
+  assert.ok(gtagLoaderSrc().endsWith('?id=G-HY8N215P91'));
+  const script = gtagInlineScript();
+  assert.ok(script.includes("gtag('config','G-HY8N215P91'"));
+  assert.ok(script.includes('"domains":["saoc.co.za","nos.saoc.co.za"]'));
+});
+
+test('the rendered tag elements carry the measurement ID', () => {
+  // next/script renders nothing on the server, so inspect the element tree the component returns.
+  const tree = GoogleAnalyticsTag();
+  const [loader, config] = Children.toArray(tree.props.children) as ReactElement<{
+    src?: string;
+    children?: string;
+  }>[]; // cast: Children.toArray types its result as the generic ReactNode union
+  assert.ok(loader.props.src?.includes('G-HY8N215P91'));
+  assert.ok(config.props.children?.includes("gtag('config','G-HY8N215P91'"));
+});

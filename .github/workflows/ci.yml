@@ -80,7 +80,7 @@ jobs:
         run: pnpm exec tsx scripts/checks/buy-path-live-reads.mts
 
       - name: Secret bundle loader tests
-        run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts
+        run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts lib/analytics.test.ts
 
       # Run by directory glob so a new test file in the folder is picked up without editing this
       # file. Offline: no credentials, network, build or server.
