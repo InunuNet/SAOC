@@ -28,8 +28,11 @@ export const MAX_LINE_ITEMS = 20;
 export const HELD_SEAT_CAP_PER_ACTOR = 40;
 
 /**
- * Most unexpired `reserved` holds one checkout reads per buyer actor when counting live holds. Dead
- * (cancelled / failed / abandoned) holds are filtered in memory, so the read cannot stop at the cap;
- * a result that fills this bound fails closed (cap refusal), as holds expire within the TTL.
+ * The per-buyer live-hold count pages through the actor's unexpired `reserved` holds, filtering dead
+ * (cancelled / failed / abandoned) ones in memory. A page is BUYER_HOLD_SCAN_PAGE documents; the scan
+ * stops as soon as the live count passes the cap, and reads at most BUYER_HOLD_SCAN_MAX_PAGES pages.
+ * Reaching that ceiling with more pages still to read fails closed (cap refusal): holds expire
+ * within the TTL, and it bounds the reads one checkout can cost.
  */
-export const BUYER_HOLD_SCAN_LIMIT = 200;
+export const BUYER_HOLD_SCAN_PAGE = 200;
+export const BUYER_HOLD_SCAN_MAX_PAGES = 5;

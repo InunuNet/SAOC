@@ -82,7 +82,8 @@ import {
   SPEAKERS_PARTNER_FIXED_QUANTITY,
 } from '@/lib/speakers-partner';
 import {
-  BUYER_HOLD_SCAN_LIMIT,
+  BUYER_HOLD_SCAN_MAX_PAGES,
+  BUYER_HOLD_SCAN_PAGE,
   HELD_SEAT_CAP_PER_ACTOR,
   MAX_LINE_ITEMS,
   NATIONAL_SHOW_ID,
@@ -1460,18 +1461,27 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
       const requestedSeats = input.lineItems.length;
       // A hold whose gateway verdict is cancelled / failed / abandoned no longer counts (same rule
       // as the seat count, stillHoldsSeat), so the results are filtered in memory: no new index.
-      // The scan is bounded by BUYER_HOLD_SCAN_LIMIT; a result that fills the bound cannot be
-      // trusted to show every live hold, so it fails closed as a full cap (holds expire in the TTL).
+      // Dead holds can crowd a fixed-size window, so the scan pages through the results counting
+      // only live holds. It stops once the live count passes the cap, and fails closed as a full cap
+      // only if BUYER_HOLD_SCAN_MAX_PAGES full pages were read with more still to come.
       const activeHoldsOf = async (field: string, value: string) => {
-        const snapshot = await transaction.get(
-          tickets
-            .where('status', '==', RESERVED_STATUS)
-            .where(field, '==', value)
-            .where('expiresAt', '>', Timestamp.now())
-            .limit(BUYER_HOLD_SCAN_LIMIT)
-        );
-        if (snapshot.docs.length >= BUYER_HOLD_SCAN_LIMIT) return { size: HELD_SEAT_CAP_PER_ACTOR + 1 };
-        return { size: snapshot.docs.filter((doc) => stillHoldsSeat(doc.data())).length };
+        const base = tickets
+          .where('status', '==', RESERVED_STATUS)
+          .where(field, '==', value)
+          .where('expiresAt', '>', Timestamp.now());
+        let live = 0;
+        let cursor: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+        for (let page = 0; page < BUYER_HOLD_SCAN_MAX_PAGES; page += 1) {
+          const limited = base.limit(BUYER_HOLD_SCAN_PAGE);
+          const snapshot: FirebaseFirestore.QuerySnapshot = await transaction.get(
+            cursor ? limited.startAfter(cursor) : limited
+          );
+          live += snapshot.docs.filter((doc) => stillHoldsSeat(doc.data())).length;
+          if (live > HELD_SEAT_CAP_PER_ACTOR) return { size: live };
+          if (snapshot.docs.length < BUYER_HOLD_SCAN_PAGE) return { size: live };
+          cursor = snapshot.docs[snapshot.docs.length - 1];
+        }
+        return { size: HELD_SEAT_CAP_PER_ACTOR + 1 };
       };
       const overCap = await isOverHeldSeatCap(
         {

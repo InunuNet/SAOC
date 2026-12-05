@@ -96,14 +96,21 @@ export class FakeStore {
   /** Set to fail the next batch commit, atomically (nothing from that batch is applied). */
   failNextBatchCommit = false;
 
-  private query(collection: string, filters: Array<[string, string, unknown]>, max: number | null) {
+  private query(
+    collection: string,
+    filters: Array<[string, string, unknown]>,
+    max: number | null,
+    after: string | null = null
+  ) {
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- the in-memory store is captured by the ref objects it hands out
     const store = this;
     const run = (): DocRecord[] => {
       const rows = store
         .all(collection)
         .filter((row) => filters.every(([field, op, value]) => matchesFilter(row.data[field], op, value)));
-      return max === null ? rows : rows.slice(0, max);
+      const start = after === null ? 0 : rows.findIndex((row) => row.id === after) + 1;
+      const rest = rows.slice(start);
+      return max === null ? rest : rest.slice(0, max);
     };
     const snapshot = () => {
       store.reads += 1;
@@ -120,8 +127,9 @@ export class FakeStore {
       };
     };
     return {
-      where: (field: string, op: string, value: unknown) => store.query(collection, [...filters, [field, op, value]], max),
-      limit: (n: number) => store.query(collection, filters, n),
+      where: (field: string, op: string, value: unknown) => store.query(collection, [...filters, [field, op, value]], max, after),
+      limit: (n: number) => store.query(collection, filters, n, after),
+      startAfter: (snap: { id: string }) => store.query(collection, filters, max, snap.id),
       async get() {
         return snapshot();
       },

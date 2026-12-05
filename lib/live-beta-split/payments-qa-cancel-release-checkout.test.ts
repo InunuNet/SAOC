@@ -181,13 +181,24 @@ describe('the per-buyer hold cap', () => {
     assert.equal((await post()).status, 429);
   });
 
-  test('a scan that fills the bound fails closed with the cap refusal', async () => {
-    seedHolds(constants.BUYER_HOLD_SCAN_LIMIT, 'cancelled');
+  test('Codex r3 boundary: 200 released holds do not lock the buyer out', async () => {
+    seedHolds(200, 'cancelled');
+    assert.equal((await post()).status, 201);
+  });
+
+  test('many pages of released holds still leave room for a live buyer under the ceiling', async () => {
+    seedHolds(constants.BUYER_HOLD_SCAN_PAGE * 3 + 7, 'abandoned');
+    assert.equal((await post()).status, 201);
+  });
+
+  test('live holds hidden behind released ones still hit the cap', async () => {
+    seedHolds(constants.BUYER_HOLD_SCAN_PAGE + 5, 'failed');
+    seedHolds(constants.HELD_SEAT_CAP_PER_ACTOR, null);
     assert.equal((await post()).status, 429);
   });
 
-  test('one hold below the bound, dead holds still do not count', async () => {
-    seedHolds(constants.BUYER_HOLD_SCAN_LIMIT - 1, 'cancelled');
-    assert.equal((await post()).status, 201);
+  test('a scan that hits the page ceiling with more to read fails closed', async () => {
+    seedHolds(constants.BUYER_HOLD_SCAN_PAGE * constants.BUYER_HOLD_SCAN_MAX_PAGES + 1, 'cancelled');
+    assert.equal((await post()).status, 429);
   });
 });
