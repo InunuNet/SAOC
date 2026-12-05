@@ -19,8 +19,8 @@ const TABLET_COPY_REACH_PCT = {
   'newsletter-prefs': 66,
 };
 
-// Routes whose phone pick is the bottom plateau (copy sits on the plateau by construction).
-const PHONE_BOTTOM_KEYS = ['plant-entry', 'tickets-order', 'sponsors', 'contact', 'saoc-contact'];
+// Phone pairs the spec names (rows 2 and 7): the bottom plateau covers the copy by construction.
+const PHONE_BOTTOM_KEYS = ['plant-entry', 'tickets-order'];
 
 function alphaAt(stops, pct) {
   if (pct <= stops[0][1]) return stops[0][0];
