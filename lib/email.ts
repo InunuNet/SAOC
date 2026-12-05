@@ -7,10 +7,13 @@ import type { DeployEnv } from '@/lib/deploy-env';
 import { reserveMailSlot } from '@/lib/mail-budget';
 import type { MailBudgetStore } from '@/lib/mail-budget';
 import { mailOriginsFor } from '@/lib/mail-origins';
-import { readHeaderEnv, resolveReplyTo } from '@/lib/reply-to';
+import { readHeaderEnv, resolveReplyTo as resolveReplyToAddress } from '@/lib/reply-to';
 import type { Site } from '@/lib/site-hosts';
 
-export { resolveReplyTo };
+/** Same function as lib/reply-to.ts; kept here so mail callers have one import. */
+export function resolveReplyTo(site: Site = 'saoc'): string {
+  return resolveReplyToAddress(site);
+}
 
 let resend: Resend | null = null;
 
