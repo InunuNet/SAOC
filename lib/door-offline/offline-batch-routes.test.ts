@@ -2243,7 +2243,10 @@ describe('replay across environments: an event id admitted at a beta door never 
       const [conflict] = conflicts(body);
       assert.notEqual(conflict, 'already-applied', 'a live door never acknowledges a test-ticket admission');
       assert.notEqual(conflict, null, 'and never applies one');
-      assert.equal(conflict, 'test-at-sync', 'the answer the live door gives this ticket with a fresh event id, decided before any replay or duplicate handling');
+      // specs/offline-door-checkin/goldens/interfaces.md:182-184 puts duplicate-upload FIRST in the reconcile order and :204-212
+      // defines the binding rules: an event id already spent answers duplicate-upload whatever else is wrong with the ticket
+      // (a fresh event id for the same ticket answers test-at-sync, pinned by the row "a test ticket issued on beta, uploaded to the live host").
+      assert.equal(conflict, 'duplicate-upload', 'an already-bound event id is a duplicate-upload with nothing applied');
       assert.equal(snap(world.db.get('tickets', 't1')), ticketBefore, 'the ticket is untouched');
       assert.equal(snap(world.db.get('doorEventBindings', uuid(1))), bindingBefore, 'the binding is as it was');
       assert.equal(snap(world.db.get('checkinAttempts', uuid(1))), auditBefore, 'the first admission audit is not rewritten');
