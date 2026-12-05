@@ -1,5 +1,5 @@
 {
- "base_dir": "public/downloads/media-kit",
+ "base_dir": "private/media-kit",
  "legacy_untracked_by_page": [
   "saoc-emblem.png"
  ],
