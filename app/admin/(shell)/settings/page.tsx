@@ -54,7 +54,7 @@ export default async function AdminSettingsPage() {
   const testingEnv = canManageCheckinTesting ? await currentDeployEnv() : 'unknown';
   if (isStoredEnv(testingEnv)) {
     const now = new Date();
-    const state = await getCheckinTestingState(testingEnv, now);
+    const state = await getCheckinTestingState(testingEnv, now, undefined, { fresh: true });
     testingOn = isCheckinTestingOn(state, now);
     testingEndsAt = testingOn && state ? state.endsAt.toISOString() : null;
     try {
