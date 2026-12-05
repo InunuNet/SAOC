@@ -257,7 +257,7 @@ function hostnamesOfGatewayUrls(fields: Record<string, string>): string[] {
 
 describe('check 8: the four gateway URLs carry only the order environment hosts', () => {
   const liveHosts = new Set(['saoc.co.za', 'nos.saoc.co.za']);
-  const betaHosts = new Set(['beta.saoc.co.za', 'beta-nos.saoc.co.za']);
+  const betaHosts = new Set(['beta.saoc.co.za', 'beta.nos.saoc.co.za']);
 
   const liveVariants: Array<[string, { host?: string; forwarded?: string }, string]> = [
     ['apex Host', { host: 'saoc.co.za' }, 'saoc.co.za'],
@@ -280,7 +280,7 @@ describe('check 8: the four gateway URLs carry only the order environment hosts'
 
   const betaVariants: Array<[string, { host?: string; forwarded?: string }, string]> = [
     ['beta saoc Host', { host: 'beta.saoc.co.za' }, 'saoc.co.za'],
-    ['beta nos Host', { host: 'beta-nos.saoc.co.za' }, 'nos.saoc.co.za'],
+    ['beta nos Host', { host: 'beta.nos.saoc.co.za' }, 'nos.saoc.co.za'],
     ['platform Host with a beta forwarded host', { host: 'svc-x.a.run.app', forwarded: 'beta.saoc.co.za' }, 'saoc.co.za'],
     ['beta Host while the request URL claims live', { host: 'beta.saoc.co.za' }, 'www.saoc.co.za'],
   ];

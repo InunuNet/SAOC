@@ -227,7 +227,7 @@ describe('check 3: IsTest disagreeing with the stamp', () => {
 describe('check 4: the stamp decides, whichever host the notice arrives on', () => {
   const hosts: Array<[string, string | undefined]> = [
     ['beta.saoc.co.za', undefined],
-    ['beta-nos.saoc.co.za', undefined],
+    ['beta.nos.saoc.co.za', undefined],
     ['saoc.co.za', undefined],
     ['nos.saoc.co.za', undefined],
     ['unknown.example.invalid', undefined],
@@ -401,13 +401,13 @@ describe('post-commit links follow the order, not the request host', () => {
     seedOrder(true);
     await deliver(notice({ signedWith: SANDBOX_KEY, isTest: 'true' }), 'saoc.co.za', 'nos.saoc.co.za');
     const betaText = JSON.stringify(state.mail);
-    assert.match(betaText, /beta-nos\.saoc\.co\.za/);
+    assert.match(betaText, /beta\.nos\.saoc\.co\.za/);
     assert.match(betaText, /beta\.saoc\.co\.za\/admin\/tickets/);
-    assert.doesNotMatch(betaText.replaceAll('beta-nos.saoc.co.za', '').replaceAll('beta.saoc.co.za', ''), /saoc\.co\.za/);
+    assert.doesNotMatch(betaText.replaceAll('beta.nos.saoc.co.za', '').replaceAll('beta.saoc.co.za', ''), /saoc\.co\.za/);
 
     resetState();
     seedOrder(false);
-    await deliver(notice({ signedWith: LIVE_KEY, isTest: 'false' }), 'beta.saoc.co.za', 'beta-nos.saoc.co.za');
+    await deliver(notice({ signedWith: LIVE_KEY, isTest: 'false' }), 'beta.saoc.co.za', 'beta.nos.saoc.co.za');
     const liveText = JSON.stringify(state.mail);
     assert.doesNotMatch(liveText, /beta/);
     assert.match(liveText, /nos\.saoc\.co\.za/);
