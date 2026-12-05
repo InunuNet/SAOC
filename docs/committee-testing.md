@@ -11,7 +11,7 @@ saoc.co.za with real money and no test wording may show to the public.
   (`TicketingTestPayNotice`).
 - The `[Testing only, not live]` page-title prefix (`lib/ticketing-test-metadata.ts` and the
   pass-through layouts under `app/(nos)/national-show/*`).
-- The email subject prefix and the `TestingNotice` email block.
+- The email subject prefix and notice block on public mail.
 - The ticket PDF test band and diagonal watermark.
 - The Ozow "TEST MODE" banner (`OzowSandboxTestModeBanner`) and its public status route
   `/api/tickets/ozow-sandbox-test-mode`.
@@ -20,6 +20,9 @@ saoc.co.za with real money and no test wording may show to the public.
 
 ## What stays
 
+- Door-test (rehearsal) tickets keep their test marking in the mail, with the same words as before:
+  `lib/checkin-testing/test-marking.ts` and `emails/_shared/DoorTestNotice.tsx`. Only the door-test
+  mail path may import them (`contracts/checks/door-test-marking/check-import-boundary.mjs`).
 - `TICKETING_PAYMENTS_LIVE` and `isTicketingTestMode()` in `lib/ticketing-test-mode.ts`. They are
   data and gating inputs (the data stamp and the door guard), not wording.
 - The data stamp on orders and tickets, and the door guard that refuses test tickets

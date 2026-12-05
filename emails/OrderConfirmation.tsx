@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { Img } from '@react-email/components';
 
 import EmailShell, {
