@@ -56,6 +56,11 @@ export interface OrderConfirmationProps {
   positions: OrderConfirmationPosition[];
   recoveryUrl: string | null;
   visit?: OrderConfirmationVisit | null;
+  /**
+   * A marking block placed where the shipped testing notice used to sit. Only the door-test mail
+   * builder (lib/checkin-testing) passes it; every public caller leaves it out.
+   */
+  notice?: ReactNode;
 }
 
 const QR_SIZE = 200;
@@ -101,9 +106,11 @@ export default function OrderConfirmation({
   positions,
   recoveryUrl,
   visit,
+  notice,
 }: OrderConfirmationProps) {
   return (
     <EmailShell family="A" preview="Your National Orchid Show order is confirmed">
+      {notice}
       <ShellHeading>Order confirmation</ShellHeading>
       <ShellText>Dear {buyerName},</ShellText>
       <ShellText>
@@ -115,6 +122,7 @@ export default function OrderConfirmation({
           <ShellDetailRow label="Attendee:">{position.attendeeName}</ShellDetailRow>
           <ShellDetailRow label="Ticket type:">{position.ticketTypeTitle}</ShellDetailRow>
           <ShellDetailRow label="Booking reference:">{position.bookingRef}</ShellDetailRow>
+          {notice}
           <ShellQrTile>
             <Img
               src={`cid:${position.qrContentId}`}
