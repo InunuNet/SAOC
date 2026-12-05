@@ -25,11 +25,23 @@ const RESERVED_OR_PAID = ['reserved', 'paid', 'checked-in'] as const;
 const RESERVED_STATUS = 'reserved';
 
 /**
+ * Gateway "buyer did not pay" verdicts that free a reserved seat at once. lib/orders.ts stamps the
+ * verdict on the order AND on each of its position docs (never touching `status`), so this count
+ * reads it straight off the ticket docs it already loads: no extra read per ticket or per order.
+ */
+export const DEAD_HOLD_VERDICTS: ReadonlySet<string> = new Set(['cancelled', 'failed', 'abandoned']);
+
+/**
  * An abandoned checkout must not hold its seat forever (S1). Expiry is LAZY: a
  * reservation carries an `expiresAt` Timestamp written at creation, and it simply stops
  * counting the instant that time passes. No sweeper, no cron, no status write — a
  * background writer flipping `reserved -> cancelled` would race the ITN and is the
  * obvious way to cancel a seat somebody has paid for.
+ *
+ * A `reserved` hold whose gateway verdict is cancelled, failed or abandoned stops counting at
+ * once, exactly as if `expiresAt` had passed. A missing verdict field fails closed (the hold
+ * counts until `expiresAt`). `paid` and `checked-in` ignore the verdict, so a late Complete after
+ * a cancel still settles and keeps its seat.
  *
  * `paid` is never filtered: a payment that lands after the reservation window still wins
  * its seat. A `reserved` document with no `expiresAt` still counts — fails closed, so a
@@ -38,8 +50,10 @@ const RESERVED_STATUS = 'reserved';
  * Filtered in memory, not with `.where('expiresAt', '>', now)`: a range filter alongside
  * the two existing equality filters needs a composite index this project does not deploy.
  */
-function stillHoldsSeat(data: FirebaseFirestore.DocumentData): boolean {
+export function stillHoldsSeat(data: FirebaseFirestore.DocumentData): boolean {
   if (data['status'] !== RESERVED_STATUS) return true;
+  const verdict = data['gatewayReportedStatus'];
+  if (typeof verdict === 'string' && DEAD_HOLD_VERDICTS.has(verdict)) return false;
   const expiresAt = data['expiresAt'];
   if (!(expiresAt instanceof Timestamp)) return true;
   return expiresAt.toMillis() > Date.now();
