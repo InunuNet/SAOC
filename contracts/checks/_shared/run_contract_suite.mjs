@@ -162,7 +162,11 @@ async function defaultCorpusFiles() {
     .filter((e) => e.isFile() && e.name.endsWith('.yaml'))
     .map((e) => path.join(DEFAULT_CORPUS_DIR, e.name));
 
-  const specEntries = await readdir(SPECS_DIR, { withFileTypes: true, recursive: true });
+  // specs/ is gitignored apart from contract*.yaml, so a bare checkout may lack the directory
+  // entirely: a missing directory is an empty set, not a crash.
+  const specEntries = existsSync(SPECS_DIR)
+    ? await readdir(SPECS_DIR, { withFileTypes: true, recursive: true })
+    : [];
   const specFiles = specEntries
     .filter((e) => e.isFile() && /^contract.*\.yaml$/.test(e.name))
     .map((e) => path.join(e.parentPath ?? e.path, e.name));

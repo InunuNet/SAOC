@@ -163,3 +163,33 @@ content/drive-watch/
 
 # ticket-email-samples generated PDFs
 samples/
+
+# SECURITY (2026-12-05): the repo is PUBLIC. Client documents, the comms board and internal project
+# memory (sessions, inbox, handoffs, telemetry, mission logs, specs) are no longer tracked.
+# History is not rewritten. KEEP tracked: rules.md, learned.md, backlog.md, goals.md and data/
+# (execution/skills/wrap_mission.sh runs one `git add` of backlog.md + data/; ignoring that
+# pathspec would silently drop backlog.md). docs/security-hardening.md stays tracked because
+# contracts/checks/security-hardening/check.mts:298 reads it.
+/documents/
+/comms.md
+.agent/memory/project/inbox/
+.agent/memory/project/archive/
+.agent/memory/project/sessions/
+.agent/memory/project/handoff/
+.agent/memory/project/telemetry/
+.agent/memory/project/needs-human.md
+.agent/memory/project/timesheet*.md
+.agent/memory/project/session_log.md
+.agent/memory/project/reboot.md
+.agent/memory/project/resume-brief.md
+.agent/memory/project/SESSION-STATE*
+.agent/memory/project/missions/*.md
+.agent/memory/project/missions/active.json
+.agent/memory/project/hook_watermark.json
+*.touched.json
+docs/audit-fixes-*.md
+# specs: only the contract*.yaml files stay tracked (ci.yml runs run_contract_suite.mjs, which
+# globs them); everything else under specs/ (goldens, briefs, reports) is untracked.
+.agent/memory/project/specs/**
+!.agent/memory/project/specs/**/
+!.agent/memory/project/specs/**/contract*.yaml
