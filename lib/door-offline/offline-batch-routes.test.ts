@@ -2240,7 +2240,7 @@ describe('replay across environments: an event id admitted at a beta door never 
       const [conflict] = conflicts(body);
       assert.notEqual(conflict, 'already-applied', 'a live door never acknowledges a test-ticket admission');
       assert.notEqual(conflict, null, 'and never applies one');
-      assert.ok(conflict === 'test-at-sync' || conflict === 'duplicate-upload', `a refusal for the live door, got ${String(conflict)}`);
+      assert.equal(conflict, 'test-at-sync', 'the answer the live door gives this ticket with a fresh event id, decided before any replay or duplicate handling');
       assert.deepEqual(world.db.get('tickets', 't1'), ticketBefore, 'the ticket is untouched');
       assert.deepEqual(world.db.get('doorEventBindings', uuid(1)), bindingBefore, 'the binding is as it was');
       assert.deepEqual(world.db.get('checkinAttempts', uuid(1)), auditBefore, 'the first admission audit is not rewritten');
