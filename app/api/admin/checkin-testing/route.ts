@@ -5,6 +5,7 @@ import { getAdminSession, type AdminAuthResult } from '@/lib/admin-auth';
 import { readAdminJsonObject, invalidAdminBodyResponse } from '@/lib/admin-json-body';
 import { strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { isStoredEnv } from '@/lib/checkin-testing/env';
 import { getCheckinTestingState } from '@/lib/checkin-testing/resolve';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { isCheckinTestingOn, planCheckinTestingChange } from '@/lib/checkin-testing/switch';
@@ -47,6 +48,9 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (!gate.ok) return gate.response;
 
   const env = deployEnvForHeaders(request.headers);
+  if (!isStoredEnv(env)) {
+    return NextResponse.json({ env, on: false, startedAt: null, endsAt: null });
+  }
   const now = new Date();
   const state = await getCheckinTestingState(env, now);
   const on = isCheckinTestingOn(state, now);
@@ -69,6 +73,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!parsed.ok) return invalidAdminBodyResponse();
 
   const env = deployEnvForHeaders(request.headers);
+  // An unknown host cannot be written to: the switch for it would never be readable.
+  if (!isStoredEnv(env)) return invalidAdminBodyResponse();
   const { decodedToken } = gate.session;
   const plan = planCheckinTestingChange({
     on: parsed.body.on,
