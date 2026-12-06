@@ -1187,7 +1187,8 @@ h3.font-serif {
 }
 
 /* Subtle dark tint for outline CTAs on hero photographs. A background-image layer (not
-   background-color) so each button's own hover background still stacks visibly on top. */
+   background-color) so each button's own hover background-color is not overridden. The
+   gradient paints over background-color, so the hover fill sits under the tint. */
 .hero-ghost-tint {
   background-image: linear-gradient(
     rgb(0 0 0 / var(--hero-ghost-tint)),
