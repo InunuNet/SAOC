@@ -30,7 +30,7 @@ const ALLOWED = new Set([
   // modules are the project's existing in-memory sliding-window limiter the route uses per uid;
   // resend-rate-limit is their pure decision function. None of the three reads or writes anything
   // outside the process, so loading them adds no network, Firestore or server surface to the harness.
-  'lib/door-offline/list-stamp.ts', 'lib/newsletter-rate-limit.ts', 'lib/newsletter-rate-store.ts',
+  'lib/door-offline/manifest-testing.ts', 'lib/checkin-testing/switch.ts', 'lib/door-offline/list-stamp.ts', 'lib/newsletter-rate-limit.ts', 'lib/newsletter-rate-store.ts',
   'lib/resend-rate-limit.ts',
   'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/show-days.ts',
   'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
@@ -85,10 +85,14 @@ interface Fake {
   ticketReads: number;
   /** Every console call the module code made, stringified. */
   logs: string[];
+  /** doorTestTickets documents, by id (row M15). */
+  testTickets: Map<string, Json>;
+  /** doorTestTickets documents the request read. */
+  testTicketReads: number;
 }
 
 function newFake(now: string): Fake {
-  return { tickets: new Map(), config: null, accesses: 0, doorKeyWrites: [], configCreates: [], clock: { now: new Date(now).getTime() }, audits: [], stampKey: null, stampKeyCreates: 0, auditRaw: [], ticketReads: 0, logs: [] };
+  return { tickets: new Map(), config: null, accesses: 0, doorKeyWrites: [], configCreates: [], clock: { now: new Date(now).getTime() }, audits: [], stampKey: null, stampKeyCreates: 0, auditRaw: [], ticketReads: 0, logs: [], testTickets: new Map(), testTicketReads: 0 };
 }
 
 /** A fake whose doorConfig already exists and was last changed an hour ago, so cursors issued now are newer than it. */
@@ -125,6 +129,18 @@ function fakeDb(fake: Fake): Json {
     collection: (name: string) => {
       fake.accesses += 1;
       if (name === 'tickets') return { ...query([]), doc: (id: string) => ({ ticketId: id }) };
+      if (name === 'doorTestTickets') {
+        const testQuery = (filters: ((data: Json) => boolean)[]): Json => ({
+          where: (field: string, _op: string, value: unknown) => testQuery([...filters, (data) => data[field] === value]),
+          limit: () => testQuery(filters),
+          get: async () => {
+            const docs = [...fake.testTickets.entries()].filter(([, data]) => filters.every((f) => f(data))).map(([id, data]) => ({ id, data: () => data }));
+            fake.testTicketReads += docs.length;
+            return { docs };
+          },
+        });
+        return { ...testQuery([]), doc: (id: string) => ({ update: async (patch: Json) => { Object.assign(fake.testTickets.get(id) ?? {}, patch); } }) };
+      }
       if (name === 'doorStampKeys') return { doc: (id: string) => ({ stampKeyFor: id }) };
       assert.equal(name, 'doorConfig', `unexpected collection ${name}`);
       return {
@@ -203,9 +219,11 @@ interface Options {
   uidRef?: { uid: string };
   /** The environment the strict host resolver reports for the request; the default is the live site. */
   hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
+  /** The testing period the resolver reports for every environment; default none (testing off). */
+  testingState?: { on: boolean; startedAt: Date; endsAt: Date } | null;
 }
 
-function makeLoader({ fake, session, roles = ['scan-checkin'], traits = [], windowFails = false, uidRef, hostEnv = 'live' }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['scan-checkin'], traits = [], windowFails = false, uidRef, hostEnv = 'live', testingState = null }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
@@ -239,6 +257,7 @@ function makeLoader({ fake, session, roles = ['scan-checkin'], traits = [], wind
         return () => WINDOW;
       },
     },
+    '@/lib/checkin-testing/resolve': { getCheckinTestingState: async () => testingState },
     'node:crypto': nodeRequire('node:crypto'),
     'next/server': { NextResponse: { json: (body: unknown, init?: ResponseInit) => Response.json(body, init) } },
     'react/jsx-runtime': nodeRequire('react/jsx-runtime'),
@@ -1399,5 +1418,62 @@ describe('Split F5 door list per host environment (route level)', () => {
     seed(fake);
     const { body } = await getManifest({ fake, hostEnv: 'local' });
     assert.deepEqual(keysOf(body), expectedKeys(body, [ref(7), ref(8)]));
+  });
+});
+
+describe('Row M15: door-test tickets in the list (route level)', () => {
+  const TESTING = { on: true, startedAt: new Date('2027-09-20T08:00:00Z'), endsAt: new Date('2027-09-21T08:00:00Z') };
+  const TEST_NOW = '2027-09-20T10:00:00.000Z';
+  const TEST_REF = 'TEST-2027-AAAAAAAAAAAA';
+  const seedTest = (fake: Fake): void => {
+    fake.testTickets.set('tt1', { bookingRef: TEST_REF, env: 'beta', ticketType: 'vip', status: 'paid', chosenDay: null, checkIns: null, doorKey: null });
+    fake.testTickets.set('tt2', { bookingRef: 'TEST-2027-BBBBBBBBBBBB', env: 'live', ticketType: 'vip', status: 'paid', chosenDay: null, checkIns: null, doorKey: null });
+  };
+  const testEntries = (body: Json): Json[] => entriesOf(body).filter((e) => e['z'] === true);
+
+  test('testing on, beta: the header and this environment\'s test entries only, keyed and marked z', async () => {
+    const fake = newPrimed(TEST_NOW);
+    seed(fake);
+    seedTest(fake);
+    const { response, body } = await getManifest({ fake, hostEnv: 'beta', testingState: TESTING });
+    assert.equal(response.status, 200);
+    assert.deepEqual(body['testing'], { on: true, startedAt: TESTING.startedAt.toISOString(), endsAt: TESTING.endsAt.toISOString() });
+    const tests = testEntries(body);
+    assert.equal(tests.length, 1, 'only the beta ticket, never the live one');
+    assert.equal(tests[0]?.['k'], oracleKey(TEST_REF, body['salt'] as string, body['iterations'] as number));
+    assert.equal(tests[0]?.['x'], false);
+    assert.equal(fake.testTickets.get('tt1')?.['doorKey'], tests[0]?.['k'], 'the key is stored for the batch route');
+    assert.ok(!JSON.stringify(body).includes('TEST-2027'), 'no reference on the wire');
+  });
+
+  test('testing off: no header and no z entries, and the test collection is not read', async () => {
+    const fake = newPrimed(TEST_NOW);
+    seed(fake);
+    seedTest(fake);
+    const { body } = await getManifest({ fake, hostEnv: 'beta', testingState: null });
+    assert.equal(body['testing'], null);
+    assert.equal(testEntries(body).length, 0);
+    assert.equal(fake.testTicketReads, 0);
+  });
+
+  test('live inside the real show window: testing on still serves neither', async () => {
+    const fake = newPrimed(FRI_10_SAST);
+    seed(fake);
+    seedTest(fake);
+    const state = { on: true, startedAt: new Date('2027-09-24T06:00:00Z'), endsAt: new Date('2027-09-24T12:00:00Z') };
+    const { body } = await getManifest({ fake, hostEnv: 'live', testingState: state });
+    assert.equal(body['testing'], null);
+    assert.equal(testEntries(body).length, 0);
+    assert.equal(fake.testTicketReads, 0);
+  });
+
+  test('live outside the show window with live testing on: the live environment\'s test tickets', async () => {
+    const fake = newPrimed(TEST_NOW);
+    seed(fake);
+    seedTest(fake);
+    const { body } = await getManifest({ fake, hostEnv: 'live', testingState: TESTING });
+    assert.deepEqual(body['testing'], { on: true, startedAt: TESTING.startedAt.toISOString(), endsAt: TESTING.endsAt.toISOString() });
+    assert.equal(testEntries(body).length, 1);
+    assert.equal(testEntries(body)[0]?.['k'], oracleKey('TEST-2027-BBBBBBBBBBBB', body['salt'] as string, body['iterations'] as number));
   });
 });

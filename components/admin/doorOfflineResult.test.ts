@@ -48,3 +48,11 @@ test('A3: device problems get the warning card, an offline refusal keeps the err
   assert.match(refused, /bg-error/);
   assert.doesNotMatch(refused, /border-dashed/);
 });
+
+test('F3: an offline admit of a door-test entry carries the test flag and the dashed border', () => {
+  const testAdmit = { ...ADMITTED, test: true } as unknown as OfflineScanResult; // test fixture
+  const html = render(testAdmit, { 'day-pass': 'Day Pass' });
+  const banner = bannerResultFor({ via: 'offline', result: testAdmit });
+  assert.ok(banner.success && banner.test === true);
+  assert.match(html, /border-dashed/);
+});

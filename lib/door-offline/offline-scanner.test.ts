@@ -506,3 +506,25 @@ test('N3e: a decided online admission leaves the mark; a failed mark turns offli
   assert.equal(second.getState().offlineOff, true);
   assert.equal(second.getState().storageFailure, 'failed');
 });
+
+test('F3: an offline admit of a door-test entry keeps its test flag; a real admit has none', async () => {
+  const testRef = 'TEST-2027-ABCDEFGHJKMN';
+  const store = new MemoryDoorStore();
+  const real = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
+  const test = await deriveDoorKeys(testRef, SALT, ITERATIONS);
+  await store.applyList({
+    meta: metaFor({ testing: { on: true, startedAt: '2027-09-24T06:00:00.000Z', endsAt: '2027-09-24T14:00:00.000Z' } }),
+    entries: [
+      { k: real.k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false },
+      { k: test.k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false, z: true },
+    ],
+    full: true,
+    signedOutAtStart: false,
+  });
+  const testResult = await scan(store, EVENT_A, testRef);
+  assert.equal(testResult.kind, 'admitted');
+  assert.equal((testResult as { test?: true }).test, true);
+  const realResult = await scan(store, EVENT_B);
+  assert.equal(realResult.kind, 'admitted');
+  assert.equal('test' in realResult, false);
+});
