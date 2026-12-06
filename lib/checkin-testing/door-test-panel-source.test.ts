@@ -32,5 +32,5 @@ test('door-test panel fields have visible labels and no placeholders', () => {
   for (const label of ['TYPE_LABEL', 'NAME_LABEL', 'EMAIL_LABEL', 'DAY_LABEL']) {
     assert.match(PANEL, new RegExp(`\\{${label}\\}</span>`));
   }
-  assert.match(PANEL, /<ul role="status"/);
+  assert.match(PANEL, /<div role="status"/);
 });

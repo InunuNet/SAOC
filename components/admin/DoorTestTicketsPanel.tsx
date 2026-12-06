@@ -151,11 +151,13 @@ export function DoorTestTicketsPanel({ ticketTypes }: DoorTestTicketsPanelProps)
         </button>
       </form>
       {references.length > 0 ? (
-        <ul role="status" className="mt-3 font-mono text-[13px] text-ink">
-          {references.map((reference) => (
-            <li key={reference}>{reference}</li>
-          ))}
-        </ul>
+        <div role="status" className="mt-3">
+          <ul className="font-mono text-[13px] text-ink">
+            {references.map((reference) => (
+              <li key={reference}>{reference}</li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {error ? (
         <div className="mt-3">
