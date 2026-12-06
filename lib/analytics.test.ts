@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { JSDOM } from 'jsdom';
 import { act, Children, createElement, StrictMode, type ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
 import { GoogleAnalyticsGate } from '@/components/analytics/GoogleAnalytics';
 import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
 import {
@@ -79,13 +83,39 @@ test('loads on live public pages', () => {
       assert.equal(shouldLoadAnalytics(host, path), true, `${host}${path}`);
     }
   }
-  assert.equal(shouldLoadAnalytics('saoc.co.za', '/societies/pretoria-orchid-society'), true);
-  assert.equal(shouldLoadAnalytics('saoc.co.za', '/events/spring-show'), true);
-  assert.equal(shouldLoadAnalytics('saoc.co.za', '/events/national-orchid-show-2027'), true);
-  assert.equal(shouldLoadAnalytics('saoc.co.za', '/events/refresher-workshop'), true);
-  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/archive/2024'), true);
-  assert.equal(shouldLoadAnalytics('saoc.co.za', '/national-show/archive/2024'), true);
+  // Dynamic record routes load only when the page rendered its "allow" marker (record found).
+  for (const path of [
+    '/societies/pretoria-orchid-society',
+    '/events/spring-show',
+    '/events/national-orchid-show-2027',
+    '/events/refresher-workshop',
+  ]) {
+    assert.equal(shouldLoadAnalytics('saoc.co.za', path, 'allow'), true, path);
+  }
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/archive/2024', 'allow'), true);
+  assert.equal(shouldLoadAnalytics('saoc.co.za', '/national-show/archive/2024', 'allow'), true);
   assert.equal(shouldLoadAnalytics('saoc.co.za', '/about/'), true);
+});
+
+test('a record route without the server marker loads nothing, whatever the slug', () => {
+  for (const path of [
+    '/events/booking-x7p9q2m4k8', // passes the slug shape, but the lookup finds nothing: a 404
+    '/events/spring-show',
+    '/societies/pretoria-orchid-society',
+    '/archive/1999',
+    '/national-show/archive/1999',
+  ]) {
+    assert.equal(shouldLoadAnalytics('saoc.co.za', path), false, path);
+    assert.equal(shouldLoadAnalytics('saoc.co.za', path, 'block'), false, path);
+  }
+});
+
+test('the not-found marker blocks every path, including an allowlisted one', () => {
+  for (const path of ['/', '/about', '/events', '/events/spring-show', '/tickets']) {
+    assert.equal(shouldLoadAnalytics('saoc.co.za', path, 'block'), false, path);
+  }
+  assert.equal(shouldLoadAnalytics('saoc.co.za', '/about', 'allow'), true);
+  assert.equal(shouldLoadAnalytics('beta.saoc.co.za', '/events/spring-show', 'allow'), false);
 });
 
 test('never loads on beta, dev or local hosts', () => {
@@ -196,6 +226,26 @@ test('tracker: a closed gate sends nothing and re-entering the same page counts 
   assert.ok(!sent[0].page_referrer.includes('payment'));
 });
 
+test('the marker renders the attribute and every not-found and record page carries one', () => {
+  assert.ok(
+    renderToStaticMarkup(createElement(AnalyticsMarker, { kind: 'block' })).includes(
+      'data-analytics="block"',
+    ),
+  );
+  const root = join(__dirname, '..');
+  const expectations: [string, string][] = [
+    ['components/site-chrome/SaocNotFound.tsx', 'kind="block"'],
+    ['app/(nos)/national-show/not-found.tsx', 'kind="block"'],
+    ['app/(marketing)/events/[slug]/page.tsx', 'kind="allow"'],
+    ['app/(marketing)/societies/[slug]/page.tsx', 'kind="allow"'],
+    ['app/(nos)/national-show/archive/[year]/page.tsx', 'kind="allow"'],
+  ];
+  for (const [file, kind] of expectations) {
+    const source = readFileSync(join(root, file), 'utf8');
+    assert.ok(source.includes(`<AnalyticsMarker ${kind}`), file);
+  }
+});
+
 // ---- Mounted component, stubbed gtag (jsdom + real React, Strict Mode) ----
 
 type DataLayerEntry = unknown[];
@@ -205,6 +255,8 @@ interface Mounted {
   entries: () => DataLayerEntry[];
   pageViews: () => Record<string, string>[];
   render: (pathname: string) => Promise<void>;
+  // Stands in for the page the server rendered: its AnalyticsMarker, or none.
+  setMarker: (kind: 'allow' | 'block' | null) => void;
   runInlineTag: () => void;
   unmount: () => Promise<void>;
 }
@@ -218,6 +270,7 @@ async function mount(options: { url: string; referrer?: string; pathname: string
   const globals = globalThis as unknown as Record<string, unknown>;
   globals.window = dom.window;
   globals.document = dom.window.document;
+  globals.MutationObserver = dom.window.MutationObserver;
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(dom.window.document.getElementById('root') as HTMLElement); // cast: the markup above defines it
@@ -239,6 +292,13 @@ async function mount(options: { url: string; referrer?: string; pathname: string
         .filter((entry) => entry[0] === 'event' && entry[1] === 'page_view')
         .map((entry) => entry[2] as Record<string, string>), // cast: gtag event params are string-valued here
     render,
+    setMarker: (kind) => {
+      dom.window.document.querySelectorAll('[data-analytics]').forEach((el) => el.remove());
+      if (kind === null) return;
+      const marker = dom.window.document.createElement('span');
+      marker.setAttribute('data-analytics', kind);
+      dom.window.document.body.append(marker);
+    },
     // Stands in for next/script's afterInteractive injection of the config script.
     runInlineTag: () => {
       dom.window.eval(gtagInlineScript());
@@ -258,6 +318,45 @@ test('mounted: an excluded route renders no tag and sends nothing', async () => 
     assert.equal(page.window['ga-disable-G-HY8N215P91'], true, path);
     await page.unmount();
   }
+});
+
+test('mounted: a reference-like slug that does not exist (404) loads nothing', async () => {
+  const path = '/events/booking-x7p9q2m4k8';
+  for (const marker of ['block', null] as const) {
+    const page = await mount({ url: `https://saoc.co.za${path}`, pathname: path });
+    page.setMarker(marker);
+    await page.render(path);
+    assert.equal(page.window.document.querySelectorAll('script').length, 0, String(marker));
+    assert.deepEqual(page.entries(), []);
+    assert.equal(page.window['ga-disable-G-HY8N215P91'], true);
+    await page.unmount();
+  }
+});
+
+test('mounted: a real record page (allow marker) loads and sends one page_view', async () => {
+  const page = await mount({ url: 'https://saoc.co.za/events/spring-show', pathname: '/events/spring-show' });
+  page.setMarker('allow');
+  await page.render('/events/spring-show');
+  assert.equal(page.window['ga-disable-G-HY8N215P91'], false);
+  page.runInlineTag();
+  assert.equal(page.pageViews().length, 1);
+  assert.equal(page.pageViews()[0].page_location, 'https://saoc.co.za/events/spring-show');
+  await page.unmount();
+});
+
+test('mounted: navigating from a real record to a 404 on an allowlisted prefix sends nothing', async () => {
+  const page = await mount({ url: 'https://saoc.co.za/events/spring-show', pathname: '/events/spring-show' });
+  page.setMarker('allow');
+  await page.render('/events/spring-show');
+  page.runInlineTag();
+  assert.equal(page.pageViews().length, 1);
+
+  page.window.history.pushState({}, '', '/events/no-such-event');
+  page.setMarker('block'); // the not-found page replaces the record page in the same commit
+  await page.render('/events/no-such-event');
+  assert.equal(page.window['ga-disable-G-HY8N215P91'], true);
+  assert.equal(page.pageViews().length, 1);
+  await page.unmount();
 });
 
 test('mounted: beta host renders no tag', async () => {

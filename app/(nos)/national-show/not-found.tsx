@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
 import { Button } from '@/components/nos/Button';
 import { NosHero } from '@/components/nos/NosHero';
 
@@ -24,6 +25,8 @@ export const metadata: Metadata = {
 
 export function NosPageNotFound() {
   return (
+    <>
+    <AnalyticsMarker kind="block" />
     <NosHero
       route={NOT_FOUND_HERO_ROUTE}
       title="This orchid has left the bench."
@@ -47,6 +50,7 @@ export function NosPageNotFound() {
         </>
       }
     />
+    </>
   );
 }
 

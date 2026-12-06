@@ -7,6 +7,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
 import { RouteHero } from '@/components/ui/RouteHero';
 
 export const saocNotFoundMetadata: Metadata = {
@@ -19,6 +20,8 @@ export const saocNotFoundMetadata: Metadata = {
 
 export function NotFoundSection() {
   return (
+    <>
+    <AnalyticsMarker kind="block" />
     <RouteHero
       route="/404"
       eyebrow="404 — Page not found"
@@ -41,5 +44,6 @@ export function NotFoundSection() {
         </div>
       }
     />
+    </>
   );
 }

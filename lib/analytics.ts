@@ -52,7 +52,7 @@ const PUBLIC_EXACT_PATHS: readonly string[] = [
 // anything percent-encoded (/events/%73ubmit) never matches. It must not be 'submit' (a form) and
 // must not look like a reference: a `ref` prefix, a run of 6 or more digits, or a hex token of 8
 // or more characters (booking references, tokens).
-const PUBLIC_PATTERNS: readonly RegExp[] = [/^\/national-show\/archive\/\d{4}$/];
+const ARCHIVE_YEAR_ROUTE = /^(?:\/national-show)?\/archive\/\d{4}$/;
 const SLUG_ROUTE = /^\/(?:societies|events)\/([^/]+)$/;
 const SLUG_SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REFERENCE_LIKE = /^ref(?:$|-|\d)|\d{6,}|(?:^|-)[a-f0-9]{8,}(?:$|-)/;
@@ -94,9 +94,7 @@ export function isAnalyticsPath(pathname: string): boolean {
   const path = normalisePath(pathname);
   if (PUBLIC_PATHS.has(path)) return true;
   if (isPublicSlugRoute(path)) return true;
-  // NOS clean form of the archive year: /archive/2024
-  const internal = path.startsWith('/archive/') ? `/national-show${path}` : path;
-  return PUBLIC_PATTERNS.some((pattern) => pattern.test(internal));
+  return ARCHIVE_YEAR_ROUTE.test(path);
 }
 
 export function isLiveAnalyticsHost(hostname: string): boolean {
@@ -104,8 +102,28 @@ export function isLiveAnalyticsHost(hostname: string): boolean {
   return host !== null && Object.hasOwn(ENV_HOSTS.live, host);
 }
 
-export function shouldLoadAnalytics(hostname: string, pathname: string): boolean {
-  return isLiveAnalyticsHost(hostname) && isAnalyticsPath(pathname);
+// The DOM flag the server renders (components/analytics/AnalyticsMarker.tsx): "allow" from a dynamic
+// page whose record was found, "block" from every not-found page.
+export const ANALYTICS_MARKER_ATTR = 'data-analytics';
+export type AnalyticsMarker = 'allow' | 'block';
+
+// Dynamic routes whose path alone cannot tell a real record from a made-up one: they load the tag
+// only when the page itself rendered the "allow" marker, so a 404 on them loads nothing.
+export function requiresRecordMarker(pathname: string): boolean {
+  const path = normalisePath(pathname);
+  return SLUG_ROUTE.test(path) || ARCHIVE_YEAR_ROUTE.test(path);
+}
+
+// marker: what the rendered page carries, null for none. Fails closed: a not-found render ("block")
+// loads nothing on any path, and a record route without "allow" loads nothing.
+export function shouldLoadAnalytics(
+  hostname: string,
+  pathname: string,
+  marker: AnalyticsMarker | null = null,
+): boolean {
+  if (!isLiveAnalyticsHost(hostname) || !isAnalyticsPath(pathname)) return false;
+  if (marker === 'block') return false;
+  return !requiresRecordMarker(pathname) || marker === 'allow';
 }
 
 export function gtagLoaderSrc(): string {
