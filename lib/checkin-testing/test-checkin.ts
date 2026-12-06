@@ -31,6 +31,8 @@ export interface DoorTestTicketView {
   ticketType: string;
   status: 'checked-in';
   env: DeployEnv;
+  /** The day this admission counted for; the phone stores it as its durable mark. */
+  day: string;
 }
 
 export type TestCheckinResult =
@@ -72,6 +74,7 @@ function admitted(
   data: FirebaseFirestore.DocumentData,
   env: DeployEnv,
   firstAdmission: boolean,
+  day: string,
 ): TestCheckinResult {
   return {
     ok: true,
@@ -84,6 +87,7 @@ function admitted(
       ticketType: asStringOrNull(data['ticketType']) ?? '',
       status: 'checked-in',
       env,
+      day,
     },
   };
 }
@@ -148,7 +152,7 @@ export async function checkInTestTicket(
 
     const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
     if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
-    if (binding?.kind === 'replay') return admitted(doc.id, bookingRef, data, env, binding.binding.firstAdmission);
+    if (binding?.kind === 'replay') return admitted(doc.id, bookingRef, data, env, binding.binding.firstAdmission, binding.binding.day);
     const decision = decideNow();
     if (!decision.ok) return refuse(decision.code);
 
@@ -177,6 +181,6 @@ export async function checkInTestTicket(
       doorUpdatedAt: stamp,
     });
 
-    return admitted(doc.id, bookingRef, data, env, decision.firstAdmission);
+    return admitted(doc.id, bookingRef, data, env, decision.firstAdmission, decision.day);
   });
 }
