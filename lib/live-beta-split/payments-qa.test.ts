@@ -69,13 +69,19 @@ function seedOrder(issuedInTestMode: Stamp, extra: Json = {}): void {
   });
 }
 
-function notice(options: { signedWith: string; isTest: string; amount?: string; reference?: string }): string {
+function notice(options: {
+  signedWith: string;
+  isTest: string;
+  amount?: string;
+  reference?: string;
+  status?: string;
+}): string {
   const fields: Record<string, string> = {
     SiteCode: 'ANY-SITE',
     TransactionId: 'gateway-tx-1',
     TransactionReference: options.reference ?? REFERENCE,
     Amount: options.amount ?? '10.00',
-    Status: 'Complete',
+    Status: options.status ?? 'Complete',
     Optional1: '',
     Optional2: '',
     Optional3: '',
@@ -435,3 +441,27 @@ describe('post-commit links follow the order, not the request host', () => {
 });
 
 void addStubs;
+
+// ---- a cancelled notification whose verdict write fails is retried, not acknowledged -------
+
+describe('a dead-verdict write failure asks the gateway to retry', () => {
+  test('the first delivery is non-2xx and unstamped; the retry is 200 and releases the seat', async () => {
+    seedOrder(true);
+    position()['showId'] = 'show-1';
+    position()['expiresAt'] = timestampIn(25 * 60_000);
+    const body = notice({ signedWith: SANDBOX_KEY, isTest: 'true', status: 'Cancelled' });
+
+    state.store.failNextBatchCommit = true;
+    const first = await deliver(body);
+    assert.equal(first.status, 503);
+    assert.equal(order()['gatewayReportedStatus'], null);
+    assert.equal(position()['gatewayReportedStatus'], undefined);
+    assert.equal(order()['status'], 'reserved');
+
+    const retry = await deliver(body);
+    assert.equal(retry.status, 200);
+    assert.equal(order()['gatewayReportedStatus'], 'cancelled');
+    assert.equal(position()['gatewayReportedStatus'], 'cancelled');
+    assert.equal(order()['status'], 'reserved');
+  });
+});
