@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import { DoorResultBanner } from '@/components/admin/DoorResultBanner';
+import { DoorStatusStrip } from '@/components/admin/DoorStatusStrip';
+import { DoorTestTicketsPanel } from '@/components/admin/DoorTestTicketsPanel';
+import { bannerResultFor } from '@/components/admin/doorOfflineResult';
+import { DOOR_COPY, doorProblemLine } from '@/components/admin/doorStrings';
+import { REFUSALS } from '@/lib/checkin';
+import type { DoorState } from '@/lib/door-offline/controller';
+import type { OfflineScanResult } from '@/lib/door-offline/offline-scan';
+import { NOT_READY, type DoorReadiness } from '@/lib/door-offline/readiness';
+
+const HEALTHY: DoorState = {
+  mode: 'online',
+  queued: 0,
+  lastSyncAt: '2027-09-24T07:55:00.000Z', // 09:55 in Africa/Johannesburg
+  grantExpiresAt: '2027-09-25T08:00:00.000Z',
+  listReady: true,
+  storageFailure: null,
+  notPersistent: false,
+  signInNeeded: false,
+  clockWarning: false,
+  offlineOff: false,
+};
+const READY: DoorReadiness = {
+  ...NOT_READY,
+  ready: true,
+  workerActive: true,
+  shellComplete: true,
+  listComplete: true,
+  listCurrent: true,
+  persisted: true,
+  queueEmpty: true,
+};
+
+const html = (state: DoorState, readiness = READY, uidUnconfirmed = false): string =>
+  renderToStaticMarkup(createElement(DoorStatusStrip, { state, readiness, uidUnconfirmed }));
+const text = (markup: string): string => markup.replace(/<[^>]*>/g, '|').replace(/\|+/g, '|');
+// renderToStaticMarkup escapes the apostrophe
+const esc = (value: string): string => value.replace(/'/g, '&#x27;');
+
+test('B1: the mode line, online and offline', () => {
+  assert.match(html(HEALTHY), />Online</);
+  assert.match(html({ ...HEALTHY, mode: 'offline' }), new RegExp(esc("Offline: checking from this phone's list")));
+});
+
+test('B2: the queue and last-sync labels carry the values', () => {
+  const markup = html({ ...HEALTHY, queued: 7 });
+  assert.match(markup, />7 scans waiting to send</);
+  assert.match(markup, />Last synced 09:55</);
+  assert.doesNotMatch(html({ ...HEALTHY, lastSyncAt: null }), /Last synced/);
+});
+
+test('B3 to B8 and B15: each problem prints its approved line', () => {
+  const rows: Array<[string, DoorState, boolean, string]> = [
+    ['B3', { ...HEALTHY, signInNeeded: true, queued: 4 }, false, 'Sign in again: 4 scans not sent yet'],
+    ['B4', { ...HEALTHY, storageFailure: 'failed' }, false, "This phone can't save scans. Use another phone."],
+    ['B5', { ...HEALTHY, listReady: false }, false, 'Ticket list not ready. Stay online until it downloads.'],
+    ['B6', { ...HEALTHY, clockWarning: true }, false, 'Phone clock is wrong. Set date and time to automatic.'],
+    ['B7', { ...HEALTHY, offlineOff: true }, false, 'Offline checking is off. Sign in online to switch it back on.'],
+    ['B8', { ...HEALTHY, notPersistent: true }, false, "This browser won't keep scans. Use the home-screen app, not a private tab."],
+    ['B15', HEALTHY, true, 'Ticket list not ready. Stay online until it downloads.'],
+  ];
+  for (const [id, state, unconfirmed, line] of rows) {
+    assert.match(html(state, READY, unconfirmed), new RegExp(`>${esc(line)}<`), id);
+  }
+});
+
+test('precedence: one problem at a time, most severe first', () => {
+  const all: DoorState = {
+    ...HEALTHY,
+    signInNeeded: true,
+    queued: 2,
+    storageFailure: 'failed',
+    offlineOff: true,
+    listReady: false,
+    clockWarning: true,
+    notPersistent: true,
+  };
+  const notReady = { ...READY, listComplete: false, ready: false };
+  const order: Array<[DoorState, string]> = [
+    [all, 'Sign in again: 2 scans not sent yet'],
+    [{ ...all, signInNeeded: false }, DOOR_COPY.storageFailure],
+    [{ ...all, signInNeeded: false, storageFailure: null }, DOOR_COPY.offlineOff],
+    [{ ...all, signInNeeded: false, storageFailure: null, offlineOff: false }, DOOR_COPY.listNotReady],
+    [{ ...all, signInNeeded: false, storageFailure: null, offlineOff: false, listReady: true }, DOOR_COPY.clockWrong],
+    [{ ...HEALTHY, notPersistent: true, queued: 2 }, DOOR_COPY.notPersistent],
+    [HEALTHY, DOOR_COPY.listNotReady], // F8 not ready, last
+  ];
+  order.forEach(([state, line], index) => {
+    const readiness = index === order.length - 1 ? notReady : READY;
+    assert.equal(doorProblemLine(state, readiness, false), line, String(index));
+  });
+  assert.equal(doorProblemLine(HEALTHY, READY, false), null);
+  assert.equal(doorProblemLine({ ...HEALTHY, signInNeeded: true }, READY, false), DOOR_COPY.offlineOff);
+});
+
+test('the strip is a polite live region with real text, not data attributes alone', () => {
+  const markup = html({ ...HEALTHY, clockWarning: true });
+  assert.match(markup, /role="status"/);
+  assert.match(markup, /aria-live="polite"/);
+  assert.match(text(markup), /Phone clock is wrong/);
+});
+
+const refused = (code: string): string => {
+  const banner = bannerResultFor({ via: 'offline', result: { kind: 'refused', code } as OfflineScanResult });
+  return renderToStaticMarkup(createElement(DoorResultBanner, { result: banner }));
+};
+
+test('B9 to B12: the result cards print the approved lines', () => {
+  assert.match(refused('offline-expired'), />Offline time is up\. Get signal and sign in again\.</);
+  const failed = bannerResultFor({ via: 'offline', result: { kind: 'storage-failed' } as unknown as OfflineScanResult });
+  assert.ok(!failed.success && failed.error === DOOR_COPY.scanNotSaved);
+  assert.equal(DOOR_COPY.scanNotSaved, 'Not saved. This visitor is not checked in. Use another phone.');
+  assert.match(refused('not-on-device'), new RegExp(esc("Not on this phone's list. It may be a new ticket: send them to the ticket desk.")));
+  assert.match(refused('void'), />This ticket was refunded and is no longer valid\.</);
+  assert.match(refused('unpaid'), />This ticket has not been paid for\.</);
+});
+
+test('B12: the online refusal for a void ticket says refunded, unpaid keeps its line', () => {
+  assert.equal(REFUSALS.void.error, 'This ticket was refunded and is no longer valid.');
+  assert.equal(REFUSALS.unpaid.error, 'This ticket has not been paid for.');
+});
+
+test('B13: a practice admission carries the practice line, a real one does not', () => {
+  const admit = (test: boolean) =>
+    renderToStaticMarkup(
+      createElement(DoorResultBanner, {
+        result: {
+          success: true,
+          ...(test ? { test: true as const } : {}),
+          firstAdmission: true,
+          ticket: { attendeeName: 'A', ticketType: 'day-pass', bookingRef: 'R' },
+        },
+      }),
+    );
+  assert.match(admit(true), />PRACTICE TICKET: not a real entry</);
+  assert.doesNotMatch(admit(false), /PRACTICE TICKET/);
+});
+
+test('B14: the practice form heading and button', () => {
+  const markup = renderToStaticMarkup(createElement(DoorTestTicketsPanel, { ticketTypes: [] }));
+  assert.match(markup, />Practice tickets</);
+  assert.match(markup, />Issue practice ticket</);
+  assert.doesNotMatch(markup, /Send message|Door scanner/);
+});

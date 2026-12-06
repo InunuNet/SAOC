@@ -1,0 +1,61 @@
+import type { DoorState } from '@/lib/door-offline/controller';
+import type { DoorReadiness } from '@/lib/door-offline/readiness';
+
+// Door wording B1-B14, approved by Brad on 2026-12-06. Printed exactly as written, punctuation
+// included. {n} and {time} are filled by the functions below.
+export const DOOR_COPY = {
+  modeOnline: 'Online',
+  modeOffline: "Offline: checking from this phone's list",
+  signInNeeded: 'Sign in again: {n} scans not sent yet',
+  storageFailure: "This phone can't save scans. Use another phone.",
+  listNotReady: 'Ticket list not ready. Stay online until it downloads.',
+  clockWrong: 'Phone clock is wrong. Set date and time to automatic.',
+  offlineOff: 'Offline checking is off. Sign in online to switch it back on.',
+  notPersistent: "This browser won't keep scans. Use the home-screen app, not a private tab.",
+  offlineTimeUp: 'Offline time is up. Get signal and sign in again.',
+  scanNotSaved: 'Not saved. This visitor is not checked in. Use another phone.',
+  notOnList: "Not on this phone's list. It may be a new ticket: send them to the ticket desk.",
+  refunded: 'This ticket was refunded and is no longer valid.',
+  practiceAdmit: 'PRACTICE TICKET: not a real entry',
+  practiceHeading: 'Practice tickets',
+  practiceSubmit: 'Issue practice ticket',
+} as const;
+
+const QUEUE_COPY = '{n} scans waiting to send';
+const LAST_SYNC_COPY = 'Last synced {time}';
+
+export function queueLine(queued: number): string {
+  return QUEUE_COPY.replace('{n}', String(queued));
+}
+
+export function lastSyncLine(time: string): string {
+  return LAST_SYNC_COPY.replace('{time}', time);
+}
+
+export function modeLine(mode: DoorState['mode']): string {
+  return mode === 'offline' ? DOOR_COPY.modeOffline : DOOR_COPY.modeOnline;
+}
+
+/**
+ * The one problem the strip states, most severe first: sign-in needed with scans queued, storage
+ * failure, offline off or grant expired, list not ready, clock, not persistent, F8 not ready.
+ * Null when nothing is wrong. `uidUnconfirmed` (the server has not confirmed this account) shows
+ * the list-not-ready line (B15).
+ */
+export function doorProblemLine(
+  state: DoorState,
+  readiness: DoorReadiness,
+  uidUnconfirmed: boolean,
+): string | null {
+  if (state.signInNeeded && state.queued > 0) {
+    return DOOR_COPY.signInNeeded.replace('{n}', String(state.queued));
+  }
+  if (state.storageFailure !== null) return DOOR_COPY.storageFailure;
+  if (state.offlineOff || state.signInNeeded) return DOOR_COPY.offlineOff;
+  if (!state.listReady || uidUnconfirmed) return DOOR_COPY.listNotReady;
+  if (state.clockWarning) return DOOR_COPY.clockWrong;
+  if (state.notPersistent) return DOOR_COPY.notPersistent;
+  const phoneReady = readiness.workerActive && readiness.shellComplete && readiness.listComplete;
+  if (!phoneReady) return DOOR_COPY.listNotReady;
+  return null;
+}

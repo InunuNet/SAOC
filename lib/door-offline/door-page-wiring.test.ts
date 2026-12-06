@@ -26,6 +26,7 @@ test('the shell layout leaves the staff e-mail out of the door document only', (
 test('the scanner renders the status strip with a session uid, and the not-ready strip while hydrating without one', () => {
   const client = source('components/admin/DoorScannerClient.tsx');
   assert.match(client, /useSessionUid\(givenUid, hydrateSessionUid\)/);
-  assert.match(client, /\(sessionUid !== undefined \|\| hydrateSessionUid\) && \(?\s*<DoorStatusStrip state=\{offline\.state\}[^>]*\/>/);
+  assert.match(client, /\(sessionUid !== undefined \|\| hydrateSessionUid\) && \(?\s*<DoorStatusStrip\s+state=\{offline\.state\}[^>]*\/>/);
+  assert.match(client, /uidUnconfirmed=\{sessionUid === undefined\}/);
   assert.match(client, /useDoorOffline\(sessionUid \?\? null\)/);
 });
