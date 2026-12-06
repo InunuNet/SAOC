@@ -151,6 +151,9 @@ export const settle = async (turns = 12) => {
  * Yields to the event loop until `ready()` is true, then throws if it never is. `settle` runs a
  * fixed number of turns, which is not enough when the code under test awaits real async work (a
  * WebCrypto PBKDF2 runs on the thread pool, so its completion depends on machine speed).
+ * `ready()` is the success criterion; the deadline only stops a hang. A condition that is true
+ * when checked counts as success even if the deadline has already passed (for example when the
+ * loop was blocked), so the throw means "never became true while we were looking".
  */
 export async function settleUntil(
   ready: () => boolean,

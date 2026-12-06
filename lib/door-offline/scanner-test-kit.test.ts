@@ -19,6 +19,10 @@ describe('settleUntil', () => {
     }
   });
 
+  it('resolves for a condition already true even when the deadline has already elapsed', async () => {
+    await settleUntil(() => true, 'an already-true condition', 0);
+  });
+
   it('throws, naming the condition and the elapsed time, when it never turns true', async () => {
     await assert.rejects(
       settleUntil(() => false, 'a never-true condition', SHORT_LIMIT_MS),
