@@ -75,7 +75,13 @@ test('V5: a paid ticket whose door key write was skipped even after the retry is
   const skipping: ManifestStore = {
     ...store([ticket({}), { ...ticket({ bookingRef: 'SAOC-2027-BBCDEFGHJKMN' }), id: 't2' }]),
     saveDoorKeys: async (updates, options) => {
-      if (options?.report) options.report.skipped += updates.filter((update) => update.id === 't1').length;
+      if (!options?.report) return;
+      // Reports the skip the way the earlier, ticket-dropping build read it, so that build fails here.
+      const wide: { skipped: number; skippedIds?: string[] } = options.report;
+      for (const update of updates.filter((u) => u.id === 't1')) {
+        wide.skipped += 1;
+        wide.skippedIds?.push(update.id);
+      }
     },
   };
   const all = await buildManifest({ store: store([ticket({}), { ...ticket({ bookingRef: 'SAOC-2027-BBCDEFGHJKMN' }), id: 't2' }]), context: CONTEXT, showId: NATIONAL_SHOW_ID, serverNow: SERVER_NOW, since: null, liveMode: true, uid: 'phone' });
@@ -83,4 +89,16 @@ test('V5: a paid ticket whose door key write was skipped even after the retry is
   const list = await buildManifest({ store: skipping, context: CONTEXT, showId: NATIONAL_SHOW_ID, serverNow: SERVER_NOW, since: null, liveMode: true, uid: 'phone' });
   assert.deepEqual(list.entries.map((e) => e.k), all.entries.map((e) => e.k), 'no paid ticket is left out');
   assert.equal(list.complete, true);
+});
+
+test('V6: a ticket re-keyed on the retry (its reference changed) is listed under the key that was written', async () => {
+  const base = store([ticket({})]);
+  const rekeying: ManifestStore = {
+    ...base,
+    saveDoorKeys: async (updates, options) => {
+      if (options?.report?.rekeyed) for (const update of updates) options.report.rekeyed[update.id] = 'f'.repeat(64);
+    },
+  };
+  const list = await buildManifest({ store: rekeying, context: CONTEXT, showId: NATIONAL_SHOW_ID, serverNow: SERVER_NOW, since: null, liveMode: true, uid: 'phone' });
+  assert.deepEqual(list.entries.map((e) => e.k), ['f'.repeat(64)]);
 });

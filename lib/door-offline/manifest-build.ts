@@ -59,6 +59,8 @@ export interface StoredTicket {
 
 export interface DoorKeyUpdate {
   id: string;
+  /** The booking reference the key was derived from; a retry compares it to the stored one. */
+  bookingRef?: string;
   doorKey: string;
   /** Which salt and iteration count produced `doorKey`; see doorKeyParamsOf. */
   doorKeyParams: string;
@@ -88,7 +90,8 @@ export interface StoreRead {
 
 export interface SaveDoorKeysOptions {
   showId?: string;
-  report?: { skipped: number };
+  /** `rekeyed` maps a ticket id to the key written after its booking reference changed. */
+  report?: { skipped: number; rekeyed?: Record<string, string> };
 }
 
 export interface ManifestStore {
@@ -174,6 +177,11 @@ function storedKey(ticket: StoredTicket, config: DoorConfig): string | null {
   return ticket.data.doorKeyParams === doorKeyParamsOf(config) ? key : null;
 }
 
+/** The door key of one booking reference under a show's key parameters. */
+export function deriveTicketKey(ref: string, salt: string, iterations: number): Promise<string> {
+  return deriveDoorKey(normalizeManualBookingRef(ref), salt, iterations);
+}
+
 export async function entriesWithKeys(
   tickets: StoredTicket[],
   config: DoorConfig,
@@ -196,9 +204,10 @@ export async function entriesWithKeys(
         deferred += 1;
         continue;
       }
-      key = await deriveDoorKey(normalizeManualBookingRef(ref), config.salt, config.iterations);
+      key = await deriveTicketKey(ref, config.salt, config.iterations);
       backfill.push({
         id: ticket.id,
+        bookingRef: ref,
         doorKey: key,
         doorKeyParams: doorKeyParamsOf(config),
         ...(ticket.updateTime ? { updateTime: ticket.updateTime } : {}),
@@ -215,6 +224,23 @@ export async function entriesWithKeys(
   // reveal when tickets were bought or updated, which is how the store returns them.
   const entries = [...byKey.values()].sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
   return { entries, backfill, deferred };
+}
+
+/** Entries whose ticket got a new booking reference during the retry carry the key that was written. */
+function applyRekeyed(
+  entries: OfflineEntry[],
+  backfill: DoorKeyUpdate[],
+  rekeyed: Record<string, string>
+): OfflineEntry[] {
+  const newKeyByOld = new Map<string, string>();
+  for (const update of backfill) {
+    const next = rekeyed[update.id];
+    if (next !== undefined) newKeyByOld.set(update.doorKey, next);
+  }
+  if (newKeyByOld.size === 0) return entries;
+  return entries
+    .map((entry) => ({ ...entry, k: newKeyByOld.get(entry.k) ?? entry.k }))
+    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
 }
 
 export interface BuildManifestInput {
@@ -289,7 +315,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
     env === undefined || env === 'live'
       ? read.tickets
       : read.tickets.filter((ticket) => paymentRecordVisibleIn(env, ticket.data.issuedInTestMode));
-  const { entries, backfill, deferred } = await entriesWithKeys(
+  const { entries: derived, backfill, deferred } = await entriesWithKeys(
     visible,
     config,
     showId,
@@ -298,11 +324,12 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   );
   // A paid ticket is never left out of the list. A key write skipped even after its retry only
   // costs that ticket an `unknown-at-sync` audit label if it is admitted offline; it is counted here.
-  const report = { skipped: 0 };
+  const report: { skipped: number; rekeyed: Record<string, string> } = { skipped: 0, rekeyed: {} };
   if (backfill.length > 0) await store.saveDoorKeys(backfill, { showId, report });
   if (report.skipped > 0) {
     console.warn('[door-manifest] door key writes skipped after retry:', { operation: 'manifest door keys', skipped: report.skipped });
   }
+  const entries = applyRekeyed(derived, backfill, report.rekeyed);
   const testing = input.testing ? await input.testing(serverNow) : null;
   // Test entries ride only with the testing header: testing off never serves one (row M15).
   const testRead =

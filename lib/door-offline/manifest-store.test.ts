@@ -157,7 +157,7 @@ function load(db: FakeDb, entry = 'lib/door-offline/manifest-store.ts'): Json {
 
 interface Store {
   readDelta(showId: string, cursor: Date, purchasedAfter: Date): Promise<{ readTime: Date; tickets: { id: string; updateTime?: FakeTimestamp; data: Json }[] }>;
-  saveDoorKeys(updates: Json[], options?: { showId?: string; report?: { skipped: number } }): Promise<void>;
+  saveDoorKeys(updates: Json[], options?: { showId?: string; report?: { skipped: number; rekeyed?: Record<string, string> } }): Promise<void>;
 }
 
 function storeFor(db: FakeDb): Store {
@@ -273,6 +273,20 @@ describe('F4 store: saveDoorKeys guards (finding 2)', () => {
     await storeFor(db).saveDoorKeys([update('t2', SALT, at(1))], { showId: SHOW, report });
     assert.equal(report.skipped, 1);
     assert.equal(keyOf(db, 't2'), undefined);
+  });
+
+  test('S2g: the booking reference changed between the read and the retry: the key is derived again from the new reference and reported', async () => {
+    const db = seedDb();
+    const doc = db.docs.get('tickets/t2')!;
+    doc.updateTime = at(9);
+    doc.data['bookingRef'] = 'SAOC-2027-BBBBBBBBBBBB';
+    const derive = (load(newDb(), 'lib/door-offline/manifest-build.ts') as { deriveTicketKey: (r: string, s: string, i: number) => Promise<string> }).deriveTicketKey;
+    const expected = await derive('SAOC-2027-BBBBBBBBBBBB', SALT, 10_000);
+    const report = { skipped: 0, rekeyed: {} as Record<string, string> };
+    await storeFor(db).saveDoorKeys([{ ...update('t2', SALT, at(1)), bookingRef: 'SAOC-2027-AAAAAAAAAAAA' }], { showId: SHOW, report });
+    assert.equal(report.skipped, 0);
+    assert.equal(keyOf(db, 't2'), expected, 'the key matches the new reference, not the one read earlier');
+    assert.deepEqual(report.rekeyed, { t2: expected });
   });
 
   test('S2b: no ticket changed: one batch, nothing skipped, doorUpdatedAt stamped', async () => {

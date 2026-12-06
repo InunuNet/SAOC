@@ -16,6 +16,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 
 import {
   DEFAULT_KEY_ITERATIONS,
+  deriveTicketKey,
   doorKeyParamsOf,
   type DoorConfig,
   type DoorKeyUpdate,
@@ -90,29 +91,51 @@ async function writeGuarded(
       await (pre ? ref(update).update(keyWrite(update), pre) : ref(update).update(keyWrite(update)));
     } catch (error) {
       if ((error as { code?: unknown }).code !== FIRESTORE_FAILED_PRECONDITION) throw error; // numeric Firestore code
-      await retryOnce(ref(update), update, options);
+      await retryOnce(db, ref(update), update, options);
     }
   }
 }
 
+/** The key to write on the retry: the planned one, or one re-derived when the reference changed. */
+async function keyForRetry(
+  db: Firestore,
+  update: DoorKeyUpdate,
+  currentRef: unknown,
+  options: SaveDoorKeysOptions | undefined
+): Promise<DoorKeyUpdate | null> {
+  if (update.bookingRef === undefined || currentRef === update.bookingRef) return update;
+  if (typeof currentRef !== 'string' || options?.showId === undefined) return null;
+  const config = (await db.collection(DOOR_CONFIG_COLLECTION).doc(options.showId).get()).data();
+  const salt = config?.['salt'];
+  const iterations = config?.['iterations'];
+  if (typeof salt !== 'string' || typeof iterations !== 'number') return null;
+  const doorKeyParams = doorKeyParamsOf({ salt, iterations });
+  if (doorKeyParams !== update.doorKeyParams) return null;
+  return { ...update, bookingRef: currentRef, doorKey: await deriveTicketKey(currentRef, salt, iterations) };
+}
+
 /**
  * A ticket changed after it was read (a flag write that does not touch doorUpdatedAt): read its
- * current version and write the key once more. The key depends only on the booking reference, so
- * the later version is safe to write over. A second failure is counted, never retried again.
+ * current version and write the key once more. When its booking reference changed, the key is
+ * derived again from the new one and reported in `options.report.rekeyed`. A second failure is
+ * counted, never retried again.
  */
 async function retryOnce(
+  db: Firestore,
   ticketRef: FirebaseFirestore.DocumentReference,
-  update: DoorKeyUpdate,
+  planned: DoorKeyUpdate,
   options: SaveDoorKeysOptions | undefined
 ): Promise<void> {
   const snapshot = await ticketRef.get();
   const current = snapshot.exists ? snapshot.updateTime : undefined;
-  if (!(current instanceof Timestamp)) {
+  const update = snapshot.exists ? await keyForRetry(db, planned, snapshot.data()?.['bookingRef'], options) : null;
+  if (!(current instanceof Timestamp) || update === null) {
     countSkipped(options, 1);
     return;
   }
   try {
     await ticketRef.update(keyWrite(update), { lastUpdateTime: current });
+    if (update !== planned && options?.report?.rekeyed) options.report.rekeyed[update.id] = update.doorKey;
   } catch (error) {
     if ((error as { code?: unknown }).code !== FIRESTORE_FAILED_PRECONDITION) throw error; // numeric Firestore code
     countSkipped(options, 1);
