@@ -132,6 +132,14 @@ function withoutSeq(row: StoredScan): QueuedScan {
   return scan;
 }
 
+/** Test (`z`) entries are never delta-merged: every response carries the whole current set. */
+async function dropTestEntries(entryStore: IDBObjectStore): Promise<void> {
+  const all: unknown[] = await request(entryStore.getAll());
+  for (const entry of all) {
+    if (isEntry(entry) && entry.z === true) entryStore.delete(entry.k);
+  }
+}
+
 class IndexedDbDoorStore implements DoorLocalStore {
   private opening: Promise<IDBDatabase> | null = null;
 
@@ -198,6 +206,7 @@ class IndexedDbDoorStore implements DoorLocalStore {
         entryStore.clear();
         await pruneMarks(tx, meta.listDay);
       }
+      if (!full) await dropTestEntries(entryStore);
       for (const entry of entries) entryStore.put(entry);
       metaStore.put(meta, LIST_META_KEY);
       return 'applied';

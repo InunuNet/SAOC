@@ -38,6 +38,7 @@ function decisionInput(meta: StoredListMeta, entry: OfflineEntry | null, effecti
     grantExpiresAt: toDate(meta.grantExpiresAt),
     listComplete: meta.complete,
     listServerNow: toDate(meta.lastSyncServerAt),
+    liveMode: meta.liveMode,
   };
 }
 

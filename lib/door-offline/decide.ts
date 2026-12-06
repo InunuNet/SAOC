@@ -25,6 +25,7 @@ export interface OfflineDecisionInput {
   grantExpiresAt: Date;
   listComplete: boolean; // `complete` of the newest stored manifest response (ruling A)
   listServerNow: Date; // serverNow of the stored list the decision uses (ruling C2)
+  liveMode: boolean; // the list came from the live environment (a door-test entry is then window-bound)
 }
 
 export type OfflineRefusalCode =
@@ -76,6 +77,11 @@ function decideEntry(input: OfflineDecisionInput, entry: OfflineEntry): OfflineD
   const listDayEnd = new Date(`${sastDay(input.listServerNow)}${SAST_DAY_END_UTC}`);
   const dayRuleNow = input.now.getTime() < listDayEnd.getTime() ? input.now : listDayEnd;
   if (entry.z === true) {
+    // Live: a door-test ticket is refused from the real show's opening (the server's real-show
+    // rule; a list pulled before opening keeps its z entries). No window known counts as inside.
+    if (input.liveMode && (input.window === null || input.now.getTime() >= input.window.startDate.getTime())) {
+      return { ok: false, code: 'test_ticket' };
+    }
     const test = decideTestDay({ ticket, now: dayRuleNow, testing: input.testing, requiresDaySelection });
     return test.ok
       ? { ok: true, day: test.day, firstAdmission: test.firstAdmission }

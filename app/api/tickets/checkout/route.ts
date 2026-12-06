@@ -51,7 +51,12 @@ import {
   ticketTypesByPoolQuery,
   ticketsPageQuery,
 } from '@/sanity/queries';
-import { getSoldCountsByTicketType, getSoldCountsByTicketTypeAndDay } from '@/lib/data/tickets';
+import {
+  DEAD_HOLD_VERDICTS,
+  getSoldCountsByTicketType,
+  getSoldCountsByTicketTypeAndDay,
+  stillHoldsSeat,
+} from '@/lib/data/tickets';
 import {
   DAY_VISITOR_DAY_CAP_POOL_KEY,
   DAY_VISITOR_SHAPED_SLUGS,
@@ -77,6 +82,8 @@ import {
   SPEAKERS_PARTNER_FIXED_QUANTITY,
 } from '@/lib/speakers-partner';
 import {
+  BUYER_HOLD_SCAN_MAX_PAGES,
+  BUYER_HOLD_SCAN_PAGE,
   HELD_SEAT_CAP_PER_ACTOR,
   MAX_LINE_ITEMS,
   NATIONAL_SHOW_ID,
@@ -1327,6 +1334,13 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         if (orderExpiresAt instanceof Timestamp && orderExpiresAt.toMillis() <= Date.now()) {
           return { kind: 'key-not-payable', reason: 'expired' };
         }
+        // A cancelled / failed / abandoned verdict has already released this seat for resale
+        // (lib/data/tickets.ts stillHoldsSeat), so a replay must not re-sign a payment for it: the
+        // buyer starts afresh and goes through capacity, exactly as for an expired hold.
+        const orderVerdict = orderData['gatewayReportedStatus'];
+        if (typeof orderVerdict === 'string' && DEAD_HOLD_VERDICTS.has(orderVerdict)) {
+          return { kind: 'key-not-payable', reason: 'expired' };
+        }
 
         // Rule 3 (Codex GPT-5.5 review, 2026-08-22): the ORIGINAL stored order.gateway wins,
         // never the new request's providerId. Without this, a retry that resubmits with a
@@ -1445,14 +1459,33 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         normaliseHoldEmail(input.lineItems[0].attendeeEmail)
       );
       const requestedSeats = input.lineItems.length;
-      const activeHoldsOf = (field: string, value: string) =>
-        transaction.get(
-          tickets
-            .where('status', '==', RESERVED_STATUS)
-            .where(field, '==', value)
-            .where('expiresAt', '>', Timestamp.now())
-            .limit(HELD_SEAT_CAP_PER_ACTOR + 1)
-        );
+      // A hold whose gateway verdict is cancelled / failed / abandoned no longer counts (same rule
+      // as the seat count, stillHoldsSeat), so the results are filtered in memory: no new index.
+      // Dead holds can crowd a fixed-size window, so the scan pages through the results counting
+      // only live holds. It stops once the live count passes the cap, and fails closed as a full cap
+      // only if BUYER_HOLD_SCAN_MAX_PAGES full pages were read with more still to come.
+      const activeHoldsOf = async (field: string, value: string) => {
+        const base = tickets
+          .where('status', '==', RESERVED_STATUS)
+          .where(field, '==', value)
+          .where('expiresAt', '>', Timestamp.now());
+        let live = 0;
+        let cursor: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+        for (let page = 0; page < BUYER_HOLD_SCAN_MAX_PAGES; page += 1) {
+          const limited = base.limit(BUYER_HOLD_SCAN_PAGE);
+          const snapshot: FirebaseFirestore.QuerySnapshot = await transaction.get(
+            cursor ? limited.startAfter(cursor) : limited
+          );
+          live += snapshot.docs.filter((doc) => stillHoldsSeat(doc.data())).length;
+          if (live > HELD_SEAT_CAP_PER_ACTOR) return { size: live };
+          if (snapshot.docs.length < BUYER_HOLD_SCAN_PAGE) return { size: live };
+          cursor = snapshot.docs[snapshot.docs.length - 1];
+        }
+        // Every page was full: fail closed only if a document really exists beyond the ceiling.
+        if (!cursor) return { size: live };
+        const beyond = await transaction.get(base.limit(1).startAfter(cursor));
+        return { size: beyond.empty ? live : HELD_SEAT_CAP_PER_ACTOR + 1 };
+      };
       const overCap = await isOverHeldSeatCap(
         {
           ip: holdIpHash ? () => activeHoldsOf(HOLD_IP_FIELD, holdIpHash) : null,

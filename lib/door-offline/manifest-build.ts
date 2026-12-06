@@ -232,7 +232,7 @@ export interface BuildManifestInput {
   /** Defaults to "testing off". The F2 wiring passes the resolved testing period here. */
   testing?: TestingSource;
   /** The environment's door-test entries (`z: true`); asked for only while `testing` is non-null. */
-  testTickets?: (config: DoorConfig) => Promise<OfflineEntry[]>;
+  testTickets?: (config: DoorConfig) => Promise<{ entries: OfflineEntry[]; complete: boolean }>;
 }
 
 /** What a request will be answered with: decided once, used by the rate limiter and the build. */
@@ -299,7 +299,9 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   if (backfill.length > 0) await store.saveDoorKeys(backfill, { showId });
   const testing = input.testing ? await input.testing(serverNow) : null;
   // Test entries ride only with the testing header: testing off never serves one (row M15).
-  const testEntries = testing !== null && input.testTickets ? await input.testTickets(config) : [];
+  const testRead =
+    testing !== null && input.testTickets ? await input.testTickets(config) : { entries: [], complete: true };
+  const testEntries = testRead.entries;
   const allEntries = testEntries.length === 0 ? entries : mergeSorted(entries, testEntries);
   // Tickets still waiting for a key must come back on the next call: hand out a cursor that
   // re-selects them (the caller's own cursor, or one that forces a full list).
@@ -315,7 +317,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   return {
     schema: MANIFEST_SCHEMA,
     full: cursorIn === null,
-    complete: deferred === 0,
+    complete: deferred === 0 && testRead.complete,
     pending: deferred,
     showId,
     serverNow: serverNow.toISOString(),

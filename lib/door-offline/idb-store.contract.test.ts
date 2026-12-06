@@ -221,6 +221,23 @@ function contractRows(label: string, make: () => Harness): void {
       assert.notEqual((await peek(store, K3)).entry, null);
     });
 
+    it('test (z) entries are replaced as a whole by every response, never delta-merged', async () => {
+      const { store } = make();
+      const delta = (entries: ReturnType<typeof entry>[]) =>
+        store.applyList({ meta: meta(T0, { cursor: 'cz' }), entries, full: false, signedOutAtStart: false });
+      await store.applyList({ ...FULL(), entries: [entry({ k: K1 }), entry({ k: K2, z: true }), entry({ k: K3, z: true })] });
+      assert.notEqual((await peek(store, K2)).entry, null, 'a full list stores the test entries');
+      await delta([entry({ k: K3, z: true })]); // K2 deleted on the server
+      assert.equal((await peek(store, K2)).entry, null, 'a deleted test ticket disappears on the next delta');
+      assert.notEqual((await peek(store, K3)).entry, null);
+      assert.equal((await peek(store, K1)).entry?.s, 'paid', 'real entries still merge');
+      await delta([entry({ k: K3, z: true })]); // testing on again, K2 stays gone
+      assert.equal((await peek(store, K2)).entry, null, 'a later testing-on delta does not bring it back');
+      await delta([]); // testing off: no header, no z entries
+      assert.equal((await peek(store, K3)).entry, null, 'testing off clears every test entry');
+      assert.notEqual((await peek(store, K1)).entry, null);
+    });
+
     it('markAdmitted is durable, idempotent and listed sorted per key', async () => {
       const h = make();
       await h.store.markAdmitted(K1, '2027-09-24');

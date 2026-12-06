@@ -329,8 +329,8 @@ export async function POST(
   // `status`: a terminal status write would make a late Complete un-settleable, and the seat
   // already releases lazily at the original TTL. Money may still have moved, so this stays loud.
   // The one write is informational: a cancelled / failed / abandoned verdict is recorded beside
-  // the status (no extra read) so reconciliation does not alert on a buyer who walked away. A
-  // failure to record it never changes the response; the cost is only a noisy alert.
+  // the status (no extra read) so reconciliation does not alert on a buyer who walked away, and
+  // it frees the seat. A failure to record it returns a retryable non-2xx (see the catch below).
   if (status !== 'paid') {
     try {
       await markOrderGatewayVerdictByPaymentId({
@@ -344,11 +344,14 @@ export async function POST(
         },
       });
     } catch (error) {
-      console.error('[tickets/itn] Could not record the gateway verdict -- order left untouched', {
+      // Non-2xx so the gateway retries: the writer is idempotent and a replay repairs, whereas a 200
+      // would stop the retries and leave the seat held until expiry.
+      console.error('[tickets/itn] Could not record the gateway verdict -- asking the gateway to retry', {
         provider: paymentProvider.id,
         reference,
         error: safeErrorType(error),
       });
+      return retryLater();
     }
     console.error('[tickets/itn] Payment status is not paid -- leaving order reserved', {
       provider: paymentProvider.id,
