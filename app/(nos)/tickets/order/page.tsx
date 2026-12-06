@@ -100,6 +100,21 @@ function toCardData(
   };
 }
 
+const TICKET_NAME_LIST = new Intl.ListFormat('en-ZA', { style: 'long', type: 'conjunction' });
+
+// The hero lede follows the basket (round-2 G5). No lines: the existing hint. One line: that
+// ticket type's own Sanity description, as its buy page shows it. Two or more: the ticket names
+// as a list. The 2+ wording is interim and awaiting Lee-Ann's order-page subtext; when it
+// arrives it replaces the list. The joining word is formatting, not new copy.
+function orderHeroLede(lines: OrderLine[]): string {
+  if (lines.length === 0) return TICKET_COPY.buyHint;
+  if (lines.length === 1) {
+    const description = lines[0].doc.description?.trim();
+    return description ? description : TICKET_COPY.buyHint;
+  }
+  return TICKET_NAME_LIST.format(lines.map((line) => line.doc.name));
+}
+
 export default async function TicketOrderPage({ searchParams }: Props) {
   const query = await searchParams;
   const items = parseOrderItems(query.items);
@@ -221,7 +236,7 @@ export default async function TicketOrderPage({ searchParams }: Props) {
       <NosHero
         route="/tickets/order"
         title="Tickets"
-        lede={TICKET_COPY.buyHint}
+        lede={orderHeroLede(lines)}
         crumbs={<TicketBuyCrumbs />}
       />
       <div data-nos-wrap data-ticket-body className="pb-12 pt-10 md:pt-16">
