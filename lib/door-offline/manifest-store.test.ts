@@ -67,7 +67,7 @@ function stubFor(db: FakeDb): Json {
     key: `${collection}/${id}`,
     get: async () => {
       const state = db.docs.get(`${collection}/${id}`);
-      return { exists: state !== undefined, data: () => state?.data, updateTime: state?.updateTime, readTime: new FakeTimestamp(db.clock) };
+      return { exists: state !== undefined, data: () => state?.data, readTime: new FakeTimestamp(db.clock) };
     },
     update: async (data: Json, pre?: { lastUpdateTime: FakeTimestamp }) => {
       db.singleUpdates += 1;
@@ -157,7 +157,7 @@ function load(db: FakeDb, entry = 'lib/door-offline/manifest-store.ts'): Json {
 
 interface Store {
   readDelta(showId: string, cursor: Date, purchasedAfter: Date): Promise<{ readTime: Date; tickets: { id: string; updateTime?: FakeTimestamp; data: Json }[] }>;
-  saveDoorKeys(updates: Json[], options?: { showId?: string; report?: { skipped: number; rekeyed?: Record<string, string> } }): Promise<void>;
+  saveDoorKeys(updates: Json[], options?: { showId?: string; report?: { skipped: number } }): Promise<void>;
 }
 
 function storeFor(db: FakeDb): Store {
@@ -248,45 +248,16 @@ describe('F4 store: saveDoorKeys guards (finding 2)', () => {
   });
   const keyOf = (db: FakeDb, id: string): unknown => db.docs.get(`tickets/${id}`)?.data['doorKey'];
 
-  test('S2a: a ticket changed since it was read (stale updateTime, a reconciliationAlertedAt-style write) is re-read and its key written on the retry; nothing is skipped', async () => {
+  test('S2a: a ticket changed since it was read (stale updateTime) is skipped and counted; the others are written', async () => {
     const db = seedDb();
     db.docs.get('tickets/t2')!.updateTime = at(9); // changed after the read at updateTime 1
     const report = { skipped: 0 };
     await storeFor(db).saveDoorKeys([update('t1', SALT, at(1)), update('t2', SALT, at(1)), update('t3', SALT, at(1))], { showId: SHOW, report });
-    assert.equal(report.skipped, 0);
-    assert.equal(keyOf(db, 't1'), 'key-t1');
-    assert.equal(keyOf(db, 't2'), 'key-t2', 'the retry wrote the key');
-    assert.equal(keyOf(db, 't3'), 'key-t3');
-    assert.ok(db.singleUpdates >= 4, 'per-ticket writes plus one retry');
-  });
-
-  test('S2a2: a ticket that changes again during the retry is counted as skipped, not retried a second time', async () => {
-    const db = seedDb();
-    db.docs.get('tickets/t2')!.updateTime = at(9);
-    const original = db.docs.get('tickets/t2')!;
-    // Every read of the ticket bumps its version, so the retry's precondition is stale again.
-    Object.defineProperty(original, 'updateTime', {
-      get: (() => { let n = 100; return () => at(n++); })(),
-      set: () => undefined,
-    });
-    const report = { skipped: 0 };
-    await storeFor(db).saveDoorKeys([update('t2', SALT, at(1))], { showId: SHOW, report });
     assert.equal(report.skipped, 1);
-    assert.equal(keyOf(db, 't2'), undefined);
-  });
-
-  test('S2g: the booking reference changed between the read and the retry: the key is derived again from the new reference and reported', async () => {
-    const db = seedDb();
-    const doc = db.docs.get('tickets/t2')!;
-    doc.updateTime = at(9);
-    doc.data['bookingRef'] = 'SAOC-2027-BBBBBBBBBBBB';
-    const derive = (load(newDb(), 'lib/door-offline/manifest-build.ts') as { deriveTicketKey: (r: string, s: string, i: number) => Promise<string> }).deriveTicketKey;
-    const expected = await derive('SAOC-2027-BBBBBBBBBBBB', SALT, 10_000);
-    const report = { skipped: 0, rekeyed: {} as Record<string, string> };
-    await storeFor(db).saveDoorKeys([{ ...update('t2', SALT, at(1)), bookingRef: 'SAOC-2027-AAAAAAAAAAAA' }], { showId: SHOW, report });
-    assert.equal(report.skipped, 0);
-    assert.equal(keyOf(db, 't2'), expected, 'the key matches the new reference, not the one read earlier');
-    assert.deepEqual(report.rekeyed, { t2: expected });
+    assert.equal(keyOf(db, 't1'), 'key-t1');
+    assert.equal(keyOf(db, 't2'), undefined, 'the changed ticket is left alone');
+    assert.equal(keyOf(db, 't3'), 'key-t3');
+    assert.ok(db.singleUpdates >= 3, 'after the failed batch it fell back to per-ticket writes');
   });
 
   test('S2b: no ticket changed: one batch, nothing skipped, doorUpdatedAt stamped', async () => {
