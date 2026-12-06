@@ -15,6 +15,8 @@ export interface CompRequestInput {
   ticketType: string;
   /** Sent only for a day-selection type. */
   chosenDay: string | null;
+  /** One key per form submission: a retry of the same submission reuses it, so it issues once. */
+  idempotencyKey: string;
 }
 
 export type CompRequestOutcome =
@@ -50,6 +52,7 @@ export async function requestComp(
       attendeeName: input.attendeeName.trim(),
       attendeeEmail: input.attendeeEmail.trim(),
       ticketType: input.ticketType,
+      idempotencyKey: input.idempotencyKey,
     };
     if (input.chosenDay) payload['chosenDay'] = input.chosenDay;
     const response = await fetcher(COMP_ENDPOINT, {

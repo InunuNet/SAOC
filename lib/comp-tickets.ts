@@ -33,6 +33,9 @@ export interface BuildCompOrderInput {
   /** The visit day (YYYY-MM-DD) for a day-selection type, else null. Never undefined: the position
    *  is written to Firestore, which rejects an undefined field. */
   chosenDay: string | null;
+  /** The client's per-submission key (lib/comp-idempotency.ts); stored as the order's
+   *  idempotencyKey. Omit and the key falls back to the booking reference. */
+  idempotencyKey?: string;
   /** Injected, never read from wall-clock time internally (A6). */
   now: Date;
   /** live-beta-split F4: the environment stamp, true on a beta host and false on a live host,
@@ -61,7 +64,7 @@ export function buildCompOrderInput(input: BuildCompOrderInput): CompOrderPositi
     amount: 0,
     orderStatus: 'paid',
     positionStatus: 'paid',
-    idempotencyKey: `comp:${input.bookingRef}`,
+    idempotencyKey: `comp:${input.idempotencyKey ?? input.bookingRef}`,
     issuedInTestMode: input.issuedInTestMode,
     expiresAt: null,
     purchasedAt: Timestamp.fromDate(input.now),

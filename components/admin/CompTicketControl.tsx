@@ -54,6 +54,9 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
   const openerRef = useRef<HTMLButtonElement>(null);
   const issuedRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(false);
+  // The key of the last submission: reused only while the form content is unchanged, so a retry
+  // after a lost answer cannot issue twice and an edited form is a new submission.
+  const submission = useRef<{ fingerprint: string; key: string } | null>(null);
 
   // Closing the form or the issued card unmounts it, so focus returns to the opener.
   useEffect(() => {
@@ -86,11 +89,17 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
     setDay('');
     setError('');
     setResult(null);
+    submission.current = null;
   }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!ready) return;
+    const fingerprint = JSON.stringify([name, email, ticketType, days === null ? null : day]);
+    if (submission.current?.fingerprint !== fingerprint) {
+      submission.current = { fingerprint, key: crypto.randomUUID() };
+    }
+    const idempotencyKey = submission.current.key;
     const outcome = await runSingle(async () => {
       setBusy(true);
       setError('');
@@ -101,6 +110,7 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
           attendeeEmail: email,
           ticketType,
           chosenDay: days === null ? null : day,
+          idempotencyKey,
         });
       } finally {
         setBusy(false);

@@ -6,11 +6,13 @@
  * the show-window lookup, and order creation (records the input it was given).
  */
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 
 import { addStubs, installStubs, resetState, state } from './payments-qa-harness';
 
 const created: Array<Record<string, unknown>> = [];
+let mailHangs = false;
+let keyCounter = 0;
 
 const CATALOGUE: Record<string, Record<string, unknown>> = {};
 const base = {
@@ -67,6 +69,7 @@ addStubs({
       }
     },
     sendConfirmationEmail: async (input: Record<string, unknown>) => {
+      if (mailHangs) return new Promise<void>(() => undefined);
       if (mailFails) throw new Error('smtp down');
       state.mail.push({ kind: 'receipt', input });
     },
@@ -74,7 +77,18 @@ addStubs({
   '@/lib/orders': {
     createOrderWithPosition: async (input: Record<string, unknown>) => {
       created.push(input);
-      return { orderId: 'order-1' };
+      return { orderId: String(input['orderId']) };
+    },
+  },
+  // The real key rules; only the Firestore lookup is replaced by the orders the stub wrote.
+  '@/lib/comp-idempotency': {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    ...require('../comp-idempotency'),
+    findExistingComp: async (orderId: string) => {
+      const order = created.find((entry) => entry['orderId'] === orderId);
+      if (!order) return null;
+      const outcome = receipts.find((entry) => entry['orderId'] === orderId);
+      return { orderId, bookingRef: String(order['bookingRef']), emailSent: outcome?.['failed'] === false };
     },
   },
 });
@@ -96,6 +110,7 @@ function post(host: string, extra: Record<string, unknown> = {}): Promise<Respon
         attendeeName: 'Pat',
         attendeeEmail: 'pat@example.com',
         ticketType: 'adult',
+        idempotencyKey: `test-submission-key-${(keyCounter += 1)}`,
         ...extra,
       }),
     }),
@@ -107,6 +122,7 @@ beforeEach(() => {
   created.length = 0;
   receipts.length = 0;
   mailFails = false;
+  mailHangs = false;
   console.error = () => undefined;
 });
 
@@ -227,7 +243,54 @@ describe('Codex round 1: catalogue, bounds and receipt outcome', () => {
     delete process.env['LIVE_PAYMENTS_ENABLED'];
     await post('beta.saoc.co.za');
     assert.equal(receipts.length, 1);
-    assert.equal(receipts[0]?.['orderId'], 'order-1');
+    assert.equal(receipts[0]?.['orderId'], created[0]?.['orderId']);
     assert.equal(receipts[0]?.['failed'], false);
+  });
+});
+
+describe('Codex round 2: a hung mailer and a double submit', () => {
+  test('a mailer that never settles still answers 201 emailSent:false and records the timeout', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    mailHangs = true;
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const pending = post('beta.saoc.co.za');
+      for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+      mock.timers.tick(8000);
+      const response = await pending;
+      const body = (await response.json()) as { emailSent: boolean };
+      assert.equal(response.status, 201);
+      assert.equal(body.emailSent, false);
+    } finally {
+      mock.timers.reset();
+    }
+    assert.equal(created.length, 1);
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0]?.['failed'], true);
+  });
+
+  test('the same key twice issues one comp and one mail; the repeat returns the first comp', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    const extra = { idempotencyKey: 'one-submission-key-0001' };
+    const first = (await (await post('beta.saoc.co.za', extra)).json()) as Record<string, unknown>;
+    const secondResponse = await post('beta.saoc.co.za', extra);
+    const second = (await secondResponse.json()) as Record<string, unknown>;
+    assert.equal(secondResponse.status, 201);
+    assert.equal(created.length, 1);
+    assert.equal(state.mail.length, 1);
+    assert.equal(second['bookingRef'], first['bookingRef']);
+    assert.equal(second['orderId'], first['orderId']);
+    assert.equal(second['emailSent'], true);
+  });
+
+  test('a different key is a new comp; a missing or malformed key is refused 400', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    assert.equal((await post('beta.saoc.co.za')).status, 201);
+    assert.equal((await post('beta.saoc.co.za')).status, 201);
+    assert.equal(created.length, 2);
+    for (const idempotencyKey of [undefined, 'short', 'has spaces and is long enough ok', 7]) {
+      assert.equal((await post('beta.saoc.co.za', { idempotencyKey })).status, 400);
+    }
+    assert.equal(created.length, 2);
   });
 });

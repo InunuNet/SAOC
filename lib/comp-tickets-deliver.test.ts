@@ -245,6 +245,7 @@ test('request: a 201 is issued, a 400 is a refusal, anything else fails', async 
     attendeeEmail: 'pat@example.com',
     ticketType: 'day-visitor',
     chosenDay: '2027-09-24',
+    idempotencyKey: 'form-submission-key-0001',
   };
   const reply = (status: number, body: unknown) => async (_url: string, init: { body: string }) => {
     assert.deepEqual(JSON.parse(init.body), { ...input, attendeeName: 'Pat' });

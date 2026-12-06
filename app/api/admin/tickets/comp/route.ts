@@ -8,10 +8,12 @@ import { resolveCompChosenDay } from '@/lib/comp-chosen-day';
 import { assertCompFitsStock, CompOverCapacityError, resolveCompStockPlan } from '@/lib/comp-stock';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
+import { compOrderIdForKey, findExistingComp, isValidCompKey } from '@/lib/comp-idempotency';
 import { CONTACT_FIELD_MAX_LENGTHS } from '@/lib/contact-input';
 import { createOrderWithPosition } from '@/lib/orders';
 import { issuedInTestModeFor, type DeployEnv } from '@/lib/deploy-env';
 import { recordReceiptOutcome } from '@/lib/receipt-record';
+import { withReceiptSendCap } from '@/lib/receipt-send-cap';
 import { safeErrorType } from '@/lib/safe-log';
 import { buildCompEmailFields } from '@/lib/ticket-order-fields';
 import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
@@ -53,6 +55,7 @@ interface ValidCompBody {
   attendeeEmail: string;
   ticketType: string;
   chosenDay?: string;
+  idempotencyKey: string;
 }
 
 interface CompRequestBody {
@@ -62,6 +65,8 @@ interface CompRequestBody {
   ticketType?: unknown;
   /** Required for a day-selection type (Day Pass), refused for any other. */
   chosenDay?: unknown;
+  /** One client-generated key per form submission (lib/comp-idempotency.ts). */
+  idempotencyKey?: unknown;
 }
 
 function isValidCompBody(body: CompRequestBody): body is ValidCompBody {
@@ -81,6 +86,7 @@ function isValidCompBody(body: CompRequestBody): body is ValidCompBody {
     body.attendeeEmail.length <= CONTACT_FIELD_MAX_LENGTHS.email &&
     typeof body.ticketType === 'string' &&
     body.ticketType.trim().length > 0 &&
+    isValidCompKey(body.idempotencyKey) &&
     (body.chosenDay === undefined || typeof body.chosenDay === 'string')
   );
 }
@@ -139,6 +145,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  // Idempotent issuing: a repeated key returns the comp already written for it (no new write, no
+  // second email, no capacity check), so a retry after a lost answer cannot issue twice.
+  const orderId = compOrderIdForKey(body.idempotencyKey);
+  const existing = await findExistingComp(orderId);
+  if (existing) return replayResponse(existing);
+
   // T-BUG 9: the same show window and day-selection traits the door decides with, so a comp this
   // route accepts is a comp the door admits. A failed read is a server fault, never a guess.
   let context: CheckinContext;
@@ -172,6 +184,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     ticketType: body.ticketType,
     chosenDay: day.chosenDay,
     issuedByEmail,
+    orderId,
+    idempotencyKey: body.idempotencyKey,
     bookingRef: generateBookingRef(),
     now: new Date(),
   });
@@ -193,9 +207,29 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 409 }
       );
     }
+    // A concurrent submit with the same key may have written the order first: answer with it.
+    const raced = await findExistingComp(orderId).catch(() => null);
+    if (raced) return replayResponse(raced);
     console.error('[admin/tickets/comp] Failed to write comp order/position pair:', error);
     return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
   }
+}
+
+function replayResponse(existing: {
+  orderId: string;
+  bookingRef: string;
+  emailSent: boolean;
+}): NextResponse {
+  return NextResponse.json(
+    {
+      success: true,
+      orderId: existing.orderId,
+      bookingRef: existing.bookingRef,
+      emailSent: existing.emailSent,
+      replayed: true,
+    },
+    { status: 201 }
+  );
 }
 
 /**
@@ -213,7 +247,9 @@ async function deliverCompEmail(
   let sendError: unknown;
   await deliverConfirmationEmailAfterCommit(
     () =>
-      sendConfirmationEmail({
+      // Bounded like the paid path's receipt: a send that never settles is recorded as timed out
+      // and the admin still gets an answer (emailSent: false).
+      withReceiptSendCap(() => sendConfirmationEmail({
         env,
         orderId,
         buyerEmail: built.buyerEmail,
@@ -228,7 +264,7 @@ async function deliverCompEmail(
           },
         ],
         ...buildCompEmailFields(built.chosenDay ?? null),
-      }),
+      })),
     (error) => {
       sent = false;
       sendError = error;

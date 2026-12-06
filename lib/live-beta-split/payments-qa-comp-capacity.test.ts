@@ -45,6 +45,8 @@ installStubs();
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const route = require('../../app/api/admin/tickets/comp/route') as typeof import('../../app/api/admin/tickets/comp/route');
 
+let keyCounter = 0;
+
 function seedSeat(id: string, ticketType: string, chosenDay: string | null = null): void {
   state.store.seed('tickets', id, {
     showId: SHOW,
@@ -67,6 +69,7 @@ function post(extra: Record<string, unknown>): Promise<Response> {
         attendeeName: 'Pat',
         attendeeEmail: 'pat@example.com',
         ticketType: 'adult',
+        idempotencyKey: `capacity-submission-${(keyCounter += 1)}`,
         ...extra,
       }),
     }),
