@@ -9,7 +9,7 @@
 // must pass PUBLIC_ERROR_DIGEST_PATTERN. Never the error message or stack.
 // =============================================================
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
 
 import { Button } from '@/components/nos/Button';
 import {
@@ -20,6 +20,7 @@ import {
   type ErrorSite,
 } from '@/components/site-chrome/PublicErrorHero';
 import { PUBLIC_ERROR_COPY } from '@/lib/public-error-copy';
+import { useBrowserErrorSite } from '@/lib/public-error-site';
 import { logFailureSafely } from '@/lib/safe-log';
 
 export type { ErrorSite };
@@ -34,30 +35,11 @@ interface PublicErrorViewProps extends PublicErrorProps {
   site: ErrorSite | 'auto';
 }
 
-export const PUBLIC_ERROR_DIGEST_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
-
-const NOS_HOST_ENV = process.env.NEXT_PUBLIC_NOS_SITE_URL;
-
-function nosHostname(): string | null {
-  if (!NOS_HOST_ENV) return null;
-  try {
-    return new URL(NOS_HOST_ENV).hostname;
-  } catch {
-    return null;
-  }
-}
-
-function noopSubscribe(): () => void {
-  return () => undefined;
-}
-
-function browserSite(): ErrorSite {
-  const nos = nosHostname();
-  return nos !== null && window.location.hostname === nos ? 'nos' : 'saoc';
-}
+// Next emits a numeric hash string (or hex) as `error.digest`; anything else is not shown.
+export const PUBLIC_ERROR_DIGEST_PATTERN = /^[0-9a-f]{1,64}$/i;
 
 function useResolvedSite(site: ErrorSite | 'auto'): ErrorSite {
-  const detected = useSyncExternalStore(noopSubscribe, browserSite, () => 'saoc' as const);
+  const detected = useBrowserErrorSite();
   return site === 'auto' ? detected : site;
 }
 

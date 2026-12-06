@@ -6,11 +6,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { GlobalErrorDocument } from '@/components/site-chrome/GlobalErrorDocument';
 import MarketingError from '@/app/(marketing)/error';
 import SharedError from '@/app/(shared)/error';
-import { PublicErrorView } from '@/components/site-chrome/PublicErrorView';
+import { PUBLIC_ERROR_DIGEST_PATTERN, PublicErrorView } from '@/components/site-chrome/PublicErrorView';
 import { PUBLIC_ERROR_COPY } from '@/lib/public-error-copy';
+import { errorSiteForHostname } from '@/lib/public-error-site';
 
 const SECRET = 'SECRET-DB-PASSWORD-hunter2';
-const DIGEST = 'digest-4242';
+const DIGEST = '4242424242';
 
 function boom(): Error & { digest?: string } {
   const error: Error & { digest?: string } = new Error(SECRET);
@@ -61,7 +62,7 @@ test('shows Error 500 alone when there is no digest', () => {
 });
 
 test('hides a malformed digest', () => {
-  for (const bad of ['has space', '<script>', 'x'.repeat(65), '']) {
+  for (const bad of ['has space', '<script>', 'x'.repeat(65), '', 'SECRET-PREVIEW-MARKER']) {
     const error: Error & { digest?: string } = new Error(SECRET);
     error.digest = bad;
     const html = renderToStaticMarkup(<PublicErrorView site="nos" error={error} reset={noop} />);
@@ -75,4 +76,38 @@ test('global-error renders its own html and body', () => {
   const html = renderToStaticMarkup(<GlobalErrorDocument error={boom()} reset={noop} />);
   assert.ok(html.startsWith('<html'));
   assert.ok(html.includes('<body>'));
+});
+
+test('a digest of SECRET-PREVIEW-MARKER is not rendered, a numeric or hex one is', () => {
+  assert.equal(PUBLIC_ERROR_DIGEST_PATTERN.test('SECRET-PREVIEW-MARKER'), false);
+  for (const ok of ['4242424242', '0a1b2c3d']) assert.equal(PUBLIC_ERROR_DIGEST_PATTERN.test(ok), true);
+  const error: Error & { digest?: string } = new Error(SECRET);
+  error.digest = 'SECRET-PREVIEW-MARKER';
+  const html = renderToStaticMarkup(<PublicErrorView site="saoc" error={error} reset={noop} />);
+  assert.ok(!html.includes('SECRET-PREVIEW-MARKER'));
+});
+
+test('every NOS host resolves to NOS, every SAOC or unknown host to SAOC', () => {
+  for (const host of ['nos.saoc.co.za', 'beta.nos.saoc.co.za', 'nos.localhost']) {
+    assert.equal(errorSiteForHostname(host), 'nos', host);
+  }
+  for (const host of ['saoc.co.za', 'beta.saoc.co.za', 'localhost', 'dev.saoc.co.za', 'evil.nos.example']) {
+    assert.equal(errorSiteForHostname(host), 'saoc', host);
+  }
+});
+
+test('global-error document renders the NOS page inside the NOS scope on a NOS host', () => {
+  const Scope = ({ children }: { children: React.ReactNode }) => (
+    <div data-test-nos-scope="">{children}</div>
+  );
+  const nos = renderToStaticMarkup(
+    <GlobalErrorDocument NosScope={Scope} site="nos" error={boom()} reset={noop} />,
+  );
+  assert.ok(nos.includes('data-test-nos-scope'));
+  assert.ok(nos.includes('data-nos-hero'));
+  const saoc = renderToStaticMarkup(
+    <GlobalErrorDocument NosScope={Scope} site="saoc" error={boom()} reset={noop} />,
+  );
+  assert.ok(!saoc.includes('data-test-nos-scope'));
+  assert.ok(saoc.includes('data-page-hero'));
 });
