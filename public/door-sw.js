@@ -138,14 +138,32 @@ function extractCssAssetUrls(css, cssPath, origin) {
 const ASSET_EXTENSIONS = 'png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|css|js|mjs|map';
 const EMAIL_PATTERN = new RegExp(
   `[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.(?!(?:${ASSET_EXTENSIONS})(?![A-Za-z0-9]))[A-Za-z]{2,}(?![A-Za-z0-9])`,
+  'i',
 );
 
 function isDoorPageHtml(html) {
   return html.includes(DOOR_MARKER);
 }
 
+// An address can sit percent-encoded in an href or a path (`staff%40saoc.co.za`). The page is
+// checked as written and once decoded; decodeURIComponent throws on a malformed `%`, so a text
+// that does not decode as a whole is decoded piece by piece, leaving a bad piece as it is.
+function decodePercentSafely(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+  }
+}
+
 function carriesStaffIdentity(html) {
-  return EMAIL_PATTERN.test(html);
+  return EMAIL_PATTERN.test(html) || EMAIL_PATTERN.test(decodePercentSafely(html));
 }
 
 function fnv1a(text) {

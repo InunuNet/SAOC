@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 
+import { writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
+
 /**
  * Sign-out flow lifted unchanged from the old AdminNav, now used by AdminPill: the server-side cookie clear must run
  * even if the Firebase client call throws, so it is try/finally, not a bare sequential await.
@@ -59,6 +61,7 @@ export async function signOutAdmin(): Promise<void> {
       exceptionType: error instanceof Error ? error.name : typeof error,
     });
   } finally {
+    writeConfirmedUid(null);
     await wipeDoorListBestEffort();
     await purgeDoorShellBestEffort();
     await fetch('/api/admin/session', { method: 'DELETE' }).catch(() => undefined);
