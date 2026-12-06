@@ -70,3 +70,22 @@ test('V4d: the delta query selects on doorUpdatedAt, the field the void writes, 
   assert.match(source, /where\('doorUpdatedAt', '>', Timestamp\.fromDate\(cursor\)\)/);
   assert.match(source, /voidedAt: toDate\(data\['voidedAt'\]\)/);
 });
+
+test('V5: a ticket whose door key write was skipped is left out of the list; the others stay', async () => {
+  const skipping: ManifestStore = {
+    ...store([ticket({}), { ...ticket({ bookingRef: 'SAOC-2027-BBCDEFGHJKMN' }), id: 't2' }]),
+    saveDoorKeys: async (updates, options) => {
+      const skipped = updates.filter((update) => update.id === 't1');
+      if (options?.report) {
+        options.report.skipped += skipped.length;
+        options.report.skippedIds?.push(...skipped.map((update) => update.id));
+      }
+    },
+  };
+  const all = await buildManifest({ store: store([ticket({}), { ...ticket({ bookingRef: 'SAOC-2027-BBCDEFGHJKMN' }), id: 't2' }]), context: CONTEXT, showId: NATIONAL_SHOW_ID, serverNow: SERVER_NOW, since: null, liveMode: true, uid: 'phone' });
+  assert.equal(all.entries.length, 2);
+  const list = await buildManifest({ store: skipping, context: CONTEXT, showId: NATIONAL_SHOW_ID, serverNow: SERVER_NOW, since: null, liveMode: true, uid: 'phone' });
+  assert.equal(list.entries.length, 1);
+  const skippedKey = all.entries.map((e) => e.k).find((k) => !list.entries.some((e) => e.k === k));
+  assert.ok(skippedKey, 'the skipped ticket is the one missing');
+});

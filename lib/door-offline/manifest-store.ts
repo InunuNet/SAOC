@@ -38,8 +38,10 @@ const BACKFILL_BATCH_SIZE = 400;
 
 const FIRESTORE_FAILED_PRECONDITION = 9;
 
-function countSkipped(options: SaveDoorKeysOptions | undefined, count: number): void {
-  if (options?.report && count > 0) options.report.skipped += count;
+function countSkipped(options: SaveDoorKeysOptions | undefined, skipped: DoorKeyUpdate[]): void {
+  if (!options?.report || skipped.length === 0) return;
+  options.report.skipped += skipped.length;
+  options.report.skippedIds?.push(...skipped.map((update) => update.id));
 }
 
 async function currentKeyParams(db: Firestore, showId: string): Promise<string | null> {
@@ -90,7 +92,7 @@ async function writeGuarded(
       await (pre ? ref(update).update(keyWrite(update), pre) : ref(update).update(keyWrite(update)));
     } catch (error) {
       if ((error as { code?: unknown }).code !== FIRESTORE_FAILED_PRECONDITION) throw error; // numeric Firestore code
-      countSkipped(options, 1);
+      countSkipped(options, [update]);
     }
   }
 }
@@ -235,7 +237,7 @@ export function createFirestoreManifestStore(): ManifestStore {
           // changed must never be written over a newer one.
           const current = await currentKeyParams(db, options.showId);
           const live = batch.filter((update) => update.doorKeyParams === current);
-          countSkipped(options, batch.length - live.length);
+          countSkipped(options, batch.filter((update) => !live.includes(update)));
           batch = live;
         }
         await writeGuarded(db, batch, options);
