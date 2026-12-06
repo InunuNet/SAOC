@@ -4,17 +4,31 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 
 import { GoogleAnalyticsTag } from '@/components/analytics/GoogleAnalyticsTag';
-import { applyAnalyticsGate, createPageViewTracker, shouldLoadAnalytics } from '@/lib/analytics';
+import {
+  applyAnalyticsGate,
+  createPageViewTracker,
+  shouldLoadAnalytics,
+  type PageViewParams,
+} from '@/lib/analytics';
 
 const noSubscription = () => () => {};
 const browserHostname = () => window.location.hostname;
 // Server snapshot: no host is known, so the tag never renders on the server and hydration matches.
 const serverHostname = () => null;
 
-// Client-side gate on purpose: live and beta share one deploy, so the host is known only per
-// request, and reading it server-side in the root layout would make every page dynamic.
-export function GoogleAnalytics() {
-  const pathname = usePathname();
+type Gtag = (...args: unknown[]) => void;
+
+function sendPageView(params: PageViewParams): void {
+  // cast: gtag is a global defined by the inline script, not in lib.dom
+  const gtag = (window as unknown as { gtag?: Gtag }).gtag;
+  if (typeof gtag !== 'function') return;
+  // 'set' keeps later automatic events (scroll, click) on the sanitised location, not location.href
+  gtag('set', { page_location: params.page_location, page_referrer: params.page_referrer });
+  gtag('event', 'page_view', params);
+}
+
+// Takes the pathname as a prop so tests can mount it without the Next router.
+export function GoogleAnalyticsGate({ pathname }: { pathname: string }) {
   const hostname = useSyncExternalStore(noSubscription, browserHostname, serverHostname);
 
   const allowed = hostname !== null && shouldLoadAnalytics(hostname, pathname);
@@ -29,20 +43,22 @@ export function GoogleAnalytics() {
     applyAnalyticsGate(window as unknown as Record<string, unknown>, allowed);
   }, [allowed, hostname]);
 
-  const [tracker] = useState(() =>
-    createPageViewTracker((params) => {
-      // cast: gtag is a global defined by the inline script, not in lib.dom
-      const gtag = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
-      if (typeof gtag === 'function') gtag('event', 'page_view', params);
-    }),
-  );
+  const [tracker] = useState(() => createPageViewTracker(sendPageView));
 
   // Enhanced measurement's history page_view must be switched off in the GA stream settings; this
-  // is the only page_view source in code, and it never fires for an excluded path.
+  // is the only page_view source in code, and it never fires for a path outside the allowlist.
+  // The tracker keys on the pathname, so Strict Mode's repeated effect and query-only changes
+  // (no pathname change) do not send a second page_view.
   useEffect(() => {
-    tracker.route(allowed, window.location, document.title);
+    tracker.route(allowed, { origin: window.location.origin, pathname }, document.title);
   }, [tracker, allowed, pathname]);
 
   if (!allowed) return null;
   return <GoogleAnalyticsTag />;
+}
+
+// Client-side gate on purpose: live and beta share one deploy, so the host is known only per
+// request, and reading it server-side in the root layout would make every page dynamic.
+export function GoogleAnalytics() {
+  return <GoogleAnalyticsGate pathname={usePathname()} />;
 }

@@ -3,7 +3,7 @@
 // Owner ruling (Brad, 5 Dec): GA4 with standard cookies and no consent banner, one stream for
 // saoc.co.za and nos.saoc.co.za. One deploy serves live and beta, so the tag loads only when the
 // browser host is exactly one of the LIVE hosts in the host table (lib/deploy-env.ts ENV_HOSTS),
-// never beta, dev or local, and never on the admin, studio or door surfaces.
+// never beta, dev or local, and only on the ALLOWLISTED public content routes below.
 
 import { ENV_HOSTS, normaliseHostname } from '@/lib/deploy-env';
 import { nosPath } from '@/lib/nos-paths';
@@ -11,31 +11,62 @@ import { nosPath } from '@/lib/nos-paths';
 // A GA4 measurement ID is public by design (it ships in every page's HTML), not a secret.
 export const GA_MEASUREMENT_ID = 'G-HY8N215P91';
 
-// Never analysed: non-public surfaces, and pages whose URL carries a booking reference, recovery
-// or payment token, or an unsubscribe token in the query (page_location would send it to Google).
-// The NOS host serves /national-show/* at clean paths (lib/nos-paths.ts) and usePathname() returns
-// the browser path, so every internal /national-show/... entry is excluded in both forms, on both
-// hosts. /vsp is the short return alias of /national-show/vendors/payment/status.
-const INTERNAL_EXCLUDED_PREFIXES: readonly string[] = [
-  '/tickets/confirmation',
-  '/tickets/recover',
-  '/tickets/order',
-  '/tickets/cancelled',
-  '/national-show/vendors/register',
-  '/national-show/vendors/payment',
-  '/national-show/vendors/photos',
-  '/unsubscribe',
-  '/newsletter/unsubscribe',
+// ALLOWLIST of public content routes (internal form). Anything not listed never loads the tag:
+// admin, studio, door, every form (contact, vendor apply/register/payment, plant-entry form, event
+// submit, ticket purchase and speakers-partner), every token or booking-reference page
+// (confirmation, recover, order, cancelled, unsubscribe), gated pages (media kit, members) and the
+// catch-all CMS routes. The NOS host serves /national-show/* at clean paths (lib/nos-paths.ts) and
+// usePathname() returns the browser path, so each national-show entry is matched in both forms.
+const PUBLIC_EXACT_PATHS: readonly string[] = [
+  '/',
+  '/about',
+  '/societies',
+  '/judging',
+  '/events',
+  '/sponsors',
+  '/photo-credits',
+  '/memorandum-of-incorporation',
+  '/privacy',
+  '/terms',
+  '/refunds',
+  '/tickets',
+  '/national-show',
+  '/national-show/about',
+  '/national-show/archive',
+  '/national-show/conferences',
+  '/national-show/faq',
+  '/national-show/international-guests',
+  '/national-show/photo-credits',
+  '/national-show/plan-your-visit',
+  '/national-show/plant-entry',
+  '/national-show/programme',
+  '/national-show/sponsors',
+  '/national-show/symposium',
+  '/national-show/tickets',
+  '/national-show/vendors',
+  '/national-show/what-to-expect',
+  '/national-show/workshops',
+  '/national-show/wosa-conference',
 ];
 
-const NON_PUBLIC_PREFIXES: readonly string[] = [
-  '/admin',
-  '/studio',
-  '/door',
-  '/vsp',
-  ...INTERNAL_EXCLUDED_PREFIXES,
-  ...INTERNAL_EXCLUDED_PREFIXES.map((prefix) => nosPath(prefix)),
+// Dynamic public routes, one segment deep: /societies/<slug>, /events/<slug>,
+// /national-show/archive/<year>. /events/submit is a form, so it is carved out below.
+const PUBLIC_PATTERNS: readonly RegExp[] = [
+  /^\/societies\/[^/]+$/,
+  /^\/events\/[^/]+$/,
+  /^\/national-show\/archive\/\d{4}$/,
 ];
+const PUBLIC_PATTERN_EXCEPTIONS: readonly string[] = ['/events/submit'];
+
+const PUBLIC_PATHS: ReadonlySet<string> = new Set([
+  ...PUBLIC_EXACT_PATHS,
+  ...PUBLIC_EXACT_PATHS.map((path) => nosPath(path)),
+]);
+
+// The allowlist as shown in the PR body: every exact path in both forms plus the patterns.
+export function publicAnalyticsPaths(): readonly string[] {
+  return [...PUBLIC_PATHS].sort();
+}
 
 // gtag honours window['ga-disable-<ID>'] = true by sending nothing, including Enhanced
 // measurement history page_views. Used when a client navigation leaves the gate.
@@ -48,13 +79,18 @@ export function applyAnalyticsGate(target: Record<string, unknown>, allowed: boo
   target[disableFlagName()] = !allowed;
 }
 
-function underPrefix(pathname: string, prefix: string): boolean {
-  return pathname === prefix || pathname.startsWith(`${prefix}/`);
+function normalisePath(pathname: string): string {
+  const path = pathname.toLowerCase();
+  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
 export function isAnalyticsPath(pathname: string): boolean {
-  const path = pathname.toLowerCase();
-  return !NON_PUBLIC_PREFIXES.some((prefix) => underPrefix(path, prefix));
+  const path = normalisePath(pathname);
+  if (PUBLIC_PATHS.has(path)) return true;
+  if (PUBLIC_PATTERN_EXCEPTIONS.includes(path)) return false;
+  // NOS clean form of the archive year: /archive/2024
+  const internal = path.startsWith('/archive/') ? `/national-show${path}` : path;
+  return PUBLIC_PATTERNS.some((pattern) => pattern.test(internal));
 }
 
 export function isLiveAnalyticsHost(hostname: string): boolean {
@@ -70,51 +106,92 @@ export function gtagLoaderSrc(): string {
   return `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
 }
 
+// The same-origin referrer loses its query and hash, a cross-origin one is cut to its origin, so
+// neither can carry a token, reference or e-mail address to Google. Empty for none or garbage.
+export function sanitiseReferrer(referrer: string, origin: string): string {
+  try {
+    const url = new URL(referrer);
+    return url.origin === origin ? `${url.origin}${url.pathname}` : url.origin;
+  } catch {
+    return '';
+  }
+}
+
+// Browser-side copy of sanitiseReferrer for the inline script; analytics.test.ts holds both to the
+// same results.
+const INLINE_REFERRER =
+  "(function(){try{var u=new URL(document.referrer);" +
+  'return u.origin===location.origin?u.origin+u.pathname:u.origin}catch(e){return ""}})()';
+
 export function gtagInlineScript(): string {
   // No linker or cookie_domain: 'auto' puts _ga on .saoc.co.za, shared by saoc and nos hosts.
+  const params =
+    'page_location:location.origin+location.pathname,' +
+    `page_referrer:${INLINE_REFERRER}`;
   return (
     'window.dataLayer=window.dataLayer||[];' +
     'function gtag(){dataLayer.push(arguments);}' +
     "gtag('js',new Date());" +
     // send_page_view false: the automatic page_view would carry the full URL (query and hash).
-    // Page views are sent by hand, only when the gate is open and with page_location stripped:
-    // this first one here, later ones by createPageViewTracker.
-    `gtag('config','${GA_MEASUREMENT_ID}',{send_page_view:false});` +
-    "gtag('event','page_view',{page_location:location.origin+location.pathname," +
-    'page_title:document.title});'
+    // page_location and page_referrer are set on config too, so session_start, first_visit,
+    // scroll and click never inherit location.href. Google signals and ad personalisation off.
+    `gtag('config','${GA_MEASUREMENT_ID}',{send_page_view:false,${params},` +
+    'allow_google_signals:false,allow_ad_personalization_signals:false});' +
+    `gtag('event','page_view',{${params},page_title:document.title});`
   );
 }
 
 export interface PageViewParams {
   page_location: string;
+  page_referrer: string;
   page_title: string;
+}
+
+interface RouteLocation {
+  origin: string;
+  pathname: string;
 }
 
 // page_location is origin + pathname: never a query string or hash.
 export function pageViewParams(
-  location: { origin: string; pathname: string },
+  location: RouteLocation,
+  referrer: string,
   title: string,
 ): PageViewParams {
-  return { page_location: `${location.origin}${location.pathname}`, page_title: title };
+  return {
+    page_location: `${location.origin}${location.pathname}`,
+    page_referrer: referrer,
+    page_title: title,
+  };
 }
 
-// Sends the page_view for every client-side route change while the gate is open. The first open
-// route is skipped on purpose: the inline script already sent it when the tag loaded. A closed
-// gate sends nothing, however the visitor got there.
+// Sends the page_view for every client-side route change while the gate is open.
+// - The first open route is skipped on purpose: the inline script already sent it when the tag
+//   loaded.
+// - A route is its pathname. A query-only or hash-only change (/events?a=1 to /events?a=2) is NOT a
+//   new page view: filters and tokens in the query would otherwise inflate the counts.
+// - Repeating the same path is a no-op, which also makes React Strict Mode's second effect run
+//   harmless.
+// - A closed gate sends nothing and forgets the path, so re-entering the same page counts again.
 export function createPageViewTracker(send: (params: PageViewParams) => void) {
-  let tagLoaded = false;
+  let started = false;
+  let lastPath: string | null = null;
+  let lastLocation: string | null = null;
   return {
-    route(
-      allowed: boolean,
-      location: { origin: string; pathname: string },
-      title: string,
-    ): void {
-      if (!allowed) return;
-      if (!tagLoaded) {
-        tagLoaded = true;
+    route(allowed: boolean, location: RouteLocation, title: string): void {
+      if (!allowed) {
+        lastPath = null;
         return;
       }
-      send(pageViewParams(location, title));
+      if (location.pathname === lastPath) return;
+      const previous = lastLocation;
+      lastPath = location.pathname;
+      lastLocation = `${location.origin}${location.pathname}`;
+      if (!started) {
+        started = true;
+        return;
+      }
+      send(pageViewParams(location, previous ?? '', title));
     },
   };
 }
