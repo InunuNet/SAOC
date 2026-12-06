@@ -16,8 +16,10 @@ const SAST_TIME = new Intl.DateTimeFormat('en-ZA', {
 // G-door-2 (interim, designer B4): when any problem state holds, the strip takes the shipped
 // already-used treatment and a wordless glyph. Which problem it is still needs the owner's wording.
 // F8 adds the readiness answer (worker, stored page, list, storage, queue) the same way: G4 is
-// still open, so a door lead reads it from these attributes. Designer A4: not-ready also takes
-// the existing attention treatment (brass strip and glyph), so the door lead sees it at a glance.
+// still open, so a door lead reads it from these attributes. Designer A4: a missing worker, stored
+// page or complete list takes the existing attention treatment (brass strip and glyph). A queue of
+// waiting scans is normal offline and is not a warning, so queueEmpty is left out; currency and
+// persistence are already covered by the triggers above.
 export function DoorStatusStrip({
   state,
   readiness,
@@ -33,7 +35,7 @@ export function DoorStatusStrip({
     state.offlineOff ||
     !state.listReady ||
     state.notPersistent ||
-    !readiness.ready;
+    !(readiness.workerActive && readiness.shellComplete && readiness.listComplete);
   const synced = state.lastSyncAt === null ? null : SAST_TIME.format(new Date(state.lastSyncAt));
   return (
     <div

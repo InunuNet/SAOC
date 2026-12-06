@@ -20,16 +20,38 @@ const HEALTHY: DoorState = {
   clockWarning: false,
   offlineOff: false,
 };
-const READY: DoorReadiness = { ...NOT_READY, ready: true };
+const READY: DoorReadiness = {
+  ...NOT_READY,
+  ready: true,
+  workerActive: true,
+  shellComplete: true,
+  listComplete: true,
+  listCurrent: true,
+  persisted: true,
+  queueEmpty: true,
+};
 
 function strip(readiness: DoorReadiness): string {
   return renderToStaticMarkup(createElement(DoorStatusStrip, { state: HEALTHY, readiness }));
 }
 
-test('A4: a not-ready door takes the attention treatment', () => {
-  const html = strip(NOT_READY);
-  assert.match(html, /bg-accent/);
-  assert.match(html, /⚠/);
+test('A4: a missing worker, page or list takes the attention treatment', () => {
+  for (const missing of ['workerActive', 'shellComplete', 'listComplete'] as const) {
+    const html = strip({ ...READY, [missing]: false, ready: false });
+    assert.match(html, /bg-accent/, missing);
+    assert.match(html, /⚠/, missing);
+  }
+});
+
+test('A4: offline with queued scans is not an attention state', () => {
+  const html = renderToStaticMarkup(
+    createElement(DoorStatusStrip, {
+      state: { ...HEALTHY, mode: 'offline', queued: 7 },
+      readiness: { ...READY, ready: false, queueEmpty: false },
+    })
+  );
+  assert.doesNotMatch(html, /bg-accent/);
+  assert.doesNotMatch(html, /⚠/);
 });
 
 test('A4: a ready door with a healthy list stays quiet', () => {
