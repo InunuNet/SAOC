@@ -35,6 +35,9 @@ const LOCK_NAME = 'door-shell';
 // unauthorized or error page never carries it, so it is what decides that a page may be stored.
 const DOOR_MARKER = 'data-door-page="signed-in"';
 
+// A captive portal may answer "network authentication required" at any URL.
+const PORTAL_AUTH_STATUS = 511;
+
 const PASS = 'pass';
 const DOOR_DOCUMENT = 'door-document';
 const STATIC_ASSET = 'static-asset';
@@ -129,8 +132,16 @@ function extractCssAssetUrls(css, cssPath, origin) {
   return [...found].sort();
 }
 
+// The stored page must hold no staff identity (spec F8): an e-mail address in it means the page
+// was rendered with the signed-in account, and it is not stored.
+const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
+
 function isDoorPageHtml(html) {
   return html.includes(DOOR_MARKER);
+}
+
+function carriesStaffIdentity(html) {
+  return EMAIL_PATTERN.test(html);
 }
 
 function fnv1a(text) {
@@ -197,23 +208,26 @@ function isStorableAsset(response) {
 /**
  * What the network said to a navigation to the door page, from headers alone:
  * 'candidate' (a 200 page to check further), 'signed-out' (the server refused or sent the
- * browser to the login page), 'unavailable' (a failure or something that is not the server),
- * 'other' (the server answered with something else; hand it to the browser untouched).
+ * browser to the login page), 'unavailable' (a failure, a redirect that is not to the login page,
+ * or something that is not the server: a stored page answers instead), 'other' (the server
+ * answered the door URL with something else; hand it to the browser untouched).
  */
 function classifyDocumentResponse(response, origin) {
   if (response.type === 'opaque' || response.type === 'error') return 'unavailable';
   if (response.redirected) {
     // Where the redirect points decides, before the target's own status: a login page that
-    // answers 5xx is still the server sending this phone to sign in.
+    // answers 5xx is still the server sending this phone to sign in. Any other redirect (a
+    // captive portal, another origin) is not the door page: 'unavailable', so a stored page,
+    // when there is one, answers instead of it.
     try {
       const target = new URL(response.url);
-      return target.origin === origin && target.pathname === LOGIN_PATH ? 'signed-out' : 'other';
+      return target.origin === origin && target.pathname === LOGIN_PATH ? 'signed-out' : 'unavailable';
     } catch {
-      return 'other';
+      return 'unavailable';
     }
   }
   if (response.status === 401 || response.status === 403) return 'signed-out';
-  if (response.status >= 500) return 'unavailable';
+  if (response.status >= 500 || response.status === PORTAL_AUTH_STATUS) return 'unavailable';
   if (isStorableDocument(response)) return 'candidate';
   return response.status === 200 ? 'unavailable' : 'other';
 }
@@ -236,6 +250,8 @@ async function readManifest(cache) {
       manifest !== null &&
       manifest.version === MANIFEST_VERSION &&
       typeof manifest.builtAt === 'number' &&
+      Number.isInteger(manifest.generation) &&
+      Number.isInteger(manifest.purgeGen) &&
       Array.isArray(manifest.assets);
     return valid ? manifest : null;
   } catch {
@@ -243,26 +259,45 @@ async function readManifest(cache) {
   }
 }
 
-/** When the newest purge started (ms), or 0. The epoch text is `<ms>-<random>`. */
-function purgedAtOf(epoch) {
-  const ms = Number.parseInt(epoch, 10);
-  return Number.isFinite(ms) ? ms : 0;
+/**
+ * How many purges have started, or 0. The epoch text is `<count>-<ms>-<random>`. The count is a
+ * persisted counter, not a clock: a clock that was corrected backwards cannot make a new shell
+ * look older than a purge.
+ */
+function purgeCountOf(epoch) {
+  const count = Number.parseInt(epoch, 10);
+  return Number.isInteger(count) && count >= 0 ? count : 0;
+}
+
+/** The text of the next epoch: one purge more than the last, stamped with the time for support. */
+function nextEpoch(previous, nowMs) {
+  return `${purgeCountOf(previous) + 1}-${nowMs}-${Math.random()}`;
 }
 
 /**
- * Complete shell caches, newest first. A cache without a manifest is a half-build, and a cache
- * completed before the newest purge began is never served, even while its deletion still waits
- * for the lock.
+ * Complete shell caches, newest first (highest build generation). A cache without a manifest is a
+ * half-build, and a cache completed under an earlier purge count is never served, even while its
+ * deletion still waits for the lock. Neither test reads a clock.
  */
 async function completeShells(cacheStorage) {
-  const purgedAt = purgedAtOf(await readEpoch(cacheStorage));
+  const purges = purgeCountOf(await readEpoch(cacheStorage));
   const shells = [];
   for (const name of await shellCacheNames(cacheStorage)) {
     const cache = await cacheStorage.open(name);
     const manifest = await readManifest(cache);
-    if (manifest !== null && manifest.builtAt > purgedAt) shells.push({ name, cache, manifest });
+    if (manifest !== null && manifest.purgeGen === purges) shells.push({ name, cache, manifest });
   }
-  return shells.sort((a, b) => b.manifest.builtAt - a.manifest.builtAt);
+  return shells.sort((a, b) => b.manifest.generation - a.manifest.generation);
+}
+
+/** The next build generation: one above every shell cache stored, stale ones included. */
+async function nextGeneration(cacheStorage) {
+  let newest = 0;
+  for (const name of await shellCacheNames(cacheStorage)) {
+    const manifest = await readManifest(await cacheStorage.open(name));
+    if (manifest !== null) newest = Math.max(newest, manifest.generation);
+  }
+  return newest + 1;
 }
 
 async function pruneCaches(cacheStorage) {
@@ -279,7 +314,7 @@ async function pruneCaches(cacheStorage) {
  */
 async function purgeShell(cacheStorage, nowMs, withLock) {
   const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
-  await marker.put(MARKER_KEY, new Response(`${nowMs}-${Math.random()}`));
+  await marker.put(MARKER_KEY, new Response(nextEpoch(await readEpoch(cacheStorage), nowMs)));
   const sweep = async () => {
     for (const name of await shellCacheNames(cacheStorage)) await cacheStorage.delete(name);
   };
@@ -379,6 +414,7 @@ async function buildLocked(outer) {
   if (!isStorableDocument(document)) throw new Error('door-sw: the door page was not served');
   const html = await document.clone().text();
   if (!isDoorPageHtml(html)) throw new Error('door-sw: the response is not the door page');
+  if (carriesStaffIdentity(html)) throw new Error('door-sw: the door page carries a staff e-mail, not stored');
   const refs = extractAssetUrls(html);
 
   const assets = new Map();
@@ -405,7 +441,13 @@ async function buildLocked(outer) {
       }
     }
     await guardedPut(cs, epoch, cache, DOOR_PATH, document.clone());
-    const manifest = { version: MANIFEST_VERSION, builtAt: deps.now(), assets: paths };
+    const manifest = {
+      version: MANIFEST_VERSION,
+      builtAt: deps.now(), // for support only; no decision reads it
+      generation: await nextGeneration(cs),
+      purgeGen: purgeCountOf(epoch),
+      assets: paths,
+    };
     await guardedPut(cs, epoch, cache, MANIFEST_KEY, new Response(JSON.stringify(manifest)));
   } catch (error) {
     // After a purge no shell cache may exist, so even a reused one is deleted.
@@ -454,9 +496,9 @@ async function askNetworkForDocument(deps) {
 async function classifyRedirect(deps) {
   try {
     const probe = await deps.fetchFn(DOOR_PATH, { credentials: 'same-origin', cache: 'no-store' });
-    return classifyDocumentResponse(probe, deps.origin) === 'signed-out' ? 'signed-out' : 'other';
+    return classifyDocumentResponse(probe, deps.origin) === 'signed-out' ? 'signed-out' : 'unavailable';
   } catch {
-    return 'other'; // the server did answer with a redirect; the browser follows it itself
+    return 'unavailable'; // a redirect that cannot be followed is not the door page
   }
 }
 
@@ -561,6 +603,7 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     CACHE_FORMAT,
+    carriesStaffIdentity,
     CACHE_PREFIX,
     DOOR_DOCUMENT,
     DOOR_MARKER,
@@ -577,6 +620,7 @@ if (typeof module !== 'undefined' && module.exports) {
     classifyDocumentResponse,
     completeShells,
     decideFetch,
+    purgeCountOf,
     extractAssetUrls,
     extractCssAssetUrls,
     handleFetchEvent,

@@ -110,7 +110,7 @@ function cacheWith(entries: Record<string, string>): FakeEntryCache {
 }
 
 test('status reads only the current cache: files in a half-built cache do not make it complete', async () => {
-  const manifest = JSON.stringify({ version: 1, builtAt: 5, assets: ['/_next/static/a.js'] });
+  const manifest = JSON.stringify({ version: 1, builtAt: 5, generation: 1, purgeGen: 0, assets: ['/_next/static/a.js'] });
   const caches: Record<string, FakeEntryCache> = {
     // the current, complete cache lacks the script the manifest lists
     'door-shell-v1-new': cacheWith({ '/door-shell-manifest': manifest, '/admin/door': '<html>' }),

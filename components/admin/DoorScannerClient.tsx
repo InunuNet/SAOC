@@ -8,6 +8,7 @@ import { DoorStatusStrip } from '@/components/admin/DoorStatusStrip';
 import { bannerResultFor } from '@/components/admin/doorOfflineResult';
 import { useDoorOffline } from '@/components/admin/useDoorOffline';
 import { useDoorReadiness } from '@/components/admin/useDoorReadiness';
+import { useSessionUid } from '@/components/admin/useSessionUid';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
 import {
@@ -66,10 +67,17 @@ interface DoorScannerClientProps {
   initialCheckedInCount: number | null;
   /** The signed-in staff uid; without it the page stays online-only (fixture pages). */
   sessionUid?: string;
+  /** Fetch the uid online (or from the stored list) instead of receiving it in the page. */
+  hydrateSessionUid?: boolean;
 }
 
-export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorScannerClientProps) {
+export function DoorScannerClient({
+  initialCheckedInCount,
+  sessionUid: givenUid,
+  hydrateSessionUid = false,
+}: DoorScannerClientProps) {
   const hydrated = useHydrated();
+  const sessionUid = useSessionUid(givenUid, hydrateSessionUid) ?? undefined;
   const offline = useDoorOffline(sessionUid ?? null);
   const readiness = useDoorReadiness(sessionUid ?? null, offline.state);
   const offlineScanRef = useRef(offline.scan);

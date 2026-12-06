@@ -15,6 +15,7 @@ const META: ListMeta = {
   pending: 0,
   grantExpiresAt: '2027-09-26T20:00:00Z',
   clockOffsetMs: 0,
+  listDay: '2027-09-23',
 };
 const STATE: DoorState = {
   mode: 'online',
@@ -72,8 +73,32 @@ test('each missing piece alone makes the phone not ready', () => {
 
 test('the grant is judged on the server clock, not the phone clock', () => {
   const lateByAnHour = evaluate({
-    meta: { ...META, clockOffsetMs: -60 * 60 * 1000 },
+    meta: { ...META, clockOffsetMs: -60 * 60 * 1000, listDay: '2027-09-26' },
     nowMs: Date.parse('2027-09-26T20:30:00Z'),
   });
   assert.equal(lateByAnHour.listCurrent, true);
+});
+
+test('a list of another show day is not current (the scanner would refuse it)', () => {
+  const nextDay = evaluate({ nowMs: Date.parse('2027-09-24T08:00:00Z') });
+  assert.equal(nextDay.listComplete, true);
+  assert.equal(nextDay.listCurrent, false);
+  assert.equal(nextDay.ready, false);
+});
+
+test('the list day is judged on the scanner clock, SAST day and server offset', () => {
+  // 22:30 UTC on the 23rd is already the 24th in SAST (+2).
+  assert.equal(evaluate({ nowMs: Date.parse('2027-09-23T22:30:00Z') }).listCurrent, false);
+  // A phone an hour ahead of the server is still on the 23rd by the server clock.
+  const ahead = evaluate({
+    meta: { ...META, clockOffsetMs: -60 * 60 * 1000 },
+    nowMs: Date.parse('2027-09-23T22:30:00Z'),
+  });
+  assert.equal(ahead.listCurrent, true);
+});
+
+test('offline decisions switched off for the day: not current, not ready', () => {
+  const off = evaluate({ state: { offlineOff: true } });
+  assert.equal(off.listCurrent, false);
+  assert.equal(off.ready, false);
 });

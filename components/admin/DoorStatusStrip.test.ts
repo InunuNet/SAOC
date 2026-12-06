@@ -35,8 +35,9 @@ function strip(readiness: DoorReadiness): string {
   return renderToStaticMarkup(createElement(DoorStatusStrip, { state: HEALTHY, readiness }));
 }
 
-test('A4: a missing worker, page or list takes the attention treatment', () => {
-  for (const missing of ['workerActive', 'shellComplete', 'listComplete'] as const) {
+test('A4: a missing worker, page, list or a list that is not current takes attention', () => {
+  const missingPieces = ['workerActive', 'shellComplete', 'listComplete', 'listCurrent'] as const;
+  for (const missing of missingPieces) {
     const html = strip({ ...READY, [missing]: false, ready: false });
     assert.match(html, /bg-accent/, missing);
     assert.match(html, /⚠/, missing);

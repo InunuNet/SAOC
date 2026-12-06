@@ -10,13 +10,22 @@ function source(relative: string): string {
   return readFileSync(join(ROOT, relative), 'utf8');
 }
 
-test('the live door page passes the signed-in uid so the offline strip and controller run', () => {
+test('the live door page holds no staff identity: no uid, no e-mail (the worker stores it)', () => {
   const page = source('app/admin/(shell)/door/page.tsx');
-  assert.match(page, /<DoorScannerClient[\s\S]*sessionUid=\{session\.decodedToken\.uid\}/);
+  assert.match(page, /<DoorScannerClient[^>]*hydrateSessionUid/);
+  assert.doesNotMatch(page, /decodedToken|\.uid|\.email/);
+});
+
+test('the shell layout leaves the staff e-mail out of the door document only', () => {
+  const layout = source('app/admin/(shell)/layout.tsx');
+  assert.match(layout, /requestedPath === DOOR_PAGE_PATH \? ''/);
+  assert.match(layout, /email=\{shellEmail\}/);
+  assert.doesNotMatch(layout, /email=\{session\.decodedToken\.email/);
 });
 
 test('the scanner renders the status strip whenever a session uid is present', () => {
   const client = source('components/admin/DoorScannerClient.tsx');
+  assert.match(client, /useSessionUid\(givenUid, hydrateSessionUid\)/);
   assert.match(client, /sessionUid !== undefined && \(?\s*<DoorStatusStrip state=\{offline\.state\}[^>]*\/>/);
   assert.match(client, /useDoorOffline\(sessionUid \?\? null\)/);
 });

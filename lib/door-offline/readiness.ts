@@ -5,6 +5,7 @@
 import type { DoorState } from '@/lib/door-offline/controller';
 import type { ShellStatus } from '@/lib/door-offline/door-shell';
 import type { StoredListMeta } from '@/lib/door-offline/store';
+import { sastDay } from '@/lib/door-offline/sync';
 
 export interface DoorReadiness {
   ready: boolean;
@@ -12,7 +13,11 @@ export interface DoorReadiness {
   shellComplete: boolean;
   /** The list belongs to this staff account and every ticket is in it. */
   listComplete: boolean;
-  /** The offline grant has not run out, the clock is trusted and no sign-in is owed. */
+  /**
+   * The list is of today's show day, the offline grant has not run out, the clock is trusted, no
+   * sign-in is owed and offline decisions are not switched off for the day. These are the same
+   * conditions offline-scan.ts needs before it decides a scan.
+   */
   listCurrent: boolean;
   /** The browser agreed to keep the data (navigator.storage.persist()). */
   persisted: boolean;
@@ -31,7 +36,7 @@ export const NOT_READY: DoorReadiness = {
 
 export type ListMeta = Pick<
   StoredListMeta,
-  'uid' | 'complete' | 'pending' | 'grantExpiresAt' | 'clockOffsetMs'
+  'uid' | 'complete' | 'pending' | 'grantExpiresAt' | 'clockOffsetMs' | 'listDay'
 >;
 
 export function evaluateDoorReadiness(input: {
@@ -45,9 +50,17 @@ export function evaluateDoorReadiness(input: {
   const { shell, meta, sessionUid, state, queued, nowMs } = input;
   const listComplete = meta !== null && meta.uid === sessionUid && meta.complete && meta.pending === 0;
   const grantEnd = meta === null ? Number.NaN : Date.parse(meta.grantExpiresAt);
+  // The scanner's own clock (effectiveNowMs in scan-plan.ts): the phone clock plus the last
+  // measured distance to the server.
   const serverNow = nowMs + (meta?.clockOffsetMs ?? 0);
   const listCurrent =
-    listComplete && grantEnd > serverNow && !state.clockWarning && !state.signInNeeded;
+    listComplete &&
+    meta !== null &&
+    meta.listDay === sastDay(serverNow) &&
+    grantEnd > serverNow &&
+    !state.clockWarning &&
+    !state.signInNeeded &&
+    !state.offlineOff;
   const checks = {
     workerActive: shell.workerActive,
     shellComplete: shell.shellComplete,

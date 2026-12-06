@@ -18,8 +18,9 @@ const SAST_TIME = new Intl.DateTimeFormat('en-ZA', {
 // F8 adds the readiness answer (worker, stored page, list, storage, queue) the same way: G4 is
 // still open, so a door lead reads it from these attributes. Designer A4: a missing worker, stored
 // page or complete list takes the existing attention treatment (brass strip and glyph). A queue of
-// waiting scans is normal offline and is not a warning, so queueEmpty is left out; currency and
-// persistence are already covered by the triggers above.
+// waiting scans is normal offline and is not a warning, so queueEmpty is left out; persistence is
+// covered by the triggers above. A list of another day, or offline decisions switched off, is
+// not "current" and takes the same treatment, so a stale list never reads as fine.
 export function DoorStatusStrip({
   state,
   readiness,
@@ -35,7 +36,12 @@ export function DoorStatusStrip({
     state.offlineOff ||
     !state.listReady ||
     state.notPersistent ||
-    !(readiness.workerActive && readiness.shellComplete && readiness.listComplete);
+    !(
+      readiness.workerActive &&
+      readiness.shellComplete &&
+      readiness.listComplete &&
+      readiness.listCurrent
+    );
   const synced = state.lastSyncAt === null ? null : SAST_TIME.format(new Date(state.lastSyncAt));
   return (
     <div

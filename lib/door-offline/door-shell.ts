@@ -32,6 +32,10 @@ export const NO_SHELL: ShellStatus = { workerActive: false, shellComplete: false
 interface ShellManifest {
   version: number;
   builtAt: number;
+  /** Build counter: the highest is the newest shell. Never a clock. */
+  generation: number;
+  /** The purge count the shell was built under; it serves only while no later purge began. */
+  purgeGen: number;
   assets: string[];
 }
 
@@ -41,6 +45,8 @@ function isManifest(value: unknown): value is ShellManifest {
   return (
     candidate.version === MANIFEST_VERSION &&
     typeof candidate.builtAt === 'number' &&
+    Number.isInteger(candidate.generation) &&
+    Number.isInteger(candidate.purgeGen) &&
     Array.isArray(candidate.assets) &&
     candidate.assets.every((entry) => typeof entry === 'string')
   );
@@ -152,7 +158,8 @@ export async function purgeDoorShell(
   if (cacheStorage === undefined) return;
   try {
     const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
-    await marker.put(PURGE_MARKER_KEY, new Response(`${nowMs}-${Math.random()}`));
+    const next = (await purgeCount(cacheStorage)) + 1;
+    await marker.put(PURGE_MARKER_KEY, new Response(`${next}-${nowMs}-${Math.random()}`));
   } catch {
     // A failed marker still leaves the sweep below to try.
   }
@@ -172,25 +179,30 @@ export async function purgeDoorShell(
   clearTimeout(timer);
 }
 
-async function purgedAt(cacheStorage: CacheStorage): Promise<number> {
+/** How many purges have started (the epoch text is `<count>-<ms>-<random>`), or 0. */
+async function purgeCount(cacheStorage: CacheStorage): Promise<number> {
   if (!(await cacheStorage.keys()).includes(PURGE_MARKER_CACHE)) return 0;
   const stored = await (await cacheStorage.open(PURGE_MARKER_CACHE)).match(PURGE_MARKER_KEY);
-  const ms = Number.parseInt(stored === undefined ? '' : await stored.text(), 10);
-  return Number.isFinite(ms) ? ms : 0;
+  const count = Number.parseInt(stored === undefined ? '' : await stored.text(), 10);
+  return Number.isInteger(count) && count >= 0 ? count : 0;
 }
 
 async function newestManifest(
   cacheStorage: CacheStorage,
 ): Promise<{ cache: Cache; manifest: ShellManifest } | null> {
   let best: { cache: Cache; manifest: ShellManifest } | null = null;
-  const since = await purgedAt(cacheStorage);
+  const purges = await purgeCount(cacheStorage);
   for (const name of await cacheStorage.keys()) {
     if (!name.startsWith(SHELL_CACHE_PREFIX)) continue;
     const cache = await cacheStorage.open(name);
     const stored = await cache.match(SHELL_MANIFEST_KEY);
     if (stored === undefined) continue;
     const parsed: unknown = await stored.json().catch(() => null);
-    if (isManifest(parsed) && parsed.builtAt > since && (best === null || parsed.builtAt > best.manifest.builtAt)) {
+    if (
+      isManifest(parsed) &&
+      parsed.purgeGen === purges &&
+      (best === null || parsed.generation > best.manifest.generation)
+    ) {
       best = { cache, manifest: parsed };
     }
   }

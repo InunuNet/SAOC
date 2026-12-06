@@ -361,27 +361,50 @@ test('sign-out: a manual-redirect answer is probed once and a login redirect pur
   assert.equal((await sw.completeShells(cacheStorage)).length, 0);
 });
 
-test('a redirect the server gave online goes to the browser untouched, never the stored page', async () => {
+const redirectNet = (probe) =>
+  network({
+    '/admin/door': (_url, init) => (init.cache === 'no-store' ? probe() : mk('', { status: 0, type: 'opaqueredirect' })),
+  });
+
+test('defect 2: a captive-portal redirect (opaque, followed, other origin, same origin) never replaces the stored page', async () => {
   const cacheStorage = new FakeCacheStorage();
   await sw.buildShell(deps({ cacheStorage }));
-  const elsewhere = network({
-    '/admin/door': (_url, init) =>
-      init.cache === 'no-store'
-        ? htmlDoc('elsewhere', { redirected: true, url: `${ORIGIN}/somewhere-else` })
-        : mk('', { status: 0, type: 'opaqueredirect' }),
-  });
-  const handed = await sw.respondToDocument(deps({ cacheStorage, net: elsewhere }));
-  assert.equal(handed.type, 'opaqueredirect');
-  assert.equal((await sw.completeShells(cacheStorage)).length, 1);
-  const foreign = network({
-    '/admin/door': (_url, init) =>
-      init.cache === 'no-store'
-        ? htmlDoc('portal', { redirected: true, url: 'https://portal.example/' })
-        : mk('', { status: 0, type: 'opaqueredirect' }),
-  });
+  const probes = {
+    'followed to another origin': () => htmlDoc('portal', { redirected: true, url: 'https://portal.example/' }),
+    'followed to another path': () => htmlDoc('elsewhere', { redirected: true, url: `${ORIGIN}/somewhere-else` }),
+    'probe is opaque too': () => mk('', { status: 0, type: 'opaque' }),
+    'probe is itself an opaqueredirect': () => mk('', { status: 0, type: 'opaqueredirect' }),
+    'probe fails': () => Promise.reject(new TypeError('Failed to fetch')),
+  };
+  for (const [label, probe] of Object.entries(probes)) {
+    const served = await sw.respondToDocument(deps({ cacheStorage, net: redirectNet(probe) }));
+    assert.equal(await served.text(), DOOR_HTML, label);
+    assert.equal((await sw.completeShells(cacheStorage)).length, 1, label);
+  }
+});
+
+test('defect 2: a portal that answers the door URL directly (a 200 page, a 302 seen by fetch, a 511) never replaces the stored page', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  const answers = {
+    '200 portal page without the marker': () => htmlDoc('<html>Wi-Fi login</html>'),
+    '511 network authentication required': () => htmlDoc('<html>Wi-Fi login</html>', { status: 511 }),
+    'followed redirect straight to a foreign page': () =>
+      htmlDoc('portal', { redirected: true, url: 'https://portal.example/login' }),
+    'opaque response': () => mk('', { status: 0, type: 'opaque' }),
+  };
+  for (const [label, answer] of Object.entries(answers)) {
+    const net = network({ '/admin/door': answer });
+    const served = await sw.respondToDocument(deps({ cacheStorage, net }));
+    assert.equal(await served.text(), DOOR_HTML, label);
+  }
+});
+
+test('a redirect with no stored page goes to the browser as it came', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  const foreign = redirectNet(() => htmlDoc('portal', { redirected: true, url: 'https://portal.example/' }));
   const portal = await sw.respondToDocument(deps({ cacheStorage, net: foreign }));
   assert.equal(portal.type, 'opaqueredirect');
-  assert.equal((await sw.completeShells(cacheStorage)).length, 1);
   const trailing = network({ '/admin/door/': () => mk('', { status: 0, type: 'opaqueredirect' }) });
   const slash = { ...deps({ cacheStorage, net: trailing }), request: { url: `${ORIGIN}/admin/door/`, method: 'GET', mode: 'navigate', headers: new Headers() } };
   assert.equal(sw.handleFetchEvent({ request: slash.request, respondWith: () => assert.fail('answered'), waitUntil: () => {} }, slash), 'pass');
@@ -593,7 +616,7 @@ test('finding 2: a redirect to login whose target answers 5xx purges, whatever t
   );
   assert.equal(
     sw.classifyDocumentResponse(htmlDoc('x', { status: 503, redirected: true, url: `${ORIGIN}/elsewhere` }), ORIGIN),
-    'other',
+    'unavailable',
   );
   let calls = 0;
   const net = network({
@@ -741,4 +764,46 @@ test('round 4: a purge written by another tab while the network stalls: the time
   });
   const response = await sw.respondToDocument(deps({ cacheStorage, net: stall }));
   assert.equal(response.type, 'error');
+});
+
+test('defect 1: a page that carries a staff e-mail is never stored', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  const withEmail = DOOR_HTML.replace('</body>', '<p title="lee@example.org">lee@example.org</p></body>');
+  await assert.rejects(sw.buildShell(deps({ cacheStorage, net: network({ '/admin/door': () => htmlDoc(withEmail) }) })));
+  assert.equal((await cacheStorage.keys()).filter((name) => name.startsWith(sw.CACHE_PREFIX)).length, 0);
+  assert.equal(sw.carriesStaffIdentity(withEmail), true);
+  assert.equal(sw.carriesStaffIdentity(DOOR_HTML), false);
+});
+
+test('defect 1: every stored document is free of an e-mail address', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage }));
+  for (const shell of await sw.completeShells(cacheStorage)) {
+    const stored = await (await shell.cache.match(sw.DOOR_PATH)).text();
+    assert.equal(sw.carriesStaffIdentity(stored), false);
+  }
+});
+
+test('defect 4: a purge at 2000 then a build at 1500 (clock corrected backwards) is served', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.buildShell(deps({ cacheStorage, now: () => 1000 }));
+  await sw.purgeShell(cacheStorage, 2000);
+  assert.equal((await sw.completeShells(cacheStorage)).length, 0);
+  await sw.buildShell(deps({ cacheStorage, now: () => 1500 }));
+  const shells = await sw.completeShells(cacheStorage);
+  assert.equal(shells.length, 1);
+  assert.equal(await (await sw.respondToDocument(deps({ cacheStorage, net: network({ '/admin/door': () => Promise.reject(new TypeError('offline')) }) }))).text(), DOOR_HTML);
+});
+
+test('defect 4: purges and builds count up whatever the clock says', async () => {
+  const cacheStorage = new FakeCacheStorage();
+  await sw.purgeShell(cacheStorage, 9000);
+  await sw.purgeShell(cacheStorage, 100);
+  const epoch = await (await (await cacheStorage.open(sw.PURGE_MARKER_CACHE)).match(sw.MARKER_KEY)).text();
+  assert.equal(sw.purgeCountOf(epoch), 2);
+  await sw.buildShell(deps({ cacheStorage, now: () => 5000 }));
+  await sw.buildShell(deps({ cacheStorage, now: () => 10 }));
+  const [first] = await sw.completeShells(cacheStorage);
+  assert.equal(first.manifest.generation, 2, 'the later build is the newer shell, though its clock reads earlier');
+  assert.equal(first.manifest.purgeGen, 2);
 });
