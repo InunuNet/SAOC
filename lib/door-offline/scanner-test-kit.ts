@@ -19,6 +19,7 @@ export const STAMP = `v1.1.${'a'.repeat(64)}`;
 export const T0 = Date.parse('2027-09-23T08:00:00.000Z');
 export const HOUR = 3_600_000;
 export const WINDOW = { startDate: '2027-09-22T22:00:00.000Z', endDate: '2027-09-26T21:00:00.000Z' };
+const SETTLE_UNTIL_MAX_TURNS = 200_000;
 export const QUEUE_FIELDS = ['clockOffsetMs', 'day', 'deviceScannedAt', 'eventId', 'k', 'listStamp', 'outcome', 'scanProof', 'scannedByUid'];
 
 // ---- independent crypto (node:crypto, not the code under test) ----
@@ -142,6 +143,19 @@ export function abortable(init: RequestInit): Promise<Response> {
 export const settle = async (turns = 12) => {
   for (let i = 0; i < turns; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
+
+/**
+ * Yields to the event loop until `ready()` is true, then throws if it never is. `settle` runs a
+ * fixed number of turns, which is not enough when the code under test awaits real async work (a
+ * WebCrypto PBKDF2 runs on the thread pool, so its completion depends on machine speed).
+ */
+export async function settleUntil(ready: () => boolean, maxTurns = SETTLE_UNTIL_MAX_TURNS): Promise<void> {
+  for (let i = 0; i < maxTurns; i += 1) {
+    if (ready()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error(`settleUntil: condition still false after ${maxTurns} event-loop turns`);
+}
 
 // ---- fake timers + controller ----
 export class FakeTimers {

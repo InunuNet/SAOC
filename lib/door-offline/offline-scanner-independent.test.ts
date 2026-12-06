@@ -17,7 +17,7 @@ import { MemoryDoorStore } from './memory-store.test-helper';
 import { type OfflineScanResult } from './offline-scan';
 import {
   abortable, controllerFor, entry, fakeFetch, FakeTimers, healthyServer, HOUR, independent, json, KEY, manifest, meta,
-  grantG, queued, QUEUE_FIELDS, REF, REF_TAIL, scan, seeded, settle, T0, UID, type Handler,
+  grantG, queued, QUEUE_FIELDS, REF, REF_TAIL, scan, seeded, settle, settleUntil, T0, UID, type Handler,
 } from './scanner-test-kit';
 import { scanDigest } from './scan-digest';
 import { wipeDoorPhoneOnSignOut } from './sign-out';
@@ -456,7 +456,7 @@ describe('one event id per scan', () => {
     const { fetchImpl, seen } = fakeFetch((_u, init) => abortable(init));
     const controller = controllerFor(store, timers, fetchImpl);
     const pending = controller.scan(REF);
-    await settle();
+    await settleUntil(() => seen.length > 0);
     await timers.advance(5_000);
     const outcome = await pending;
     assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
@@ -554,7 +554,13 @@ describe('controller rule (b): what each online answer does', () => {
     const controller = controllerFor(store, timers, fetchImpl);
     const pending = controller.scan(REF);
     await settle();
-    if (advanceMs > 0) await timers.advance(advanceMs);
+    // The request must be in flight before the clock moves: scan() first derives a key with real
+    // WebCrypto, so a fixed number of turns can end before fetch runs and the 5 s abort then fires
+    // with nothing listening (the answer never settles).
+    if (advanceMs > 0) {
+      await settleUntil(() => seen.length > 0);
+      await timers.advance(advanceMs);
+    }
     const outcome = await pending;
     const sentId = (JSON.parse(seen[0].body) as { eventId: string }).eventId;
     return { outcome, store, controller, sentId };

@@ -12,7 +12,7 @@ import { stopAllDoorControllers } from './controller';
 import { MemoryDoorStore } from './memory-store.test-helper';
 import { scanOffline } from './offline-scan';
 import {
-  FakeTimers, SALT2, UID, applyAt, controllerFor, entry, fakeFetch, intercept, json, keyUnder, manifest, metaAt, queued, sast, settle, v1,
+  FakeTimers, SALT2, UID, applyAt, controllerFor, entry, fakeFetch, intercept, json, keyUnder, manifest, metaAt, queued, sast, settle, settleUntil, v1,
   independent, T0, type Handler, type Seen,
 } from './scanner-test-kit';
 import { StoreError } from './store';
@@ -600,7 +600,7 @@ describe('SV37-SV38 the online answer table (rule b) and the lost answer (eventI
     });
     await door.controller.start();
     const pending = door.controller.scan(REF_A);
-    await settle();
+    await settleUntil(() => sent !== '');
     await door.timers.advance(5_000);
     const outcome = await pending;
     assert.equal(offlineResult(outcome).kind, 'admitted');
