@@ -79,7 +79,7 @@ const EXCLUDED_PATHS = [
 ];
 
 test('loads on live public pages', () => {
-  for (const host of [...SAOC_HOSTS, 'SAOC.co.za:443']) {
+  for (const host of SAOC_HOSTS) {
     for (const path of ['/', '/about', '/judging', '/events', '/privacy', '/about/']) {
       assert.equal(shouldLoadAnalytics(host, path), true, `${host}${path}`);
     }
@@ -97,6 +97,21 @@ test('loads on live public pages', () => {
     assert.equal(shouldLoadAnalytics('saoc.co.za', path, 'allow'), true, path);
   }
   assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/archive/2024', 'allow'), true);
+});
+
+test('a host must equal a canonical live host exactly: no dot, port or capitals', () => {
+  for (const host of [
+    'saoc.co.za.',
+    'nos.saoc.co.za.',
+    'SAOC.CO.ZA',
+    'SAOC.co.za',
+    'saoc.co.za:443',
+    ' saoc.co.za',
+    'saoc.co.za ',
+  ]) {
+    assert.equal(shouldLoadAnalytics(host, '/'), false, JSON.stringify(host));
+  }
+  assert.equal(shouldLoadAnalytics('saoc.co.za', '/'), true);
 });
 
 test('the allowlist is per host: a path loads only where its host serves it', () => {
@@ -488,6 +503,48 @@ test('mounted: /ABOUT as referrer and as location reach GA in canonical form', a
   assert.equal(view.page_referrer, 'https://saoc.co.za/about');
   assert.equal(view.page_location, 'https://saoc.co.za/contact');
   await page.unmount();
+});
+
+// A browser lower-cases location.hostname itself, so only the trailing dot can reach the page.
+test('mounted: a trailing-dot host loads nothing, in the gate and the tag', async () => {
+  for (const url of ['https://saoc.co.za./about', 'https://nos.saoc.co.za./faq']) {
+    const page = await mount({ url, referrer: 'https://saoc.co.za/about', pathname: '/about' });
+    await page.render('/about');
+    assert.equal(page.window['ga-disable-G-HY8N215P91'], true, url);
+    assert.equal(page.pageViews().length, 0, url);
+    await page.unmount();
+  }
+});
+
+test('the inline script and the SPA tracker give identical referrers', async () => {
+  const cases: Array<[string, string, string]> = [
+    ['https://saoc.co.za', '/about', 'https://saoc.co.za/ABOUT/?x=1'],
+    ['https://saoc.co.za', '/about', 'https://saoc.co.za/programme'],
+    ['https://saoc.co.za', '/about', 'https://saoc.co.za/events/spring-show'],
+    ['https://www.saoc.co.za', '/about', 'https://www.saoc.co.za/judging'],
+    ['https://nos.saoc.co.za', '/faq', 'https://nos.saoc.co.za/programme'],
+    ['https://nos.saoc.co.za', '/faq', 'https://nos.saoc.co.za/judging'],
+    ['https://nos.saoc.co.za', '/faq', 'https://nos.saoc.co.za/archive/2024'],
+    ['https://nos.saoc.co.za', '/faq', 'https://saoc.co.za/about'],
+    ['https://saoc.co.za', '/about', 'https://www.google.com/search?q=x'],
+  ];
+  for (const [origin, pathname, referrer] of cases) {
+    const page = await mount({ url: `${origin}${pathname}`, referrer, pathname });
+    await page.render(pathname);
+    page.runInlineTag();
+    const inline = page.pageViews()[0].page_referrer;
+    await page.unmount();
+
+    const sent: PageViewParams[] = [];
+    const tracker = createPageViewTracker((params) => sent.push(params));
+    const before = new URL(referrer);
+    tracker.route(true, { origin: before.origin, pathname: before.pathname }, 't');
+    tracker.route(true, { origin: before.origin, pathname: '/zzz-next' }, 't');
+    const spa = sent[0].page_referrer;
+    assert.equal(spa, sanitiseReferrer(referrer, origin === before.origin ? origin : before.origin));
+    if (before.origin === origin) assert.equal(inline, spa, referrer);
+    assert.equal(inline, sanitiseReferrer(referrer, origin), referrer);
+  }
 });
 
 test('mounted: the inline script matches /programme per host', async () => {

@@ -5,7 +5,7 @@
 // browser host is exactly one of the LIVE hosts in the host table (lib/deploy-env.ts ENV_HOSTS),
 // never beta, dev or local, and only on the ALLOWLISTED public content routes below.
 
-import { ENV_HOSTS, normaliseHostname } from '@/lib/deploy-env';
+import { ENV_HOSTS } from '@/lib/deploy-env';
 import { nosPath } from '@/lib/nos-paths';
 import { SAOC_ONLY_EXACT, SAOC_ONLY_PREFIXES, SHOW_PREFIXES, isUnderAny } from '@/lib/site-routes';
 
@@ -87,10 +87,8 @@ const SITE_PATH_SETS: Readonly<Record<Site, ReadonlySet<string>>> = {
 
 // Every host in the host table (live, beta, local) with its site; unknown hosts have none.
 function siteOfHost(hostname: string): Site | null {
-  const host = normaliseHostname(hostname);
-  if (host === null) return null;
   for (const table of Object.values(ENV_HOSTS)) {
-    if (Object.hasOwn(table, host)) return table[host];
+    if (Object.hasOwn(table, hostname)) return table[hostname];
   }
   return null;
 }
@@ -132,9 +130,11 @@ export function isAnalyticsPath(pathname: string, site: Site): boolean {
 }
 
 // The site of a live host (saoc.co.za, www.saoc.co.za, nos.saoc.co.za); null for any other host.
+// Fails closed: the name must equal a canonical table entry exactly, with no trailing dot, no port
+// and no capitals. location.hostname is that form, and the inline script does the same exact
+// lookup, so the gate, the inline script and the tracker can never disagree about a host.
 function liveSite(hostname: string): Site | null {
-  const host = normaliseHostname(hostname);
-  return host !== null && Object.hasOwn(ENV_HOSTS.live, host) ? ENV_HOSTS.live[host] : null;
+  return Object.hasOwn(ENV_HOSTS.live, hostname) ? ENV_HOSTS.live[hostname] : null;
 }
 
 // The DOM flag the server renders (components/analytics/AnalyticsMarker.tsx): "allow" from a dynamic
