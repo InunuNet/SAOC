@@ -73,6 +73,8 @@ function resultOf(decision: OfflineDecision, entry: OfflineEntry | null): Decisi
       day: decision.day,
       ticketType: entry === null ? '' : entry.t,
       firstAdmission: decision.firstAdmission,
+      // F3: an admitted door-test entry keeps its mark so the banner can show it.
+      ...(entry !== null && entry.z === true ? { test: true as const } : {}),
     };
   }
   if (decision.code === 'undecidable-offline') return { kind: 'cannot-decide' };

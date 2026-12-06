@@ -125,7 +125,7 @@ export interface QueuedScan {
 
 /** The result of one offline scan. `cannot-decide` is not a refusal: the phone cannot know. */
 export type OfflineScanResult =
-  | { kind: 'admitted'; day: string; ticketType: string; firstAdmission: boolean }
+  | { kind: 'admitted'; day: string; ticketType: string; firstAdmission: boolean; test?: true }
   | { kind: 'refused'; code: Exclude<Extract<OfflineDecision, { ok: false }>['code'], 'undecidable-offline'> }
   | { kind: 'cannot-decide'; clockWarning?: true }
   | { kind: 'storage-failed'; failure: StoreFailureKind };

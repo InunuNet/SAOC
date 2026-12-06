@@ -9,6 +9,7 @@ import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { deployEnvForHeaders } from '@/lib/checkin-testing/request';
 import { auditNotAuthorizedAttempt } from '@/lib/checkin-unauth-audit';
 import { buildManifest, planManifest } from '@/lib/door-offline/manifest-build';
+import { createTestingSource, createTestTicketSource } from '@/lib/door-offline/manifest-testing';
 import { createFirestoreManifestStore } from '@/lib/door-offline/manifest-store';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, type AttemptStore } from '@/lib/newsletter-rate-store';
@@ -178,6 +179,10 @@ export async function GET(request: Request) {
       liveMode: doorIsLiveMode(env),
       env,
       uid,
+      // Row M15: the testing header and this environment's door-test entries; both null/empty
+      // while testing is off, and on live inside the real show window.
+      testing: createTestingSource({ env, serverNow, window: context.window }),
+      testTickets: createTestTicketSource({ env }),
     });
     return json(manifest, 200);
   } catch (error) {

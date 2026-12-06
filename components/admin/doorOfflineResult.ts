@@ -39,6 +39,7 @@ function offlineBanner(result: OfflineScanResult): CheckInResult {
         success: true,
         firstAdmission: result.firstAdmission,
         offline: { day: result.day },
+        ...(result.test === true ? { test: true as const } : {}),
         ticket: { attendeeName: '', ticketType: result.ticketType, bookingRef: '' },
       };
     case 'refused':
