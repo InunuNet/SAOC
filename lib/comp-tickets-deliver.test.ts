@@ -284,6 +284,7 @@ test('resend script: a live Day Pass comp reaches the mailer and the PDF input w
     ],
   };
   let pdfInput: TicketPdfEmailInput | null = null;
+  const filenames: string[] = [];
   const code = await runResend(['--ref', 'SAOC-2027-COMP0001', '--apply'], {
     say: () => undefined,
     loadOrder: async () => order,
@@ -293,7 +294,11 @@ test('resend script: a live Day Pass comp reaches the mailer and the PDF input w
       sendConfirmationEmail(
         { ...input, env: 'live' },
         {
-          mailer: { send: async () => undefined },
+          mailer: {
+            send: async (args) => {
+              filenames.push(...(args.attachments ?? []).map((attachment) => attachment.filename));
+            },
+          },
           generateQrPngBuffer: async () => Buffer.from('png'),
           loadVisit: async () => ({}) as never, // the visit shape is irrelevant to this assertion
           loadTicketTypeTraits: async () => new Map(),
@@ -307,4 +312,5 @@ test('resend script: a live Day Pass comp reaches the mailer and the PDF input w
   });
   assert.equal(code, 0);
   assert.equal((pdfInput as TicketPdfEmailInput | null)?.positions[0].chosenDay, '2027-09-24'); // set inside the mock above
+  assert.ok(filenames.includes('saoc-ticket-SAOC-2027-COMP0001.pdf'));
 });

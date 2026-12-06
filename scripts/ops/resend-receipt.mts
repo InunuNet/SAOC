@@ -65,7 +65,8 @@ export interface ConfirmationSendInput extends EmailFields {
   buyerEmail: string;
   buyerName: string;
   recoveryToken: string | null;
-  orderReference: string;
+  /** Undefined for a comp (no payment reference), so the PDF is named by its booking reference. */
+  orderReference?: string;
   positions: {
     bookingRef: string;
     attendeeName: string;
@@ -188,7 +189,7 @@ function buildSendInput(order: ResendOrder, fields: EmailFields): ConfirmationSe
     buyerEmail: order.buyerEmail,
     buyerName: order.buyerName,
     recoveryToken: order.recoveryToken,
-    orderReference: order.reference,
+    orderReference: order.complimentary ? undefined : order.reference,
     positions: order.positions.map(({ bookingRef, attendeeName, ticketType, chosenDay }) => ({
       bookingRef,
       attendeeName,
