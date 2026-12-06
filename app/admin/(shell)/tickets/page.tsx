@@ -1,5 +1,6 @@
 import { getFirestore, type Timestamp } from 'firebase-admin/firestore';
 
+import { CompTicketControl } from '@/components/admin/CompTicketControl';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import {
   TicketsTable,
@@ -8,9 +9,13 @@ import {
 } from '@/components/admin/TicketsTable';
 import { displayStatusForTicket, fetchOrderVerdicts } from '@/lib/admin-ticket-status-server';
 import { requireAdminPage, strictCapabilityAllowed } from '@/lib/admin-page-guard';
+import { loadActiveTestTicketTypes } from '@/lib/checkin-testing/active-types';
+import { getCheckinContext } from '@/lib/checkin-context';
+import { buildCompTicketOptions, type CompTicketOption } from '@/lib/comp-ticket-options';
 import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { requestHostContext } from '@/lib/request-deploy-env';
+import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
 // Firestore is read at request time only; see app/admin/(shell)/page.tsx.
 export const dynamic = 'force-dynamic';
@@ -20,6 +25,10 @@ export default async function AdminTicketsPage() {
   // Shown only to someone the void route will accept (strict, no legacy no-roles fallback).
   const canVoid = await strictCapabilityAllowed(session.decodedToken, 'issue-refund');
 
+  // Shown only to someone the comp route will accept (strict, no legacy no-roles fallback).
+  const canComp = await strictCapabilityAllowed(session.decodedToken, 'issue-comp');
+  const compOptions = canComp ? await loadCompOptions() : [];
+
   // Each environment lists only its own tickets (split F5, DR1): the filter runs in memory.
   const { env } = await requestHostContext();
   const tickets = await fetchTickets(env);
@@ -27,9 +36,28 @@ export default async function AdminTicketsPage() {
   return (
     <PageShell>
       <PageHeader title="Tickets" />
+      {canComp && compOptions.length > 0 ? (
+        <CompTicketControl showId={NATIONAL_SHOW_ID} options={compOptions} />
+      ) : null}
       <TicketsTable tickets={tickets} canVoid={canVoid} />
     </PageShell>
   );
+}
+
+// The comp control's choices. A failed catalogue or show-window read hides the control; the comp
+// route re-reads both, so nothing is issued on a guess.
+async function loadCompOptions(): Promise<CompTicketOption[]> {
+  try {
+    const [types, context] = await Promise.all([
+      loadActiveTestTicketTypes(),
+      getCheckinContext(new Date()),
+    ]);
+    const titles = new Map([...types].map(([slug, info]) => [slug, info.title] as const));
+    return buildCompTicketOptions(titles, context);
+  } catch (error) {
+    console.error('[admin/tickets] Comp ticket options unavailable:', error instanceof Error ? error.name : typeof error);
+    return [];
+  }
 }
 
 // The ticket's `registration` map (lib/registration.ts buildRegistrationDoc), or null when the
