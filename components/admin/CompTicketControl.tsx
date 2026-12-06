@@ -1,11 +1,12 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import type { CompTicketOption } from '@/lib/comp-ticket-options';
 import { requestComp } from '@/lib/comp-ticket-request';
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
+import { formatShowDay } from '@/lib/show-day-format';
 import { createSingleFlight } from '@/lib/ticket-void-request';
 import { StatusPill } from './StatusPill';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, CARD_CLASS, FOCUS_RING } from './tokens';
@@ -20,6 +21,7 @@ const EMAIL_LABEL = 'Attendee email';
 const TYPE_LABEL = 'Ticket type';
 const DAY_LABEL = 'Visit day';
 const ISSUED_LABEL = 'Issued';
+const DONE_LABEL = 'Done'; // lead ruling: internal admin label for closing the issued card
 const EMAIL_NOT_SENT_TEXT = 'The email did not send. Give the attendee this booking reference:';
 const CANCEL_LABEL = NEWSLETTER_COPY.adminConfirmCancel;
 const FAILURE_TEXT = NEWSLETTER_COPY.genericError;
@@ -49,6 +51,28 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
   const [error, setError] = useState('');
   const [result, setResult] = useState<{ bookingRef: string; emailSent: boolean } | null>(null);
   const runSingle = useRef(createSingleFlight()).current;
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const issuedRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(false);
+
+  // Closing the form or the issued card unmounts it, so focus returns to the opener.
+  useEffect(() => {
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      openerRef.current?.focus();
+    }
+  }, [open]);
+
+  // A successful issue replaces the form, so focus moves to the issued card.
+  useEffect(() => {
+    if (result) issuedRef.current?.focus();
+  }, [result]);
+
+  function close() {
+    reset();
+    returnFocus.current = true;
+    setOpen(false);
+  }
 
   const selected = options.find((option) => option.slug === ticketType) ?? null;
   const days = selected?.days ?? null;
@@ -98,7 +122,7 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
   if (!open) {
     return (
       <div className="mb-6">
-        <button type="button" onClick={() => setOpen(true)} className={BUTTON_SECONDARY}>
+        <button ref={openerRef} type="button" onClick={() => setOpen(true)} className={BUTTON_SECONDARY}>
           {OPEN_LABEL}
         </button>
       </div>
@@ -107,8 +131,8 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
 
   if (result) {
     return (
-      <div className={`mb-6 flex flex-col gap-3 ${CARD_CLASS}`}>
-        <div className="flex items-center gap-3">
+      <div ref={issuedRef} tabIndex={-1} className={`mb-6 flex flex-col gap-3 outline-none ${CARD_CLASS}`}>
+        <div role="status" className="flex items-center gap-3">
           <StatusPill status="paid" label={ISSUED_LABEL} />
           <span className="font-mono text-[13px] text-ink">{result.bookingRef}</span>
         </div>
@@ -121,15 +145,8 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
           <button type="button" onClick={reset} className={BUTTON_PRIMARY}>
             {OPEN_LABEL}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              reset();
-              setOpen(false);
-            }}
-            className={BUTTON_SECONDARY}
-          >
-            {CANCEL_LABEL}
+          <button type="button" onClick={close} className={BUTTON_SECONDARY}>
+            {DONE_LABEL}
           </button>
         </div>
       </div>
@@ -193,7 +210,7 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
               <option value="" />
               {days.map((value) => (
                 <option key={value} value={value}>
-                  {value}
+                  {formatShowDay(value)}
                 </option>
               ))}
             </select>
@@ -204,15 +221,7 @@ export function CompTicketControl({ showId, options }: CompTicketControlProps) {
         <button type="submit" disabled={busy || !ready} aria-busy={busy} className={BUTTON_PRIMARY}>
           {SUBMIT_LABEL}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            reset();
-            setOpen(false);
-          }}
-          disabled={busy}
-          className={BUTTON_SECONDARY}
-        >
+        <button type="button" onClick={close} disabled={busy} className={BUTTON_SECONDARY}>
           {CANCEL_LABEL}
         </button>
       </div>
