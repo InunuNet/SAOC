@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -143,4 +145,31 @@ test('the console never receives a digest that fails the filter', () => {
   assert.ok(!out.includes('SECRET-PREVIEW-MARKER'));
   assert.ok(!out.includes(SECRET));
   assert.ok(out.includes(DIGEST), 'a valid digest is still logged');
+});
+
+// The boundaries are hook-free, so calling one returns its element: read the prop it passes on.
+function digestPassedOn(element: React.ReactElement<{ digest?: string; children?: React.ReactElement<{ digest?: string }> }>) {
+  return element.props.children ? element.props.children.props.digest : element.props.digest;
+}
+
+test('every boundary passes undefined for an unfiltered digest and keeps a valid one', () => {
+  const bad: Error & { digest?: string } = new Error(SECRET);
+  bad.digest = 'SECRET-PREVIEW-MARKER';
+  const good: Error & { digest?: string } = new Error(SECRET);
+  good.digest = DIGEST;
+  for (const Boundary of [MarketingError, SharedError]) {
+    assert.equal(digestPassedOn(Boundary({ error: bad, reset: noop })), undefined, Boundary.name);
+    assert.equal(digestPassedOn(Boundary({ error: good, reset: noop })), DIGEST, Boundary.name);
+  }
+});
+
+// (nos)/error and global-error import stylesheets, which node's test runner cannot load: check
+// their source passes the digest through the filter and never the raw value or the Error.
+test('the stylesheet-importing boundaries filter the digest in source', () => {
+  for (const file of ['app/(nos)/error.tsx', 'app/global-error.tsx']) {
+    const source = readFileSync(path.join(__dirname, '..', '..', file), 'utf8');
+    assert.ok(source.includes('digest={safeDigest(error.digest)}'), file);
+    assert.ok(!/digest=\{error\.digest\}/.test(source), file);
+    assert.ok(!/error=\{error\}|\.\.\.props/.test(source), file);
+  }
 });

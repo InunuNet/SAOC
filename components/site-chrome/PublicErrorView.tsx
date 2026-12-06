@@ -46,8 +46,13 @@ function useResolvedSite(site: ErrorSite | 'auto'): ErrorSite | null {
   return site === 'auto' ? detected : site;
 }
 
+/** The digest if it has Next's shape, else undefined. Every boundary filters through this. */
+export function safeDigest(value: unknown): string | undefined {
+  return typeof value === 'string' && PUBLIC_ERROR_DIGEST_PATTERN.test(value) ? value : undefined;
+}
+
 function safeReference(digest: unknown): string | null {
-  return typeof digest === 'string' && PUBLIC_ERROR_DIGEST_PATTERN.test(digest) ? digest : null;
+  return safeDigest(digest) ?? null;
 }
 
 function SaocActions({ reset }: { reset: () => void }) {
