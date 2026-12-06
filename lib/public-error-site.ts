@@ -20,14 +20,15 @@ function noopSubscribe(): () => void {
   return () => undefined;
 }
 
-function browserSite(): ErrorSite {
+function browserSite(): ErrorSite | null {
   return errorSiteForHostname(window.location.hostname);
 }
 
 /**
- * The browser's site, with 'saoc' as the server snapshot so the first render matches the server
- * and React re-renders to the real site after hydration (no mismatch).
+ * The browser's site, or null on the server and first client render, so the first paint is
+ * brand-neutral (callers render no site chrome) and matches the server; React then re-renders to
+ * the real site after hydration.
  */
-export function useBrowserErrorSite(): ErrorSite {
-  return useSyncExternalStore(noopSubscribe, browserSite, () => 'saoc' as const);
+export function useBrowserErrorSite(): ErrorSite | null {
+  return useSyncExternalStore(noopSubscribe, browserSite, () => null);
 }

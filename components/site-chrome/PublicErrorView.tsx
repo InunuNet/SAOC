@@ -38,7 +38,8 @@ interface PublicErrorViewProps extends PublicErrorProps {
 // Next emits a numeric hash string (or hex) as `error.digest`; anything else is not shown.
 export const PUBLIC_ERROR_DIGEST_PATTERN = /^[0-9a-f]{1,64}$/i;
 
-function useResolvedSite(site: ErrorSite | 'auto'): ErrorSite {
+// null until the browser host is read (`auto` only): the first paint is then brand-neutral.
+function useResolvedSite(site: ErrorSite | 'auto'): ErrorSite | null {
   const detected = useBrowserErrorSite();
   return site === 'auto' ? detected : site;
 }
@@ -78,14 +79,19 @@ function NosActions({ reset }: { reset: () => void }) {
   );
 }
 
+/** Type label only, never error.message; the digest is logged only if it passes the filter. */
+export function reportPublicError(error: PublicErrorProps['error']): void {
+  logFailureSafely(`[public] route error digest=${safeReference(error.digest) ?? 'none'}`, error);
+}
+
 export function PublicErrorView({ error, reset, site }: PublicErrorViewProps) {
   useEffect(() => {
-    // Type label only, never error.message (it can carry visitor details). The server render
-    // failure itself is logged by Next on the server, tagged with the same digest.
-    logFailureSafely(`[public] route error digest=${error.digest ?? 'none'}`, error);
+    // The server render failure itself is logged by Next on the server, tagged with the digest.
+    reportPublicError(error);
   }, [error]);
 
   const resolved = useResolvedSite(site);
+  if (resolved === null) return null;
   return (
     <PublicErrorHero
       site={resolved}

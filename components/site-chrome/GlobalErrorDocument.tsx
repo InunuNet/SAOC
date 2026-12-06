@@ -15,11 +15,12 @@ interface GlobalErrorDocumentProps extends PublicErrorProps {
 
 // The document app/global-error.tsx renders when the root layout itself failed: its own
 // <html>/<body>, no layout. The site comes from the browser host (the shared host table), so a NOS
-// host gets the NOS look; the first render is the SAOC one, matching the server, then it settles.
+// host gets the NOS look; the first render is brand-neutral (empty body), matching the server, then it settles.
 export function GlobalErrorDocument({ NosScope, site, ...props }: GlobalErrorDocumentProps) {
   const detected = useBrowserErrorSite();
   const resolved = site ?? detected;
-  const page = <PublicErrorView site={resolved} {...props} />;
+  // Until the host is read (resolved null) the page is the bare document: no site chrome.
+  const page = resolved ? <PublicErrorView site={resolved} {...props} /> : null;
   return (
     <html lang="en">
       <body>

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { GlobalErrorDocument } from '@/components/site-chrome/GlobalErrorDocument';
 import MarketingError from '@/app/(marketing)/error';
 import SharedError from '@/app/(shared)/error';
-import { PUBLIC_ERROR_DIGEST_PATTERN, PublicErrorView } from '@/components/site-chrome/PublicErrorView';
+import { PUBLIC_ERROR_DIGEST_PATTERN, PublicErrorView, reportPublicError } from '@/components/site-chrome/PublicErrorView';
 import { PUBLIC_ERROR_COPY } from '@/lib/public-error-copy';
 import { errorSiteForHostname } from '@/lib/public-error-site';
 
@@ -24,8 +24,7 @@ const noop = () => undefined;
 
 const CASES: ReadonlyArray<readonly [string, () => string]> = [
   ['marketing error.tsx', () => renderToStaticMarkup(<MarketingError error={boom()} reset={noop} />)],
-  ['shared error.tsx', () => renderToStaticMarkup(<SharedError error={boom()} reset={noop} />)],
-  ['global-error document', () => renderToStaticMarkup(<GlobalErrorDocument error={boom()} reset={noop} />)],
+  ['global-error document', () => renderToStaticMarkup(<GlobalErrorDocument site="saoc" error={boom()} reset={noop} />)],
   ['nos view', () => renderToStaticMarkup(<PublicErrorView site="nos" error={boom()} reset={noop} />)],
 ];
 
@@ -73,7 +72,7 @@ test('hides a malformed digest', () => {
 });
 
 test('global-error renders its own html and body', () => {
-  const html = renderToStaticMarkup(<GlobalErrorDocument error={boom()} reset={noop} />);
+  const html = renderToStaticMarkup(<GlobalErrorDocument site="saoc" error={boom()} reset={noop} />);
   assert.ok(html.startsWith('<html'));
   assert.ok(html.includes('<body>'));
 });
@@ -110,4 +109,35 @@ test('global-error document renders the NOS page inside the NOS scope on a NOS h
   );
   assert.ok(!saoc.includes('data-test-nos-scope'));
   assert.ok(saoc.includes('data-page-hero'));
+});
+
+test('the first paint on an auto-detected host is brand-neutral, with no actions', () => {
+  const shared = renderToStaticMarkup(<SharedError error={boom()} reset={noop} />);
+  const global = renderToStaticMarkup(<GlobalErrorDocument error={boom()} reset={noop} />);
+  for (const html of [shared, global]) {
+    for (const chrome of ['data-page-hero', 'data-nos-hero', '<button', '<a ', 'SECRET-DB']) {
+      assert.ok(!html.includes(chrome), `first paint has ${chrome}`);
+    }
+  }
+});
+
+test('the console never receives a digest that fails the filter', () => {
+  const lines: string[] = [];
+  const keep = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+  const grab = (...args: unknown[]) => void lines.push(args.map(String).join(' '));
+  console.log = console.info = console.warn = console.error = grab;
+  try {
+    const error: Error & { digest?: string } = new Error(SECRET);
+    error.digest = 'SECRET-PREVIEW-MARKER';
+    reportPublicError(error);
+    error.digest = DIGEST;
+    reportPublicError(error);
+  } finally {
+    Object.assign(console, keep);
+  }
+  const out = lines.join('\n');
+  assert.ok(lines.length > 0, 'nothing was logged');
+  assert.ok(!out.includes('SECRET-PREVIEW-MARKER'));
+  assert.ok(!out.includes(SECRET));
+  assert.ok(out.includes(DIGEST), 'a valid digest is still logged');
 });
