@@ -2,6 +2,7 @@ import { Img } from '@react-email/components';
 
 import {
   PENDING_MARKER,
+  collapsePaymentRows,
   fillTokens,
   type CopyBlock,
   type TicketEmailCopy,
@@ -75,7 +76,7 @@ function TicketCards({
         };
         return (
           <ShellCard key={position.bookingRef}>
-            {block.rows.map((row) => (
+            {(values.complimentary ? collapsePaymentRows(block.rows) : block.rows).map((row) => (
               <ShellDetailRow key={row.label} label={row.label}>
                 {fillTokens(row.value, own)}
               </ShellDetailRow>

@@ -1,14 +1,19 @@
+import { Timestamp } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { generateBookingRef } from '@/lib/booking-ref';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
 import { resolveCompChosenDay } from '@/lib/comp-chosen-day';
+import { assertCompFitsStock, CompOverCapacityError, resolveCompStockPlan } from '@/lib/comp-stock';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
+import { CONTACT_FIELD_MAX_LENGTHS } from '@/lib/contact-input';
 import { createOrderWithPosition } from '@/lib/orders';
 import { issuedInTestModeFor, type DeployEnv } from '@/lib/deploy-env';
-import { buildOrderEmailFields } from '@/lib/ticket-order-fields';
+import { recordReceiptOutcome } from '@/lib/receipt-record';
+import { safeErrorType } from '@/lib/safe-log';
+import { buildCompEmailFields } from '@/lib/ticket-order-fields';
 import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -68,8 +73,12 @@ function isValidCompBody(body: CompRequestBody): body is ValidCompBody {
     body.showId === NATIONAL_SHOW_ID &&
     typeof body.attendeeName === 'string' &&
     body.attendeeName.trim().length > 0 &&
+    // Same bounds as checkout's parseAttendee (lib/contact-input.ts), so a comp stores nothing a
+    // purchase could not.
+    body.attendeeName.length <= CONTACT_FIELD_MAX_LENGTHS.name &&
     typeof body.attendeeEmail === 'string' &&
     EMAIL_PATTERN.test(body.attendeeEmail) &&
+    body.attendeeEmail.length <= CONTACT_FIELD_MAX_LENGTHS.email &&
     typeof body.ticketType === 'string' &&
     body.ticketType.trim().length > 0 &&
     (body.chosenDay === undefined || typeof body.chosenDay === 'string')
@@ -139,9 +148,20 @@ export async function POST(request: Request): Promise<NextResponse> {
     console.error('[admin/tickets/comp] Failed to read the show window or ticket traits:', error);
     return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
   }
-  const day = resolveCompChosenDay(body.ticketType, body.chosenDay, context);
+  const day = resolveCompChosenDay(body.ticketType, body.chosenDay, context, now);
   if (!day.ok) {
     return NextResponse.json({ error: day.error }, { status: 400 });
+  }
+
+  // Codex round 1: the same catalogue and capacity gates a purchase passes. An unknown or inactive
+  // type is refused here; the seat count itself runs inside the write transaction below.
+  const stock = await resolveCompStockPlan({
+    ticketType: body.ticketType,
+    chosenDay: day.chosenDay,
+    paymentsLive: paymentMode !== 'sandbox',
+  });
+  if (!stock.ok) {
+    return NextResponse.json({ error: stock.error }, { status: stock.status });
   }
 
   const built = buildCompOrderInput({
@@ -157,13 +177,22 @@ export async function POST(request: Request): Promise<NextResponse> {
   });
 
   try {
-    const result = await createOrderWithPosition(built);
+    const result = await createOrderWithPosition(built, {
+      beforeWrite: (transaction) => assertCompFitsStock(stock.plan, built.showId, transaction, env),
+    });
     const emailSent = await deliverCompEmail(result.orderId, built, env);
     return NextResponse.json(
       { success: true, orderId: result.orderId, bookingRef: built.bookingRef, emailSent },
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof CompOverCapacityError) {
+      console.error('[admin/tickets/comp] over-capacity for types:', error.ticketTypes);
+      return NextResponse.json(
+        { error: 'This ticket type is sold out.', ticketTypes: error.ticketTypes },
+        { status: 409 }
+      );
+    }
     console.error('[admin/tickets/comp] Failed to write comp order/position pair:', error);
     return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
   }
@@ -181,6 +210,7 @@ async function deliverCompEmail(
   env: DeployEnv
 ): Promise<boolean> {
   let sent = true;
+  let sendError: unknown;
   await deliverConfirmationEmailAfterCommit(
     () =>
       sendConfirmationEmail({
@@ -197,15 +227,19 @@ async function deliverCompEmail(
             chosenDay: built.chosenDay ?? null,
           },
         ],
-        ...buildOrderEmailFields(built.amount, built.chosenDay ?? null),
+        ...buildCompEmailFields(built.chosenDay ?? null),
       }),
     (error) => {
       sent = false;
+      sendError = error;
       console.error('[admin/tickets/comp] Confirmation email failed — comp already issued', {
         orderId,
-        error: error instanceof Error ? error.name : 'unknown error',
+        error: safeErrorType(error),
       });
     }
   );
+  // The same outcome record the paid path writes (best effort, never throws), so a failed comp
+  // email is visible on the order after the admin's one-time notice is gone.
+  await recordReceiptOutcome({ orderId, now: Timestamp.now(), failed: !sent, error: sendError });
   return sent;
 }

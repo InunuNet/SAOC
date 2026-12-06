@@ -68,6 +68,8 @@ export interface SendConfirmationEmailInput {
   paymentStatus?: string;
   /** Display string of the chosen visit day. Absent renders as "[To be confirmed]". */
   visitDate?: string;
+  /** A comp: the per-ticket-type email prints one "Complimentary ticket" line, no amount or status. */
+  complimentary?: boolean;
 }
 
 export interface TicketPdfEmailInput {
@@ -230,6 +232,7 @@ export async function sendConfirmationEmail(
           amountPaid: input.amountPaid ?? null,
           paymentStatus: input.paymentStatus ?? null,
           visitDate: input.visitDate ?? null,
+          complimentary: input.complimentary === true,
         },
         positions,
         recoveryUrl,

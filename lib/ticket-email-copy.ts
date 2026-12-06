@@ -417,6 +417,27 @@ export interface TicketEmailValues {
   amountPaid: string | null;
   paymentStatus: string | null;
   visitDate: string | null;
+  /** A comp: the payment rows are replaced by one "Complimentary ticket" line (collapsePaymentRows). */
+  complimentary?: boolean;
+}
+
+export const COMPLIMENTARY_LABEL = 'Complimentary ticket';
+
+/**
+ * A complimentary ticket was not paid for, so a row reading "Amount paid" or "Payment status" would
+ * misstate it. The first payment row becomes one "Complimentary ticket" line and any further payment
+ * row is dropped; every other row keeps its place. Pure.
+ */
+export function collapsePaymentRows(rows: readonly CopyDetailRow[]): CopyDetailRow[] {
+  const isPayment = (row: CopyDetailRow): boolean =>
+    row.value === '{amount_paid}' || row.value === '{payment_status}';
+  const firstPayment = rows.findIndex(isPayment);
+  const kept: CopyDetailRow[] = [];
+  rows.forEach((row, index) => {
+    if (index === firstPayment) kept.push({ label: COMPLIMENTARY_LABEL, value: '' });
+    else if (!isPayment(row)) kept.push(row);
+  });
+  return kept;
 }
 
 const TOKEN_PATTERN = /\{(\w+)\}/g;

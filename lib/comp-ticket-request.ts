@@ -5,6 +5,8 @@
 
 export const COMP_ENDPOINT = '/api/admin/tickets/comp';
 const STATUS_CREATED = 201;
+const STATUS_REFUSED = 400;
+const STATUS_SOLD_OUT = 409;
 
 export interface CompRequestInput {
   showId: string;
@@ -35,7 +37,7 @@ async function readBody(response: { json: () => Promise<unknown> }): Promise<Rec
 }
 
 /**
- * A 201 with a booking reference is issued; a 400 carrying the route's own sentence is a refusal
+ * A 201 with a booking reference is issued; a 400 or a 409 (sold out) carrying the route's own sentence is a refusal
  * the admin can act on; every other answer, and any thrown error, is a failure.
  */
 export async function requestComp(
@@ -59,7 +61,10 @@ export async function requestComp(
     if (response.status === STATUS_CREATED && typeof body['bookingRef'] === 'string') {
       return { kind: 'issued', bookingRef: body['bookingRef'], emailSent: body['emailSent'] === true };
     }
-    if (response.status === 400 && typeof body['error'] === 'string') {
+    if (
+      (response.status === STATUS_REFUSED || response.status === STATUS_SOLD_OUT) &&
+      typeof body['error'] === 'string'
+    ) {
       return { kind: 'refused', message: body['error'] };
     }
     return { kind: 'failed' };

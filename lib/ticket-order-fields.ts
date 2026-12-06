@@ -17,6 +17,17 @@ export interface OrderEmailFields {
   visitDate?: string;
 }
 
+/**
+ * The order facts of a comp's email: no amount and no payment status (it was not paid for), flagged
+ * so the per-type email prints one "Complimentary ticket" line instead.
+ */
+export function buildCompEmailFields(chosenDay: string | null): {
+  complimentary: true;
+  visitDate?: string;
+} {
+  return { complimentary: true, ...(chosenDay ? { visitDate: formatShowDayLong(chosenDay) } : {}) };
+}
+
 /** `amount` is the order total in rand (the stored order price), `chosenDay` is YYYY-MM-DD. */
 export function buildOrderEmailFields(amount: number, chosenDay: string | null): OrderEmailFields {
   return {

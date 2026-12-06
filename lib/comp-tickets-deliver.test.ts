@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import { decideDayAdmission } from './checkin-day-policy';
 import type { CheckinContext } from './checkin-context';
@@ -13,6 +14,10 @@ import { buildCompTicketOptions } from './comp-ticket-options';
 import { requestComp } from './comp-ticket-request';
 import { resolveCompChosenDay } from './comp-chosen-day';
 import { buildCompOrderInput, COMP_GATEWAY } from './comp-tickets';
+import { runWithOrigins } from '../emails/_shared/email-origins';
+import { mailOriginsFor } from './mail-origins';
+import { buildCompEmailFields } from './ticket-order-fields';
+import { buildTicketTypeEmail } from './ticket-type-email';
 import { sendConfirmationEmail, type TicketPdfEmailInput } from './confirmation-email';
 
 const WINDOW = {
@@ -26,6 +31,7 @@ const CONTEXT: CheckinContext = {
   excludedDaysByType: { 'day-visitor': ['2027-09-23'] },
 };
 const VALID_DAYS = SHOW_DAYS.slice(1);
+const BEFORE_SHOW = new Date('2027-08-01T08:00:00Z');
 
 function build(ticketType: string, chosenDay: string | null) {
   return buildCompOrderInput({
@@ -63,23 +69,34 @@ test('the built comp carries its day and has no undefined own-property', () => {
 
 test('resolveCompChosenDay: a Day Pass needs a valid day inside the show, not excluded', () => {
   for (const day of VALID_DAYS) {
-    assert.deepEqual(resolveCompChosenDay('day-visitor', day, CONTEXT), { ok: true, chosenDay: day });
+    assert.deepEqual(resolveCompChosenDay('day-visitor', day, CONTEXT, BEFORE_SHOW), { ok: true, chosenDay: day });
   }
-  const refused = (day: unknown) => resolveCompChosenDay('day-visitor', day, CONTEXT).ok;
+  const refused = (day: unknown) => resolveCompChosenDay('day-visitor', day, CONTEXT, BEFORE_SHOW).ok;
   assert.equal(refused(undefined), false);
   assert.equal(refused('not-a-day'), false);
   assert.equal(refused('2027-09-30'), false);
   assert.equal(refused('2027-09-23'), false);
 });
 
+test('resolveCompChosenDay: a day already past in SAST is refused, today and later are not', () => {
+  const on26th = new Date('2027-09-26T10:00:00+02:00');
+  const past = resolveCompChosenDay('day-visitor', '2027-09-24', CONTEXT, on26th);
+  assert.equal(past.ok, false);
+  assert.equal(resolveCompChosenDay('day-visitor', '2027-09-26', CONTEXT, on26th).ok, true);
+  // 00:30 SAST on the 25th is still the 24th in UTC: the door's SAST clock decides.
+  const early25th = new Date('2027-09-24T22:30:00Z');
+  assert.equal(resolveCompChosenDay('day-visitor', '2027-09-24', CONTEXT, early25th).ok, false);
+  assert.equal(resolveCompChosenDay('day-visitor', '2027-09-25', CONTEXT, early25th).ok, true);
+});
+
 test('resolveCompChosenDay: a type with no day selection takes none', () => {
-  assert.deepEqual(resolveCompChosenDay('weekend-pass', undefined, CONTEXT), { ok: true, chosenDay: null });
-  assert.equal(resolveCompChosenDay('weekend-pass', '2027-09-24', CONTEXT).ok, false);
+  assert.deepEqual(resolveCompChosenDay('weekend-pass', undefined, CONTEXT, BEFORE_SHOW), { ok: true, chosenDay: null });
+  assert.equal(resolveCompChosenDay('weekend-pass', '2027-09-24', CONTEXT, BEFORE_SHOW).ok, false);
 });
 
 test('door: a Day Pass comp is admitted on each valid day', () => {
   for (const day of VALID_DAYS) {
-    const comp = resolveCompChosenDay('day-visitor', day, CONTEXT);
+    const comp = resolveCompChosenDay('day-visitor', day, CONTEXT, BEFORE_SHOW);
     assert.ok(comp.ok);
     const decision = decideDayAdmission({
       ticket: { ticketType: 'day-visitor', status: 'paid', chosenDay: comp.chosenDay },
@@ -179,6 +196,48 @@ test('email: a comp is mailed to the attendee with a QR and the PDF carrying its
   assert.equal((pdfInput as TicketPdfEmailInput | null)?.positions[0].chosenDay, '2027-09-24'); // set inside the mock above
 });
 
+const renderEmail = (element: ReactElement): string =>
+  runWithOrigins(mailOriginsFor('beta'), () => renderToStaticMarkup(element));
+
+test('email: a comp prints one Complimentary ticket line and no amount or status', () => {
+  const positions = [
+    { bookingRef: 'SAOC-2027-COMP0001', attendeeName: 'Pat', ticketTypeTitle: 'Day Visitor', qrContentId: 'qr1' },
+  ];
+  // day-visitor has both payment rows; 'sunset-cocktails' only the status row; both stay covered.
+  for (const key of ['day-visitor', 'weekend-pass', 'sunset-cocktails', 'saoc-symposium'] as const) {
+    const values = {
+      firstName: 'Pat',
+      quantity: '1',
+      visitorName: 'Pat',
+      bookingReference: 'x',
+      amountPaid: '',
+      paymentStatus: '',
+      visitDate: null,
+      ...buildCompEmailFields(null),
+    };
+    const html = renderEmail(buildTicketTypeEmail({ key, values, positions, recoveryUrl: null }).react);
+    assert.match(html, /Complimentary ticket/, key);
+    assert.doesNotMatch(html, /Amount paid/, key);
+    assert.doesNotMatch(html, /Payment status/, key);
+  }
+});
+
+test('email: a paid ticket keeps its payment rows', () => {
+  const values = {
+    firstName: 'Pat',
+    quantity: '1',
+    visitorName: 'Pat',
+    bookingReference: 'x',
+    amountPaid: 'R100.00',
+    paymentStatus: 'Paid',
+    visitDate: null,
+  };
+  const positions = [{ bookingRef: 'x', attendeeName: 'Pat', ticketTypeTitle: 'Day Visitor', qrContentId: 'qr1' }];
+  const html = renderEmail(buildTicketTypeEmail({ key: 'day-visitor', values, positions, recoveryUrl: null }).react);
+  assert.match(html, /Amount paid/);
+  assert.doesNotMatch(html, /Complimentary ticket/);
+});
+
 test('request: a 201 is issued, a 400 is a refusal, anything else fails', async () => {
   const input = {
     showId: 'nationalShow',
@@ -198,6 +257,10 @@ test('request: a 201 is issued, a 400 is a refusal, anything else fails', async 
   assert.deepEqual(
     await requestComp(reply(400, { error: 'Day Pass is not available on this day.' }), input),
     { kind: 'refused', message: 'Day Pass is not available on this day.' }
+  );
+  assert.deepEqual(
+    await requestComp(reply(409, { error: 'This ticket type is sold out.' }), input),
+    { kind: 'refused', message: 'This ticket type is sold out.' }
   );
   assert.deepEqual(await requestComp(reply(500, {}), input), { kind: 'failed' });
 });

@@ -12,6 +12,21 @@ import { addStubs, installStubs, resetState, state } from './payments-qa-harness
 
 const created: Array<Record<string, unknown>> = [];
 
+const CATALOGUE: Record<string, Record<string, unknown>> = {};
+const base = {
+  active: true,
+  demo: false,
+  price: 100,
+  capacity: 50,
+  show: { _ref: 'nationalShow' },
+  capacityPool: null,
+  headcountPerUnit: 1,
+};
+CATALOGUE['adult'] = { ...base, slug: 'adult' };
+CATALOGUE['day-visitor'] = { ...base, slug: 'day-visitor', requiresDaySelection: true };
+const receipts: Array<Record<string, unknown>> = [];
+let mailFails = false;
+
 addStubs({
   '@/lib/admin-auth': {
     getAdminSession: async () => ({ ok: true, decodedToken: { uid: 'admin-1', email: 'admin@example.com' } }),
@@ -24,6 +39,37 @@ addStubs({
       daySelectionTypes: ['day-visitor'],
       excludedDaysByType: { 'day-visitor': ['2027-09-23'] },
     }),
+  },
+  '@/sanity/lib/client': {
+    client: {
+      fetch: async (query: string, params: Record<string, unknown> = {}) => {
+        if (query.includes('_type == "show"')) return [{ _id: 'nationalShow', active: true }];
+        if (query.includes('capacityPool == $pool')) return [];
+        return CATALOGUE[String(params['slug'])] ?? null;
+      },
+    },
+  },
+  '@/lib/receipt-record': {
+    ReceiptSendTimeoutError: class extends Error {},
+    recordReceiptOutcome: async (input: Record<string, unknown>) => {
+      receipts.push(input);
+    },
+  },
+  // A relative specifier reaches the real module; the harness stubs only the '@/' one.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  '@/lib/ticket-order-fields': require('../ticket-order-fields'),
+  '@/lib/confirmation-email': {
+    deliverConfirmationEmailAfterCommit: async (send: () => Promise<void>, onError: (e: unknown) => void) => {
+      try {
+        await send();
+      } catch (error) {
+        onError(error);
+      }
+    },
+    sendConfirmationEmail: async (input: Record<string, unknown>) => {
+      if (mailFails) throw new Error('smtp down');
+      state.mail.push({ kind: 'receipt', input });
+    },
   },
   '@/lib/orders': {
     createOrderWithPosition: async (input: Record<string, unknown>) => {
@@ -59,6 +105,8 @@ function post(host: string, extra: Record<string, unknown> = {}): Promise<Respon
 beforeEach(() => {
   resetState();
   created.length = 0;
+  receipts.length = 0;
+  mailFails = false;
   console.error = () => undefined;
 });
 
@@ -136,5 +184,50 @@ describe('T-BUG 9: a comp is delivered and carries the day the door needs', () =
     assert.equal(response.status, 201);
     assert.equal(created[0]?.['chosenDay'], '2027-09-25');
     assert.equal(state.mail.length, 1);
+  });
+});
+
+describe('Codex round 1: catalogue, bounds and receipt outcome', () => {
+  test('an unknown ticket type is refused 400 and writes nothing', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    const response = await post('beta.saoc.co.za', { ticketType: 'invented-unlimited-pass' });
+    assert.equal(response.status, 400);
+    assert.equal(created.length, 0);
+    assert.equal(state.mail.length, 0);
+  });
+
+  test('a 101-character name is refused 400; 100 is accepted', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    assert.equal((await post('beta.saoc.co.za', { attendeeName: 'x'.repeat(101) })).status, 400);
+    assert.equal((await post('beta.saoc.co.za', { attendeeName: 'x'.repeat(100) })).status, 201);
+  });
+
+  test('a comp mail is flagged complimentary and carries no amount or status', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    await post('beta.saoc.co.za', { ticketType: 'day-visitor', chosenDay: '2027-09-25' });
+    const input = (state.mail[0] as { input: Record<string, unknown> }).input;
+    assert.equal(input['complimentary'], true);
+    assert.equal(input['amountPaid'], undefined);
+    assert.equal(input['paymentStatus'], undefined);
+  });
+
+  test('a failed comp mail is recorded on the order and the comp stays issued', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    mailFails = true;
+    const response = await post('beta.saoc.co.za');
+    const body = (await response.json()) as { emailSent: boolean };
+    assert.equal(response.status, 201);
+    assert.equal(body.emailSent, false);
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0]?.['failed'], true);
+    assert.ok(receipts[0]?.['error'] instanceof Error);
+  });
+
+  test('a delivered comp records a successful receipt outcome on the order', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    await post('beta.saoc.co.za');
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0]?.['orderId'], 'order-1');
+    assert.equal(receipts[0]?.['failed'], false);
   });
 });

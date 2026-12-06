@@ -127,7 +127,13 @@ export interface OrdersFirestoreLike {
  */
 export async function createOrderWithPosition(
   input: CreateOrderPositionInput,
-  deps: { db?: OrdersFirestoreLike } = {}
+  deps: {
+    db?: OrdersFirestoreLike;
+    /** Runs inside the transaction after the replay check and before the first write; a throw
+     *  aborts the pair-write. The comp route uses it for the capacity check, so the seat count and
+     *  the write are one atomic step. Omitted by every other caller. */
+    beforeWrite?: (transaction: OrdersTransactionLike) => Promise<void>;
+  } = {}
 ): Promise<CreateOrderPositionResult> {
   const { issuedInTestMode } = input;
   const db: OrdersFirestoreLike = deps.db ?? getFirestore(initAdmin());
@@ -149,6 +155,7 @@ export async function createOrderWithPosition(
       }
       if (existingOrder.exists) return;
     }
+    if (deps.beforeWrite) await deps.beforeWrite(transaction);
 
     const order: Omit<Order, 'id'> = {
       issuedInTestMode,
