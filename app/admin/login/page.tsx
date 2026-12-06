@@ -12,6 +12,7 @@ import {
   type AuthProvider,
 } from 'firebase/auth';
 
+import { writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
 import { getFirebaseApp } from '@/lib/firebase';
 import {
   GENERIC_SIGN_IN_ERROR,
@@ -34,6 +35,7 @@ export type FederatedProviderId = 'google.com' | 'microsoft.com' | 'apple.com';
  * A-STRUCT-01). The refusal reason stays server-side (docs/admin-access.md).
  */
 async function mintSession(idToken: string): Promise<void> {
+  writeConfirmedUid(null); // any sign-in forgets the previous account's confirmed uid
   const response = await fetch('/api/admin/session', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

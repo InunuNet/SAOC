@@ -833,3 +833,20 @@ test('regression: asset file names are not e-mail addresses, real addresses stil
     assert.equal(sw.carriesStaffIdentity(`<span>${mail}</span>`), true, mail);
   }
 });
+
+test('regression: upper-case asset extensions are file names, not addresses', () => {
+  for (const name of ['logo@2x.PNG', 'icon@3x.WEBP', 'font@1x.Woff2', 'a@b.SVG']) {
+    assert.equal(sw.carriesStaffIdentity(`<img src="/${name}">`), false, name);
+  }
+  for (const mail of ['Staff.Person@SAOC.CO.ZA', 'x@host.PNG.example.com']) {
+    assert.equal(sw.carriesStaffIdentity(`<span>${mail}</span>`), true, mail);
+  }
+});
+
+test('regression: a percent-encoded address is staff identity, a malformed % does not throw', () => {
+  assert.equal(sw.carriesStaffIdentity('<a href="/admin?u=staff%40saoc.co.za">x</a>'), true);
+  assert.equal(sw.carriesStaffIdentity('<a href="/p/staff%40SAOC.CO.ZA/x">x</a>'), true);
+  assert.equal(sw.carriesStaffIdentity('<a href="/x?q=100%&u=staff%40saoc.co.za">x</a>'), true);
+  assert.equal(sw.carriesStaffIdentity('<a href="/x?q=100%25&r=%zz">x</a>'), false);
+  assert.equal(sw.carriesStaffIdentity('<img src="/logo%402x.png">'), false);
+});
