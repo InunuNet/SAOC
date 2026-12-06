@@ -600,7 +600,7 @@ describe('SV37-SV38 the online answer table (rule b) and the lost answer (eventI
     });
     await door.controller.start();
     const pending = door.controller.scan(REF_A);
-    await settleUntil(() => sent !== '');
+    await settleUntil(() => sent !== '', 'the check-in request was sent');
     await door.timers.advance(5_000);
     const outcome = await pending;
     assert.equal(offlineResult(outcome).kind, 'admitted');

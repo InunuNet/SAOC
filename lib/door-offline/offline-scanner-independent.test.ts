@@ -456,7 +456,7 @@ describe('one event id per scan', () => {
     const { fetchImpl, seen } = fakeFetch((_u, init) => abortable(init));
     const controller = controllerFor(store, timers, fetchImpl);
     const pending = controller.scan(REF);
-    await settleUntil(() => seen.length > 0);
+    await settleUntil(() => seen.length > 0, 'the check-in request was sent');
     await timers.advance(5_000);
     const outcome = await pending;
     assert.equal(outcome.via === 'offline' && outcome.result.kind, 'admitted');
@@ -558,7 +558,7 @@ describe('controller rule (b): what each online answer does', () => {
     // WebCrypto, so a fixed number of turns can end before fetch runs and the 5 s abort then fires
     // with nothing listening (the answer never settles).
     if (advanceMs > 0) {
-      await settleUntil(() => seen.length > 0);
+      await settleUntil(() => seen.length > 0, 'the check-in request was sent');
       await timers.advance(advanceMs);
     }
     const outcome = await pending;
