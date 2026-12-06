@@ -196,6 +196,26 @@ test('referrer: same origin loses its query, cross origin is cut to the origin',
   assert.equal(sanitiseReferrer('not a url', origin), '');
 });
 
+test('referrer: a same-origin non-allowlisted or record path is cut to the origin', () => {
+  const origin = 'https://saoc.co.za';
+  assert.equal(sanitiseReferrer('https://saoc.co.za/events/booking-x7p9q2m4k8', origin), origin);
+  assert.equal(sanitiseReferrer('https://saoc.co.za/events/spring-show', origin), origin);
+  assert.equal(sanitiseReferrer('https://saoc.co.za/societies/pretoria', origin), origin);
+  assert.equal(sanitiseReferrer('https://saoc.co.za/admin/orders', origin), origin);
+  assert.equal(sanitiseReferrer('https://saoc.co.za/about', origin), `${origin}/about`);
+});
+
+test('tracker: a record page is never sent on as the next page referrer path', () => {
+  const sent: PageViewParams[] = [];
+  const tracker = createPageViewTracker((params) => sent.push(params));
+  const at = (pathname: string) => ({ origin: 'https://saoc.co.za', pathname });
+  tracker.route(true, at('/about'), 'About');
+  tracker.route(true, at('/events/spring-show'), 'Event');
+  tracker.route(true, at('/about'), 'About');
+  assert.equal(sent[0].page_referrer, 'https://saoc.co.za/about');
+  assert.equal(sent[1].page_referrer, 'https://saoc.co.za');
+});
+
 test('tracker: sends per path change, skips the first, repeats and query-only changes', () => {
   const sent: PageViewParams[] = [];
   const tracker = createPageViewTracker((params) => sent.push(params));
@@ -404,6 +424,30 @@ test('mounted: one page_view on load under Strict Mode, one per path change, non
   }
   const set = page.entries().filter((entry) => entry[0] === 'set');
   for (const entry of set) assert.ok(!JSON.stringify(entry).includes('?'));
+  await page.unmount();
+});
+
+test('mounted: a hard navigation from a 404 ref-like path sends the origin only', async () => {
+  const page = await mount({
+    url: 'https://saoc.co.za/about',
+    referrer: 'https://saoc.co.za/events/booking-x7p9q2m4k8?x=1',
+    pathname: '/about',
+  });
+  await page.render('/about');
+  page.runInlineTag();
+  assert.equal(page.pageViews()[0].page_referrer, 'https://saoc.co.za');
+  await page.unmount();
+});
+
+test('mounted: a hard navigation from /about keeps the path as referrer', async () => {
+  const page = await mount({
+    url: 'https://saoc.co.za/contact',
+    referrer: 'https://saoc.co.za/about?x=1',
+    pathname: '/contact',
+  });
+  await page.render('/contact');
+  page.runInlineTag();
+  assert.equal(page.pageViews()[0].page_referrer, 'https://saoc.co.za/about');
   await page.unmount();
 });
 

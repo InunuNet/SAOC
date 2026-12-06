@@ -130,30 +130,39 @@ export function gtagLoaderSrc(): string {
   return `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
 }
 
-// The same-origin referrer loses its query and hash, a cross-origin one is cut to its origin, so
-// neither can carry a token, reference or e-mail address to Google. Empty for none or garbage.
+// A same-origin referrer keeps origin + pathname only when that pathname is on the static
+// allowlist; any other path, and every cross-origin referrer, is cut to its origin. So no query,
+// hash, token, reference or non-public path reaches Google. Empty for none or garbage.
 export function sanitiseReferrer(referrer: string, origin: string): string {
   try {
     const url = new URL(referrer);
-    return url.origin === origin ? `${url.origin}${url.pathname}` : url.origin;
+    if (url.origin !== origin) return url.origin;
+    // Only a static allowlisted path is kept. A record path (/events/<slug>) could be a 404 whose
+    // slug is a booking reference, and the next page cannot tell, so it is cut to the origin.
+    const keep = PUBLIC_PATHS.has(normalisePath(url.pathname));
+    return keep ? `${url.origin}${url.pathname}` : url.origin;
   } catch {
     return '';
   }
 }
 
-// Browser-side copy of sanitiseReferrer for the inline script; analytics.test.ts holds both to the
-// same results.
-const INLINE_REFERRER =
-  "(function(){try{var u=new URL(document.referrer);" +
-  'return u.origin===location.origin?u.origin+u.pathname:u.origin}catch(e){return ""}})()';
+// Browser-side copy of sanitiseReferrer for the inline script, as a function declaration that
+// carries the allowlist; analytics.test.ts holds both to the same results.
+const INLINE_REFERRER_FN =
+  `function saocReferrer(){try{var a=${JSON.stringify([...PUBLIC_PATHS])},` +
+  'u=new URL(document.referrer),p=u.pathname.toLowerCase();' +
+  'if(p.length>1&&p.charAt(p.length-1)==="/")p=p.slice(0,-1);' +
+  'if(u.origin!==location.origin)return u.origin;' +
+  'return a.indexOf(p)>-1?u.origin+u.pathname:u.origin}catch(e){return ""}}';
 
 export function gtagInlineScript(): string {
   // No linker or cookie_domain: 'auto' puts _ga on .saoc.co.za, shared by saoc and nos hosts.
   const params =
     'page_location:location.origin+location.pathname,' +
-    `page_referrer:${INLINE_REFERRER}`;
+    'page_referrer:saocReferrer()';
   return (
     'window.dataLayer=window.dataLayer||[];' +
+    `${INLINE_REFERRER_FN}` +
     'function gtag(){dataLayer.push(arguments);}' +
     "gtag('js',new Date());" +
     // send_page_view false: the automatic page_view would carry the full URL (query and hash).
@@ -215,7 +224,7 @@ export function createPageViewTracker(send: (params: PageViewParams) => void) {
         started = true;
         return;
       }
-      send(pageViewParams(location, previous ?? '', title));
+      send(pageViewParams(location, sanitiseReferrer(previous ?? '', location.origin), title));
     },
   };
 }
