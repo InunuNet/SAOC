@@ -24,7 +24,7 @@ const noop = () => undefined;
 
 const CASES: ReadonlyArray<readonly [string, () => string]> = [
   ['marketing error.tsx', () => renderToStaticMarkup(<MarketingError error={boom()} reset={noop} />)],
-  ['global-error document', () => renderToStaticMarkup(<GlobalErrorDocument site="saoc" error={boom()} reset={noop} />)],
+  ['global-error document', () => renderToStaticMarkup(<GlobalErrorDocument site="saoc" digest={DIGEST} reset={noop} />)],
   ['nos view', () => renderToStaticMarkup(<PublicErrorView site="nos" digest={DIGEST} reset={noop} />)],
 ];
 
@@ -72,7 +72,7 @@ test('hides a malformed digest', () => {
 });
 
 test('global-error renders its own html and body', () => {
-  const html = renderToStaticMarkup(<GlobalErrorDocument site="saoc" error={boom()} reset={noop} />);
+  const html = renderToStaticMarkup(<GlobalErrorDocument site="saoc" digest={DIGEST} reset={noop} />);
   assert.ok(html.startsWith('<html'));
   assert.ok(html.includes('<body>'));
 });
@@ -100,12 +100,12 @@ test('global-error document renders the NOS page inside the NOS scope on a NOS h
     <div data-test-nos-scope="">{children}</div>
   );
   const nos = renderToStaticMarkup(
-    <GlobalErrorDocument NosScope={Scope} site="nos" error={boom()} reset={noop} />,
+    <GlobalErrorDocument NosScope={Scope} site="nos" digest={DIGEST} reset={noop} />,
   );
   assert.ok(nos.includes('data-test-nos-scope'));
   assert.ok(nos.includes('data-nos-hero'));
   const saoc = renderToStaticMarkup(
-    <GlobalErrorDocument NosScope={Scope} site="saoc" error={boom()} reset={noop} />,
+    <GlobalErrorDocument NosScope={Scope} site="saoc" digest={DIGEST} reset={noop} />,
   );
   assert.ok(!saoc.includes('data-test-nos-scope'));
   assert.ok(saoc.includes('data-page-hero'));
@@ -113,7 +113,7 @@ test('global-error document renders the NOS page inside the NOS scope on a NOS h
 
 test('the unresolved first paint is neutral but never blank: heading, lede and a link home', () => {
   const shared = renderToStaticMarkup(<SharedError error={boom()} reset={noop} />);
-  const global = renderToStaticMarkup(<GlobalErrorDocument error={boom()} reset={noop} />);
+  const global = renderToStaticMarkup(<GlobalErrorDocument digest={DIGEST} reset={noop} />);
   for (const html of [shared, global]) {
     assert.ok(html.includes(PUBLIC_ERROR_COPY.heading), 'heading');
     assert.ok(html.includes(PUBLIC_ERROR_COPY.lede), 'lede');
