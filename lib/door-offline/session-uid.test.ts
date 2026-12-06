@@ -3,8 +3,20 @@ import { test } from 'node:test';
 
 import { resolveSessionUid, type SessionUidDeps } from './session-uid';
 
-function deps(fetchFn: SessionUidDeps['fetchFn'], stored: string | null = 'stored-uid'): SessionUidDeps {
-  return { fetchFn, readStoredMeta: async () => (stored === null ? null : { uid: stored }) };
+function deps(
+  fetchFn: SessionUidDeps['fetchFn'],
+  stored: string | null = 'stored-uid',
+  confirmed: string | null = 'stored-uid',
+): SessionUidDeps {
+  let memo = confirmed;
+  return {
+    fetchFn,
+    readStoredMeta: async () => (stored === null ? null : { uid: stored }),
+    readConfirmedUid: () => memo,
+    writeConfirmedUid: (uid) => {
+      memo = uid;
+    },
+  };
 }
 
 const reply = (status: number, body: unknown) => async () =>
@@ -40,4 +52,28 @@ test('no network and no stored list: no uid, the page stays online-only', async 
 test('a malformed answer gives no uid', async () => {
   assert.equal(await resolveSessionUid(deps(reply(200, { uid: 5 }))), null);
   assert.equal(await resolveSessionUid(deps(reply(200, {}))), null);
+});
+
+test('regression: a leftover list of another account is not adopted when the session route fails', async () => {
+  const down = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  // B signed in earlier this session (confirmed b); the phone still holds A's list
+  assert.equal(await resolveSessionUid(deps(down, 'uid-a', 'uid-b')), null);
+  assert.equal(await resolveSessionUid(deps(reply(503, {}), 'uid-a', 'uid-b')), null);
+  // never confirmed in this browser session: nothing is trusted
+  assert.equal(await resolveSessionUid(deps(down, 'uid-a', null)), null);
+});
+
+test('a 200 confirms the uid and a later outage then matches the stored list', async () => {
+  const d = deps(reply(200, { uid: 'uid-a' }), 'uid-a', null);
+  assert.equal(await resolveSessionUid(d), 'uid-a');
+  const down = { ...d, fetchFn: async () => Promise.reject(new TypeError('Failed to fetch')) };
+  assert.equal(await resolveSessionUid(down), 'uid-a');
+});
+
+test('signed out (401) forgets the confirmed uid', async () => {
+  const d = deps(reply(401, {}), 'uid-a', 'uid-a');
+  assert.equal(await resolveSessionUid(d), null);
+  assert.equal(d.readConfirmedUid(), null);
 });

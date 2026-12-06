@@ -226,7 +226,9 @@ function classifyDocumentResponse(response, origin) {
       return 'unavailable';
     }
   }
-  if (response.status === 401 || response.status === 403) return 'signed-out';
+  // 404 counts as refused too: a door page the server no longer has (feature removed) must not
+  // keep serving offline from a stored shell.
+  if (response.status === 401 || response.status === 403 || response.status === 404) return 'signed-out';
   if (response.status >= 500 || response.status === PORTAL_AUTH_STATUS) return 'unavailable';
   if (isStorableDocument(response)) return 'candidate';
   return response.status === 200 ? 'unavailable' : 'other';

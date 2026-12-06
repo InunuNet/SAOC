@@ -807,3 +807,20 @@ test('defect 4: purges and builds count up whatever the clock says', async () =>
   assert.equal(first.manifest.generation, 2, 'the later build is the newer shell, though its clock reads earlier');
   assert.equal(first.manifest.purgeGen, 2);
 });
+
+test('regression: a 404, 401 or 403 on the door page purges the stored shell', async () => {
+  for (const status of [404, 401, 403]) {
+    const cacheStorage = new FakeCacheStorage();
+    await sw.buildShell(deps({ cacheStorage }));
+    assert.equal((await sw.completeShells(cacheStorage)).length, 1, 'shell stored first');
+    const refused = () => mk('refused', { status, url: `${ORIGIN}/admin/door`, headers: { 'content-type': 'text/html' } });
+    const online = deps({ cacheStorage, net: { log: [], fetchFn: async () => refused() } });
+    const answer = await sw.respondToDocument(online);
+    await Promise.all(online.waits);
+    assert.equal(answer.status, status, 'the server answer reaches the browser untouched');
+    assert.equal((await sw.completeShells(cacheStorage)).length, 0, `${status}: shell purged`);
+    const offline = deps({ cacheStorage, net: { log: [], fetchFn: async () => { throw new TypeError('offline'); } } });
+    const reload = await sw.respondToDocument(offline).catch(() => null);
+    assert.ok(reload === null || reload.type === 'error', `${status}: offline reload no longer served`);
+  }
+});
