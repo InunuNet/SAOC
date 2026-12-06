@@ -76,6 +76,7 @@ export class MemoryDoorStore implements DoorLocalStore {
       this.entries.clear();
       for (const [id, mark] of this.marks) if (markIsExpired(mark.day, meta.listDay)) this.marks.delete(id);
     }
+    if (!full) for (const [k, stored] of this.entries) if (stored.z === true) this.entries.delete(k);
     for (const entry of entries) this.entries.set(entry.k, structuredClone(entry));
     this.meta = structuredClone(meta);
     return 'applied';

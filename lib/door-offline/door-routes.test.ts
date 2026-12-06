@@ -130,11 +130,18 @@ function fakeDb(fake: Fake): Json {
       fake.accesses += 1;
       if (name === 'tickets') return { ...query([]), doc: (id: string) => ({ ticketId: id }) };
       if (name === 'doorTestTickets') {
-        const testQuery = (filters: ((data: Json) => boolean)[]): Json => ({
-          where: (field: string, _op: string, value: unknown) => testQuery([...filters, (data) => data[field] === value]),
-          limit: () => testQuery(filters),
+        const testQuery = (filters: ((data: Json) => boolean)[], page: { size: number; after: string | null } = { size: Infinity, after: null }): Json => ({
+          where: (field: string, _op: string, value: unknown) => testQuery([...filters, (data) => data[field] === value], page),
+          orderBy: () => testQuery(filters, page),
+          startAfter: (id: string) => testQuery(filters, { ...page, after: id }),
+          limit: (size: number) => testQuery(filters, { ...page, size }),
           get: async () => {
-            const docs = [...fake.testTickets.entries()].filter(([, data]) => filters.every((f) => f(data))).map(([id, data]) => ({ id, data: () => data }));
+            const docs = [...fake.testTickets.entries()]
+              .filter(([, data]) => filters.every((f) => f(data)))
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .filter(([id]) => page.after === null || id > page.after)
+              .slice(0, page.size)
+              .map(([id, data]) => ({ id, data: () => data }));
             fake.testTicketReads += docs.length;
             return { docs };
           },
@@ -1444,6 +1451,18 @@ describe('Row M15: door-test tickets in the list (route level)', () => {
     assert.equal(tests[0]?.['x'], false);
     assert.equal(fake.testTickets.get('tt1')?.['doorKey'], tests[0]?.['k'], 'the key is stored for the batch route');
     assert.ok(!JSON.stringify(body).includes('TEST-2027'), 'no reference on the wire');
+  });
+
+  test('more test tickets than one page: every one is listed and the list is complete', async () => {
+    const fake = newPrimed(TEST_NOW);
+    seed(fake);
+    for (let i = 0; i < 201; i += 1) {
+      const ref = `TEST-2027-${String(i).padStart(12, 'A')}`;
+      fake.testTickets.set(`tt${String(i).padStart(4, '0')}`, { bookingRef: ref, env: 'beta', ticketType: 'vip', status: 'paid', chosenDay: null, checkIns: null, doorKey: null });
+    }
+    const { body } = await getManifest({ fake, hostEnv: 'beta', testingState: TESTING });
+    assert.equal(testEntries(body).length, 201, 'the 201st ticket is on the phone');
+    assert.equal(body['complete'], true);
   });
 
   test('testing off: no header and no z entries, and the test collection is not read', async () => {

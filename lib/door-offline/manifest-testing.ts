@@ -17,10 +17,22 @@ import type { OfflineEntry } from './manifest-entry';
 const DOOR_TEST_TICKETS_COLLECTION = 'doorTestTickets';
 const HEX64 = /^[0-9a-f]{64}$/;
 const DAY_KEY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
-/** Resend's free tier caps test tickets at 60 a day per environment; this is a safe read bound. */
-const MAX_TEST_TICKETS_READ = 200;
+const TEST_TICKET_PAGE_SIZE = 200;
+/** A safety bound, never a silent cap: reaching it makes the manifest report `complete: false`. */
+const MAX_TEST_TICKETS = 5000;
 
-export type TestTicketSource = (config: DoorConfig) => Promise<OfflineEntry[]>;
+export type TestTicketSource = (config: DoorConfig) => Promise<TestTicketRead>;
+
+export interface TestTicketRead {
+  entries: OfflineEntry[];
+  /** False when the safety bound stopped the read: the phone must not count the list complete. */
+  complete: boolean;
+}
+
+export interface TestTicketSourceDeps extends Pick<ManifestTestingDeps, 'env' | 'db'> {
+  pageSize?: number;
+  maxTickets?: number;
+}
 
 export interface ManifestTestingDeps {
   env: DeployEnv;
@@ -87,21 +99,31 @@ async function entryOf(
   };
 }
 
-/** This environment's door-test tickets as `z: true` entries. Never reads real tickets. */
-export function createTestTicketSource(deps: Pick<ManifestTestingDeps, 'env' | 'db'>): TestTicketSource {
-  return async (config: DoorConfig): Promise<OfflineEntry[]> => {
+/** This environment's door-test tickets as `z: true` entries, paged to the end. Never reads real tickets. */
+export function createTestTicketSource(deps: TestTicketSourceDeps): TestTicketSource {
+  const pageSize = deps.pageSize ?? TEST_TICKET_PAGE_SIZE;
+  const maxTickets = deps.maxTickets ?? MAX_TEST_TICKETS;
+  return async (config: DoorConfig): Promise<TestTicketRead> => {
     const db = deps.db ?? getFirestore(initAdmin());
-    const snapshot = await db
-      .collection(DOOR_TEST_TICKETS_COLLECTION)
-      .where('env', '==', deps.env)
-      .limit(MAX_TEST_TICKETS_READ)
-      .get();
     const entries: OfflineEntry[] = [];
-    for (const doc of snapshot.docs) {
-      const data = doc.data();
-      const entry = await entryOf(db, doc.id, data, config);
-      if (entry !== null) entries.push(entry);
+    let seen = 0;
+    let after: string | null = null;
+    for (;;) {
+      let query = db
+        .collection(DOOR_TEST_TICKETS_COLLECTION)
+        .where('env', '==', deps.env)
+        .orderBy('__name__')
+        .limit(pageSize);
+      if (after !== null) query = query.startAfter(after);
+      const snapshot = await query.get();
+      for (const doc of snapshot.docs) {
+        seen += 1;
+        const entry = await entryOf(db, doc.id, doc.data(), config);
+        if (entry !== null) entries.push(entry);
+      }
+      if (snapshot.docs.length < pageSize) return { entries, complete: true };
+      if (seen >= maxTickets) return { entries, complete: false };
+      after = snapshot.docs[snapshot.docs.length - 1].id;
     }
-    return entries;
   };
 }
