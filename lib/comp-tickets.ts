@@ -30,6 +30,9 @@ export interface BuildCompOrderInput {
   bookingRef: string;
   /** Omit to auto-generate a Firestore id (real comps). */
   orderId?: string;
+  /** The visit day (YYYY-MM-DD) for a day-selection type, else null. Never undefined: the position
+   *  is written to Firestore, which rejects an undefined field. */
+  chosenDay: string | null;
   /** Injected, never read from wall-clock time internally (A6). */
   now: Date;
   /** live-beta-split F4: the environment stamp, true on a beta host and false on a live host,
@@ -67,5 +70,6 @@ export function buildCompOrderInput(input: BuildCompOrderInput): CompOrderPositi
     m_payment_id: null,
     pf_payment_id: null,
     compedBy: input.issuedByEmail,
+    chosenDay: input.chosenDay,
   };
 }

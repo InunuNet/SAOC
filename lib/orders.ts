@@ -56,6 +56,11 @@ export interface CreateOrderPositionInput {
    *  threaded onto the written position as `compedBy: input.compedBy ?? null`. Additive:
    *  omitting it (every pre-F8 call shape) still compiles and still writes `null`. */
   compedBy?: string | null;
+  /** The visit day (YYYY-MM-DD) of a day-selection ticket, written onto the position as
+   *  `chosenDay: input.chosenDay ?? null`. The door refuses a day-selection ticket without one
+   *  (decideDayAdmission, 'wrong_day'), so a comp of such a type must carry it. Additive: omitting
+   *  it writes `null`, the same value checkout writes for a type with no day. */
+  chosenDay?: string | null;
   /** live-beta-split F4 — the stamp for this order and its position, from the request's payment
    *  mode (issuedInTestModeFor). Required: no call shape may default it. */
   issuedInTestMode: boolean;
@@ -180,6 +185,7 @@ export async function createOrderWithPosition(
       pf_payment_id: input.pf_payment_id,
       orderId,
       compedBy: input.compedBy ?? null,
+      chosenDay: input.chosenDay ?? null,
       expiresAt: input.expiresAt,
     };
     transaction.set(positionRef, position);

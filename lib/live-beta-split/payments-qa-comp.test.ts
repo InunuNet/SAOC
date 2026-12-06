@@ -18,6 +18,13 @@ addStubs({
     hasCapability: () => true,
   },
   '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => null },
+  '@/lib/checkin-context': {
+    getCheckinContext: async () => ({
+      window: { startDate: new Date('2027-09-23T00:00:00+02:00'), endDate: new Date('2027-09-26T23:59:59+02:00') },
+      daySelectionTypes: ['day-visitor'],
+      excludedDaysByType: { 'day-visitor': ['2027-09-23'] },
+    }),
+  },
   '@/lib/orders': {
     createOrderWithPosition: async (input: Record<string, unknown>) => {
       created.push(input);
@@ -32,7 +39,7 @@ const route = require('../../app/api/admin/tickets/comp/route') as typeof import
 
 const savedFlag = process.env['LIVE_PAYMENTS_ENABLED'];
 
-function post(host: string): Promise<Response> {
+function post(host: string, extra: Record<string, unknown> = {}): Promise<Response> {
   state.headers = { host };
   return route.POST(
     new Request(`https://${host}/api/admin/tickets/comp`, {
@@ -43,6 +50,7 @@ function post(host: string): Promise<Response> {
         attendeeName: 'Pat',
         attendeeEmail: 'pat@example.com',
         ticketType: 'adult',
+        ...extra,
       }),
     }),
   );
@@ -97,5 +105,36 @@ describe('comp issuance follows the payment mode of the request environment', ()
     const response = await post('evil.example.com');
     assert.equal(response.status, 403);
     assert.equal(created.length, 0);
+  });
+});
+
+describe('T-BUG 9: a comp is delivered and carries the day the door needs', () => {
+  test('a comp mails the attendee once and reports it', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    const response = await post('beta.saoc.co.za');
+    const body = (await response.json()) as { emailSent: boolean; bookingRef: string };
+    assert.equal(response.status, 201);
+    assert.equal(body.emailSent, true);
+    assert.equal(state.mail.length, 1);
+    assert.equal(created[0]?.['chosenDay'], null);
+    assert.equal(created[0]?.['amount'], 0);
+  });
+
+  test('a Day Pass comp without a day, or on an excluded day, is refused and writes nothing', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    for (const extra of [{ ticketType: 'day-visitor' }, { ticketType: 'day-visitor', chosenDay: '2027-09-23' }]) {
+      const response = await post('beta.saoc.co.za', extra);
+      assert.equal(response.status, 400);
+    }
+    assert.equal(created.length, 0);
+    assert.equal(state.mail.length, 0);
+  });
+
+  test('a Day Pass comp on a valid day stores the day and mails it', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    const response = await post('beta.saoc.co.za', { ticketType: 'day-visitor', chosenDay: '2027-09-25' });
+    assert.equal(response.status, 201);
+    assert.equal(created[0]?.['chosenDay'], '2027-09-25');
+    assert.equal(state.mail.length, 1);
   });
 });

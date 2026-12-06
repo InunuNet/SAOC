@@ -2,9 +2,13 @@ import { NextResponse } from 'next/server';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { generateBookingRef } from '@/lib/booking-ref';
+import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
+import { resolveCompChosenDay } from '@/lib/comp-chosen-day';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
+import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
 import { createOrderWithPosition } from '@/lib/orders';
-import { issuedInTestModeFor } from '@/lib/deploy-env';
+import { issuedInTestModeFor, type DeployEnv } from '@/lib/deploy-env';
+import { buildOrderEmailFields } from '@/lib/ticket-order-fields';
 import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -38,16 +42,24 @@ import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+interface ValidCompBody {
+  showId: string;
+  attendeeName: string;
+  attendeeEmail: string;
+  ticketType: string;
+  chosenDay?: string;
+}
+
 interface CompRequestBody {
   showId?: unknown;
   attendeeName?: unknown;
   attendeeEmail?: unknown;
   ticketType?: unknown;
+  /** Required for a day-selection type (Day Pass), refused for any other. */
+  chosenDay?: unknown;
 }
 
-function isValidCompBody(
-  body: CompRequestBody
-): body is { showId: string; attendeeName: string; attendeeEmail: string; ticketType: string } {
+function isValidCompBody(body: CompRequestBody): body is ValidCompBody {
   return (
     // showId must be the known pinned nationalShow singleton id — same posture as
     // checkout's isValidCheckoutBody, since hasCapability() below scopes its per-show
@@ -59,7 +71,8 @@ function isValidCompBody(
     typeof body.attendeeEmail === 'string' &&
     EMAIL_PATTERN.test(body.attendeeEmail) &&
     typeof body.ticketType === 'string' &&
-    body.ticketType.trim().length > 0
+    body.ticketType.trim().length > 0 &&
+    (body.chosenDay === undefined || typeof body.chosenDay === 'string')
   );
 }
 
@@ -117,12 +130,27 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  // T-BUG 9: the same show window and day-selection traits the door decides with, so a comp this
+  // route accepts is a comp the door admits. A failed read is a server fault, never a guess.
+  let context: CheckinContext;
+  try {
+    context = await getCheckinContext(now);
+  } catch (error) {
+    console.error('[admin/tickets/comp] Failed to read the show window or ticket traits:', error);
+    return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
+  }
+  const day = resolveCompChosenDay(body.ticketType, body.chosenDay, context);
+  if (!day.ok) {
+    return NextResponse.json({ error: day.error }, { status: 400 });
+  }
+
   const built = buildCompOrderInput({
     issuedInTestMode: issuedInTestModeFor(paymentMode),
     showId: body.showId,
     attendeeName: body.attendeeName,
     attendeeEmail: body.attendeeEmail,
     ticketType: body.ticketType,
+    chosenDay: day.chosenDay,
     issuedByEmail,
     bookingRef: generateBookingRef(),
     now: new Date(),
@@ -130,12 +158,54 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const result = await createOrderWithPosition(built);
+    const emailSent = await deliverCompEmail(result.orderId, built, env);
     return NextResponse.json(
-      { success: true, orderId: result.orderId, bookingRef: built.bookingRef },
+      { success: true, orderId: result.orderId, bookingRef: built.bookingRef, emailSent },
       { status: 201 }
     );
   } catch (error) {
     console.error('[admin/tickets/comp] Failed to write comp order/position pair:', error);
     return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
   }
+}
+
+/**
+ * T-BUG 9: sends the attendee the same confirmation a paid order gets (QR, PDF, order mail), after
+ * the comp is committed. A failed send is logged by error type only and reported as `false`; the
+ * comp stays issued and the booking reference stays available to the admin. The comp has no
+ * recovery token (none is minted for a comp), so the mail carries no recovery link.
+ */
+async function deliverCompEmail(
+  orderId: string,
+  built: ReturnType<typeof buildCompOrderInput>,
+  env: DeployEnv
+): Promise<boolean> {
+  let sent = true;
+  await deliverConfirmationEmailAfterCommit(
+    () =>
+      sendConfirmationEmail({
+        env,
+        orderId,
+        buyerEmail: built.buyerEmail,
+        buyerName: built.buyerName,
+        recoveryToken: null,
+        positions: [
+          {
+            bookingRef: built.bookingRef,
+            attendeeName: built.attendeeName,
+            ticketType: built.ticketType,
+            chosenDay: built.chosenDay ?? null,
+          },
+        ],
+        ...buildOrderEmailFields(built.amount, built.chosenDay ?? null),
+      }),
+    (error) => {
+      sent = false;
+      console.error('[admin/tickets/comp] Confirmation email failed — comp already issued', {
+        orderId,
+        error: error instanceof Error ? error.name : 'unknown error',
+      });
+    }
+  );
+  return sent;
 }
