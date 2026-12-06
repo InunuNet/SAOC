@@ -295,7 +295,7 @@ describe('durability', () => {
     assert.ok((await store.queueSize()) < 250, 'the queue never drains past the first rejected batch');
   });
 
-  it('D7 (expected red): scans of one ticket in the same millisecond upload in scan order', { todo: 'ordering tie-break is a random event id' }, async () => {
+  it('D7: scans of one ticket in the same millisecond upload in scan order', async () => {
     const store = await seeded([entry()]);
     await scan(store, T0, REF, 'zzzz-first');
     await scan(store, T0, REF, 'aaaa-second');

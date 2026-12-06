@@ -29,6 +29,7 @@ const QUEUE_STORE = 'queue';
 const MARK_STORE = 'marks';
 const LIST_META_KEY = 'list';
 const DEVICE_KEY = 'device';
+const QUEUE_SEQ_KEY = 'queueSeq';
 const SIGNED_OUT_KEY = 'signedOut';
 const LAST_PARAMS_KEY = 'lastParams';
 const OFFLINE_OFF_KEY = 'offlineOffDay';
@@ -116,9 +117,19 @@ function openDatabase(factory: IDBFactory, onClosed: () => void): Promise<IDBDat
   });
 }
 
-function byScanTime(a: QueuedScan, b: QueuedScan): number {
+/** A queue row as stored: the scan plus the phone's own insertion counter (never sent). */
+type StoredScan = QueuedScan & { seq?: number };
+
+// Scan time first; scans in the same millisecond keep the order they were decided in (the
+// persisted counter), never the random event id.
+function byScanOrder(a: StoredScan, b: StoredScan): number {
   if (a.deviceScannedAt !== b.deviceScannedAt) return a.deviceScannedAt < b.deviceScannedAt ? -1 : 1;
-  return a.eventId < b.eventId ? -1 : 1;
+  return (a.seq ?? 0) - (b.seq ?? 0);
+}
+
+function withoutSeq(row: StoredScan): QueuedScan {
+  const { seq: _seq, ...scan } = row;
+  return scan;
 }
 
 class IndexedDbDoorStore implements DoorLocalStore {
@@ -211,7 +222,10 @@ class IndexedDbDoorStore implements DoorLocalStore {
       });
       const { write } = decided;
       if (write === null) return decided.result;
-      tx.objectStore(QUEUE_STORE).put(write.scan);
+      const storedSeq: unknown = await request(tx.objectStore(META_STORE).get(QUEUE_SEQ_KEY));
+      const seq = (typeof storedSeq === 'number' ? storedSeq : 0) + 1;
+      tx.objectStore(META_STORE).put(seq, QUEUE_SEQ_KEY);
+      tx.objectStore(QUEUE_STORE).put({ ...write.scan, seq });
       if (write.mark !== null) {
         tx.objectStore(MARK_STORE).put({ id: markId(write.mark.k, write.mark.day), k: write.mark.k, day: write.mark.day });
       }
@@ -243,8 +257,8 @@ class IndexedDbDoorStore implements DoorLocalStore {
 
   queuedScans(limit: number): Promise<QueuedScan[]> {
     return this.run([QUEUE_STORE], 'readonly', async (tx) => {
-      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as QueuedScan[]; // our own store, shape written by recordDecision
-      return all.sort(byScanTime).slice(0, limit);
+      const all = (await request(tx.objectStore(QUEUE_STORE).getAll())) as StoredScan[]; // our own store, shape written by recordDecision
+      return all.sort(byScanOrder).slice(0, limit).map(withoutSeq);
     });
   }
 

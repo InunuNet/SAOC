@@ -73,6 +73,11 @@ function admittedDay(body: unknown): string | null {
   return isRecord(ticket) && typeof ticket['day'] === 'string' ? ticket['day'] : null;
 }
 
+/** The check-in route always answers with a boolean `success`; any other JSON is not its answer. */
+function isCheckInAnswer(body: unknown): boolean {
+  return isRecord(body) && typeof body['success'] === 'boolean';
+}
+
 const runningControllers = new Set<DoorController>();
 
 /** Sign-out: stops every controller of this page and aborts the requests it has in flight. */
@@ -227,9 +232,11 @@ export class DoorController {
       ]);
       const mine = meta !== null && meta.uid === this.deps.sessionUid;
       const offByDay = mine && offlineOffDay !== null && offlineOffDay >= meta.listDay;
+      // B8: past the grant every offline scan is refused, so the list is no longer ready.
+      const grantExpired = mine && this.deps.now() + meta.clockOffsetMs >= Date.parse(meta.grantExpiresAt);
       this.update({
         queued,
-        listReady: mine,
+        listReady: mine && !grantExpired,
         lastSyncAt: mine ? meta.lastSyncServerAt : null,
         grantExpiresAt: mine ? meta.grantExpiresAt : null,
         offlineOff: offByDay || this.offlineOffThisSession,
@@ -422,6 +429,10 @@ export class DoorController {
       if (body === undefined) {
         // 200 without a readable answer is a lost answer (go offline, same id); a bare 4xx is the
         // server declining the request (ask again, never decide here).
+        return status >= STATUS_CLIENT_ERROR ? { kind: 'none', reason: 'busy' } : { kind: 'fallback' };
+      }
+      if (!isCheckInAnswer(body)) {
+        // JSON that is not the check-in route's answer (a captive portal) decided nothing.
         return status >= STATUS_CLIENT_ERROR ? { kind: 'none', reason: 'busy' } : { kind: 'fallback' };
       }
       return { kind: 'decided', status, body };
