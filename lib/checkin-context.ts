@@ -9,10 +9,13 @@ export interface CheckinContext {
   daySelectionTypes: string[];
   /** Per ticket type slug, the Sanity `excludedDays`; only types whose field is an array. */
   excludedDaysByType: Record<string, string[]>;
+  /** Per ticket type slug, the public catalogue title (no personal data); shown at the door. */
+  titleByType?: Record<string, string>;
 }
 
 type TicketTraits = Array<{
   slug?: string | null;
+  name?: unknown;
   requiresDaySelection?: unknown;
   excludedDays?: unknown;
 }>;
@@ -32,7 +35,9 @@ export async function getCheckinContext(
   const traits = await (deps?.fetchTraits ?? fetchTraits)();
   const required = new Set(ALWAYS_DAY_SELECTION_TYPES);
   const excludedDaysByType: Record<string, string[]> = {};
+  const titleByType: Record<string, string> = {};
   for (const trait of traits) {
+    if (trait.slug && typeof trait.name === 'string' && trait.name !== '') titleByType[trait.slug] = trait.name;
     if (trait.requiresDaySelection === true && trait.slug) required.add(trait.slug);
     if (trait.slug && Array.isArray(trait.excludedDays)) {
       excludedDaysByType[trait.slug] = trait.excludedDays.filter(
@@ -40,5 +45,5 @@ export async function getCheckinContext(
       );
     }
   }
-  return { window: lookup(NATIONAL_SHOW_ID), daySelectionTypes: [...required], excludedDaysByType };
+  return { window: lookup(NATIONAL_SHOW_ID), daySelectionTypes: [...required], excludedDaysByType, titleByType };
 }

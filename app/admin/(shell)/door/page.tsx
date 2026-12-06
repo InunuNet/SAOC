@@ -11,7 +11,12 @@ import { requestHostContext } from '@/lib/request-deploy-env';
 export const dynamic = 'force-dynamic';
 
 export default async function DoorPage() {
-  await requireAdminPage('scan-checkin');
+  const session = await requireAdminPage('scan-checkin');
   const checkedInCount = await fetchCheckedInCount((await requestHostContext()).env);
-  return <DoorScannerClient initialCheckedInCount={checkedInCount} />;
+  return (
+    <DoorScannerClient
+      initialCheckedInCount={checkedInCount}
+      sessionUid={session.decodedToken.uid}
+    />
+  );
 }

@@ -66,6 +66,7 @@
     "eslint": "^9.39.4",
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "^9.1.2",
+    "fake-indexeddb": "6.2.9",
     "groq-js": "1.30.2",
     "jsdom": "29.1.1",
     "jsqr": "^1.4.0",

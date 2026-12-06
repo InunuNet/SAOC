@@ -261,7 +261,8 @@ export interface Order {
   /** Delivery record of the buyer's receipt email, written after settlement
    *  (lib/receipt-record.ts). Absent on orders that predate it. */
   receiptEmail?: {
-    status: 'sent' | 'failed';
+    /** 'timed_out' is comp-only: the send outlived its cap and may still have delivered. */
+    status: 'sent' | 'failed' | 'timed_out';
     lastAttemptAt: Timestamp;
     lastErrorType: string | null;
   };

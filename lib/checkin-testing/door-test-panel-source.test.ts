@@ -18,9 +18,19 @@ test('door-test panel blanks name and email after a successful send', () => {
   assert.match(beforeCatch, /setEmail\(''\)/);
 });
 
-test('door-test panel date field is not named Ticket type', () => {
-  const dateField = PANEL.slice(PANEL.indexOf('type="date"'));
-  const label = dateField.slice(0, dateField.indexOf('/>'));
-  assert.match(label, /aria-label=\{DAY_LABEL\}/);
-  assert.doesNotMatch(label, /TYPE_LABEL/);
+test('door-test panel date field carries the day label, not Ticket type', () => {
+  const dayLabel = PANEL.indexOf('{DAY_LABEL}</span>');
+  assert.ok(dayLabel > 0, 'the date field has a visible day label');
+  const field = PANEL.slice(dayLabel, PANEL.indexOf('</label>', dayLabel));
+  assert.match(field, /type="date"/);
+  assert.doesNotMatch(field, /TYPE_LABEL/);
+});
+
+test('door-test panel fields have visible labels and no placeholders', () => {
+  assert.doesNotMatch(PANEL, /placeholder=/);
+  assert.doesNotMatch(PANEL, /aria-label=/);
+  for (const label of ['TYPE_LABEL', 'NAME_LABEL', 'EMAIL_LABEL', 'DAY_LABEL']) {
+    assert.match(PANEL, new RegExp(`\\{${label}\\}</span>`));
+  }
+  assert.match(PANEL, /<div role="status"/);
 });

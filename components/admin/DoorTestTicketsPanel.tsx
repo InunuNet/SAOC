@@ -24,7 +24,10 @@ const SAVE_FAILED = 'Failed to save. Please try again.';
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Please try again later.';
 const TOO_MANY_STATUS = 429;
 
-const INPUT_CLASS = `min-h-[44px] rounded-[2px] border border-rule bg-ivory px-3 font-sans text-[15px] text-ink ${FOCUS_RING}`;
+// Same label and field pattern as TicketVoidControl and CompTicketControl.
+const FIELD_LABEL_CLASS = 'font-mono text-[11px] uppercase tracking-[0.12em] text-muted';
+const FIELD_CLASS = `h-11 w-full rounded-[2px] border border-rule bg-ivory px-3 font-sans text-[16px] text-ink ${FOCUS_RING}`;
+const FIELD_WRAPPER_CLASS = 'flex flex-col gap-1';
 
 export interface DoorTestTicketTypeChoice {
   slug: string;
@@ -93,61 +96,69 @@ export function DoorTestTicketsPanel({ ticketTypes }: DoorTestTicketsPanelProps)
     <section className={CARD_CLASS}>
       <h2 className="font-sans text-[15px] text-ink">{CONTROL_LABEL}</h2>
       <form onSubmit={(event) => void submit(event)} className="mt-3 flex flex-col gap-3">
-        <select
-          aria-label={TYPE_LABEL}
-          value={ticketType}
-          disabled={sending}
-          onChange={(e) => setTicketType(e.target.value)}
-          className={INPUT_CLASS}
-        >
-          {ticketTypes.map((type) => (
-            <option key={type.slug} value={type.slug}>
-              {type.name}
-            </option>
-          ))}
-        </select>
-        {selected?.requiresDaySelection ? (
-          <input
-            type="date"
-            aria-label={DAY_LABEL}
-            required
-            value={chosenDay}
+        <label className={FIELD_WRAPPER_CLASS}>
+          <span className={FIELD_LABEL_CLASS}>{TYPE_LABEL}</span>
+          <select
+            value={ticketType}
             disabled={sending}
-            onChange={(e) => setChosenDay(e.target.value)}
-            className={INPUT_CLASS}
-          />
+            onChange={(e) => setTicketType(e.target.value)}
+            className={FIELD_CLASS}
+          >
+            {ticketTypes.map((type) => (
+              <option key={type.slug} value={type.slug}>
+                {type.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {selected?.requiresDaySelection ? (
+          <label className={FIELD_WRAPPER_CLASS}>
+            <span className={FIELD_LABEL_CLASS}>{DAY_LABEL}</span>
+            <input
+              type="date"
+              required
+              value={chosenDay}
+              disabled={sending}
+              onChange={(e) => setChosenDay(e.target.value)}
+              className={FIELD_CLASS}
+            />
+          </label>
         ) : null}
-        <input
-          type="text"
-          aria-label={NAME_LABEL}
-          placeholder={NAME_LABEL}
-          required
-          value={name}
-          disabled={sending}
-          onChange={(e) => setName(e.target.value)}
-          className={INPUT_CLASS}
-        />
-        <input
-          type="email"
-          aria-label={EMAIL_LABEL}
-          placeholder={EMAIL_LABEL}
-          required
-          value={email}
-          disabled={sending}
-          onChange={(e) => setEmail(e.target.value)}
-          className={INPUT_CLASS}
-        />
+        <label className={FIELD_WRAPPER_CLASS}>
+          <span className={FIELD_LABEL_CLASS}>{NAME_LABEL}</span>
+          <input
+            type="text"
+            required
+            value={name}
+            disabled={sending}
+            onChange={(e) => setName(e.target.value)}
+            className={FIELD_CLASS}
+          />
+        </label>
+        <label className={FIELD_WRAPPER_CLASS}>
+          <span className={FIELD_LABEL_CLASS}>{EMAIL_LABEL}</span>
+          <input
+            type="email"
+            required
+            value={email}
+            disabled={sending}
+            onChange={(e) => setEmail(e.target.value)}
+            className={FIELD_CLASS}
+          />
+        </label>
         <button type="submit" disabled={sending || ticketType === ''} className={BUTTON_PRIMARY}>
           {SUBMIT_LABEL}
         </button>
       </form>
-      {references.length > 0 ? (
-        <ul className="mt-3 font-mono text-[13px] text-ink">
-          {references.map((reference) => (
-            <li key={reference}>{reference}</li>
-          ))}
-        </ul>
-      ) : null}
+      <div role="status">
+        {references.length > 0 ? (
+          <ul className="mt-3 font-mono text-[13px] text-ink">
+            {references.map((reference) => (
+              <li key={reference}>{reference}</li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
       {error ? (
         <div className="mt-3">
           <FormErrorAlert>{error}</FormErrorAlert>

@@ -152,6 +152,7 @@ function harness(orderOverrides = {}, { sendFails = false, missing = false } = {
     status: 'paid',
     notProvablyReal: false,
     reference: 'SAOC-2027-ABC',
+    complimentary: false,
     amount: 150,
     buyerEmail: 'buyer@example.com',
     buyerName: 'Pat Buyer',
@@ -258,4 +259,61 @@ test('resend needs --ref, and an unknown booking reference sends nothing', async
 test('maskEmail keeps only the first character and the domain', () => {
   assert.equal(resend.maskEmail('buyer@example.com'), 'b***@example.com');
   assert.equal(resend.maskEmail('nonsense'), '***');
+});
+
+// ---- comps -------------------------------------------------------------------------------
+
+const FIELD_BUILDERS = {
+  comp: (day) => ({ complimentary: true, visitDate: day }),
+  paid: (amount, day) => ({ amountPaid: `R${amount.toFixed(2)}`, paymentStatus: 'Paid', visitDate: day }),
+};
+
+test('resend: a comp prints the complimentary line, never an amount or Paid', () => {
+  const fields = resend.selectEmailFields(
+    { complimentary: true, amount: 0, positions: [{ chosenDay: '2027-09-24' }] },
+    FIELD_BUILDERS,
+  );
+  assert.equal(fields.complimentary, true);
+  assert.equal(fields.amountPaid, undefined);
+  assert.equal(fields.paymentStatus, undefined);
+  assert.equal(fields.visitDate, '2027-09-24');
+  const sale = resend.selectEmailFields(
+    { complimentary: false, amount: 150, positions: [{ chosenDay: null }] },
+    FIELD_BUILDERS,
+  );
+  assert.equal(sale.paymentStatus, 'Paid');
+});
+
+test('resend: a live comp is sent with the complimentary fields; a beta comp is refused like a beta sale', async () => {
+  const live = harness({ complimentary: true, amount: 0 });
+  live.deps.emailFields = (order) => resend.selectEmailFields(order, FIELD_BUILDERS);
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], live.deps), 0);
+  assert.equal(live.log.sent[0].complimentary, true);
+  assert.equal(live.log.sent[0].amountPaid, undefined);
+  const beta = harness({ complimentary: true, amount: 0, notProvablyReal: true });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], beta.deps), 3);
+  assert.equal(beta.log.sent.length, 0);
+});
+
+test('resend: a timed_out receipt is refused without --force and sent with it', async () => {
+  const dry = harness({ receiptStatus: 'timed_out' });
+  assert.equal(await resend.run(['--ref', 'REF1'], dry.deps), 0);
+  assert.ok(dry.log.lines.join('\n').includes('may still have delivered'));
+  const refused = harness({ receiptStatus: 'timed_out' });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], refused.deps), 4);
+  assert.equal(refused.log.sent.length + refused.log.recorded.length, 0);
+  const forced = harness({ receiptStatus: 'timed_out' });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply', '--force'], forced.deps), 0);
+  assert.equal(forced.log.sent.length, 1);
+});
+
+test('resend: a live Day Pass comp carries its chosenDay to the mailer; a paid resend is unchanged', async () => {
+  const day = '2027-09-24';
+  const positions = [{ bookingRef: 'REF1', attendeeName: 'Pat', ticketType: 'day-visitor', chosenDay: day }];
+  const comp = harness({ complimentary: true, amount: 0, positions });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], comp.deps), 0);
+  assert.equal(comp.log.sent[0].positions[0].chosenDay, day);
+  const paid = harness({ positions });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], paid.deps), 0);
+  assert.equal('chosenDay' in paid.log.sent[0].positions[0], false);
 });
