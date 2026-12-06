@@ -111,11 +111,14 @@ test('global-error document renders the NOS page inside the NOS scope on a NOS h
   assert.ok(saoc.includes('data-page-hero'));
 });
 
-test('the first paint on an auto-detected host is brand-neutral, with no actions', () => {
+test('the unresolved first paint is neutral but never blank: heading, lede and a link home', () => {
   const shared = renderToStaticMarkup(<SharedError error={boom()} reset={noop} />);
   const global = renderToStaticMarkup(<GlobalErrorDocument error={boom()} reset={noop} />);
   for (const html of [shared, global]) {
-    for (const chrome of ['data-page-hero', 'data-nos-hero', '<button', '<a ', 'SECRET-DB']) {
+    assert.ok(html.includes(PUBLIC_ERROR_COPY.heading), 'heading');
+    assert.ok(html.includes(PUBLIC_ERROR_COPY.lede), 'lede');
+    assert.match(html, new RegExp(`<a[^>]*href="/"[^>]*>${PUBLIC_ERROR_COPY.homeLabel}</a>`));
+    for (const chrome of ['data-page-hero', 'data-nos-hero', '<button', 'SECRET-DB']) {
       assert.ok(!html.includes(chrome), `first paint has ${chrome}`);
     }
   }

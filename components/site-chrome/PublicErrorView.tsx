@@ -79,6 +79,25 @@ function NosActions({ reset }: { reset: () => void }) {
   );
 }
 
+// What an unresolved site renders (server and first client render, or JS blocked): the approved
+// heading and lede and a plain link home, in neutral system styling, with no site chrome or colours.
+// "/" is the home page on every host. It is swapped for the branded page once the host is read.
+function NeutralErrorFallback() {
+  return (
+    <div
+      data-public-error={PUBLIC_ERROR_COPY.statusCode}
+      data-public-error-neutral=""
+      style={{ fontFamily: 'system-ui, sans-serif', padding: '3rem 1.5rem', maxWidth: '40rem' }}
+    >
+      <h1 style={{ fontSize: '2rem', fontWeight: 400, margin: '0 0 1rem' }}>
+        {PUBLIC_ERROR_COPY.heading}
+      </h1>
+      <p style={{ margin: '0 0 1.5rem', lineHeight: 1.55 }}>{PUBLIC_ERROR_COPY.lede}</p>
+      <a href={PUBLIC_ERROR_COPY.homeHref}>{PUBLIC_ERROR_COPY.homeLabel}</a>
+    </div>
+  );
+}
+
 /** Type label only, never error.message; the digest is logged only if it passes the filter. */
 export function reportPublicError(error: PublicErrorProps['error']): void {
   logFailureSafely(`[public] route error digest=${safeReference(error.digest) ?? 'none'}`, error);
@@ -91,7 +110,7 @@ export function PublicErrorView({ error, reset, site }: PublicErrorViewProps) {
   }, [error]);
 
   const resolved = useResolvedSite(site);
-  if (resolved === null) return null;
+  if (resolved === null) return <NeutralErrorFallback />;
   return (
     <PublicErrorHero
       site={resolved}
