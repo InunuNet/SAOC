@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { RouteHero } from '@/components/ui/RouteHero';
 import { buildPageMetadata } from '@/lib/seo';
 import { CTASection } from '@/components/ui/CTASection';
-import { AsideCard, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { DraftNotice } from '@/components/ui/DraftNotice';
 import { SuggestionForm } from '@/components/members/SuggestionForm';
@@ -32,18 +30,7 @@ export default function MembersPage() {
       />
       <Breadcrumb items={[{ label: 'Members Portal' }]} />
 
-      <DocumentLayout
-        aside={
-          <AsideCard heading="Get in touch with SAOC">
-            <AsideProse>
-              <p>
-                Have a question about the Members Portal, or how to become a paid-up member?{' '}
-                <Link href="/contact">Contact SAOC</Link>.
-              </p>
-            </AsideProse>
-          </AsideCard>
-        }
-      >
+      <DocumentLayout>
         <section className="doc-section">
           <div className="doc-prose">
             <DraftNotice leadIn="Not yet available." placeholder>
