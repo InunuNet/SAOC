@@ -21,7 +21,7 @@ async function measure(sessionUid: string, state: DoorState): Promise<DoorReadin
       cacheStorage: typeof caches === 'undefined' ? undefined : caches,
       loadedPaths: loadedStaticPaths(performance.getEntriesByType('resource')),
     }),
-    store.readMeta(),
+    store.readState().then((stored) => stored.meta),
     store.queueSize(),
   ]);
   return evaluateDoorReadiness({ shell, meta, sessionUid, state, queued, nowMs: Date.now() });

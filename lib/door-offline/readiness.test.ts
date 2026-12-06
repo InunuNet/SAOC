@@ -26,6 +26,7 @@ const STATE: DoorState = {
   notPersistent: false,
   signInNeeded: false,
   clockWarning: false,
+  offlineOff: false,
 };
 
 function evaluate(over: {
