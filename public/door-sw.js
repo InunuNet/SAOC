@@ -134,7 +134,11 @@ function extractCssAssetUrls(css, cssPath, origin) {
 
 // The stored page must hold no staff identity (spec F8): an e-mail address in it means the page
 // was rendered with the signed-in account, and it is not stored.
-const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
+// The final label must not be an image, font or script extension: `logo@2x.png` is a file name.
+const ASSET_EXTENSIONS = 'png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|css|js|mjs|map';
+const EMAIL_PATTERN = new RegExp(
+  `[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.(?!(?:${ASSET_EXTENSIONS})(?![A-Za-z0-9]))[A-Za-z]{2,}(?![A-Za-z0-9])`,
+);
 
 function isDoorPageHtml(html) {
   return html.includes(DOOR_MARKER);

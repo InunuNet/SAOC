@@ -1,3 +1,5 @@
+// Run from the worktree root so the tests load that worktree's own tsconfig:
+//   TSX_TSCONFIG_PATH=$PWD/tsconfig.json pnpm exec tsx --test lib/door-offline/session-uid.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

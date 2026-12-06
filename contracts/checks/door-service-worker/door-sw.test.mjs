@@ -824,3 +824,12 @@ test('regression: a 404, 401 or 403 on the door page purges the stored shell', a
     assert.ok(reload === null || reload.type === 'error', `${status}: offline reload no longer served`);
   }
 });
+
+test('regression: asset file names are not e-mail addresses, real addresses still are', () => {
+  for (const name of ['logo@2x.png', 'hero@3x.webp', 'font@1x.woff2', 'a@b.svg', 'next@16.0.1']) {
+    assert.equal(sw.carriesStaffIdentity(`<img src="/${name}">`), false, name);
+  }
+  for (const mail of ['staff.person@saoc.co.za', 'a@b.cd', 'x@host.png.example.com', 'me@site.org']) {
+    assert.equal(sw.carriesStaffIdentity(`<span>${mail}</span>`), true, mail);
+  }
+});
