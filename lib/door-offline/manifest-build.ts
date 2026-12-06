@@ -88,8 +88,7 @@ export interface StoreRead {
 
 export interface SaveDoorKeysOptions {
   showId?: string;
-  /** `skippedIds` (optional) collects the ticket ids whose key was not written. */
-  report?: { skipped: number; skippedIds?: string[] };
+  report?: { skipped: number };
 }
 
 export interface ManifestStore {
@@ -290,22 +289,20 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
     env === undefined || env === 'live'
       ? read.tickets
       : read.tickets.filter((ticket) => paymentRecordVisibleIn(env, ticket.data.issuedInTestMode));
-  const { entries: keyedEntries, backfill, deferred } = await entriesWithKeys(
+  const { entries, backfill, deferred } = await entriesWithKeys(
     visible,
     config,
     showId,
     liveMode,
     MAX_KEYS_PER_REQUEST
   );
-  // A ticket whose key write was skipped stays out of this list: the phone could hold an entry the
-  // server cannot find by key at sync. The next delta pull picks it up.
-  const report = { skipped: 0, skippedIds: [] as string[] };
+  // A paid ticket is never left out of the list. A key write skipped even after its retry only
+  // costs that ticket an `unknown-at-sync` audit label if it is admitted offline; it is counted here.
+  const report = { skipped: 0 };
   if (backfill.length > 0) await store.saveDoorKeys(backfill, { showId, report });
-  const skippedKeys = new Set(
-    backfill.filter((update) => report.skippedIds.includes(update.id)).map((update) => update.doorKey)
-  );
-  const entries =
-    skippedKeys.size === 0 ? keyedEntries : keyedEntries.filter((entry) => !skippedKeys.has(entry.k));
+  if (report.skipped > 0) {
+    console.warn('[door-manifest] door key writes skipped after retry:', { operation: 'manifest door keys', skipped: report.skipped });
+  }
   const testing = input.testing ? await input.testing(serverNow) : null;
   // Test entries ride only with the testing header: testing off never serves one (row M15).
   const testRead =

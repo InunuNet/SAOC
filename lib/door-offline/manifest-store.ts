@@ -38,10 +38,8 @@ const BACKFILL_BATCH_SIZE = 400;
 
 const FIRESTORE_FAILED_PRECONDITION = 9;
 
-function countSkipped(options: SaveDoorKeysOptions | undefined, skipped: DoorKeyUpdate[]): void {
-  if (!options?.report || skipped.length === 0) return;
-  options.report.skipped += skipped.length;
-  options.report.skippedIds?.push(...skipped.map((update) => update.id));
+function countSkipped(options: SaveDoorKeysOptions | undefined, count: number): void {
+  if (options?.report && count > 0) options.report.skipped += count;
 }
 
 async function currentKeyParams(db: Firestore, showId: string): Promise<string | null> {
@@ -92,8 +90,32 @@ async function writeGuarded(
       await (pre ? ref(update).update(keyWrite(update), pre) : ref(update).update(keyWrite(update)));
     } catch (error) {
       if ((error as { code?: unknown }).code !== FIRESTORE_FAILED_PRECONDITION) throw error; // numeric Firestore code
-      countSkipped(options, [update]);
+      await retryOnce(ref(update), update, options);
     }
+  }
+}
+
+/**
+ * A ticket changed after it was read (a flag write that does not touch doorUpdatedAt): read its
+ * current version and write the key once more. The key depends only on the booking reference, so
+ * the later version is safe to write over. A second failure is counted, never retried again.
+ */
+async function retryOnce(
+  ticketRef: FirebaseFirestore.DocumentReference,
+  update: DoorKeyUpdate,
+  options: SaveDoorKeysOptions | undefined
+): Promise<void> {
+  const snapshot = await ticketRef.get();
+  const current = snapshot.exists ? snapshot.updateTime : undefined;
+  if (!(current instanceof Timestamp)) {
+    countSkipped(options, 1);
+    return;
+  }
+  try {
+    await ticketRef.update(keyWrite(update), { lastUpdateTime: current });
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== FIRESTORE_FAILED_PRECONDITION) throw error; // numeric Firestore code
+    countSkipped(options, 1);
   }
 }
 
@@ -237,7 +259,7 @@ export function createFirestoreManifestStore(): ManifestStore {
           // changed must never be written over a newer one.
           const current = await currentKeyParams(db, options.showId);
           const live = batch.filter((update) => update.doorKeyParams === current);
-          countSkipped(options, batch.filter((update) => !live.includes(update)));
+          countSkipped(options, batch.length - live.length);
           batch = live;
         }
         await writeGuarded(db, batch, options);
