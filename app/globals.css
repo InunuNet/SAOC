@@ -998,9 +998,6 @@ h3.font-serif {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
   }
-  .aside-card[data-doc-aside-kind='index'] [data-doc-index-link]:focus-visible {
-    outline-offset: -2px;
-  }
 }
 .aside-card-title {
   margin: 0;
@@ -1146,6 +1143,9 @@ h3.font-serif {
   .aside-card-ticket .nk-wrap {
     max-width: 440px;
   }
+  .aside-card:has(> .aside-card-ticket) {
+    max-width: calc(440px + 2 * clamp(24px, 3vw, 36px));
+  }
 }
 .aside-card-cta {
   width: 100%;
@@ -1167,6 +1167,8 @@ h3.font-serif {
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--rule);
+  padding: 2px 4px 0;
+  margin-inline: -4px;
 }
 [data-doc-index-link] {
   display: flex;
@@ -1182,6 +1184,13 @@ h3.font-serif {
 }
 [data-doc-index-link]:hover {
   color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+[data-doc-index-link]:focus-visible {
+  outline-offset: 0;
 }
 [data-doc-index-link][aria-current='location'] {
   color: var(--primary);

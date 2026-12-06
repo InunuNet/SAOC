@@ -11,7 +11,6 @@ import { AsideCard, AsideCta, AsideFacts, AsideProse } from '@/components/ui/Asi
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { nosPath } from '@/lib/nos-paths';
-import { ENQUIRY_HEADING } from '@/lib/sponsor-enquiry-copy';
 import { buildPageMetadata } from '@/lib/seo';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import { urlFor } from '@/sanity/lib/image';
@@ -187,7 +186,7 @@ export default async function ShowSponsorsPage() {
 
       <DocumentLayout
         aside={
-          <AsideCard heading={ENQUIRY_HEADING} data-sp-card="">
+          <AsideCard heading="Sponsorship prospectus" data-sp-card="">
             <AsideProse>
               <p>{CARD_SENTENCE}</p>
             </AsideProse>
