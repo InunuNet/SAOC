@@ -163,6 +163,7 @@ function buildMeta(manifest: ParsedManifest, prior: StoredListMeta | null, clock
     window: manifest.window,
     daySelectionTypes: manifest.daySelectionTypes,
     excludedDaysByType: manifest.excludedDaysByType,
+    typeTitles: manifest.typeTitles,
     testing: manifest.testing,
     liveMode: manifest.liveMode,
     grantExpiresAt: listGrantIso(manifest, listDay),

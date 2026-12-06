@@ -338,7 +338,9 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
 
         {sessionUid !== undefined && <DoorStatusStrip state={offline.state} />}
 
-        <div className="mt-4 min-h-[72px]">{result && <DoorResultBanner result={result} />}</div>
+        <div className="mt-4 min-h-[72px]">
+          {result && <DoorResultBanner result={result} typeTitles={offline.state.typeTitles} />}
+        </div>
 
         <form method="post" onSubmit={handleManualSubmit} className="mt-4 space-y-2">
           <label

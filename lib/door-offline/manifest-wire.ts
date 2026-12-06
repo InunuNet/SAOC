@@ -19,6 +19,7 @@ export interface ParsedManifest {
   window: { startDate: string; endDate: string } | null;
   daySelectionTypes: string[];
   excludedDaysByType: Record<string, string[]>;
+  typeTitles: Record<string, string>;
   testing: { on: boolean; startedAt: string; endsAt: string } | null;
   liveMode: boolean;
   grantExpiresAtMs: number;
@@ -89,6 +90,16 @@ function parseExcluded(raw: unknown): Record<string, string[]> | null {
   return out;
 }
 
+/** A list from before titles existed has none: the card then shows the slug. Never fails the list. */
+function parseTitles(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!isRecord(raw)) return out;
+  for (const [type, title] of Object.entries(raw)) {
+    if (typeof title === 'string' && title !== '') out[type] = title;
+  }
+  return out;
+}
+
 /** The typed manifest, or null when the body is not a complete, well-formed door-manifest/v1. */
 export function parseManifest(body: unknown): ParsedManifest | null {
   if (!isRecord(body) || body['schema'] !== MANIFEST_SCHEMA) return null;
@@ -119,6 +130,7 @@ export function parseManifest(body: unknown): ParsedManifest | null {
     window,
     daySelectionTypes: [...body['daySelectionTypes']],
     excludedDaysByType: excluded,
+    typeTitles: parseTitles(body['typeTitles']),
     testing,
     liveMode,
     grantExpiresAtMs,

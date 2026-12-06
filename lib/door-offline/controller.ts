@@ -41,6 +41,8 @@ export interface DoorState {
   clockWarning: boolean;
   /** Offline decisions are off for today's list (key parameters changed, or a mark was not stored). */
   offlineOff: boolean;
+  /** Catalogue titles by ticket type slug from the stored list; absent until a list carries them. */
+  typeTitles?: Record<string, string>;
 }
 
 export type ScanOutcome =
@@ -239,6 +241,7 @@ export class DoorController {
         listReady: mine && !grantExpired,
         lastSyncAt: mine ? meta.lastSyncServerAt : null,
         grantExpiresAt: mine ? meta.grantExpiresAt : null,
+        ...(mine && meta.typeTitles ? { typeTitles: meta.typeTitles } : {}),
         offlineOff: offByDay || this.offlineOffThisSession,
       });
     } catch (error) {

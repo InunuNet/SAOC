@@ -12,6 +12,8 @@ export interface StoredListMeta {
   window: { startDate: string; endDate: string } | null;
   daySelectionTypes: string[];
   excludedDaysByType: Record<string, string[]>;
+  /** Ticket type slug to catalogue title; absent on a list stored before titles existed. */
+  typeTitles?: Record<string, string>;
   testing: { on: boolean; startedAt: string; endsAt: string } | null;
   liveMode: boolean;
   /** Already capped by the phone (R5: never past the end of the list's own SAST day). */

@@ -124,6 +124,8 @@ export interface ManifestResponse {
   window: { startDate: string; endDate: string } | null;
   daySelectionTypes: string[];
   excludedDaysByType: Record<string, string[]>;
+  /** Ticket type slug to catalogue title, so the offline admit card can name the type. */
+  typeTitles: Record<string, string>;
   testing: ManifestTesting | null;
   liveMode: boolean;
   grantExpiresAt: string;
@@ -316,6 +318,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
       : null,
     daySelectionTypes: context.daySelectionTypes,
     excludedDaysByType: context.excludedDaysByType,
+    typeTitles: context.titleByType ?? {},
     // F2 supplies this and the `z` door-test entries (row M15); without a source the list never
     // carries test entries, which is the fail-closed answer.
     testing,
