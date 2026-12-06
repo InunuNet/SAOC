@@ -10,7 +10,8 @@ import {
   PAYFAST_SANDBOX_PROCESS_URL,
   PAYFAST_SANDBOX_VALIDATE_URL,
 } from '@/lib/payfast';
-import { PAYFAST_SANDBOX_MODE } from '@/lib/payments/sandbox-mode';
+import { payfastKeyNames } from '@/lib/deploy-env';
+import type { GatewayMode } from '@/lib/deploy-env';
 import { constantTimeStringEqual } from '@/lib/recovery-token';
 
 import type {
@@ -71,30 +72,26 @@ const CONTENT_TYPE_FORM_URLENCODED = 'application/x-www-form-urlencoded';
  * reads to go through a lookup table would change pinned code to save four string literals.
  * check-readiness-probe.mjs case 2 fails if the two ever disagree about which keys matter.
  */
-const INITIATE_REQUIRED_KEYS: readonly string[] = [
-  'PAYFAST_SANDBOX_MERCHANT_ID',
-  'PAYFAST_SANDBOX_MERCHANT_KEY',
-];
-const VERIFY_NOTIFICATION_REQUIRED_KEYS: readonly string[] = ['PAYFAST_SANDBOX_PASSPHRASE'];
+/** PayFast has no live key names (CLAUDE.md: never used live), so live is never ready. */
+const PAYFAST_LIVE_UNSUPPORTED = 'payfast-live-unsupported';
 
-/**
- * Fail closed on an operation this adapter does not recognise. Unreachable at the type level, but
- * a value crossing a module boundary at runtime is not type-checked, and the wrong answer here is
- * "assume fine" — this returns a requirement no environment can ever satisfy, so an unrecognised
- * operation is always NOT ready.
- */
-function requiredKeysFor(operation: ProviderOperation): readonly string[] {
+function requiredKeysFor(mode: GatewayMode, operation: ProviderOperation): readonly string[] {
+  const names = payfastKeyNames(mode);
+  if (names === null) return [PAYFAST_LIVE_UNSUPPORTED];
   switch (operation) {
     case 'initiate':
-      return INITIATE_REQUIRED_KEYS;
+      return [names.merchantId, names.merchantKey];
     case 'verify-notification':
-      return VERIFY_NOTIFICATION_REQUIRED_KEYS;
+      return [names.passphrase];
     default:
+      // Fail closed on an operation this adapter does not recognise.
       return [`unsupported operation: ${String(operation)}`];
   }
 }
 
 export interface PayfastProviderDeps {
+  /** Only 'sandbox' works; 'live' refuses every operation and reads no key. Defaults to sandbox. */
+  readonly mode?: GatewayMode;
   /** Defaults to process.env. Resolved PER CALL, never captured at module load — Firebase App
    *  Hosting supplies these variables with RUNTIME availability only, so a snapshotting factory
    *  would refuse every real purchase in production while passing every offline test. */
@@ -185,6 +182,8 @@ function parseAmountToCents(raw: string): number | null {
 }
 
 export function createPayfastProvider(deps?: PayfastProviderDeps): PaymentProvider {
+  const mode: GatewayMode = deps?.mode ?? 'sandbox';
+  const keyNames = payfastKeyNames(mode);
   // Every accessor below is called PER REQUEST, not at construction — see PayfastProviderDeps.env.
   const readEnv = (): Record<string, string | undefined> => deps?.env ?? secretsEnv();
   const readFetch = (): typeof fetch => deps?.fetch ?? globalThis.fetch;
@@ -200,8 +199,11 @@ export function createPayfastProvider(deps?: PayfastProviderDeps): PaymentProvid
       // readiness check gets a truthy object and fails OPEN, which is the failure this exists to
       // prevent. Config is read HERE, per call, never captured at construction: Firebase App
       // Hosting supplies these variables with runtime availability only.
+      if (keyNames === null) {
+        return { ready: false, reason: 'not-configured', missing: [PAYFAST_LIVE_UNSUPPORTED] };
+      }
       const env = readEnv();
-      const missing = requiredKeysFor(operation).filter((key) => !env[key]);
+      const missing = requiredKeysFor(mode, operation).filter((key) => !env[key]);
       if (missing.length > 0) {
         return { ready: false, reason: 'not-configured', missing };
       }
@@ -209,27 +211,25 @@ export function createPayfastProvider(deps?: PayfastProviderDeps): PaymentProvid
     },
 
     async initiate(input: InitiateInput): Promise<InitiateResult> {
-      // This adapter only knows PayFast's sandbox. If its flag is ever flipped without a live path
-      // being written, refuse rather than post sandbox forms as live.
-      if (!PAYFAST_SANDBOX_MODE) return { ok: false, reason: 'not-configured' };
+      // This adapter only knows PayFast's sandbox: live has no key names, so refuse rather than
+      // post sandbox forms as live. No key is read.
+      if (keyNames === null) return { ok: false, reason: 'not-configured' };
 
       const env = readEnv();
-      const merchantId = env.PAYFAST_SANDBOX_MERCHANT_ID;
-      const merchantKey = env.PAYFAST_SANDBOX_MERCHANT_KEY;
+      const merchantId = env[keyNames.merchantId];
+      const merchantKey = env[keyNames.merchantKey];
 
       // Fail closed by RETURN VALUE, never by throwing, and the refusal carries nothing a caller
       // could mistake for a postable form. Empty string counts as missing, same as unset.
       if (!merchantId || !merchantKey) {
-        console.error(
-          '[payments/payfast] Missing PAYFAST_SANDBOX_MERCHANT_ID or PAYFAST_SANDBOX_MERCHANT_KEY.'
-        );
+        console.error('[payments/payfast] Missing the merchant id or merchant key.');
         return { ok: false, reason: 'not-configured' };
       }
 
       // No passphrase guard here, deliberately: the checkout path has never had one and
       // generateSignature folds the passphrase in only when truthy. The asymmetry with
       // verifyNotification's guard is correct and must not be tidied away.
-      const passphrase = env.PAYFAST_SANDBOX_PASSPHRASE;
+      const passphrase = env[keyNames.passphrase];
 
       // Insertion order IS the signature base-string order (PayFast uses attribute order, not
       // alphabetical). The signature is computed last, over the other eight fields.
@@ -260,9 +260,9 @@ export function createPayfastProvider(deps?: PayfastProviderDeps): PaymentProvid
       // 1. The passphrase MUST be present, BEFORE any digest is computed. generateNotifySignature
       // folds it in only when truthy, so an unset passphrase would silently downgrade verification
       // to a plain MD5 over publicly-known fields and anyone could mark their own order paid.
-      const passphrase = readEnv().PAYFAST_SANDBOX_PASSPHRASE;
+      const passphrase = keyNames === null ? undefined : readEnv()[keyNames.passphrase];
       if (!passphrase) {
-        console.error('[payments/payfast] Missing PAYFAST_SANDBOX_PASSPHRASE — rejecting.');
+        console.error('[payments/payfast] Missing the passphrase — rejecting.');
         return { verified: false, reason: 'not-configured', reference };
       }
 
@@ -375,6 +375,3 @@ export function createPayfastProvider(deps?: PayfastProviderDeps): PaymentProvid
     },
   };
 }
-
-/** The default instance. Construction captures nothing — config is read per call. */
-export const payfastProvider: PaymentProvider = createPayfastProvider();

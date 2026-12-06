@@ -11,6 +11,7 @@ import { fetchDashboardData } from '@/lib/admin-dashboard';
 import { formatAdminClock } from '@/lib/admin-format';
 import { isNewsletterAvailable } from '@/lib/admin-nav-config';
 import { requireAdminPage } from '@/lib/admin-page-guard';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -37,7 +38,8 @@ export default async function AdminDashboardPage() {
   );
 
   // "Orders" counts paid orders only (Codi ruling): reserved and cancelled are not orders sold.
-  const data = await fetchDashboardData('paid');
+  const { env } = await requestHostContext();
+  const data = await fetchDashboardData('paid', env);
 
   return (
     <PageShell>

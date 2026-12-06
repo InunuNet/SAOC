@@ -19,6 +19,7 @@ import {
   paymentModeFor,
   paymentRecordHoldsSeatIn,
   paymentRecordVisibleIn,
+  originsFor,
   resolveCrossSiteHop,
   wallPolicy,
 } from './deploy-env';
@@ -35,7 +36,7 @@ test('the four public hostnames resolve to their environment and site', () => {
   assert.deepEqual(hosted('saoc.co.za'), { env: 'live', site: 'saoc' });
   assert.deepEqual(hosted('nos.saoc.co.za'), { env: 'live', site: 'nos' });
   assert.deepEqual(hosted('beta.saoc.co.za'), { env: 'beta', site: 'saoc' });
-  assert.deepEqual(hosted('beta-nos.saoc.co.za'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('beta.nos.saoc.co.za'), { env: 'beta', site: 'nos' });
 });
 
 test('case, port and a trailing dot are normalised', () => {
@@ -43,15 +44,41 @@ test('case, port and a trailing dot are normalised', () => {
   assert.deepEqual(hosted('beta.saoc.co.za.'), { env: 'beta', site: 'saoc' });
 });
 
+test('the show hosts match exactly: no suffix, subdomain, lookalike or hyphen form is accepted', () => {
+  assert.deepEqual(hosted('BETA.NOS.SAOC.CO.ZA'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('beta.nos.saoc.co.za.'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('beta.nos.saoc.co.za:443'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted('NOS.SAOC.CO.ZA.:443'), { env: 'live', site: 'nos' });
+  for (const hostile of [
+    'x.nos.saoc.co.za',
+    'x.beta.nos.saoc.co.za',
+    'beta.beta.nos.saoc.co.za',
+    'beta.nos.saoc.co.za.evil.com',
+    'nos.saoc.co.za.evil.com',
+    'evilbeta.nos.saoc.co.za',
+    'evilnos.saoc.co.za',
+    `beta${'-'}nos.saoc.co.za`,
+    'nos.beta.saoc.co.za',
+    'beta.nos.saoc.co.za@evil.com',
+    'beta.nos.saoc.co.za:443@evil.com',
+    'beta.nos.saoc.co.za..',
+    'beta.nos.saoc.co.za:',
+  ]) {
+    assert.deepEqual(hosted(hostile), UNKNOWN, hostile);
+    assert.deepEqual(hosted(PLATFORM_HOST, hostile), UNKNOWN, `xfh ${hostile}`);
+  }
+  assert.equal(normaliseHostname('Beta.Nos.Saoc.Co.Za.:443'), 'beta.nos.saoc.co.za');
+});
+
 test('the platform host is dropped and the forwarded custom domain decides', () => {
-  assert.deepEqual(hosted(PLATFORM_HOST, 'beta-nos.saoc.co.za'), { env: 'beta', site: 'nos' });
+  assert.deepEqual(hosted(PLATFORM_HOST, 'beta.nos.saoc.co.za'), { env: 'beta', site: 'nos' });
   assert.deepEqual(hosted(PLATFORM_HOST), UNKNOWN);
 });
 
 test('disagreeing Host and X-Forwarded-Host fail closed', () => {
   assert.deepEqual(hosted('beta.saoc.co.za', 'saoc.co.za'), UNKNOWN);
   assert.deepEqual(hosted(PLATFORM_HOST, 'saoc.co.za, beta.saoc.co.za'), UNKNOWN);
-  assert.deepEqual(hosted('beta.saoc.co.za', 'beta-nos.saoc.co.za'), UNKNOWN);
+  assert.deepEqual(hosted('beta.saoc.co.za', 'beta.nos.saoc.co.za'), UNKNOWN);
   assert.deepEqual(hosted('nos.saoc.co.za', 'evil.example'), UNKNOWN);
   assert.deepEqual(hosted('beta.saoc.co.za', 'localhost'), UNKNOWN);
 });
@@ -125,14 +152,17 @@ test('notice IsTest and order stamp must match the verified mode', () => {
   assert.equal(orderModeMatches(undefined, 'sandbox'), true);
 });
 
-test('record views: unstamped payments are beta, unstamped forms are live', () => {
+test('record views: unstamped payments and forms are beta; only an exact live stamp is live', () => {
   assert.equal(paymentRecordVisibleIn('live', undefined), false);
   assert.equal(paymentRecordVisibleIn('local', true), true);
-  assert.equal(formRecordVisibleIn('live', undefined), true);
+  assert.equal(formRecordVisibleIn('live', undefined), false);
+  assert.equal(formRecordVisibleIn('beta', undefined), true);
   assert.equal(formRecordVisibleIn('live', 'BETA'), false);
+  assert.equal(formRecordVisibleIn('beta', 'LIVE'), true);
   assert.equal(formRecordVisibleIn('unknown', 'live'), false);
   assert.equal(envOfPaymentRecord('false'), 'unknown');
-  assert.equal(envOfFormRecord(null), 'unknown');
+  assert.equal(envOfFormRecord(null), 'beta');
+  assert.equal(envOfFormRecord('live'), 'live');
   assert.equal(orderModeMatches(null, 'sandbox'), false);
 });
 
@@ -160,7 +190,7 @@ test('www redirects to the apex and cross-site hops stay on the table origins', 
   assert.equal(canonicalRedirectOrigin('beta.saoc.co.za'), null);
   assert.equal(
     resolveCrossSiteHop('/go/nos/tickets', '?a=1', 'beta'),
-    `${HTTPS}beta-nos.saoc.co.za/tickets?a=1`,
+    `${HTTPS}beta.nos.saoc.co.za/tickets?a=1`,
   );
   assert.equal(
     resolveCrossSiteHop('/go/nos//evil.example/x', '', 'live'),
@@ -168,4 +198,65 @@ test('www redirects to the apex and cross-site hops stay on the table origins', 
   );
   assert.equal(resolveCrossSiteHop('/go/nosx', '', 'live'), null);
   assert.equal(resolveCrossSiteHop('/go/nos/tickets', '', 'unknown'), null);
+});
+
+test('no hop path or query can change the origin of the target (open redirect vectors)', () => {
+  // Paths are given as the route handler sees them: the pathname of `new URL(request.url)`, where
+  // a backslash is already a slash and dot segments and %-escapes are as the URL parser leaves them.
+  const hostile = [
+    '/go/nos//evil.example',
+    '/go/nos///evil.example/x',
+    '/go/nos/%2F%2Fevil.example',
+    '/go/nos/%5Cevil.example',
+    new URL('http://h/go/nos/\\evil.example').pathname,
+    '/go/nos/@evil.example',
+    '/go/nos/https:/evil.example',
+    '/go/nos/https://evil.example',
+    '/go/nos/..%2F..%2F',
+    '/go/nos/a%0d%0aSet-Cookie:x=1',
+    '/go/nos/:@evil.example/',
+  ];
+  for (const env of ['live', 'beta'] as const) {
+    const expected = originsFor(env).nos;
+    for (const pathname of hostile) {
+      for (const search of ['', '?next=https://evil.example', '?a=%0d%0a']) {
+        const hop = resolveCrossSiteHop(pathname, search, env);
+        assert.ok(hop !== null && hop.startsWith(`${expected}/`), `${env} ${pathname}${search}`);
+        assert.equal(new URL(hop).origin, expected, `${env} ${pathname}${search}`);
+        assert.ok(!/[\r\n]/.test(hop), `${env} ${pathname}${search} carries a line break`);
+      }
+    }
+  }
+  // Dot segments are resolved by the URL parser before the pattern: the result no longer starts
+  // with /go/, so it is not a hop at all.
+  assert.equal(
+    resolveCrossSiteHop(new URL('http://h/go/nos/../../evil.example').pathname, '', 'live'),
+    null,
+  );
+});
+
+test('every hop target is an absolute origin from the table, root and path, with query', () => {
+  const cases: Array<[string, string, 'live' | 'beta', string]> = [
+    ['/go/saoc', '', 'live', `${HTTPS}saoc.co.za/`],
+    ['/go/saoc/about', '?q=1', 'live', `${HTTPS}saoc.co.za/about?q=1`],
+    ['/go/nos', '', 'live', `${HTTPS}nos.saoc.co.za/`],
+    ['/go/nos/tickets', '?q=1', 'live', `${HTTPS}nos.saoc.co.za/tickets?q=1`],
+    ['/go/saoc', '', 'beta', `${HTTPS}beta.saoc.co.za/`],
+    ['/go/saoc/about', '?q=1', 'beta', `${HTTPS}beta.saoc.co.za/about?q=1`],
+    ['/go/nos', '', 'beta', `${HTTPS}beta.nos.saoc.co.za/`],
+  ];
+  for (const [pathname, search, env, expected] of cases) {
+    assert.equal(resolveCrossSiteHop(pathname, search, env), expected, `${env} ${pathname}`);
+  }
+  const local = originsFor('local');
+  assert.equal(resolveCrossSiteHop('/go/saoc', '', 'local'), `${local.saoc}/`);
+  assert.equal(
+    resolveCrossSiteHop('/go/saoc/about', '?q=1', 'local'),
+    `${local.saoc}/about?q=1`,
+  );
+  assert.equal(resolveCrossSiteHop('/go/nos', '', 'local'), `${local.nos}/`);
+  assert.equal(
+    resolveCrossSiteHop('/go/nos/tickets', '?q=1', 'local'),
+    `${local.nos}/tickets?q=1`,
+  );
 });

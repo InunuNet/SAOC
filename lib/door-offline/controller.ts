@@ -3,6 +3,7 @@
 // forwards state. The queue is never discarded here: it leaves the phone only by a server
 // acknowledgement. The scan path follows the decision table N0 to N3 here and O1 to O11 in
 // offline-scan.ts, each exit returning the table's result kind.
+import { classifyDoorResponse } from '../door-auth-refusal';
 import {
   markOnlineAdmission,
   queuedHere,
@@ -407,10 +408,15 @@ export class DoorController {
         credentials: 'same-origin',
       });
       const { status } = response;
-      if (status === STATUS_UNAUTHORIZED || status === STATUS_FORBIDDEN) return { kind: 'none', reason: 'sign-in' };
+      if (status === STATUS_UNAUTHORIZED) return { kind: 'none', reason: 'sign-in' };
       if (status === STATUS_RATE_LIMITED) return { kind: 'none', reason: 'busy' };
       if (status >= STATUS_SERVER_ERROR) return { kind: 'fallback' };
       const body: unknown = await response.json().catch(() => undefined);
+      // A 403 that carries its own ticket code (wrong_day, test_ticket) is the door's answer about
+      // the ticket, not a lost session; only a bare or auth-coded 403 signs the phone out (#344).
+      if (status === STATUS_FORBIDDEN && classifyDoorResponse(status, body) !== 'none') {
+        return { kind: 'none', reason: 'sign-in' };
+      }
       // The server saying it could not reach its own storage decided nothing, at any status.
       if (isRecord(body) && body['code'] === 'infra-error') return { kind: 'fallback' };
       if (body === undefined) {

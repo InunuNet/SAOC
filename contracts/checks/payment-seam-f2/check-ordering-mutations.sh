@@ -206,9 +206,9 @@ python3 - app/api/tickets/itn/route.ts "$WORK/Q2-route.ts" <<'PY'
 import sys
 src, dst = sys.argv[1], sys.argv[2]
 text = open(src).read()
-real = "return handleNotification(payfastProvider"
+real = "return handleNotification(NOTIFY_PROVIDER_ID,"
 assert real in text, "delegating return not found; mutation would be vacuous"
-text = text.replace(real, "return NextResponse.json({ received: true }) // handleNotification(payfastProvider", 1)
+text = text.replace(real, "return NextResponse.json({ received: true }) // handleNotification(NOTIFY_PROVIDER_ID,", 1)
 open(dst, "w").write(text)
 PY
 mutant_ok Q2 app/api/tickets/itn/route.ts "$WORK/Q2-route.ts" $? && {
@@ -217,6 +217,25 @@ mutant_ok Q2 app/api/tickets/itn/route.ts "$WORK/Q2-route.ts" $? && {
     status=1
   else
     echo "  Q2 (ITN route no longer delegates to the shared handler): detected (A4 red)"
+  fi
+}
+
+# --- Q3 (live-beta-split F4): the route stops hardcoding its provider id and takes it from the request.
+python3 - app/api/tickets/itn/route.ts "$WORK/Q3-route.ts" <<'PY'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+text = open(src).read()
+real = "const NOTIFY_PROVIDER_ID = 'payfast';"
+assert real in text, "hardcoded provider id not found; mutation would be vacuous"
+text = text.replace(real, "const NOTIFY_PROVIDER_ID = new URL(request_url_placeholder).searchParams.get('p') ?? 'payfast'; // const NOTIFY_PROVIDER_ID = 'payfast';", 1)
+open(dst, "w").write(text)
+PY
+mutant_ok Q3 app/api/tickets/itn/route.ts "$WORK/Q3-route.ts" $? && {
+  if ITN_ROUTE_PATH_OVERRIDE="$WORK/Q3-route.ts" bash "$A4" >/dev/null 2>&1; then
+    echo "FAIL A10: mutation Q3 left A4 GREEN — the route's hardcoded provider id is not asserted."
+    status=1
+  else
+    echo "  Q3 (provider id read from the request, hardcoded form left in a comment): detected (A4 red)"
   fi
 }
 

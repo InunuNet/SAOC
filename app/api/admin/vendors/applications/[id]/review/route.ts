@@ -1,9 +1,12 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
@@ -19,6 +22,7 @@ import {
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import type { VendorApplicationStatus } from '@/types/index';
+import { requestOrigins } from '@/lib/request-origins';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { commitReviewTransition } from '@/lib/admin-review-transaction';
@@ -105,7 +109,7 @@ export async function POST(
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(id);
   const snapshot = await ref.get();
-  if (!snapshot.exists) {
+  if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
     return NextResponse.json({ error: 'Vendor application not found.' }, { status: 404 });
   }
 
@@ -245,11 +249,16 @@ export async function POST(
       // Captured into a const so the closure below keeps TypeScript's narrowing -- `minted`
       // itself is a `let`, which loses narrowing inside a nested function expression.
       const mintedCode = minted;
-      const registrationLink = buildVendorRegistrationLink(data.businessName, mintedCode.codeId);
+      const registrationLink = buildVendorRegistrationLink(
+        data.businessName,
+        mintedCode.codeId,
+        mailOriginsFor(hostContextOfHeaders(request.headers).env),
+      );
 
       await deliverConfirmationEmailAfterCommit(
         async () => {
           await sendVendorApprovalConfirmationEmail({
+            env: hostContextOfHeaders(request.headers).env,
             businessName: data.businessName,
             contactPersonName: data.contactPersonName,
             contactEmail: data.contactEmail,

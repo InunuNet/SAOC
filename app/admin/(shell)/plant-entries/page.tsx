@@ -13,6 +13,7 @@ import {
   type RegisterRow,
 } from '@/lib/plant-entry-register';
 import { fetchRegisterRows } from '@/lib/plant-entry-register-store';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
 // /admin/plant-entries -- the plant entry register (spec F5): every plant entry, one row per plant,
 // ordered by grower surname, with a download. Personal data, so it is a server component that
@@ -67,7 +68,7 @@ function cellTitle(columnId: string, row: RegisterRow): string | undefined {
 
 export default async function PlantEntriesAdminPage() {
   await requireAdminPage('view-plant-entries');
-  const rows = await fetchRegisterRows(getFirestore(initAdmin()));
+  const rows = await fetchRegisterRows(getFirestore(initAdmin()), (await requestHostContext()).env);
 
   return (
     <PageShell>

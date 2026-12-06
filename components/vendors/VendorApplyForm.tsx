@@ -7,6 +7,7 @@ import { Button } from '@/components/nos/Button';
 import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
 import { VENDOR_APPLICATION_CATEGORIES } from '@/lib/vendor-applications';
+import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-pricing';
 import {
   humaniseVendorApplyError,
   validateVendorApplyFormClientSide,
@@ -339,7 +340,8 @@ export function VendorApplyForm() {
         onChange={(value) => handleChange('indicativeBoothCount', value)}
         disabled={disabled}
         required
-        min={1}
+        min={Math.min(...VENDOR_STAND_BOOTH_SIZES)}
+        max={Math.max(...VENDOR_STAND_BOOTH_SIZES)}
         step={1}
         inputMode="numeric"
         inputClassName="w-40"

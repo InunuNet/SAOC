@@ -18,12 +18,14 @@ list can name each one and its rationale separately:
                         admin key into a new BUILD-available variable under a
                         different name).
 
-  site-url-unchanged   SITE_URL is still RUNTIME-only, its value is still the
-                        documented App Hosting URL (not saoc.co.za — the old
-                        Joomla domain — see the comment block above it), and
-                        that comment block is still present. Guards against an
-                        editor removing the reasoning while touching this file
-                        for the tickets fix.
+  site-url-unchanged   The two site origins are pinned exactly as the live/beta
+                        split spec F3 states them
+                        (.agent/memory/project/specs/live-beta-split/spec.md):
+                        NEXT_PUBLIC_SAOC_SITE_URL https://saoc.co.za and
+                        NEXT_PUBLIC_NOS_SITE_URL https://nos.saoc.co.za, plain
+                        values, BUILD and RUNTIME; and the dead SITE_URL entry
+                        stays deleted. (Before F3 this pinned SITE_URL to the
+                        App Hosting URL and required its comment block.)
 
 Usage: python3 check_apphosting_guard.py <apphosting.yaml> <subcommand>
 Exit 0 if the named check passes, 1 with a reason otherwise.
@@ -36,7 +38,11 @@ import yaml
 CREDENTIAL_NAME_RE = re.compile(
     r"FIREBASE_ADMIN|PRIVATE_KEY|CLIENT_EMAIL|_TOKEN$|_SECRET$", re.IGNORECASE
 )
-EXPECTED_SITE_URL = "https://saoc-prod--saoc-webapp.europe-west4.hosted.app"
+EXPECTED_SITE_ORIGINS = {
+    "NEXT_PUBLIC_SAOC_SITE_URL": "https://saoc.co.za",
+    "NEXT_PUBLIC_NOS_SITE_URL": "https://nos.saoc.co.za",
+}
+DEAD_SITE_URL = "SITE_URL"
 ADMIN_VARS = ("FIREBASE_ADMIN_PROJECT_ID", "FIREBASE_ADMIN_CLIENT_EMAIL", "FIREBASE_ADMIN_PRIVATE_KEY")
 
 
@@ -79,21 +85,22 @@ def check_no_build_secrets(doc) -> list[str]:
     return problems
 
 
-def check_site_url_unchanged(doc, raw_text: str) -> list[str]:
+def check_site_url_unchanged(doc) -> list[str]:
     problems = []
-    entry = find(doc, "SITE_URL")
-    if entry is None:
-        return ["SITE_URL is missing from apphosting.yaml entirely"]
-    avail = entry.get("availability", [])
-    if avail != ["RUNTIME"]:
-        problems.append(f"SITE_URL availability is {avail}, expected exactly ['RUNTIME']")
-    if entry.get("value") != EXPECTED_SITE_URL:
-        problems.append(f"SITE_URL value is {entry.get('value')!r}, expected {EXPECTED_SITE_URL!r}")
-    if "notify_url/return_url/cancel_url" not in raw_text or "saoc.co.za" not in raw_text:
-        problems.append(
-            "SITE_URL's explanatory comment block (notify_url/return_url/cancel_url reasoning, "
-            "old-Joomla-domain warning) appears to have been removed"
-        )
+    for name, expected in EXPECTED_SITE_ORIGINS.items():
+        entry = find(doc, name)
+        if entry is None:
+            problems.append(f"{name} is missing from apphosting.yaml entirely")
+            continue
+        if entry.get("value") != expected:
+            problems.append(f"{name} value is {entry.get('value')!r}, expected {expected!r}")
+        if "secret" in entry:
+            problems.append(f"{name} must be a plain value, not a secret")
+        avail = entry.get("availability", [])
+        if sorted(avail) != ["BUILD", "RUNTIME"]:
+            problems.append(f"{name} availability is {avail}, expected BUILD and RUNTIME")
+    if find(doc, DEAD_SITE_URL) is not None:
+        problems.append(f"{DEAD_SITE_URL} must stay deleted from apphosting.yaml (spec F3: dead)")
     return problems
 
 
@@ -103,12 +110,11 @@ def main() -> int:
         return 1
     path, subcommand = sys.argv[1], sys.argv[2]
     doc = load(path)
-    raw_text = open(path).read()
 
     checks = {
         "admin-runtime-only": lambda: check_admin_runtime_only(doc),
         "no-build-secrets": lambda: check_no_build_secrets(doc),
-        "site-url-unchanged": lambda: check_site_url_unchanged(doc, raw_text),
+        "site-url-unchanged": lambda: check_site_url_unchanged(doc),
     }
     if subcommand not in checks:
         print(f"unknown subcommand {subcommand!r}, expected one of {list(checks)}", file=sys.stderr)

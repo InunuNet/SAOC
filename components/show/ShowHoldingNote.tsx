@@ -12,7 +12,7 @@
 
 
 import { ShowStatusLine } from './ShowStatusLine';
-import { saocUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 import { SiteLink } from '@/components/ui/SiteLink';
 
 const LIST_SEPARATOR = ' · ';
@@ -51,7 +51,7 @@ export function ShowHoldingNote({ hidden, pendingLabel }: ShowHoldingNoteProps) 
     >
       <p>
         <SiteLink own="nos"
-          href={saocUrl('/contact')}
+          href={crossSiteHref('saoc', '/contact')}
           className="inline-flex min-h-[44px] items-center font-sans text-[15px] font-medium text-primary underline decoration-[var(--green-1)] decoration-2 underline-offset-4"
         >
           Be the first to know

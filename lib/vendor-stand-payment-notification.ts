@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
+import { envOfPaymentRecord, orderModeMatches } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { readBodyTextWithinLimit } from '@/lib/request-guards';
-import type { PaymentProvider } from '@/lib/payments';
+import { recordPaymentModeMismatch } from '@/lib/payment-mode-mismatch';
+import { peekNotificationReference, verifyNotificationForOrder } from '@/lib/payments';
+import type { ProviderFactoryDeps } from '@/lib/payments';
 import {
   VENDOR_STAND_ORDERS_COLLECTION,
   parseVendorSubmissionIdFromStandOrderRef,
@@ -14,7 +17,7 @@ import { vendorStandOrderAmountMatches } from '@/lib/vendor-stand-order-amount';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorPaymentAdminNoticeEmail } from '@/lib/vendor-payment-admin-notice';
 import { sendVendorPaymentConfirmationEmail } from '@/lib/vendor-payment-confirmation';
-import { saocUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * Vendor stand-payment notification handler -- SECURITY BOUNDARY, FAIL CLOSED (mission
@@ -95,14 +98,20 @@ interface PaidNotice {
   contactEmail: string | null;
   boothSize: 1 | 2 | 3;
   amount: number;
+  /** The stand order's own environment (a webhook's host is unknown), split F5. */
+  env: ReturnType<typeof envOfPaymentRecord>;
 }
+
+type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string; issuedInTestMode?: unknown };
 
 export interface VendorStandPaymentNotificationDeps {
   db?: ReturnType<typeof getFirestore>;
+  /** Injected by tests so no real key is read (live-beta-split F4). */
+  providerDeps?: ProviderFactoryDeps;
 }
 
 export async function POST(
-  paymentProvider: PaymentProvider,
+  providerId: string,
   request: NextRequest,
   deps: VendorStandPaymentNotificationDeps = {},
 ): Promise<NextResponse> {
@@ -112,9 +121,52 @@ export async function POST(
   const rawBody = await readBodyTextWithinLimit(request, MAX_NOTIFICATION_BODY_BYTES);
   if (rawBody === null) return acknowledge();
 
-  // 1. Verification -- the provider parses the posted body, fails closed if its own
-  // credentials are unset, and authenticates the body against the shared secret.
-  const verification = await paymentProvider.verifyNotification({ rawBody, headers: request.headers });
+  // live-beta-split F4 (amended 5 Dec) -- the stand ORDER fixes the mode, so it is read FIRST, by
+  // the stand-order reference the (still unauthenticated) body claims, before any key name is
+  // read. The claim is used for this lookup only; the signature check below decides whether it
+  // is believed. The notify host is irrelevant and there is no fallback to the other mode's key.
+  //
+  // 1. Parse vendorSubmissionId out of the claimed reference by stripping the fixed 'VSO-' prefix.
+  // Malformed/missing -> log, no-op. This is what tells us this notification belongs to a
+  // STAND booking, not a ticket order -- a ticket order's m_payment_id never carries this
+  // prefix, so a notification meant for the ticket ITN route arriving here (or vice versa)
+  // is refused here rather than misparsed.
+  const claimedReference = peekNotificationReference(providerId, rawBody);
+  const vendorSubmissionId = claimedReference
+    ? parseVendorSubmissionIdFromStandOrderRef(claimedReference)
+    : null;
+  if (!claimedReference || !vendorSubmissionId) {
+    console.error('[vendors/stand-payment] Reference is not a stand-order reference -- ignoring', {
+      provider: providerId,
+      reference: claimedReference ? redactEmailAddresses(claimedReference) : null,
+    });
+    return acknowledge();
+  }
+
+  const db = deps.db ?? getFirestore(initAdmin());
+  const standOrderRef = db.collection(VENDOR_STAND_ORDERS_COLLECTION).doc(vendorSubmissionId);
+  const submissionRef = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(vendorSubmissionId);
+
+  const preReadSnapshot = await standOrderRef.get();
+  if (!preReadSnapshot.exists) {
+    console.error('[vendors/stand-payment] No stand order found for reference -- ignoring notification', {
+      provider: providerId,
+      vendorSubmissionId,
+    });
+    return acknowledge();
+  }
+  const preOrder = preReadSnapshot.data() as StandOrder | undefined;
+
+  // 2. Verification -- the provider parses the posted body, fails closed if its own credentials
+  // are unset, and authenticates the body against the shared secret, using ONLY the key set of
+  // the mode the stand order was created in. A malformed stamp is refused before any key name is
+  // read. The notice's IsTest must equal that mode (checked by the adapter).
+  const verification = await verifyNotificationForOrder(
+    providerId,
+    { rawBody, headers: request.headers },
+    preOrder?.issuedInTestMode,
+    deps.providerDeps,
+  );
   if (!verification.verified) {
     // F8 (vendor-stand-payment-confirm-gate) -- `verification.reference` is read straight off
     // an unsigned/malformed notification's wire field, before any parsing or ownership check --
@@ -123,25 +175,33 @@ export async function POST(
     // best-effort log-hygiene shape, no second way of doing the same thing) -- see the golden
     // README's "F8" for why this is a different fix site from F5's caught-mailer-error redaction.
     console.error('[vendors/stand-payment] Notification rejected before any order was touched', {
-      provider: paymentProvider.id,
+      provider: providerId,
       reason: verification.reason,
       reference: verification.reference ? redactEmailAddresses(verification.reference) : verification.reference,
     });
+    // A VALID signature whose IsTest disagrees with the order's mode: one capped, best-effort
+    // field records why, whatever the order's status; status and every other field stay
+    // untouched. An invalid or unsigned notice writes nothing.
+    if (verification.reason === 'mode-mismatch' && verification.mode !== null && preOrder) {
+      await recordPaymentModeMismatch({
+        collection: VENDOR_STAND_ORDERS_COLLECTION,
+        docId: standOrderRef.id,
+        mode: verification.mode,
+        provider: providerId,
+        rawIsTest: new URLSearchParams(rawBody).get('IsTest'),
+        now: Timestamp.now(),
+      });
+    }
     return acknowledge();
   }
 
-  const { notification } = verification;
+  const { notification, provider: paymentProvider, mode } = verification;
 
-  // 2. Parse vendorSubmissionId out of the reference by stripping the fixed 'VSO-' prefix.
-  // Malformed/missing -> log, no-op. This is what tells us this notification belongs to a
-  // STAND booking, not a ticket order -- a ticket order's m_payment_id never carries this
-  // prefix, so a notification meant for the ticket ITN route arriving here (or vice versa)
-  // is refused here rather than misparsed.
-  const vendorSubmissionId = parseVendorSubmissionIdFromStandOrderRef(notification.reference);
-  if (!vendorSubmissionId) {
-    console.error('[vendors/stand-payment] Reference is not a stand-order reference -- ignoring', {
+  // The signed reference must be the one the order was found by (verification re-parses the body).
+  if (notification.reference !== claimedReference) {
+    console.error('[vendors/stand-payment] Signed reference differs from the looked-up reference -- ignoring', {
       provider: paymentProvider.id,
-      reference: notification.reference,
+      vendorSubmissionId,
     });
     return acknowledge();
   }
@@ -149,16 +209,11 @@ export async function POST(
   // 3. Translate the gateway's own status vocabulary ONCE, offline -- pure, no I/O.
   const status = paymentProvider.mapStatus(notification.rawStatus);
 
-  const db = deps.db ?? getFirestore(initAdmin());
-  const standOrderRef = db.collection(VENDOR_STAND_ORDERS_COLLECTION).doc(vendorSubmissionId);
-  const submissionRef = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(vendorSubmissionId);
-
   // G1 (vendor-flow-notifications) -- assigned only on the 'paid' path, from inside the
   // settlement transaction below (the only place submissionRef's data is read), but sent
   // strictly AFTER that transaction resolves.
   let paidNotice: PaidNotice | null = null;
 
-  type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string };
 
   // F6 -- everything below runs inside a nested, VOID-returning closure so every guard exit can
   // use a bare `return;` (mirroring the pre-F6 shape, where these same guards lived inside a
@@ -190,16 +245,6 @@ export async function POST(
     // non-transactional pre-read is an optimisation that decides whether confirming is even worth
     // attempting, same relationship as lib/orders.ts's markOrderAndPositionPaidByPaymentId's own
     // re-check-then-write pattern. See the golden README's "F6" for the full decision record.
-    const preReadSnapshot = await standOrderRef.get();
-    if (!preReadSnapshot.exists) {
-      console.error('[vendors/stand-payment] No stand order found for reference -- ignoring notification', {
-        provider: paymentProvider.id,
-        vendorSubmissionId,
-      });
-      return;
-    }
-    const preOrder = preReadSnapshot.data() as StandOrder | undefined;
-
     // Cross-gateway guard -- a payfast notification must never settle an order created under
     // Ozow, or vice versa. Same reasoning as lib/orders.ts's markOrderAndPositionPaidByPaymentId
     // expectedGateway check. Re-verified inside the transaction below.
@@ -302,6 +347,7 @@ export async function POST(
         if (
           !orderDoc.exists ||
           order?.gateway !== paymentProvider.id ||
+          !orderModeMatches(order?.issuedInTestMode, mode) ||
           order?.status !== 'pending'
         ) {
           return;
@@ -345,6 +391,7 @@ export async function POST(
             contactEmail,
             boothSize: orderBoothSize,
             amount: orderAmount,
+            env: envOfPaymentRecord(order?.issuedInTestMode),
           };
         } else {
           // F4 (vendor-stand-payment-confirm-gate) -- settlement continues unchanged below (money
@@ -385,6 +432,7 @@ export async function POST(
         if (
           !orderDoc.exists ||
           order?.gateway !== paymentProvider.id ||
+          !orderModeMatches(order?.issuedInTestMode, mode) ||
           order?.status !== 'pending'
         ) {
           return;
@@ -416,6 +464,7 @@ export async function POST(
         if (
           !orderDoc.exists ||
           order?.gateway !== paymentProvider.id ||
+          !orderModeMatches(order?.issuedInTestMode, mode) ||
           order?.status !== 'pending'
         ) {
           return;
@@ -455,10 +504,11 @@ export async function POST(
       () =>
         withTimeout(
           sendVendorPaymentAdminNoticeEmail({
+            env: notice.env,
             businessName: notice.businessName,
             contactPersonName: notice.contactPersonName,
             standOrderRef: notice.standOrderRef,
-            reviewUrl: saocUrl('/admin/vendors'),
+            reviewUrl: `${mailOriginsFor(notice.env).saoc}/admin/vendors`,
           }),
           EMAIL_SEND_TIMEOUT_MS,
         ),
@@ -484,6 +534,7 @@ export async function POST(
           () =>
             withTimeout(
               sendVendorPaymentConfirmationEmail({
+                env: notice.env,
                 businessName: notice.businessName,
                 contactEmail: noticeContactEmail,
                 boothSize: notice.boothSize,

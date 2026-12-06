@@ -190,6 +190,9 @@ export function humaniseFieldError(rawMessage: string): string {
   }
   const label = VENDOR_FIELD_LABELS[key];
 
+  if (key === 'indicativeBoothCount') {
+    return 'Choose 1, 2 or 3 stands.';
+  }
   if (rawMessage.includes('must be true')) {
     return `${label} must be accepted.`;
   }

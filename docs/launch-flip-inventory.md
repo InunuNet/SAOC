@@ -61,7 +61,7 @@ order and the missing items.
    whichever host is configured public. Resend DNS follows the nameserver switch, never before it. Ozow `NotifyUrl`
    uses `nosUrl()`, so it is unaffected.
 5. **Public-launch environment changes are not part of the flip.** In `apphosting.yaml` add
-   `SITE_PUBLIC_LAUNCH: "true"` and remove `BETA_PASSWORD_WALL_OFF` and `SHOW_PLACEHOLDER_PREVIEW`. The noindex
+   `SITE_PUBLIC_LAUNCH: "true"` and remove `SHOW_PLACEHOLDER_PREVIEW` (`BETA_PASSWORD_WALL_OFF` was already removed by live-beta-split F2). The noindex
    headers, `no-store` and the robots disallow-all lift only with `SITE_PUBLIC_LAUNCH` (`proxy.ts`, `app/robots.ts`).
 6. **Reissue every complimentary ticket after the flip.** Comps issued before it carry the test stamp
    (`lib/orders.ts` derives `issuedInTestMode` from the constants), so the door refuses them once the site is live.

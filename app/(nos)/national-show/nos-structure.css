@@ -599,18 +599,6 @@ html:has(#nh) { --scroll-padding-top: 0px; }
 .nos-theme [id] {
   scroll-margin-top: 112px;
 }
-/* Ticketing pages: the sticky testing bar (44px from 700px, 48px from 768px) sits above the header. */
-@media (min-width: 700px) {
-  body:has([data-ticketing-test-bar]) .nos-theme [id] {
-    scroll-margin-top: calc(112px + 44px);
-  }
-}
-@media (min-width: 768px) {
-  body:has([data-ticketing-test-bar]) .nos-theme [id] {
-    scroll-margin-top: calc(112px + 48px);
-  }
-}
-
 /* F17 (launch-weekend): a section that follows a same-ground section shares ONE rhythm unit with
    it (the first section's padding-bottom), not two stacked units. Key-dates caption: the table is
    display:block (row cards above), so the caption has no table box to size against and
@@ -4949,9 +4937,15 @@ html[data-hub-sticky] {
 .nos-theme [data-sponsor-enquiry='nos'] input:not([type='checkbox']),
 .nos-theme [data-sponsor-enquiry='nos'] select,
 .nos-theme [data-sponsor-enquiry='nos'] textarea {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   min-height: 48px;
+}
+/* The unlayered border above beats the layered aria-invalid:border-error utility, so the error colour is restated here. */
+.nos-theme [data-sponsor-enquiry='nos'] input:not([type='checkbox'])[aria-invalid='true'],
+.nos-theme [data-sponsor-enquiry='nos'] select[aria-invalid='true'],
+.nos-theme [data-sponsor-enquiry='nos'] textarea[aria-invalid='true'] {
+  border-color: var(--color-error);
 }
 .nos-theme [data-sponsor-enquiry='nos'] input:focus-visible,
 .nos-theme [data-sponsor-enquiry='nos'] select:focus-visible,

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ReactElement } from 'react';
 
+import { renderWithMailOrigins } from './email.ts';
 import { sendPlantEntryAdminNoticeEmail } from './plant-entry-admin-notice.ts';
 import {
   sendPlantEntryConfirmationEmail,
@@ -37,6 +38,7 @@ function fakeMailer(failFor?: string) {
 }
 
 const INPUT: PlantEntryConfirmationInput = {
+  env: 'live',
   name: 'Lee-Ann',
   surname: 'McCleland',
   societyName: 'Walker Bay Orchid Society',
@@ -61,7 +63,7 @@ test('confirmation goes to the grower address only, with her heading as subject'
 test('confirmation body carries her heading, the grower code, every plant id, terms and declaration', async () => {
   const { sent, mailer } = fakeMailer();
   await sendPlantEntryConfirmationEmail(INPUT, { mailer });
-  const html = renderToStaticMarkup(sent[0].react);
+  const html = renderWithMailOrigins('live', () => renderToStaticMarkup(sent[0].react));
   const text = html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&');
   for (const piece of [
     PLANT_ENTRY_EMAIL_HEADING,
@@ -89,12 +91,12 @@ test('admin notice: entry id only, never the grower name, cell or address', asyn
   process.env.ADMIN_EMAIL_ALLOWLIST = 'admin@example.org';
   try {
     const { sent, mailer } = fakeMailer();
-    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS' }, { mailer });
+    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS', env: 'live' }, { mailer });
     assert.ok(sent.length >= 1);
     assert.ok(!sent.some((mail) => mail.to === INPUT.email));
     for (const mail of sent) {
       assert.equal(mail.subject, PLANT_ENTRY_EMAIL_HEADING);
-      const html = renderToStaticMarkup(mail.react);
+      const html = renderWithMailOrigins('live', () => renderToStaticMarkup(mail.react));
       assert.ok(html.includes('LM3-SS'));
       for (const pii of ['Lee-Ann', 'McCleland', '+27821234567', 'grower@example.com']) {
         assert.ok(!html.includes(pii), pii);
@@ -111,7 +113,7 @@ test('admin notice: one failing recipient does not stop the others', async () =>
   process.env.ADMIN_EMAIL_ALLOWLIST = 'a@example.org,b@example.org';
   try {
     const { sent, mailer } = fakeMailer('a@example.org');
-    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS' }, { mailer }).catch(() => undefined);
+    await sendPlantEntryAdminNoticeEmail({ growerCode: 'LM3-SS', env: 'live' }, { mailer }).catch(() => undefined);
     assert.ok(sent.some((mail) => mail.to === 'b@example.org'));
   } finally {
     if (previous === undefined) delete process.env.ADMIN_EMAIL_ALLOWLIST;

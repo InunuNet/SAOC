@@ -3,9 +3,7 @@
 import { useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 
-import { OzowSandboxTestModeBanner } from '@/components/tickets/OzowSandboxTestModeBanner';
 import { PayfastRedirectForm } from '@/components/tickets/PayfastRedirectForm';
-import { TicketingTestPayNotice } from '@/components/tickets/TicketingTestPayNotice';
 import { formatRand } from '@/components/nos/cheapest-admission';
 import { ArrowIcon } from '@/components/tickets/keepsake/parts';
 import {
@@ -131,7 +129,6 @@ export function VendorStandPaymentForm({
   return (
     // method="post" and no action: a pre-hydration submit can never rewrite the URL and drop `?token=`.
     <form method="post" className="space-y-8" onSubmit={handleSubmit}>
-      <OzowSandboxTestModeBanner />
       <p className="font-sans text-[15px] text-ink">
         Stand payment for <strong>{businessName}</strong>.
       </p>
@@ -187,8 +184,6 @@ export function VendorStandPaymentForm({
           <span>{error}</span>
         </p>
       )}
-
-      <TicketingTestPayNotice />
 
       {priceChanged && PRICE_CHANGED_NOTICE ? (
         <p role="status" className="font-sans text-[14px] text-ink">

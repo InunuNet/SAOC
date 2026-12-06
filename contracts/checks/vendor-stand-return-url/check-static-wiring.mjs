@@ -44,9 +44,8 @@ const vspRaw = read(VSP);
 if (vspRaw) {
   const vsp = strip(vspRaw);
   expect(/export const dynamic = 'force-dynamic'/.test(vsp), "vsp page must declare `export const dynamic = 'force-dynamic'` literally (segment config cannot be re-exported).");
-  // REPAIRED 2026-11-22: the alias now passes the status page's metadata through
-  // withTicketingTestTitle(), which spreads it (noIndex kept) and only rewrites a string title.
-  expect(/from\s+'\.\.\/national-show\/vendors\/payment\/status\/page'/.test(vsp) && (/export\s*\{\s*metadata\s*\}/.test(vsp) || (/metadata\s+as\s+(\w+)/.test(vsp) && new RegExp(`export const metadata = withTicketingTestTitle\\(${(vsp.match(/metadata\s+as\s+(\w+)/) ?? [])[1]}\\)`).test(vsp))), 'vsp page must take its `metadata` (noIndex) from the status page, directly or via withTicketingTestTitle().');
+  // The alias takes the status page's metadata (noIndex kept) unchanged. Test-title wrapping was removed by live-beta-split F2.
+  expect(/from\s+'\.\.\/national-show\/vendors\/payment\/status\/page'/.test(vsp) && (/export\s*\{\s*metadata\s*\}/.test(vsp) || (/metadata\s+as\s+(\w+)/.test(vsp) && new RegExp(`export const metadata = ${(vsp.match(/metadata\s+as\s+(\w+)/) ?? [])[1]};`).test(vsp))), 'vsp page must take its `metadata` (noIndex) from the status page, unchanged.');
   expect(/export default VendorStandPaymentStatusPage|export default \w+;/.test(vsp) && /import\s+\w+,\s*\{\s*metadata/.test(vsp), 'vsp page must re-export the status page component as its default.');
   expect(!/firebase|getFirestore|initAdmin|resolveVendorStandReturnState|VENDOR_STAND_ORDERS_COLLECTION|NosHero|searchParams|\.where\(/.test(vsp), 'vsp page must not duplicate any logic: no Firestore, resolver, hero or searchParams handling.');
   expect(vspRaw.split('\n').length <= 20, 'vsp page must stay a thin re-export (<= 20 lines).');

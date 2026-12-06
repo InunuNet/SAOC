@@ -3,9 +3,21 @@
 // builder stamps the accepted versions on the order without undefined own-properties.
 //   npx tsx --test --experimental-test-module-mocks scripts/checks/checkout-terms/checkout-terms.test.mjs
 import assert from 'node:assert/strict';
-import { mock, test } from 'node:test';
+import { mock as nodeMock, test } from 'node:test';
 
 import { NextRequest } from 'next/server';
+
+// Node 22 (CI) honours only namedExports when a CommonJS require reaches a mocked module and
+// ignores exports; newer Node honours exports and rejects the two together. Pick by major.
+const mock = {
+  module(specifier, { exports }) {
+    const { default: _default, ...named } = exports;
+    return nodeMock.module(
+      specifier,
+      Number(process.versions.node.split('.')[0]) < 24 ? { namedExports: named } : { exports },
+    );
+  },
+};
 
 const realFirestore = await import('firebase-admin/firestore');
 const realSanityClient = await import('../../../sanity/lib/client.ts');
@@ -40,6 +52,21 @@ mock.module(new URL('../../../sanity/lib/client.ts', import.meta.url).href, {
         throw new Error('cms unavailable in test');
       },
     },
+  },
+});
+
+// The route reads the request host through lib/request-deploy-env (live-beta-split F4), which
+// needs a request scope. The test serves the beta host by stubbing that module by file URL, like
+// the modules above: a bare-specifier stub of next/headers is not applied to the CommonJS
+// require path on Node 22 (CI), while a file-URL stub is.
+const realRequestEnv = await import('../../../lib/request-deploy-env.ts');
+mock.module(new URL('../../../lib/request-deploy-env.ts', import.meta.url).href, {
+  exports: {
+    hostContextOfHeaders: realRequestEnv.hostContextOfHeaders,
+    currentPaymentMode: realRequestEnv.currentPaymentMode,
+    requestPaymentsLive: realRequestEnv.requestPaymentsLive,
+    requestHostContext: async () =>
+      realRequestEnv.hostContextOfHeaders(new Headers({ host: 'beta.saoc.co.za' })),
   },
 });
 
@@ -123,7 +150,7 @@ const baseInput = {
   recoveryTokenExpiresAt: realFirestore.Timestamp.fromMillis(3),
   now: realFirestore.Timestamp.fromMillis(1),
   gateway: 'ozow',
-  ozowSandboxTestMode: true,
+  issuedInTestMode: true,
   expectedGatewayAmount: 0.01,
 };
 

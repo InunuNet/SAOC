@@ -1,7 +1,6 @@
 import type { Timestamp } from 'firebase-admin/firestore';
 
 import { buildRegistrationDoc, type RegistrationPerson } from '@/lib/registration';
-import { isIssuanceTestMode } from '@/lib/ticket-issuance-mode';
 import type { Order, Ticket, TicketType } from '@/types/index';
 
 /**
@@ -11,8 +10,7 @@ import type { Order, Ticket, TicketType } from '@/types/index';
  * including why this is a NEW sibling module rather than an extension of lib/orders.ts.
  *
  * Builders perform no I/O or clock reads. Time is always the caller-supplied `now`;
- * issuance mode comes from isIssuanceTestMode() (lib/ticket-issuance-mode.ts), which also
- * requires the payment gateways to be live.
+ * the issuance stamp is the caller's `issuedInTestMode` (issuedInTestModeFor(mode), F4).
  */
 
 export interface BuildReservationDocsInput {
@@ -32,9 +30,9 @@ export interface BuildReservationDocsInput {
    *  own gate), never re-derived and never defaulted here. Replaces the formerly hardcoded
    *  PAYFAST_GATEWAY constant — see contracts/golden/ozow-m1-f2/README.md §3. */
   gateway: string;
-  /** SEC-06 (F4) — the adminSettings/ozowSandboxTestMode value checkout already read; an R0.01
-   *  sandbox-amount order is stamped as a test ticket. Required: callers cannot forget it. */
-  ozowSandboxTestMode: boolean;
+  /** live-beta-split F4 -- issuedInTestModeFor(payment mode of the request): false on live, true
+   *  in sandbox. Required: callers cannot forget it. */
+  issuedInTestMode: boolean;
 }
 
 export interface ReservationDocs {
@@ -52,7 +50,7 @@ export interface ReservationDocs {
  * attendeeName/attendeeEmail, for now").
  */
 export function buildReservationDocs(input: BuildReservationDocsInput): ReservationDocs {
-  const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: input.ozowSandboxTestMode });
+  const { issuedInTestMode } = input;
   const order: Omit<Order, 'id'> = {
     issuedInTestMode,
     showId: input.showId,
@@ -249,9 +247,9 @@ export interface BuildMultiReservationDocsInput {
    *  checkout/route.ts's reserveTicket() actually calls in production — fixing only the
    *  single-item sibling above would not have covered the live call path. */
   gateway: string;
-  /** SEC-06 (F4) — the adminSettings/ozowSandboxTestMode value checkout already read; an R0.01
-   *  sandbox-amount order is stamped as a test ticket. Required: callers cannot forget it. */
-  ozowSandboxTestMode: boolean;
+  /** live-beta-split F4 -- issuedInTestModeFor(payment mode of the request): false on live, true
+   *  in sandbox. Required: callers cannot forget it. */
+  issuedInTestMode: boolean;
   /** ozow-sandbox-toggle F1 — what we told the gateway to expect at initiate() time; `null`
    *  for PayFast or Ozow with the sandbox test-mode flag off. See
    *  contracts/golden/ozow-sandbox-toggle-f1/README.md §3b. */
@@ -293,7 +291,7 @@ export interface MultiReservationDocs {
 export function buildMultiReservationDocs(
   input: BuildMultiReservationDocsInput
 ): MultiReservationDocs {
-  const issuedInTestMode = isIssuanceTestMode({ ozowSandboxTestMode: input.ozowSandboxTestMode });
+  const { issuedInTestMode } = input;
   const firstLineItem = input.lineItems[0];
   const totalAmount = input.lineItems.reduce((sum, lineItem) => sum + lineItem.amount, 0);
 

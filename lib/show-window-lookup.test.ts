@@ -85,3 +85,55 @@ test('the per-show lookup still returns the good window after a failed refresh',
     console.error = originalError;
   }
 });
+
+const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+async function keptAfterFailureAt(now: Date): Promise<unknown> {
+  let call = 0;
+  const cache = new ShowWindowCache(async () => {
+    if (call++ === 0) return GOOD;
+    throw new Error('sanity down');
+  }, TTL_MS);
+  const originalError = console.error;
+  console.error = () => undefined;
+  try {
+    await cache.ensureFresh(T0);
+    await cache.ensureFresh(now);
+  } finally {
+    console.error = originalError;
+  }
+  return cache.read(now);
+}
+
+test('a stored window is still served at exactly 7 days after the last day', async () => {
+  const boundary = new Date(GOOD.endDate.getTime() + GRACE_MS);
+  assert.equal(await keptAfterFailureAt(boundary), GOOD);
+});
+
+test('a stored window stops being served 1 ms past 7 days after the last day', async () => {
+  const past = new Date(GOOD.endDate.getTime() + GRACE_MS + 1);
+  assert.equal(await keptAfterFailureAt(past), null);
+});
+
+test('read() refuses a window past the 7 day cutoff even when its TTL was refreshed just before it', async () => {
+  let call = 0;
+  const cache = new ShowWindowCache(async () => {
+    if (call++ === 0) return GOOD;
+    throw new Error('sanity down');
+  }, TTL_MS);
+  const originalError = console.error;
+  console.error = () => undefined;
+  try {
+    await cache.ensureFresh(T0);
+    // A failed refresh 1 s before the cutoff restarts the TTL and keeps the window.
+    const justBefore = new Date(GOOD.endDate.getTime() + GRACE_MS - 1_000);
+    await cache.ensureFresh(justBefore);
+    assert.equal(cache.read(justBefore), GOOD);
+    // 1 ms past the cutoff the TTL is still fresh (1 s old), but the window must not be served.
+    const past = new Date(GOOD.endDate.getTime() + GRACE_MS + 1);
+    await cache.ensureFresh(past);
+    assert.equal(cache.read(past), null);
+  } finally {
+    console.error = originalError;
+  }
+});

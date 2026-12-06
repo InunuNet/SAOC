@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { payfastProvider } from '@/lib/payments/payfast';
 import { readBodyTextWithinLimit } from '@/lib/request-guards';
 import { POST as handleNotification } from '@/lib/tickets-notification';
 
 /** A real PayFast notification is a ~30 field form (well under 4 KB); this leaves wide headroom. */
 const MAX_NOTIFICATION_BODY_BYTES = 16 * 1024;
+
+/** The provider this route names; the key mode is decided inside the handler (F4). */
+const NOTIFY_PROVIDER_ID = 'payfast';
 
 /**
  * PayFast's notification route — EXACT PATH UNCHANGED (its NotifyUrl is already registered
@@ -27,5 +29,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     headers: request.headers,
     body: rawBody,
   });
-  return handleNotification(payfastProvider, bounded);
+  return handleNotification(NOTIFY_PROVIDER_ID, bounded);
 }

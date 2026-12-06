@@ -1,5 +1,5 @@
 import { NATIONAL_SHOW_TITLE } from '@/lib/events-list';
-import { nosUrl } from '@/lib/site-hosts';
+import { crossSiteHref } from '@/lib/deploy-env';
 import type { SanityEvent } from '@/types';
 
 /**
@@ -7,5 +7,5 @@ import type { SanityEvent } from '@/types';
  * society event keeps its /events page on this site (a relative path).
  */
 export function eventHref(event: Pick<SanityEvent, 'title' | 'slug'>): string {
-  return NATIONAL_SHOW_TITLE.test(event.title) ? nosUrl('/') : `/events/${event.slug}`;
+  return NATIONAL_SHOW_TITLE.test(event.title) ? crossSiteHref('nos', '/') : `/events/${event.slug}`;
 }

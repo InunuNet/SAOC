@@ -147,7 +147,7 @@ if (cmd === 'families') {
   const nos = SCOPE.includes('A') || SCOPE.includes('B') || SCOPE.includes('C');
   const saoc = SCOPE.includes('D');
   const want: Array<[string, number]> = [];
-  if (nos) want.push(['public/images/email/nos-full-colour-reversed-horizontal-560.png', 560]);
+  if (nos) want.push(['public/images/email/nos-full-colour-reversed-horizontal-1120.png', 1120]);
   if (saoc) want.push(['public/images/email/saoc-horizontal-colour-on-light-560.png', 560], ['public/images/email/saoc-horizontal-colour-on-dark-440.png', 440]);
   for (const [p, w] of want) {
     if (!existsSync(p)) fail(`missing ${p}`);
@@ -161,21 +161,21 @@ if (cmd === 'families') {
     else if (readFileSync(MARK).readUInt32BE(20) !== 96) fail(`${MARK}: height ${readFileSync(MARK).readUInt32BE(20)}, expected 96 (shown 48)`);
     const ratio = (f: string) => readFileSync(f).readUInt32BE(16) / readFileSync(f).readUInt32BE(20);
     const pure: Array<[string, string]> = [
-      ['public/images/email/nos-full-colour-reversed-horizontal-560.png', NOSLOGO],
+      ['public/images/email/nos-full-colour-reversed-horizontal-1120.png', NOSLOGO],
       [MARK, 'branding/National Show 2027/Logo/NOS-2027-logo-ink-purple-vertical.png'],
     ];
     for (const [exp, src] of pure) {
       if (existsSync(exp) && Math.abs(ratio(exp) - ratio(src)) / ratio(src) > 0.01) fail(`${exp}: aspect differs from ${src} (not a pure resize, no crop)`);
     }
-    if (!/nos-full-colour-reversed-horizontal-560\.png/.test(shell) || !/280/.test(shell)) fail('EmailShell: NOS header logo (560 asset displayed at 280) not wired');
+    if (!/nos-full-colour-reversed-horizontal-1120\.png/.test(shell) || !/560/.test(shell)) fail('EmailShell: NOS header logo (1120 asset displayed at 560) not wired');
     if (!/nos-ink-purple-vertical-96h\.png/.test(shell) || !/48/.test(shell)) fail('EmailShell: footer mark (96px-tall asset displayed 48px tall) not wired');
-    // transparent inset of the header PNG: 192/4108 of its width = 13px at 280 display, so header cell left padding is 40-13=27 and 20-13=7
-    if (!/27px/.test(shell) || !/7px/.test(shell)) fail('EmailShell: header inset-adjusted left padding 27px / 7px not present');
+    // transparent inset of the header PNG: 192/4108 of its width = 26px at 560 display, so header cell left padding is 40-26=14 (desktop) and 5 (<=620, logo scaled down)
+    if (!/'14px'/.test(shell) || !/'5px'/.test(shell)) fail('EmailShell: header inset-adjusted left padding 14px / 5px not present');
     if (/nos-reversed-gold-/.test(shell)) fail('EmailShell: old gold lockups must not be wired (single large logo only)');
   }
   if (saoc) {
     // D exports are pure resizes of the media-kit-complete lockups: same aspect ratio as the source
-    const KIT = 'public/downloads/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-';
+    const KIT = 'private/media-kit/saoc/lockup/saoc-lockup-south-african-orchid-council-horizontal-colour-on-';
     for (const [exp, src] of [
       ['public/images/email/saoc-horizontal-colour-on-light-560.png', `${KIT}light.png`],
       ['public/images/email/saoc-horizontal-colour-on-dark-440.png', `${KIT}dark.png`],
@@ -194,7 +194,7 @@ if (cmd === 'families') {
     const html = await htmlOf(f.name);
     if (/nos-reversed-gold-vertical|nos-2027-logo-full-colour-vertical/i.test(html)) fail(`${f.name}: big vertical footer lockup present`);
     const imgs = tags(html, 'img').filter((t) => !/src="cid:/.test(t));
-    if (!imgs.length || !/nos-full-colour-reversed-horizontal-560\.png/.test(imgs[0])) fail(`${f.name}: header image is not the full-colour reversed horizontal logo`);
+    if (!imgs.length || !/nos-full-colour-reversed-horizontal-1120\.png/.test(imgs[0])) fail(`${f.name}: header image is not the full-colour reversed horizontal logo`);
     if (imgs.length > 2) fail(`${f.name}: more than one large logo plus the 48px mark (${imgs.length} images)`);
     for (const m of imgs.slice(1)) if (!/height="48"/.test(m)) fail(`${f.name}: footer mark must be 48px tall: ${m}`);
     const i = html.indexOf(FOOT);

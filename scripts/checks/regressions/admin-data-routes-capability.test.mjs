@@ -29,6 +29,10 @@ function capabilityGate(granted, asked) {
 const PURE_MODULES = {
   '@/lib/booking-ref-normalize': 'lib/booking-ref-normalize.ts',
   '@/lib/door-offline/offline-audit': 'lib/door-offline/offline-audit.ts',
+  // No imports; its only process.env read sits inside originsFor('local'), which no route here calls.
+  '@/lib/deploy-env': 'lib/deploy-env.ts',
+  // No imports, no I/O: the derivation of the admin ticket label from stored fields.
+  '@/lib/admin-ticket-status': 'lib/admin-ticket-status.ts',
 };
 
 function loadRoute(file, stubs) {
@@ -61,7 +65,15 @@ function loadRoute(file, stubs) {
 const jsonResponse = (body, init) => new Response(JSON.stringify(body), init);
 const emptyDb = { collection: () => ({ get: async () => ({ docs: [] }), count: () => ({}) }) };
 
+// lib/deploy-env.ts is pure (host name to environment, no imports, no I/O), so the real module loads.
+const realDeployEnv = loadRoute('lib/deploy-env.ts', {});
+// lib/request-deploy-env.ts reads the request headers, so it is stubbed as the environment under test.
+const requestDeployEnvStub = { hostContextOfHeaders: () => ({ env: 'live', site: 'saoc' }) };
+const requestWithHeaders = { headers: new Headers(), nextUrl: { searchParams: new URLSearchParams() } };
+
 const baseStubs = (gate, session = SESSION_OK) => ({
+  '@/lib/deploy-env': realDeployEnv,
+  '@/lib/request-deploy-env': requestDeployEnvStub,
   'firebase-admin/firestore': { getFirestore: () => emptyDb },
   'next/server': { NextResponse: { json: jsonResponse } },
   '@/lib/admin-auth': { getAdminSession: async () => session },
@@ -75,10 +87,15 @@ test('export-csv: 403 without export-buyer-data, 200 with it', async () => {
     '@/lib/csv-field': { csvField: (value) => value, CSV_BYTE_ORDER_MARK: '\uFEFF' },
     '@/lib/admin-format': { formatAdminDateTime: (value) => String(value) },
     '@/lib/registration': { formatDietary: () => '' },
+    // The order lookup is Firestore I/O, stubbed at the boundary: no verdicts, stored status kept.
+    '@/lib/admin-ticket-status-server': {
+      fetchOrderVerdicts: async () => new Map(),
+      displayStatusForTicket: (data) => ({ state: data.status, label: data.status, reason: null }),
+    },
   });
   const asked = [];
   const denied = loadRoute('app/api/admin/export-csv/route.ts', stubs(capabilityGate([], asked)));
-  const refused = await denied.GET();
+  const refused = await denied.GET(requestWithHeaders);
   assert.equal(refused.status, 403);
   assert.equal(refused.headers.get('Cache-Control'), 'no-store');
   assert.deepEqual(asked, ['export-buyer-data']);
@@ -87,13 +104,13 @@ test('export-csv: 403 without export-buyer-data, 200 with it', async () => {
     'app/api/admin/export-csv/route.ts',
     stubs(capabilityGate(['export-buyer-data'], [])),
   );
-  assert.equal((await allowed.GET()).status, 200);
+  assert.equal((await allowed.GET(requestWithHeaders)).status, 200);
 });
 
 test('tickets list: 403 without search-buyers, 200 with it', async () => {
   const asked = [];
   const denied = loadRoute('app/api/admin/tickets/route.ts', baseStubs(capabilityGate([], asked)));
-  const refused = await denied.GET();
+  const refused = await denied.GET(requestWithHeaders);
   assert.equal(refused.status, 403);
   assert.deepEqual(await refused.json(), { error: 'Forbidden' });
   assert.deepEqual(asked, ['search-buyers']);
@@ -102,7 +119,7 @@ test('tickets list: 403 without search-buyers, 200 with it', async () => {
     'app/api/admin/tickets/route.ts',
     baseStubs(capabilityGate(['search-buyers'], [])),
   );
-  assert.equal((await allowed.GET()).status, 200);
+  assert.equal((await allowed.GET(requestWithHeaders)).status, 200);
 });
 
 test('newsletter export: the route asks for export-buyer-data', async () => {
@@ -121,7 +138,11 @@ test('newsletter export: the route asks for export-buyer-data', async () => {
     },
     '@/lib/newsletter-preferences': { NEWSLETTER_LIST_FILTERS: ['all'] },
     '@/lib/newsletter-store': { listAllSubscribers: async () => [] },
-    '@/lib/site-hosts': { nosOrigin: () => 'https://nos.test', saocOrigin: () => 'https://saoc.test' },
+    '@/lib/request-deploy-env': requestDeployEnvStub,
+    // Reads request headers, so it is stubbed with the fixed origins of the environment under test.
+    '@/lib/request-origins': {
+      requestOrigins: () => ({ env: 'live', saoc: 'https://saoc.test', nos: 'https://nos.test' }),
+    },
   });
   const request = { nextUrl: { searchParams: new URLSearchParams() } };
 
@@ -136,6 +157,8 @@ test('newsletter export: the route asks for export-buyer-data', async () => {
 test('checkin: 403 and an audit record without scan-checkin, admission proceeds with it', async () => {
   const audits = [];
   const stubs = (granted, asked) => ({
+    '@/lib/deploy-env': realDeployEnv,
+    '@/lib/request-deploy-env': requestDeployEnvStub,
     'next/server': { NextResponse: { json: jsonResponse } },
     '@/lib/admin-auth': { getAdminSession: async () => SESSION_OK },
     '@/lib/admin-capability-gate': capabilityGate(granted, asked),
@@ -208,8 +231,8 @@ function checkinCalls() {
     '@/lib/admin-capability-gate': capabilityGate(['scan-checkin'], []),
     '@/lib/checkin': {
       REFUSALS: { test_ticket: { error: 'refused', httpStatus: 409 } },
-      checkInByBookingRef: async (ref, options) => {
-        calls.real.push({ ref, options });
+      checkInByBookingRef: async (ref, env, options) => {
+        calls.real.push({ ref, env, options });
         return { ok: true, firstAdmission: true, day: '2027-09-24', ticket: { bookingRef: ref, showId: 'show', orderId: 'order' } };
       },
     },
@@ -221,6 +244,8 @@ function checkinCalls() {
     '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async () => {} },
     '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'show' },
     '@/lib/checkin-testing/request': { deployEnvForHeaders: () => 'beta' },
+    '@/lib/deploy-env': realDeployEnv,
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: 'beta', site: 'saoc' }) },
     '@/lib/checkin-testing/env': { isStoredEnv: (env) => env !== 'unknown' },
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async (input) => { calls.audits.push(`test:${input.outcome}`); } },
     '@/lib/checkin-testing/test-checkin': {
@@ -252,7 +277,7 @@ test('checkin merge, routing side: a test reference is normalised and decided on
 test('checkin merge, event id side: the phone event id is carried into the real path and the test path', async () => {
   const real = checkinCalls();
   assert.equal((await real.route.POST(scanBody({ bookingRef: 'SAOC-2027-ABCDEFGHJKMN', eventId: EVENT_ID }))).status, 200);
-  assert.deepEqual(JSON.parse(JSON.stringify(real.calls.real.map((call) => call.options))), [{ eventId: EVENT_ID }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(real.calls.real.map((call) => ({ ...call.options, env: call.env })))), [{ eventId: EVENT_ID, env: 'beta' }]);
   assert.equal(real.calls.test.length, 0);
 
   const test_ = checkinCalls();

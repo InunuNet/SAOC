@@ -85,6 +85,7 @@ const resultPromise: Promise<VendorRegistrationHandlerResult> = handleVendorRegi
 );
 
 const emailDeps: SendVendorRegistrationConfirmationDeps = {
+  nosOrigin: 'https://nos.saoc.co.za',
   mailer: {
     send: async (_args: { to: string; subject: string; react: unknown }) => {},
   },

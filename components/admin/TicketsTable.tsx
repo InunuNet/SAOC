@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
+import { NOT_PAID_STATE } from '@/lib/admin-ticket-status';
 import { formatDietary } from '@/lib/registration';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
@@ -19,11 +20,18 @@ export interface TicketRow {
   attendeeEmail: string;
   ticketType: string;
   status: string;
+  /** Status as shown to admin: a dead reservation is 'not-paid' (lib/admin-ticket-status.ts). */
+  displayState: string;
+  displayLabel: string;
+  /** Why a hold is dead (e.g. "Cancelled at Ozow"), or null. */
+  displayReason: string | null;
   purchasedAt: string | null;
   /** When the ticket was voided for the door (POST /api/admin/tickets/void); null when it is not. */
   voidedAt?: string | null;
   /** Dietary and contact details from the registration form; null for every other ticket. */
   registration?: TicketRegistrationView | null;
+  /** The order's `paymentModeMismatch` as mode/provider/IsTest, or null (split F4). */
+  paymentModeMismatch?: string | null;
 }
 
 /** Serialisable view of a ticket's registration map. Shown in this drawer and the CSV only. */
@@ -49,6 +57,7 @@ const STATUS_OPTIONS: readonly FilterOption[] = [
   { value: 'checked-in', label: 'Checked in' },
   { value: 'reserved', label: 'Reserved' },
   { value: 'cancelled', label: 'Cancelled' },
+  { value: NOT_PAID_STATE, label: 'Not paid' },
 ];
 
 const EMPTY_TEXT = 'No tickets have been sold yet.';
@@ -59,11 +68,12 @@ const EMPTY_TEXT = 'No tickets have been sold yet.';
 const VOIDABLE_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in', 'refunded', 'cancelled']);
 
 function TicketStatusPill({ row }: { row: TicketRow }) {
-  return row.voidedAt ? (
-    <StatusPill status={row.status} tone="cancelled" label={VOIDED_LABEL} />
-  ) : (
-    <StatusPill status={row.status} />
-  );
+  if (row.voidedAt) return <StatusPill status={row.status} tone="cancelled" label={VOIDED_LABEL} />;
+  // A dead hold reuses the muted existing "cancelled" pill style; no new colours.
+  if (row.displayState === NOT_PAID_STATE) {
+    return <StatusPill status={row.status} tone="cancelled" label={row.displayLabel} />;
+  }
+  return <StatusPill status={row.status} />;
 }
 
 function matchesSearch(row: TicketRow, needle: string): boolean {
@@ -85,7 +95,7 @@ export function TicketsTable({ tickets, canVoid = false }: TicketsTableProps) {
 
   const needle = search.trim().toLowerCase();
   const visible = tickets.filter(
-    (row) => (status === ALL_STATUSES || row.status === status) && (!needle || matchesSearch(row, needle)),
+    (row) => (status === ALL_STATUSES || row.displayState === status) && (!needle || matchesSearch(row, needle)),
   );
 
   function renderCell(columnId: string, row: TicketRow): React.ReactNode {
@@ -190,7 +200,12 @@ function TicketDetail({ row }: { row: TicketRow }) {
           { label: 'Booking ref', value: row.bookingRef },
           { label: 'Ticket type', value: row.ticketType },
           { label: 'Status', value: <TicketStatusPill row={row} /> },
+          ...(row.displayReason ? [{ label: 'Reason', value: row.displayReason }] : []),
           { label: 'Purchased', value: formatAdminDateTime(row.purchasedAt) },
+          // WORDING GAP (split F4): the raw field name is the label; no admin wording exists yet.
+          ...(row.paymentModeMismatch
+            ? [{ label: 'paymentModeMismatch', value: row.paymentModeMismatch }]
+            : []),
           ...(row.voidedAt ? [{ label: VOIDED_LABEL, value: formatAdminDateTime(row.voidedAt) }] : []),
         ]}
       />

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
@@ -55,7 +56,7 @@ export async function POST(
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);
   const snapshot = await ref.get();
-  if (!snapshot.exists) {
+  if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
     return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
   }
   // Admin SDK snapshot data; fields read by publishVendorListing are optional-safe.

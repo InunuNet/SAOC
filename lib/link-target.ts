@@ -28,7 +28,14 @@ function pathOf(href: string): string {
   return end === -1 ? href : href.slice(0, end);
 }
 
+// A cross-site hop (crossSiteHref in lib/deploy-env.ts): /go/saoc/... or /go/nos/... is answered by
+// proxy.ts with a redirect to that site's origin in the visitor's own environment, so it leaves
+// the site the page is rendered for and opens in a new tab like an absolute cross-site href.
+const CROSS_SITE_HOP = /^\/go\/(saoc|nos)(?:\/|$)/;
+
 function ownerOfPath(path: string): Site | null {
+  const hop = CROSS_SITE_HOP.exec(path);
+  if (hop) return hop[1] === 'nos' ? 'nos' : 'saoc';
   if (isUnderAny(path, SHOW_PREFIXES)) return 'nos';
   if (SAOC_ONLY_EXACT.has(path) || isUnderAny(path, SAOC_ONLY_PREFIXES)) return 'saoc';
   return null;

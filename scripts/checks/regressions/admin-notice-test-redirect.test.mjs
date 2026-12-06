@@ -12,6 +12,9 @@ import ts from 'typescript';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const REDIRECT_VALUE = 'redirect+e2e@example.test';
+// Signature change (F5): the resolver takes the request environment. These rows asserted the full
+// list (live) or the redirect that wins off the hosted runtime, so they pass live.
+const LIVE = { env: 'live' };
 const ENV_KEYS = ['K_SERVICE', 'ADMIN_NOTICE_TEST_REDIRECT', 'ADMIN_EMAIL_ALLOWLIST'];
 
 const NEXT_SERVER_STUB = {
@@ -66,7 +69,7 @@ function withEnv(env, fn) {
 test('hosted runtime ignores the redirect variable', () => {
   withEnv({ K_SERVICE: 'saoc', ADMIN_NOTICE_TEST_REDIRECT: REDIRECT_VALUE }, () => {
     const { resolveAdminNoticeRecipients } = loadLib('admin-recipients');
-    assert.deepEqual([...resolveAdminNoticeRecipients('nos')], [
+    assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], LIVE)], [
       'brad@inunu.net',
       '2027national@gmail.com',
     ]);
@@ -77,7 +80,7 @@ test('local run with the variable returns only that address, allowlist included'
   withEnv({ ADMIN_NOTICE_TEST_REDIRECT: REDIRECT_VALUE, ADMIN_EMAIL_ALLOWLIST: 'door@example.test' }, () => {
     const { resolveAdminNoticeRecipients } = loadLib('admin-recipients');
     for (const site of ['nos', 'saoc', 'both']) {
-      assert.deepEqual([...resolveAdminNoticeRecipients(site, ['extra@example.test'])], [REDIRECT_VALUE]);
+      assert.deepEqual([...resolveAdminNoticeRecipients(site, ['extra@example.test'], LIVE)], [REDIRECT_VALUE]);
     }
   });
 });
@@ -85,7 +88,7 @@ test('local run with the variable returns only that address, allowlist included'
 test('local run without the variable is unchanged', () => {
   withEnv({ ADMIN_EMAIL_ALLOWLIST: 'door@example.test' }, () => {
     const { resolveAdminNoticeRecipients } = loadLib('admin-recipients');
-    assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], [
+    assert.deepEqual([...resolveAdminNoticeRecipients('saoc', [], LIVE)], [
       'brad@inunu.net',
       'info@saoc.co.za',
       'door@example.test',
@@ -96,7 +99,7 @@ test('local run without the variable is unchanged', () => {
 test('a malformed redirect value is ignored rather than trusted', () => {
   withEnv({ ADMIN_NOTICE_TEST_REDIRECT: 'not-an-address' }, () => {
     const { resolveAdminNoticeRecipients } = loadLib('admin-recipients');
-    assert.deepEqual([...resolveAdminNoticeRecipients('nos')], [
+    assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], LIVE)], [
       'brad@inunu.net',
       '2027national@gmail.com',
     ]);
@@ -140,7 +143,7 @@ test('an invalid redirect target is inactive and the normal list is used', async
     await withEnv({ ADMIN_NOTICE_TEST_REDIRECT: value, ADMIN_EMAIL_ALLOWLIST: 'door@example.test' }, async () => {
       const { isAdminNoticeRedirectActive, resolveAdminNoticeRecipients } = loadLib('admin-recipients');
       assert.equal(isAdminNoticeRedirectActive(), false, value);
-      assert.deepEqual([...resolveAdminNoticeRecipients('nos')], [
+      assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], LIVE)], [
         'brad@inunu.net',
         '2027national@gmail.com',
         'door@example.test',
@@ -154,6 +157,23 @@ test('a plus-address on the owner base is active', () => {
   withEnv({ ADMIN_NOTICE_TEST_REDIRECT: 'brad+e2e@inunu.net', ADMIN_EMAIL_ALLOWLIST: 'brad@inunu.net' }, () => {
     const { isAdminNoticeRedirectActive, resolveAdminNoticeRecipients } = loadLib('admin-recipients');
     assert.equal(isAdminNoticeRedirectActive(), true);
-    assert.deepEqual([...resolveAdminNoticeRecipients('saoc')], ['brad+e2e@inunu.net']);
+    assert.deepEqual([...resolveAdminNoticeRecipients('saoc', [], LIVE)], ['brad+e2e@inunu.net']);
+  });
+});
+
+test('the redirect wins for beta and local too, and unknown still gets nobody', () => {
+  withEnv({ ADMIN_NOTICE_TEST_REDIRECT: REDIRECT_VALUE }, () => {
+    const { resolveAdminNoticeRecipients } = loadLib('admin-recipients');
+    for (const env of ['beta', 'local']) {
+      assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], { env })], [REDIRECT_VALUE], env);
+    }
+    assert.deepEqual([...resolveAdminNoticeRecipients('nos', [], { env: 'unknown' })], []);
+  });
+});
+
+test('hosted beta gets Brad only, never the allowlist or Lee-Ann', () => {
+  withEnv({ K_SERVICE: 'saoc', ADMIN_EMAIL_ALLOWLIST: 'door@example.test' }, () => {
+    const { resolveAdminNoticeRecipients } = loadLib('admin-recipients');
+    assert.deepEqual([...resolveAdminNoticeRecipients('nos', ['x@example.test'], { env: 'beta' })], ['brad@inunu.net']);
   });
 });

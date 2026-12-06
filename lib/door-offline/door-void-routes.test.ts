@@ -23,7 +23,7 @@ const root = path.resolve(__dirname, '../..');
 type Json = Record<string, unknown>;
 
 const ALLOWED = new Set([
-  'app/api/admin/tickets/void/route.ts', 'lib/ticket-void.ts', 'lib/admin-page-guard.ts',
+  'app/api/admin/tickets/void/route.ts', 'lib/ticket-void.ts', 'lib/admin-page-guard.ts', 'lib/admin-login-redirect.ts', 'lib/safe-next-path.ts',
   'lib/admin-roles.ts', 'lib/admin-capability-gate.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts',
   'lib/admin-json-body.ts', 'lib/booking-ref.ts', 'lib/booking-ref-normalize.ts', 'lib/deploy-env.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/tickets-constants.ts',
   // The online door, to prove it refuses a voided ticket in the right place.
@@ -108,10 +108,11 @@ interface Options {
   session?: Json;
   /** Role names on the token (real role table). Empty array is a legacy no-roles admin. */
   roles?: string[];
-  liveMode?: boolean;
+  /** The environment the strict host resolver reports for the request; the default is the live site. */
+  hostEnv?: 'live' | 'beta' | 'local' | 'unknown';
 }
 
-function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Options): (relative: string) => Json {
+function makeLoader({ fake, session, roles = ['manager'], hostEnv = 'live' }: Options): (relative: string) => Json {
   const cache = new Map<string, { exports: Json }>();
   const nodeRequire = require;
   const db = fakeDb(fake);
@@ -121,13 +122,16 @@ function makeLoader({ fake, session, roles = ['manager'], liveMode = true }: Opt
       getFirestore: () => db, Timestamp: FakeTimestamp, FieldValue: { serverTimestamp: () => SERVER_TIMESTAMP },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => !liveMode },
+    // The request's environment, from the strict host resolver; the default rows run as the live site.
+    '@/lib/request-deploy-env': { hostContextOfHeaders: () => ({ env: hostEnv }) },
     // The door-testing switch is outside these tests: the capability gate reads it, and it is always off here.
-    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => 'live' },
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, checkinTestingOnForRequest: async () => false, deployEnvForHeaders: () => hostEnv },
     // Door-test tickets are outside these tests; a call into either would mean the route took the test path.
     '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw new Error('door-test audit reached from a void test'); } },
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw new Error('door-test admit reached from a void test'); } },
     'next/navigation': { redirect: () => undefined, notFound: () => undefined },
+    // The guard reads the proxy's path header only on the signed-out redirect; no void row signs out.
+    'next/headers': { headers: async () => new Headers() },
     '@/lib/admin-auth': {
       getAdminSession: async () => { fake.sessionCalls += 1; return session ?? { ok: true, decodedToken: token }; },
       isAdminToken: () => true,
@@ -395,7 +399,7 @@ describe('F6 void a refunded ticket (V1-V3)', () => {
     // Test-issued and voided, live mode: the test-ticket refusal wins.
     const testTicket = newFake();
     seed(testTicket, { issuedInTestMode: true, voidedAt: new FakeTimestamp(1) });
-    assert.equal((await scan({ fake: testTicket, liveMode: true }, REF)).body['code'], 'test_ticket');
+    assert.equal((await scan({ fake: testTicket, hostEnv: 'live' }, REF)).body['code'], 'test_ticket');
     // Voided on a day the ticket would otherwise be refused (a day visitor with another chosen day): void, not wrong_day.
     const wrongDay = newFake();
     seed(wrongDay, { ticketType: 'day-visitor', chosenDay: '2027-09-26', voidedAt: new FakeTimestamp(1) });
@@ -408,5 +412,72 @@ describe('F6 void a refunded ticket (V1-V3)', () => {
     const clean = newFake();
     seed(clean, { voidedAt: null });
     assert.equal((await scan({ fake: clean }, REF)).response.status, 200);
+  });
+});
+
+describe('Split F5 void by id and the door per host environment (route level)', () => {
+  const MISSING = 'SAOC-2027-2222222222AA';
+
+  test('beta: a LIVE ticket answers the same 404 as a missing reference, with no write and no void', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: false });
+    const before = snapshot(fake);
+    const live = await postVoid({ fake, hostEnv: 'beta' }, { bookingRef: REF });
+    const missing = await postVoid({ fake, hostEnv: 'beta' }, { bookingRef: MISSING });
+    assert.equal(live.response.status, 404);
+    assert.deepEqual(live.body, missing.body);
+    assert.equal(fake.voids.length, 0);
+    assert.equal(snapshot(fake), before);
+  });
+
+  test('beta: a ticket stamped as a test ticket is voided as on any host', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: true });
+    const done = await postVoid({ fake, hostEnv: 'beta' }, { bookingRef: REF });
+    assert.equal(done.response.status, 200);
+    assert.equal(fake.voids.length, 1);
+  });
+
+  test('live: a beta (test-stamped) ticket answers 404 and nothing is written', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: true });
+    const before = snapshot(fake);
+    const refused = await postVoid({ fake, hostEnv: 'live' }, { bookingRef: REF });
+    assert.equal(refused.response.status, 404);
+    assert.equal(fake.voids.length, 0);
+    assert.equal(snapshot(fake), before);
+  });
+
+  test('unknown host: every ticket, live or test, answers 404 and nothing is written', async () => {
+    for (const stamp of [false, true]) {
+      const fake = newFake();
+      seed(fake, { issuedInTestMode: stamp });
+      const before = snapshot(fake);
+      const refused = await postVoid({ fake, hostEnv: 'unknown' }, { bookingRef: REF });
+      assert.equal(refused.response.status, 404, `stamp ${String(stamp)}`);
+      assert.equal(fake.voids.length, 0);
+      assert.equal(snapshot(fake), before);
+    }
+  });
+
+  test('online door, beta: a LIVE ticket answers the door\'s own 404 "Ticket not found" and nothing is written', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: false });
+    const before = snapshot(fake);
+    const door = await scan({ fake, roles: ['door-staff'], hostEnv: 'beta' }, REF);
+    assert.equal(door.response.status, 404);
+    assert.equal(door.body['error'], 'Ticket not found');
+    assert.equal(snapshot(fake), before);
+  });
+
+  test('online door, unknown host: refused 503 unavailable, nothing written (Split F3 door refusal)', async () => {
+    const fake = newFake();
+    seed(fake, { issuedInTestMode: false });
+    const before = snapshot(fake);
+    const door = await scan({ fake, roles: ['door-staff'], hostEnv: 'unknown' }, REF);
+    assert.equal(door.response.status, 503);
+    assert.equal(door.body['code'], 'unavailable');
+    assert.equal(door.body['error'], 'Check-in failed. Please try again.');
+    assert.equal(snapshot(fake), before);
   });
 });

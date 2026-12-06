@@ -4,6 +4,8 @@ import { getAdminSession } from '@/lib/admin-auth';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-body';
 import { strictCapabilityAllowed } from '@/lib/admin-page-guard';
+import { checkinEnvFor } from '@/lib/deploy-env';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { parseVoidRequest, voidTicketByBookingRef } from '@/lib/ticket-void';
 
 /**
@@ -45,7 +47,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const actor = { uid: session.decodedToken.uid, email: session.decodedToken.email ?? null };
   try {
-    const result = await voidTicketByBookingRef(parsed.request, actor);
+    const result = await voidTicketByBookingRef(parsed.request, actor, new Date(), checkinEnvFor(hostContextOfHeaders(request.headers).env));
     if (!result.ok) {
       if (result.code === 'not-found') {
         return NextResponse.json({ error: TICKET_NOT_FOUND }, { status: 404 });

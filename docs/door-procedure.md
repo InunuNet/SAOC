@@ -98,7 +98,9 @@ memory and retried each round, and the storage failure shows meanwhile.
 
 A network error, timeout, any 5xx, an unreadable 200 or an `infra-error` answer is decided on
 the phone with the same event id (an `infra-error` answer at any status counts). A 401 or 403, from
-a scan, an upload or a list pull alike, runs one sign-out path: requests in flight are aborted, the
+a scan, an upload or a list pull alike, runs one sign-out path (a 403 from a scan that carries its
+own ticket code, such as `wrong_day` or `test_ticket`, is the door's answer about that ticket and
+does not sign the phone out): requests in flight are aborted, the
 phone is marked signed out, and the list is removed (the queue stays). While the mark is set no
 offline decision is made and no list is written; only a successful signed-in list pull lifts it,
 never a page load or an upload. The phone then asks to sign in. If the page start finds a list left
@@ -115,7 +117,7 @@ the queue was read and is empty. If the queue cannot be read the database and th
 
 ## Dependencies on other branches
 
-- Needs the F4/F5 manifest and batch routes: `complete`, `pending`, `listStamp`, `paramsChangedAt`,
+- Needs the F4/F5 manifest and batch routes (merged to main): `complete`, `pending`, `listStamp`, `paramsChangedAt`,
   signed list stamp, `scanProof`, rate limits.
 - The online `/api/admin/checkin` route takes `eventId` and `deviceId`. The phone makes one event
   id per scan and sends it online; if the answer is lost and the scan is then decided offline,

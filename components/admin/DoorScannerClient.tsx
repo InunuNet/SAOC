@@ -9,6 +9,11 @@ import { bannerResultFor } from '@/components/admin/doorOfflineResult';
 import { useDoorOffline } from '@/components/admin/useDoorOffline';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
+import {
+  classifyDoorResponse,
+  DOOR_LOGIN_URL,
+  DOOR_RELOAD_MESSAGE,
+} from '@/lib/door-auth-refusal';
 import { qrBoxForViewfinder } from '@/lib/door-qrbox';
 import {
   claimScannerElement,
@@ -164,18 +169,37 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
 
   // Online first; the offline controller falls back to this phone's list when the server does not
   // answer in time (spec B5). Without a controller this is the original online-only request.
-  async function checkInOnce(bookingRef: string): Promise<CheckInResult> {
+  // Returns null when the page is leaving for the sign-in screen (nothing to show).
+  async function checkInOnce(bookingRef: string): Promise<CheckInResult | null> {
     const scanWithController = offlineScanRef.current;
     if (scanWithController !== null) {
       const outcome = await scanWithController(bookingRef);
-      if (outcome !== null) return bannerResultFor(outcome);
+      if (outcome !== null) {
+        if (outcome.via === 'none' && outcome.reason === 'sign-in') {
+          window.location.assign(DOOR_LOGIN_URL);
+          return null;
+        }
+        return bannerResultFor(outcome);
+      }
     }
     const res = await fetch('/api/admin/checkin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bookingRef }),
     });
-    return (await res.json()) as CheckInResult; // route contract: { success, ... } (app/api/admin/checkin)
+    // An auth refusal can arrive with an empty or non-JSON body (proxy, framework): classify by
+    // status first, so a body that fails to parse is never mistaken for a network error.
+    const parsed: unknown = await res.json().catch(() => null);
+    const authOutcome = classifyDoorResponse(res.status, parsed);
+    if (authOutcome === 'sign-in') {
+      window.location.assign(DOOR_LOGIN_URL);
+      return null;
+    }
+    if (authOutcome === 'reload') return { success: false, error: DOOR_RELOAD_MESSAGE };
+    if (parsed === null || typeof parsed !== 'object') {
+      return { success: false, error: 'Network error — try again' };
+    }
+    return parsed as CheckInResult; // route contract: { success, ... } (app/api/admin/checkin)
   }
 
   async function handleCheckIn(bookingRef: string, fromCamera = false): Promise<void> {
@@ -189,6 +213,7 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
       const digest = await scanDigest(trimmed);
       if (fromCamera && isRepeatOfAdmitted(lastAdmittedRef.current, digest, Date.now())) return;
       const data = await checkInOnce(trimmed);
+      if (data === null) return;
       if (data.success) lastAdmittedRef.current = { code: digest, at: Date.now() };
       applyResult(data);
     } catch {

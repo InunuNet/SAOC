@@ -16,7 +16,7 @@
 // Show header (components/nos-chrome/NosHeader.tsx) renders its own groups from NOS_NAV on the NOS
 // host, at clean paths, plus Contact as an absolute SAOC URL. Neither header has a mega menu.
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
 import { CONTACT_LINK, NAV } from '@/components/chrome/nav-config';
 import { collectHrefs } from './utils/collect-nav-hrefs';
@@ -26,19 +26,12 @@ import {
   NOS_SOLE_LINK_GROUPS,
   cleanHref,
 } from './utils/nos-nav-hrefs';
-import { nosBase } from './utils/site-urls';
+import { expectHopFollows, nosBase } from './utils/site-urls';
 
 // The credit link carries a screen-reader new-tab cue after the name (Brad, 19 Nov 2026).
 const SAOC_CREDIT_TEXT = /^South African Orchid Council\b/;
 const NEW_TAB_CUE_PATTERN = /\(opens in a new tab\)/;
 const SAOC_NAV_HREFS = Array.from(new Set([...collectHrefs(NAV), CONTACT_LINK.href]));
-
-// The dev server resolves the SAOC origin from its own environment, which this process does not
-// share, so an absolute SAOC link is matched on its path and on not being a NOS-host link.
-function isSaocLink(href: string, pathname: string): boolean {
-  const url = new URL(href, 'http://relative.invalid');
-  return url.hostname !== 'relative.invalid' && !url.hostname.startsWith('nos.') && url.pathname === pathname;
-}
 
 // Only anchors a user can see count: the NOS panels keep their links in the DOM while closed
 // (`hidden`), and a closed panel's links are not reachable.
@@ -214,9 +207,11 @@ test.describe('NOS nav hrefs are reachable from the rendered NOS header', () => 
 
   test('the SAOC credit sits at the end of the mobile menu panel as a link to the SAOC site', async ({
     page,
+    request,
     baseURL,
   }: {
     page: Page;
+    request: APIRequestContext;
     baseURL: string | undefined;
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -225,7 +220,12 @@ test.describe('NOS nav hrefs are reachable from the rendered NOS header', () => 
     await page.getByRole('button', { name: 'Menu', exact: true }).click();
     const credit = page.getByRole('navigation', { name: 'Main menu' }).locator('.nd-credit a');
 
-    expect(isSaocLink((await credit.getAttribute('href')) ?? '', '/')).toBe(true);
+    const creditHref = (await credit.getAttribute('href')) ?? '';
+    expect(creditHref).toBe('/go/saoc');
+    await expectHopFollows(request, page.url(), creditHref, {
+      origin: new URL(baseURL!).origin,
+      pathname: '/',
+    });
     await expect(credit).toHaveText(SAOC_CREDIT_TEXT);
     await expect(credit).toHaveAttribute('target', '_blank');
     await expect(credit).toHaveAttribute('rel', /noopener/);

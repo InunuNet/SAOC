@@ -32,7 +32,9 @@ export default async function NewsletterPreferencesPage({
 }) {
   const { token } = await searchParams;
   // Malformed and unknown tokens take the same branch, so the page never says which addresses exist.
-  const subscriber = isWellFormedUnsubscribeToken(token) ? await findSubscriberByToken(token) : null;
+  const subscriber = isWellFormedUnsubscribeToken(token)
+    ? await findSubscriberByToken(token, undefined)
+    : null;
   const site = await requestSite();
   const isNos = site === 'nos';
 

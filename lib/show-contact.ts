@@ -1,4 +1,4 @@
-import { resolveReplyTo } from '@/lib/email';
+import { resolveReplyTo } from '@/lib/reply-to';
 
 /**
  * The National Orchid Show's contact constants, the single home for what a ticket or email prints
