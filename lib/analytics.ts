@@ -23,7 +23,6 @@ const PUBLIC_EXACT_PATHS: readonly string[] = [
   '/societies',
   '/judging',
   '/events',
-  '/sponsors',
   '/photo-credits',
   '/memorandum-of-incorporation',
   '/privacy',
@@ -40,7 +39,6 @@ const PUBLIC_EXACT_PATHS: readonly string[] = [
   '/national-show/plan-your-visit',
   '/national-show/plant-entry',
   '/national-show/programme',
-  '/national-show/sponsors',
   '/national-show/symposium',
   '/national-show/tickets',
   '/national-show/vendors',
@@ -50,13 +48,21 @@ const PUBLIC_EXACT_PATHS: readonly string[] = [
 ];
 
 // Dynamic public routes, one segment deep: /societies/<slug>, /events/<slug>,
-// /national-show/archive/<year>. /events/submit is a form, so it is carved out below.
-const PUBLIC_PATTERNS: readonly RegExp[] = [
-  /^\/societies\/[^/]+$/,
-  /^\/events\/[^/]+$/,
-  /^\/national-show\/archive\/\d{4}$/,
-];
-const PUBLIC_PATTERN_EXCEPTIONS: readonly string[] = ['/events/submit'];
+// /national-show/archive/<year>. A slug is lowercase letters, digits and single hyphens, so
+// anything percent-encoded (/events/%73ubmit) never matches. It must not be 'submit' (a form) and
+// must not look like a reference: a `ref` prefix, a run of 6 or more digits, or a hex token of 8
+// or more characters (booking references, tokens).
+const PUBLIC_PATTERNS: readonly RegExp[] = [/^\/national-show\/archive\/\d{4}$/];
+const SLUG_ROUTE = /^\/(?:societies|events)\/([^/]+)$/;
+const SLUG_SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const REFERENCE_LIKE = /^ref(?:$|-|\d)|\d{6,}|(?:^|-)[a-f0-9]{8,}(?:$|-)/;
+const RESERVED_SLUGS: readonly string[] = ['submit'];
+
+function isPublicSlugRoute(path: string): boolean {
+  const slug = SLUG_ROUTE.exec(path)?.[1];
+  if (slug === undefined) return false;
+  return SLUG_SHAPE.test(slug) && !RESERVED_SLUGS.includes(slug) && !REFERENCE_LIKE.test(slug);
+}
 
 const PUBLIC_PATHS: ReadonlySet<string> = new Set([
   ...PUBLIC_EXACT_PATHS,
@@ -87,7 +93,7 @@ function normalisePath(pathname: string): string {
 export function isAnalyticsPath(pathname: string): boolean {
   const path = normalisePath(pathname);
   if (PUBLIC_PATHS.has(path)) return true;
-  if (PUBLIC_PATTERN_EXCEPTIONS.includes(path)) return false;
+  if (isPublicSlugRoute(path)) return true;
   // NOS clean form of the archive year: /archive/2024
   const internal = path.startsWith('/archive/') ? `/national-show${path}` : path;
   return PUBLIC_PATTERNS.some((pattern) => pattern.test(internal));

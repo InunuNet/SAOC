@@ -36,6 +36,16 @@ const EXCLUDED_PATHS = [
   '/members',
   '/media-kit',
   '/events/submit',
+  '/events/%73ubmit',
+  '/events/ref-ABC123',
+  '/events/ref123',
+  '/events/order-1234567',
+  '/events/a1b2c3d4e5f6',
+  '/events/Spring%20Show',
+  '/events/double--hyphen',
+  '/societies/ref-ABC123',
+  '/sponsors',
+  '/national-show/sponsors',
   '/unsubscribe',
   '/newsletter/unsubscribe',
   '/tickets/vip',
@@ -71,6 +81,8 @@ test('loads on live public pages', () => {
   }
   assert.equal(shouldLoadAnalytics('saoc.co.za', '/societies/pretoria-orchid-society'), true);
   assert.equal(shouldLoadAnalytics('saoc.co.za', '/events/spring-show'), true);
+  assert.equal(shouldLoadAnalytics('saoc.co.za', '/events/national-orchid-show-2027'), true);
+  assert.equal(shouldLoadAnalytics('saoc.co.za', '/events/refresher-workshop'), true);
   assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/archive/2024'), true);
   assert.equal(shouldLoadAnalytics('saoc.co.za', '/national-show/archive/2024'), true);
   assert.equal(shouldLoadAnalytics('saoc.co.za', '/about/'), true);
