@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 
 :root {
+  /* Hero outline (ghost) CTA tint: black at this alpha behind the button at rest. Brad 1 Dec 2026: ~5%. */
+  --hero-ghost-tint: 0.05;
   /* ---------- Palette — Sage & Paper ---------- */
   --primary: #384138; /* deep sage — headlines, primary buttons, dark sections */
   --primary-800: #22281f; /* near-ink sage — hovers, very-light-tint text */
@@ -1182,4 +1184,13 @@ h3.font-serif {
   margin-top: var(--hs-bt);
   pointer-events: none;
   background: var(--hs-bg);
+}
+
+/* Subtle dark tint for outline CTAs on hero photographs. A background-image layer (not
+   background-color) so each button's own hover background still stacks visibly on top. */
+.hero-ghost-tint {
+  background-image: linear-gradient(
+    rgb(0 0 0 / var(--hero-ghost-tint)),
+    rgb(0 0 0 / var(--hero-ghost-tint))
+  );
 }
