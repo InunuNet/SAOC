@@ -68,6 +68,7 @@ export interface DoorKeyUpdate {
 
 /** Testing header carried to the phone while the check-in testing switch is on (F2). */
 export interface ManifestTesting {
+  on: true;
   startedAt: string;
   endsAt: string;
 }
@@ -124,6 +125,8 @@ export interface ManifestResponse {
   window: { startDate: string; endDate: string } | null;
   daySelectionTypes: string[];
   excludedDaysByType: Record<string, string[]>;
+  /** Ticket type slug to catalogue title, so the offline admit card can name the type. */
+  typeTitles: Record<string, string>;
   testing: ManifestTesting | null;
   liveMode: boolean;
   grantExpiresAt: string;
@@ -228,6 +231,8 @@ export interface BuildManifestInput {
   uid: string;
   /** Defaults to "testing off". The F2 wiring passes the resolved testing period here. */
   testing?: TestingSource;
+  /** The environment's door-test entries (`z: true`); asked for only while `testing` is non-null. */
+  testTickets?: (config: DoorConfig) => Promise<{ entries: OfflineEntry[]; complete: boolean }>;
 }
 
 /** What a request will be answered with: decided once, used by the rate limiter and the build. */
@@ -259,6 +264,12 @@ export async function planManifest(
   return { config, cursor: forceFull ? null : requested };
 }
 
+function mergeSorted(real: OfflineEntry[], tests: OfflineEntry[]): OfflineEntry[] {
+  const byKey = new Map<string, OfflineEntry>();
+  for (const entry of [...real, ...tests]) byKey.set(entry.k, entry);
+  return [...byKey.values()].sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
+}
+
 export async function buildManifest(input: BuildManifestInput): Promise<ManifestResponse> {
   const { store, context, showId, serverNow, liveMode, uid, env } = input;
   const plan = input.plan ?? (await planManifest(store, showId, input.since, serverNow));
@@ -287,6 +298,11 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   );
   if (backfill.length > 0) await store.saveDoorKeys(backfill, { showId });
   const testing = input.testing ? await input.testing(serverNow) : null;
+  // Test entries ride only with the testing header: testing off never serves one (row M15).
+  const testRead =
+    testing !== null && input.testTickets ? await input.testTickets(config) : { entries: [], complete: true };
+  const testEntries = testRead.entries;
+  const allEntries = testEntries.length === 0 ? entries : mergeSorted(entries, testEntries);
   // Tickets still waiting for a key must come back on the next call: hand out a cursor that
   // re-selects them (the caller's own cursor, or one that forces a full list).
   // No config read time means a salt change between the two reads cannot be ruled out: hand out
@@ -301,7 +317,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
   return {
     schema: MANIFEST_SCHEMA,
     full: cursorIn === null,
-    complete: deferred === 0,
+    complete: deferred === 0 && testRead.complete,
     pending: deferred,
     showId,
     serverNow: serverNow.toISOString(),
@@ -316,6 +332,7 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
       : null,
     daySelectionTypes: context.daySelectionTypes,
     excludedDaysByType: context.excludedDaysByType,
+    typeTitles: context.titleByType ?? {},
     // F2 supplies this and the `z` door-test entries (row M15); without a source the list never
     // carries test entries, which is the fail-closed answer.
     testing,
@@ -323,6 +340,6 @@ export async function buildManifest(input: BuildManifestInput): Promise<Manifest
     grantExpiresAt: grantExpiresAt(serverNow).toISOString(),
     uid,
     listStamp: signDoorListStamp(stampKey, showId, serverNow),
-    entries,
+    entries: allEntries,
   };
 }
