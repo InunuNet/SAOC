@@ -1167,11 +1167,12 @@ h3.font-serif {
   display: flex;
   flex-direction: column;
   background: linear-gradient(var(--rule), var(--rule)) 4px 0 / calc(100% - 8px) 1px no-repeat;
-  padding: 2px 4px 0;
+  padding: 3px 4px 0;
   margin-inline: -4px;
 }
 [data-doc-index-link] {
   display: flex;
+  flex: none;
   align-items: center;
   min-height: 44px;
   padding-block: 8px;
