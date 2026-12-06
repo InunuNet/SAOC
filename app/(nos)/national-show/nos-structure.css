@@ -3141,7 +3141,6 @@ html[data-hub-sticky] {
   border-bottom-color: var(--rule);
 }
 .nos-theme [data-doc-index-link]:hover {
-  color: var(--primary);
   text-decoration-color: var(--green-1);
 }
 .nos-theme [data-doc-index-link][aria-current='location'] {

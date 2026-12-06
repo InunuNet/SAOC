@@ -1166,7 +1166,7 @@ h3.font-serif {
 [data-doc-index] {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--rule);
+  background: linear-gradient(var(--rule), var(--rule)) 4px 0 / calc(100% - 8px) 1px no-repeat;
   padding: 2px 4px 0;
   margin-inline: -4px;
 }
@@ -1183,7 +1183,6 @@ h3.font-serif {
   text-decoration: none;
 }
 [data-doc-index-link]:hover {
-  color: var(--primary);
   text-decoration: underline;
   text-decoration-color: var(--accent);
   text-decoration-thickness: 2px;
