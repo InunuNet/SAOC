@@ -37,6 +37,10 @@ function isExcludedDays(value: unknown): boolean {
   return isRecord(value) && Object.values(value).every(isStringArray);
 }
 
+function isTitles(value: unknown): boolean {
+  return isRecord(value) && Object.values(value).every((title) => typeof title === 'string');
+}
+
 export function isStoredMeta(value: unknown): value is StoredListMeta {
   if (!isRecord(value)) return false;
   const iterations = value['iterations'];
@@ -47,6 +51,7 @@ export function isStoredMeta(value: unknown): value is StoredListMeta {
     isWindow(value['window']) &&
     isStringArray(value['daySelectionTypes']) &&
     isExcludedDays(value['excludedDaysByType']) &&
+    (value['typeTitles'] === undefined || isTitles(value['typeTitles'])) &&
     isTesting(value['testing']) &&
     typeof value['liveMode'] === 'boolean' &&
     isInstant(value['grantExpiresAt']) &&

@@ -442,7 +442,7 @@ describe('F4 door list download (M1-M14)', () => {
     }
     assert.deepEqual(Object.keys(body).sort(), [
       'complete', 'cursor', 'daySelectionTypes', 'entries', 'excludedDaysByType', 'full', 'grantExpiresAt', 'iterations',
-      'listStamp', 'liveMode', 'pending', 'salt', 'schema', 'serverNow', 'showId', 'testing', 'uid', 'window',
+      'listStamp', 'liveMode', 'pending', 'salt', 'schema', 'serverNow', 'showId', 'testing', 'typeTitles', 'uid', 'window',
     ]);
   });
 

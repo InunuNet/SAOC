@@ -33,8 +33,8 @@ const REFUSAL_TEXT: Record<Extract<OfflineScanResult, { kind: 'refused' }>['code
 function offlineBanner(result: OfflineScanResult): CheckInResult {
   switch (result.kind) {
     case 'admitted':
-      // G6: no approved offline-valid layout. The banner shows the day and the ticket type slug
-      // (the same raw slug the online banner shows today); no name and no reference exist offline.
+      // G6: the banner shows the ticket type (its catalogue title when the list carries one) and
+      // the day; no name and no reference exist offline.
       return {
         success: true,
         firstAdmission: result.firstAdmission,
@@ -42,13 +42,16 @@ function offlineBanner(result: OfflineScanResult): CheckInResult {
         ticket: { attendeeName: '', ticketType: result.ticketType, bookingRef: '' },
       };
     case 'refused':
-      return { success: false, error: REFUSAL_TEXT[result.code], offline: true };
+      // An expired grant is the phone's problem, not the ticket's: the device card, not the red cross.
+      return result.code === 'offline-expired'
+        ? { success: false, error: REFUSAL_TEXT[result.code], offline: true, device: true }
+        : { success: false, error: REFUSAL_TEXT[result.code], offline: true };
     case 'cannot-decide':
       // G7/G12: the phone cannot know, so it says what it said before offline mode existed.
-      return { success: false, error: SHIPPED.network, offline: true };
+      return { success: false, error: SHIPPED.network, offline: true, device: true };
     case 'storage-failed':
       // Spec B10: a failed local write is never an admission; shown with the shipped failure text.
-      return { success: false, error: SHIPPED.failed, offline: true };
+      return { success: false, error: SHIPPED.failed, offline: true, device: true };
   }
 }
 
