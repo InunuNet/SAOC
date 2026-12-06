@@ -150,15 +150,15 @@ export function DoorTestTicketsPanel({ ticketTypes }: DoorTestTicketsPanelProps)
           {SUBMIT_LABEL}
         </button>
       </form>
-      {references.length > 0 ? (
-        <div role="status" className="mt-3">
-          <ul className="font-mono text-[13px] text-ink">
+      <div role="status">
+        {references.length > 0 ? (
+          <ul className="mt-3 font-mono text-[13px] text-ink">
             {references.map((reference) => (
               <li key={reference}>{reference}</li>
             ))}
           </ul>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {error ? (
         <div className="mt-3">
           <FormErrorAlert>{error}</FormErrorAlert>
