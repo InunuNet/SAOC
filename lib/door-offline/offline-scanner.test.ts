@@ -513,7 +513,7 @@ test('F3: an offline admit of a door-test entry keeps its test flag; a real admi
   const real = await deriveDoorKeys(BOOKING_REF, SALT, ITERATIONS);
   const test = await deriveDoorKeys(testRef, SALT, ITERATIONS);
   await store.applyList({
-    meta: metaFor({ testing: { on: true, startedAt: '2027-09-24T06:00:00.000Z', endsAt: '2027-09-24T14:00:00.000Z' } }),
+    meta: metaFor({ liveMode: false, testing: { on: true, startedAt: '2027-09-24T06:00:00.000Z', endsAt: '2027-09-24T14:00:00.000Z' } }),
     entries: [
       { k: real.k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false },
       { k: test.k, t: 'day-visitor', s: 'paid', d: null, c: [], x: false, z: true },
