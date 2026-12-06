@@ -19,6 +19,10 @@ export const STAMP = `v1.1.${'a'.repeat(64)}`;
 export const T0 = Date.parse('2027-09-23T08:00:00.000Z');
 export const HOUR = 3_600_000;
 export const WINDOW = { startDate: '2027-09-22T22:00:00.000Z', endDate: '2027-09-26T21:00:00.000Z' };
+const SETTLE_UNTIL_TIMEOUT_MS = 20_000;
+// Captured at load, before any test fakes a clock, so the bound below is always real time.
+const realNow = performance.now.bind(performance);
+const realImmediate = setImmediate;
 export const QUEUE_FIELDS = ['clockOffsetMs', 'day', 'deviceScannedAt', 'eventId', 'k', 'listStamp', 'outcome', 'scanProof', 'scannedByUid'];
 
 // ---- independent crypto (node:crypto, not the code under test) ----
@@ -142,6 +146,29 @@ export function abortable(init: RequestInit): Promise<Response> {
 export const settle = async (turns = 12) => {
   for (let i = 0; i < turns; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
+
+/**
+ * Yields to the event loop until `ready()` is true, then throws if it never is. `settle` runs a
+ * fixed number of turns, which is not enough when the code under test awaits real async work (a
+ * WebCrypto PBKDF2 runs on the thread pool, so its completion depends on machine speed).
+ * `ready()` is the success criterion; the deadline only stops a hang. A condition that is true
+ * when checked counts as success even if the deadline has already passed (for example when the
+ * loop was blocked), so the throw means "never became true while we were looking".
+ */
+export async function settleUntil(
+  ready: () => boolean,
+  description: string,
+  timeoutMs = SETTLE_UNTIL_TIMEOUT_MS
+): Promise<void> {
+  const startedAt = realNow();
+  while (!ready()) {
+    const elapsedMs = realNow() - startedAt;
+    if (elapsedMs >= timeoutMs) {
+      throw new Error(`settleUntil: "${description}" still false after ${Math.round(elapsedMs)} ms of real time`);
+    }
+    await new Promise((resolve) => realImmediate(resolve));
+  }
+}
 
 // ---- fake timers + controller ----
 export class FakeTimers {
