@@ -7,6 +7,9 @@
 
 import { ENV_HOSTS, normaliseHostname } from '@/lib/deploy-env';
 import { nosPath } from '@/lib/nos-paths';
+import { SAOC_ONLY_EXACT, SAOC_ONLY_PREFIXES, SHOW_PREFIXES, isUnderAny } from '@/lib/site-routes';
+
+type Site = 'saoc' | 'nos';
 
 // A GA4 measurement ID is public by design (it ships in every page's HTML), not a secret.
 export const GA_MEASUREMENT_ID = 'G-HY8N215P91';
@@ -52,26 +55,53 @@ const PUBLIC_EXACT_PATHS: readonly string[] = [
 // anything percent-encoded (/events/%73ubmit) never matches. It must not be 'submit' (a form) and
 // must not look like a reference: a `ref` prefix, a run of 6 or more digits, or a hex token of 8
 // or more characters (booking references, tokens).
-const ARCHIVE_YEAR_ROUTE = /^(?:\/national-show)?\/archive\/\d{4}$/;
+const NOS_ARCHIVE_YEAR_ROUTE = /^\/archive\/\d{4}$/;
 const SLUG_ROUTE = /^\/(?:societies|events)\/([^/]+)$/;
 const SLUG_SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REFERENCE_LIKE = /^ref(?:$|-|\d)|\d{6,}|(?:^|-)[a-f0-9]{8,}(?:$|-)/;
 const RESERVED_SLUGS: readonly string[] = ['submit'];
 
-function isPublicSlugRoute(path: string): boolean {
+function isPublicSlugRoute(path: string, site: Site): boolean {
+  if (site !== 'saoc') return false;
   const slug = SLUG_ROUTE.exec(path)?.[1];
   if (slug === undefined) return false;
   return SLUG_SHAPE.test(slug) && !RESERVED_SLUGS.includes(slug) && !REFERENCE_LIKE.test(slug);
 }
 
-const PUBLIC_PATHS: ReadonlySet<string> = new Set([
-  ...PUBLIC_EXACT_PATHS,
-  ...PUBLIC_EXACT_PATHS.map((path) => nosPath(path)),
-]);
+// One allowlist per site, matching what proxy.ts serves: the SAOC host redirects the show paths
+// (SHOW_PREFIXES) to NOS, and the NOS host redirects the SAOC-only trees to SAOC and serves the show
+// at clean paths. A path only counts on the host that serves it, so /programme (NOS) is not
+// public on saoc.co.za, where it is a 404.
+function isSaocOnly(path: string): boolean {
+  return SAOC_ONLY_EXACT.has(path) || isUnderAny(path, SAOC_ONLY_PREFIXES);
+}
 
-// The allowlist as shown in the PR body: every exact path in both forms plus the patterns.
+const SITE_PATHS: Readonly<Record<Site, readonly string[]>> = {
+  saoc: PUBLIC_EXACT_PATHS.filter((path) => !isUnderAny(path, SHOW_PREFIXES)),
+  nos: [...new Set(PUBLIC_EXACT_PATHS.filter((path) => !isSaocOnly(path)).map(nosPath))],
+};
+const SITE_PATH_SETS: Readonly<Record<Site, ReadonlySet<string>>> = {
+  saoc: new Set(SITE_PATHS.saoc),
+  nos: new Set(SITE_PATHS.nos),
+};
+
+// Every host in the host table (live, beta, local) with its site; unknown hosts have none.
+function siteOfHost(hostname: string): Site | null {
+  const host = normaliseHostname(hostname);
+  if (host === null) return null;
+  for (const table of Object.values(ENV_HOSTS)) {
+    if (Object.hasOwn(table, host)) return table[host];
+  }
+  return null;
+}
+
+const HOST_SITES: Readonly<Record<string, Site>> = Object.fromEntries(
+  Object.values(ENV_HOSTS).flatMap((table) => Object.entries(table)),
+);
+
+// The allowlist as shown in the PR body: every exact path of both sites.
 export function publicAnalyticsPaths(): readonly string[] {
-  return [...PUBLIC_PATHS].sort();
+  return [...new Set([...SITE_PATHS.saoc, ...SITE_PATHS.nos])].sort();
 }
 
 // gtag honours window['ga-disable-<ID>'] = true by sending nothing, including Enhanced
@@ -90,16 +120,21 @@ function normalisePath(pathname: string): string {
   return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 }
 
-export function isAnalyticsPath(pathname: string): boolean {
-  const path = normalisePath(pathname);
-  if (PUBLIC_PATHS.has(path)) return true;
-  if (isPublicSlugRoute(path)) return true;
-  return ARCHIVE_YEAR_ROUTE.test(path);
+function isRecordRoute(path: string, site: Site): boolean {
+  return site === 'saoc' ? SLUG_ROUTE.test(path) : NOS_ARCHIVE_YEAR_ROUTE.test(path);
 }
 
-export function isLiveAnalyticsHost(hostname: string): boolean {
+export function isAnalyticsPath(pathname: string, site: Site): boolean {
+  const path = normalisePath(pathname);
+  if (SITE_PATH_SETS[site].has(path)) return true;
+  if (isPublicSlugRoute(path, site)) return true;
+  return site === 'nos' && NOS_ARCHIVE_YEAR_ROUTE.test(path);
+}
+
+// The site of a live host (saoc.co.za, www.saoc.co.za, nos.saoc.co.za); null for any other host.
+function liveSite(hostname: string): Site | null {
   const host = normaliseHostname(hostname);
-  return host !== null && Object.hasOwn(ENV_HOSTS.live, host);
+  return host !== null && Object.hasOwn(ENV_HOSTS.live, host) ? ENV_HOSTS.live[host] : null;
 }
 
 // The DOM flag the server renders (components/analytics/AnalyticsMarker.tsx): "allow" from a dynamic
@@ -109,9 +144,8 @@ export type AnalyticsMarker = 'allow' | 'block';
 
 // Dynamic routes whose path alone cannot tell a real record from a made-up one: they load the tag
 // only when the page itself rendered the "allow" marker, so a 404 on them loads nothing.
-export function requiresRecordMarker(pathname: string): boolean {
-  const path = normalisePath(pathname);
-  return SLUG_ROUTE.test(path) || ARCHIVE_YEAR_ROUTE.test(path);
+export function requiresRecordMarker(pathname: string, site: Site): boolean {
+  return isRecordRoute(normalisePath(pathname), site);
 }
 
 // marker: what the rendered page carries, null for none. Fails closed: a not-found render ("block")
@@ -121,9 +155,10 @@ export function shouldLoadAnalytics(
   pathname: string,
   marker: AnalyticsMarker | null = null,
 ): boolean {
-  if (!isLiveAnalyticsHost(hostname) || !isAnalyticsPath(pathname)) return false;
+  const site = liveSite(hostname);
+  if (site === null || !isAnalyticsPath(pathname, site)) return false;
   if (marker === 'block') return false;
-  return !requiresRecordMarker(pathname) || marker === 'allow';
+  return !requiresRecordMarker(pathname, site) || marker === 'allow';
 }
 
 export function gtagLoaderSrc(): string {
@@ -141,7 +176,8 @@ export function sanitiseReferrer(referrer: string, origin: string): string {
     // slug is a booking reference, and the next page cannot tell, so it is cut to the origin.
     // The allowlist entry itself is sent, never the visitor-supplied spelling (/ABOUT, /about/).
     const path = normalisePath(url.pathname);
-    return PUBLIC_PATHS.has(path) ? `${url.origin}${path}` : url.origin;
+    const site = siteOfHost(new URL(origin).hostname);
+    return site !== null && SITE_PATH_SETS[site].has(path) ? `${url.origin}${path}` : url.origin;
   } catch {
     return '';
   }
@@ -150,11 +186,12 @@ export function sanitiseReferrer(referrer: string, origin: string): string {
 // Browser-side copy of sanitiseReferrer for the inline script, as a function declaration that
 // carries the allowlist; analytics.test.ts holds both to the same results.
 const INLINE_REFERRER_FN =
-  `function saocReferrer(){try{var a=${JSON.stringify([...PUBLIC_PATHS])},` +
+  `function saocReferrer(){try{var s=${JSON.stringify(HOST_SITES)},t=${JSON.stringify(SITE_PATHS)},` +
   'u=new URL(document.referrer),p=u.pathname.toLowerCase();' +
   'if(p.length>1&&p.charAt(p.length-1)==="/")p=p.slice(0,-1);' +
   'if(u.origin!==location.origin)return u.origin;' +
-  'return a.indexOf(p)>-1?u.origin+p:u.origin}catch(e){return ""}}' +
+  'var a=t[s[location.hostname]];' +
+  'return a&&a.indexOf(p)>-1?u.origin+p:u.origin}catch(e){return ""}}' +
   // Canonical page path: lower case, no trailing slash. The gate has already matched this form.
   'function saocPath(){var p=location.pathname.toLowerCase();' +
   'if(p.length>1&&p.charAt(p.length-1)==="/")p=p.slice(0,-1);return location.origin+p}';

@@ -22,7 +22,8 @@ import {
   shouldLoadAnalytics,
 } from '@/lib/analytics';
 
-const LIVE_HOSTS = ['saoc.co.za', 'www.saoc.co.za', 'nos.saoc.co.za'];
+const SAOC_HOSTS = ['saoc.co.za', 'www.saoc.co.za'];
+const LIVE_HOSTS = [...SAOC_HOSTS, 'nos.saoc.co.za'];
 
 // Every route that has a form, a purchase, a payment, a token, a confirmation or a member gate,
 // in internal and in NOS browser form, plus the non-public surfaces.
@@ -78,10 +79,13 @@ const EXCLUDED_PATHS = [
 ];
 
 test('loads on live public pages', () => {
-  for (const host of [...LIVE_HOSTS, 'SAOC.co.za:443']) {
-    for (const path of ['/', '/about', '/tickets', '/national-show/tickets', '/faq']) {
+  for (const host of [...SAOC_HOSTS, 'SAOC.co.za:443']) {
+    for (const path of ['/', '/about', '/judging', '/events', '/privacy', '/about/']) {
       assert.equal(shouldLoadAnalytics(host, path), true, `${host}${path}`);
     }
+  }
+  for (const path of ['/', '/about', '/tickets', '/faq', '/programme', '/privacy']) {
+    assert.equal(shouldLoadAnalytics('nos.saoc.co.za', path), true, path);
   }
   // Dynamic record routes load only when the page rendered its "allow" marker (record found).
   for (const path of [
@@ -93,8 +97,22 @@ test('loads on live public pages', () => {
     assert.equal(shouldLoadAnalytics('saoc.co.za', path, 'allow'), true, path);
   }
   assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/archive/2024', 'allow'), true);
-  assert.equal(shouldLoadAnalytics('saoc.co.za', '/national-show/archive/2024', 'allow'), true);
-  assert.equal(shouldLoadAnalytics('saoc.co.za', '/about/'), true);
+});
+
+test('the allowlist is per host: a path loads only where its host serves it', () => {
+  for (const host of SAOC_HOSTS) {
+    for (const path of ['/programme', '/faq', '/tickets', '/national-show/tickets', '/archive']) {
+      assert.equal(shouldLoadAnalytics(host, path), false, `${host}${path}`);
+    }
+    assert.equal(shouldLoadAnalytics(host, '/archive/2024', 'allow'), false);
+    assert.equal(shouldLoadAnalytics(host, '/national-show/archive/2024', 'allow'), false);
+  }
+  for (const path of ['/societies', '/events', '/judging', '/memorandum-of-incorporation']) {
+    assert.equal(shouldLoadAnalytics('nos.saoc.co.za', path), false, path);
+  }
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/events/spring-show', 'allow'), false);
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/archive/2024'), false);
+  assert.equal(shouldLoadAnalytics('nos.saoc.co.za', '/archive/2024', 'allow'), true);
 });
 
 test('a record route without the server marker loads nothing, whatever the slug', () => {
@@ -203,6 +221,18 @@ test('referrer: a same-origin non-allowlisted or record path is cut to the origi
   assert.equal(sanitiseReferrer('https://saoc.co.za/societies/pretoria', origin), origin);
   assert.equal(sanitiseReferrer('https://saoc.co.za/admin/orders', origin), origin);
   assert.equal(sanitiseReferrer('https://saoc.co.za/about', origin), `${origin}/about`);
+});
+
+test('referrer: matched against its own host list, /programme is NOS only', () => {
+  const saoc = 'https://saoc.co.za';
+  const nos = 'https://nos.saoc.co.za';
+  assert.equal(sanitiseReferrer('https://saoc.co.za/programme', saoc), saoc);
+  assert.equal(sanitiseReferrer('https://www.saoc.co.za/programme', 'https://www.saoc.co.za'), 'https://www.saoc.co.za');
+  assert.equal(sanitiseReferrer('https://nos.saoc.co.za/programme', nos), `${nos}/programme`);
+  assert.equal(sanitiseReferrer('https://nos.saoc.co.za/judging', nos), nos);
+  assert.equal(sanitiseReferrer('https://saoc.co.za/about', saoc), `${saoc}/about`);
+  assert.equal(sanitiseReferrer('https://nos.saoc.co.za/about', nos), `${nos}/about`);
+  assert.equal(sanitiseReferrer('https://unknown.example/about', 'https://unknown.example'), 'https://unknown.example');
 });
 
 test('referrer: the canonical allowlisted path is sent, never the visitor spelling', () => {
@@ -458,6 +488,28 @@ test('mounted: /ABOUT as referrer and as location reach GA in canonical form', a
   assert.equal(view.page_referrer, 'https://saoc.co.za/about');
   assert.equal(view.page_location, 'https://saoc.co.za/contact');
   await page.unmount();
+});
+
+test('mounted: the inline script matches /programme per host', async () => {
+  const onSaoc = await mount({
+    url: 'https://saoc.co.za/about',
+    referrer: 'https://saoc.co.za/programme',
+    pathname: '/about',
+  });
+  await onSaoc.render('/about');
+  onSaoc.runInlineTag();
+  assert.equal(onSaoc.pageViews()[0].page_referrer, 'https://saoc.co.za');
+  await onSaoc.unmount();
+
+  const onNos = await mount({
+    url: 'https://nos.saoc.co.za/faq',
+    referrer: 'https://nos.saoc.co.za/programme',
+    pathname: '/faq',
+  });
+  await onNos.render('/faq');
+  onNos.runInlineTag();
+  assert.equal(onNos.pageViews()[0].page_referrer, 'https://nos.saoc.co.za/programme');
+  await onNos.unmount();
 });
 
 test('mounted: a hard navigation from /about keeps the path as referrer', async () => {
