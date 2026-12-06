@@ -66,7 +66,13 @@ export interface ConfirmationSendInput extends EmailFields {
   buyerName: string;
   recoveryToken: string | null;
   orderReference: string;
-  positions: { bookingRef: string; attendeeName: string; ticketType: string }[];
+  positions: {
+    bookingRef: string;
+    attendeeName: string;
+    ticketType: string;
+    /** Comps only: a comp has no payment reference to look the day up by, so it travels here. */
+    chosenDay?: string | null;
+  }[];
 }
 
 export interface EmailFields {
@@ -183,10 +189,12 @@ function buildSendInput(order: ResendOrder, fields: EmailFields): ConfirmationSe
     buyerName: order.buyerName,
     recoveryToken: order.recoveryToken,
     orderReference: order.reference,
-    positions: order.positions.map(({ bookingRef, attendeeName, ticketType }) => ({
+    positions: order.positions.map(({ bookingRef, attendeeName, ticketType, chosenDay }) => ({
       bookingRef,
       attendeeName,
       ticketType,
+      // A paid order's PDF reads its days by payment reference, so its input stays as it was.
+      ...(order.complimentary ? { chosenDay } : {}),
     })),
     ...fields,
   };

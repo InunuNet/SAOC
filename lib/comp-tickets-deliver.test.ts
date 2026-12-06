@@ -19,6 +19,7 @@ import { mailOriginsFor } from './mail-origins';
 import { buildCompEmailFields } from './ticket-order-fields';
 import { buildTicketTypeEmail } from './ticket-type-email';
 import { sendConfirmationEmail, type TicketPdfEmailInput } from './confirmation-email';
+import { run as runResend, type ResendOrder } from '../scripts/ops/resend-receipt.mts';
 
 const WINDOW = {
   startDate: new Date('2027-09-23T00:00:00+02:00'),
@@ -264,4 +265,46 @@ test('request: a 201 is issued, a 400 is a refusal, anything else fails', async 
     { kind: 'refused', message: 'This ticket type is sold out.' }
   );
   assert.deepEqual(await requestComp(reply(500, {}), input), { kind: 'failed' });
+});
+
+test('resend script: a live Day Pass comp reaches the mailer and the PDF input with its chosenDay', async () => {
+  const order: ResendOrder = {
+    orderId: 'order-1',
+    status: 'paid',
+    notProvablyReal: false,
+    reference: '',
+    complimentary: true,
+    amount: 0,
+    buyerEmail: 'pat@example.com',
+    buyerName: 'Pat Example',
+    recoveryToken: null,
+    receiptStatus: 'failed',
+    positions: [
+      { bookingRef: 'SAOC-2027-COMP0001', attendeeName: 'Pat', ticketType: 'day-visitor', chosenDay: '2027-09-24' },
+    ],
+  };
+  let pdfInput: TicketPdfEmailInput | null = null;
+  const code = await runResend(['--ref', 'SAOC-2027-COMP0001', '--apply'], {
+    say: () => undefined,
+    loadOrder: async () => order,
+    emailFields: () => buildCompEmailFields('2027-09-24'),
+    record: async () => undefined,
+    send: (input) =>
+      sendConfirmationEmail(
+        { ...input, env: 'live' },
+        {
+          mailer: { send: async () => undefined },
+          generateQrPngBuffer: async () => Buffer.from('png'),
+          loadVisit: async () => ({}) as never, // the visit shape is irrelevant to this assertion
+          loadTicketTypeTraits: async () => new Map(),
+          buildTicketPdf: async (pdf) => {
+            pdfInput = pdf;
+            return new Uint8Array([1]);
+          },
+          perTypeEmails: false,
+        }
+      ),
+  });
+  assert.equal(code, 0);
+  assert.equal((pdfInput as TicketPdfEmailInput | null)?.positions[0].chosenDay, '2027-09-24'); // set inside the mock above
 });

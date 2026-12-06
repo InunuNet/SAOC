@@ -306,3 +306,14 @@ test('resend: a timed_out receipt is refused without --force and sent with it', 
   assert.equal(await resend.run(['--ref', 'REF1', '--apply', '--force'], forced.deps), 0);
   assert.equal(forced.log.sent.length, 1);
 });
+
+test('resend: a live Day Pass comp carries its chosenDay to the mailer; a paid resend is unchanged', async () => {
+  const day = '2027-09-24';
+  const positions = [{ bookingRef: 'REF1', attendeeName: 'Pat', ticketType: 'day-visitor', chosenDay: day }];
+  const comp = harness({ complimentary: true, amount: 0, positions });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], comp.deps), 0);
+  assert.equal(comp.log.sent[0].positions[0].chosenDay, day);
+  const paid = harness({ positions });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], paid.deps), 0);
+  assert.equal('chosenDay' in paid.log.sent[0].positions[0], false);
+});
