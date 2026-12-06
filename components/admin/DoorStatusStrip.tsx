@@ -16,7 +16,8 @@ const SAST_TIME = new Intl.DateTimeFormat('en-ZA', {
 // G-door-2 (interim, designer B4): when any problem state holds, the strip takes the shipped
 // already-used treatment and a wordless glyph. Which problem it is still needs the owner's wording.
 // F8 adds the readiness answer (worker, stored page, list, storage, queue) the same way: G4 is
-// still open, so a door lead reads it from these attributes and no sentence or mark was added.
+// still open, so a door lead reads it from these attributes. Designer A4: not-ready also takes
+// the existing attention treatment (brass strip and glyph), so the door lead sees it at a glance.
 export function DoorStatusStrip({
   state,
   readiness,
@@ -31,7 +32,8 @@ export function DoorStatusStrip({
     state.clockWarning ||
     state.offlineOff ||
     !state.listReady ||
-    state.notPersistent;
+    state.notPersistent ||
+    !readiness.ready;
   const synced = state.lastSyncAt === null ? null : SAST_TIME.format(new Date(state.lastSyncAt));
   return (
     <div
