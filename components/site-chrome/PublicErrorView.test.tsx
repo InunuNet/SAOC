@@ -25,7 +25,7 @@ const noop = () => undefined;
 const CASES: ReadonlyArray<readonly [string, () => string]> = [
   ['marketing error.tsx', () => renderToStaticMarkup(<MarketingError error={boom()} reset={noop} />)],
   ['global-error document', () => renderToStaticMarkup(<GlobalErrorDocument site="saoc" error={boom()} reset={noop} />)],
-  ['nos view', () => renderToStaticMarkup(<PublicErrorView site="nos" error={boom()} reset={noop} />)],
+  ['nos view', () => renderToStaticMarkup(<PublicErrorView site="nos" digest={DIGEST} reset={noop} />)],
 ];
 
 for (const [name, render] of CASES) {
@@ -42,7 +42,7 @@ for (const [name, render] of CASES) {
 }
 
 test('shows the error number and a valid digest as the reference', () => {
-  const html = renderToStaticMarkup(<PublicErrorView site="saoc" error={boom()} reset={noop} />);
+  const html = renderToStaticMarkup(<PublicErrorView site="saoc" digest={DIGEST} reset={noop} />);
   assert.match(html, /data-public-error-code/);
   assert.ok(html.includes('Error 500'));
   assert.match(
@@ -53,7 +53,7 @@ test('shows the error number and a valid digest as the reference', () => {
 
 test('shows Error 500 alone when there is no digest', () => {
   const html = renderToStaticMarkup(
-    <PublicErrorView site="saoc" error={new Error(SECRET)} reset={noop} />,
+    <PublicErrorView site="saoc" reset={noop} />,
   );
   assert.ok(html.includes('Error 500'));
   assert.ok(!html.includes('reference'));
@@ -64,7 +64,7 @@ test('hides a malformed digest', () => {
   for (const bad of ['has space', '<script>', 'x'.repeat(65), '', 'SECRET-PREVIEW-MARKER']) {
     const error: Error & { digest?: string } = new Error(SECRET);
     error.digest = bad;
-    const html = renderToStaticMarkup(<PublicErrorView site="nos" error={error} reset={noop} />);
+    const html = renderToStaticMarkup(<PublicErrorView site="nos" digest={error.digest} reset={noop} />);
     assert.ok(html.includes('Error 500'));
     assert.ok(!html.includes('reference'), `shown: ${bad}`);
     assert.ok(!html.includes('script'), 'malformed digest leaked');
@@ -82,7 +82,7 @@ test('a digest of SECRET-PREVIEW-MARKER is not rendered, a numeric or hex one is
   for (const ok of ['4242424242', '0a1b2c3d']) assert.equal(PUBLIC_ERROR_DIGEST_PATTERN.test(ok), true);
   const error: Error & { digest?: string } = new Error(SECRET);
   error.digest = 'SECRET-PREVIEW-MARKER';
-  const html = renderToStaticMarkup(<PublicErrorView site="saoc" error={error} reset={noop} />);
+  const html = renderToStaticMarkup(<PublicErrorView site="saoc" digest={error.digest} reset={noop} />);
   assert.ok(!html.includes('SECRET-PREVIEW-MARKER'));
 });
 
@@ -132,9 +132,9 @@ test('the console never receives a digest that fails the filter', () => {
   try {
     const error: Error & { digest?: string } = new Error(SECRET);
     error.digest = 'SECRET-PREVIEW-MARKER';
-    reportPublicError(error);
+    reportPublicError(error.digest);
     error.digest = DIGEST;
-    reportPublicError(error);
+    reportPublicError(error.digest);
   } finally {
     Object.assign(console, keep);
   }

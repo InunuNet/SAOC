@@ -21,7 +21,6 @@ import {
 } from '@/components/site-chrome/PublicErrorHero';
 import { PUBLIC_ERROR_COPY } from '@/lib/public-error-copy';
 import { useBrowserErrorSite } from '@/lib/public-error-site';
-import { logFailureSafely } from '@/lib/safe-log';
 
 export type { ErrorSite };
 
@@ -30,7 +29,10 @@ export interface PublicErrorProps {
   reset: () => void;
 }
 
-interface PublicErrorViewProps extends PublicErrorProps {
+// The view takes the digest only, never the Error: its message and stack cannot reach the page.
+interface PublicErrorViewProps {
+  digest?: string;
+  reset: () => void;
   /** `auto` reads the host in the browser: for app/(shared), which serves both sites. */
   site: ErrorSite | 'auto';
 }
@@ -98,16 +100,16 @@ function NeutralErrorFallback() {
   );
 }
 
-/** Type label only, never error.message; the digest is logged only if it passes the filter. */
-export function reportPublicError(error: PublicErrorProps['error']): void {
-  logFailureSafely(`[public] route error digest=${safeReference(error.digest) ?? 'none'}`, error);
+/** Logs the digest only if it passes the filter; nothing else of the error is ever passed in. */
+export function reportPublicError(digest: unknown): void {
+  console.error(`[public] route error digest=${safeReference(digest) ?? 'none'}`);
 }
 
-export function PublicErrorView({ error, reset, site }: PublicErrorViewProps) {
+export function PublicErrorView({ digest, reset, site }: PublicErrorViewProps) {
   useEffect(() => {
     // The server render failure itself is logged by Next on the server, tagged with the digest.
-    reportPublicError(error);
-  }, [error]);
+    reportPublicError(digest);
+  }, [digest]);
 
   const resolved = useResolvedSite(site);
   if (resolved === null) return <NeutralErrorFallback />;
@@ -117,7 +119,7 @@ export function PublicErrorView({ error, reset, site }: PublicErrorViewProps) {
       heading={PUBLIC_ERROR_COPY.heading}
       lede={PUBLIC_ERROR_COPY.lede}
       status={PUBLIC_ERROR_COPY.statusCode}
-      reference={safeReference(error.digest)}
+      reference={safeReference(digest)}
       actions={resolved === 'nos' ? <NosActions reset={reset} /> : <SaocActions reset={reset} />}
     />
   );

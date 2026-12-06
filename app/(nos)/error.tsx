@@ -5,10 +5,10 @@ import { PublicErrorView, type PublicErrorProps } from '@/components/site-chrome
 
 // Sits above the segment layouts that mount the `.nos-theme` scope, so it brings its own, as
 // (nos)/not-found.tsx does.
-export default function NosError(props: PublicErrorProps) {
+export default function NosError({ error, reset }: PublicErrorProps) {
   return (
     <NosThemeScope>
-      <PublicErrorView site="nos" {...props} />
+      <PublicErrorView site="nos" digest={error.digest} reset={reset} />
     </NosThemeScope>
   );
 }
