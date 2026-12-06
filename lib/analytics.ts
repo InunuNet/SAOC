@@ -131,7 +131,7 @@ export function isAnalyticsPath(pathname: string, site: Site): boolean {
 
 // The site of a live host (saoc.co.za, www.saoc.co.za, nos.saoc.co.za); null for any other host.
 // Fails closed: the name must equal a canonical table entry exactly, with no trailing dot, no port
-// and no capitals. location.hostname is that form, and the inline script does the same exact
+// and no capitals. location.host is that form (it keeps a non-default port, which then fails), and the inline script does the same exact
 // lookup, so the gate, the inline script and the tracker can never disagree about a host.
 function liveSite(hostname: string): Site | null {
   return Object.hasOwn(ENV_HOSTS.live, hostname) ? ENV_HOSTS.live[hostname] : null;
@@ -176,7 +176,7 @@ export function sanitiseReferrer(referrer: string, origin: string): string {
     // slug is a booking reference, and the next page cannot tell, so it is cut to the origin.
     // The allowlist entry itself is sent, never the visitor-supplied spelling (/ABOUT, /about/).
     const path = normalisePath(url.pathname);
-    const site = siteOfHost(new URL(origin).hostname);
+    const site = siteOfHost(new URL(origin).host);
     return site !== null && SITE_PATH_SETS[site].has(path) ? `${url.origin}${path}` : url.origin;
   } catch {
     return '';
@@ -190,7 +190,7 @@ const INLINE_REFERRER_FN =
   'u=new URL(document.referrer),p=u.pathname.toLowerCase();' +
   'if(p.length>1&&p.charAt(p.length-1)==="/")p=p.slice(0,-1);' +
   'if(u.origin!==location.origin)return u.origin;' +
-  'var a=t[s[location.hostname]];' +
+  'var a=t[s[location.host]];' +
   'return a&&a.indexOf(p)>-1?u.origin+p:u.origin}catch(e){return ""}}' +
   // Canonical page path: lower case, no trailing slash. The gate has already matched this form.
   'function saocPath(){var p=location.pathname.toLowerCase();' +

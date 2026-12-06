@@ -14,7 +14,8 @@ import {
 } from '@/lib/analytics';
 
 const noSubscription = () => () => {};
-const browserHostname = () => window.location.hostname;
+// location.host, not hostname: it keeps a non-default port, so saoc.co.za:8443 fails the match.
+const browserHostname = () => window.location.host;
 // Server snapshot: no host is known, so the tag never renders on the server and hydration matches.
 const serverHostname = () => null;
 

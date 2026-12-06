@@ -105,7 +105,9 @@ test('a host must equal a canonical live host exactly: no dot, port or capitals'
     'nos.saoc.co.za.',
     'SAOC.CO.ZA',
     'SAOC.co.za',
-    'saoc.co.za:443',
+    'saoc.co.za:8443',
+    'nos.saoc.co.za:8443',
+    'saoc.co.za:3000',
     ' saoc.co.za',
     'saoc.co.za ',
   ]) {
@@ -506,6 +508,19 @@ test('mounted: /ABOUT as referrer and as location reach GA in canonical form', a
 });
 
 // A browser lower-cases location.hostname itself, so only the trailing dot can reach the page.
+test('mounted: a non-default port loads nothing, via location.host', async () => {
+  const page = await mount({
+    url: 'https://saoc.co.za:8443/about',
+    referrer: 'https://saoc.co.za:8443/about',
+    pathname: '/about',
+  });
+  await page.render('/about');
+  assert.equal(page.window.location.host, 'saoc.co.za:8443');
+  assert.equal(page.window['ga-disable-G-HY8N215P91'], true);
+  assert.equal(page.pageViews().length, 0);
+  await page.unmount();
+});
+
 test('mounted: a trailing-dot host loads nothing, in the gate and the tag', async () => {
   for (const url of ['https://saoc.co.za./about', 'https://nos.saoc.co.za./faq']) {
     const page = await mount({ url, referrer: 'https://saoc.co.za/about', pathname: '/about' });
