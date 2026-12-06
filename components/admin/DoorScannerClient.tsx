@@ -347,7 +347,8 @@ export function DoorScannerClient({
           </button>
         )}
 
-        {sessionUid !== undefined && (
+        {/* A hydrating page with no confirmed uid shows the not-ready strip, never a blank. */}
+        {(sessionUid !== undefined || hydrateSessionUid) && (
           <DoorStatusStrip state={offline.state} readiness={readiness} />
         )}
 
