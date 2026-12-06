@@ -17,6 +17,6 @@ test('the live door page passes the signed-in uid so the offline strip and contr
 
 test('the scanner renders the status strip whenever a session uid is present', () => {
   const client = source('components/admin/DoorScannerClient.tsx');
-  assert.match(client, /sessionUid !== undefined && <DoorStatusStrip state=\{offline\.state\} \/>/);
+  assert.match(client, /sessionUid !== undefined && \(?\s*<DoorStatusStrip state=\{offline\.state\}[^>]*\/>/);
   assert.match(client, /useDoorOffline\(sessionUid \?\? null\)/);
 });
