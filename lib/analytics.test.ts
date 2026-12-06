@@ -205,6 +205,13 @@ test('referrer: a same-origin non-allowlisted or record path is cut to the origi
   assert.equal(sanitiseReferrer('https://saoc.co.za/about', origin), `${origin}/about`);
 });
 
+test('referrer: the canonical allowlisted path is sent, never the visitor spelling', () => {
+  const origin = 'https://saoc.co.za';
+  assert.equal(sanitiseReferrer('https://saoc.co.za/ABOUT', origin), `${origin}/about`);
+  assert.equal(sanitiseReferrer('https://saoc.co.za/About/?x=1', origin), `${origin}/about`);
+  assert.equal(sanitiseReferrer('https://saoc.co.za/ADMIN', origin), origin);
+});
+
 test('tracker: a record page is never sent on as the next page referrer path', () => {
   const sent: PageViewParams[] = [];
   const tracker = createPageViewTracker((params) => sent.push(params));
@@ -436,6 +443,20 @@ test('mounted: a hard navigation from a 404 ref-like path sends the origin only'
   await page.render('/about');
   page.runInlineTag();
   assert.equal(page.pageViews()[0].page_referrer, 'https://saoc.co.za');
+  await page.unmount();
+});
+
+test('mounted: /ABOUT as referrer and as location reach GA in canonical form', async () => {
+  const page = await mount({
+    url: 'https://saoc.co.za/CONTACT/',
+    referrer: 'https://saoc.co.za/ABOUT',
+    pathname: '/CONTACT/',
+  });
+  await page.render('/CONTACT/');
+  page.runInlineTag();
+  const view = page.pageViews()[0];
+  assert.equal(view.page_referrer, 'https://saoc.co.za/about');
+  assert.equal(view.page_location, 'https://saoc.co.za/contact');
   await page.unmount();
 });
 

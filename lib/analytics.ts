@@ -139,8 +139,9 @@ export function sanitiseReferrer(referrer: string, origin: string): string {
     if (url.origin !== origin) return url.origin;
     // Only a static allowlisted path is kept. A record path (/events/<slug>) could be a 404 whose
     // slug is a booking reference, and the next page cannot tell, so it is cut to the origin.
-    const keep = PUBLIC_PATHS.has(normalisePath(url.pathname));
-    return keep ? `${url.origin}${url.pathname}` : url.origin;
+    // The allowlist entry itself is sent, never the visitor-supplied spelling (/ABOUT, /about/).
+    const path = normalisePath(url.pathname);
+    return PUBLIC_PATHS.has(path) ? `${url.origin}${path}` : url.origin;
   } catch {
     return '';
   }
@@ -153,12 +154,15 @@ const INLINE_REFERRER_FN =
   'u=new URL(document.referrer),p=u.pathname.toLowerCase();' +
   'if(p.length>1&&p.charAt(p.length-1)==="/")p=p.slice(0,-1);' +
   'if(u.origin!==location.origin)return u.origin;' +
-  'return a.indexOf(p)>-1?u.origin+u.pathname:u.origin}catch(e){return ""}}';
+  'return a.indexOf(p)>-1?u.origin+p:u.origin}catch(e){return ""}}' +
+  // Canonical page path: lower case, no trailing slash. The gate has already matched this form.
+  'function saocPath(){var p=location.pathname.toLowerCase();' +
+  'if(p.length>1&&p.charAt(p.length-1)==="/")p=p.slice(0,-1);return location.origin+p}';
 
 export function gtagInlineScript(): string {
   // No linker or cookie_domain: 'auto' puts _ga on .saoc.co.za, shared by saoc and nos hosts.
   const params =
-    'page_location:location.origin+location.pathname,' +
+    'page_location:saocPath(),' +
     'page_referrer:saocReferrer()';
   return (
     'window.dataLayer=window.dataLayer||[];' +
@@ -192,7 +196,7 @@ export function pageViewParams(
   title: string,
 ): PageViewParams {
   return {
-    page_location: `${location.origin}${location.pathname}`,
+    page_location: `${location.origin}${normalisePath(location.pathname)}`,
     page_referrer: referrer,
     page_title: title,
   };
