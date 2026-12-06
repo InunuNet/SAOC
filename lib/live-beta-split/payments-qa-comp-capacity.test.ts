@@ -100,6 +100,13 @@ describe('a comp obeys capacity', () => {
     assert.equal((await post({})).status, 409);
   });
 
+  test('an inactive ticket type is refused 400 and writes nothing', async () => {
+    CATALOGUE['adult'] = { ...CATALOGUE['adult'], active: false };
+    assert.equal((await post({})).status, 400);
+    assert.equal(state.store.all('orders').length, 0);
+    assert.equal(state.mail.length, 0);
+  });
+
   test('a Day Pass day at its per-day cap refuses; another day is free', async () => {
     seedSeat('t1', 'day-visitor', '2027-09-25');
     assert.equal((await post({ ticketType: 'day-visitor', chosenDay: '2027-09-25' })).status, 409);

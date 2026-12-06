@@ -16,8 +16,7 @@ import { describeDuplicatePayment } from '@/lib/duplicate-payment';
 import { loadLateSettlementCapacity } from '@/lib/late-settlement-capacity';
 import { flagLateSettlement } from '@/lib/late-settlement-flag';
 import { recordPaymentModeMismatch } from '@/lib/payment-mode-mismatch';
-import { recordReceiptOutcome } from '@/lib/receipt-record';
-import { RECEIPT_SEND_CAP_MS, withReceiptSendCap } from '@/lib/receipt-send-cap';
+import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
 import { safeErrorType } from '@/lib/safe-log';
 import { mailOriginsFor } from '@/lib/mail-origins';
 import { loadChosenDays } from '@/lib/ticket-pdf-data';
@@ -91,7 +90,27 @@ export function notificationAmountMatches(
   return Math.abs(grossAmountCents - orderAmountCents) < AMOUNT_MATCH_TOLERANCE_CENTS;
 }
 
-export { RECEIPT_SEND_CAP_MS };
+/** Hard cap on the buyer receipt send, so a hung send cannot hold back the admin notice. */
+export const RECEIPT_SEND_CAP_MS = 8000;
+
+/**
+ * Bounds the receipt send. On timeout it rejects with ReceiptSendTimeoutError (counted as a failed
+ * receipt). The underlying send is NOT aborted or retried: it may still deliver late, and its
+ * eventual rejection is swallowed so it cannot become an unhandled rejection.
+ */
+async function withReceiptSendCap(send: () => Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new ReceiptSendTimeoutError()), RECEIPT_SEND_CAP_MS);
+  });
+  const sending = send();
+  sending.catch(() => undefined);
+  try {
+    await Promise.race([sending, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export async function POST(
   providerId: string,

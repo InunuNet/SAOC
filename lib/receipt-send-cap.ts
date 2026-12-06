@@ -1,24 +1,37 @@
 import { ReceiptSendTimeoutError } from '@/lib/receipt-record';
 
-/** Hard cap on the buyer receipt send, so a hung send cannot hold back the caller's answer. */
+/** Hard cap on the comp attendee mail, so a hung send cannot hold back the admin's answer. */
 export const RECEIPT_SEND_CAP_MS = 8000;
 
 /**
- * Bounds the receipt send. On timeout it rejects with ReceiptSendTimeoutError (counted as a failed
- * receipt). The underlying send is NOT aborted or retried: it may still deliver late, and its
- * eventual rejection is swallowed so it cannot become an unhandled rejection. Shared by the
- * payment notification handler and the admin comp route.
+ * Bounds the admin comp mail (comp route only: the paid confirmation path is deliberately
+ * untouched). On timeout it rejects with ReceiptSendTimeoutError. The underlying send is NOT
+ * aborted or retried and may still deliver, so `onLateSettle` is called once if the send settles
+ * after the cap (null on delivery, the error otherwise); the caller uses it to correct the record.
+ * A late rejection is always consumed here, so it can never become an unhandled rejection.
  */
 export async function withReceiptSendCap(
   send: () => Promise<void>,
+  onLateSettle?: (error: unknown | null) => void,
   capMs: number = RECEIPT_SEND_CAP_MS
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let capped = false;
   const timedOut = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new ReceiptSendTimeoutError()), capMs);
+    timer = setTimeout(() => {
+      capped = true;
+      reject(new ReceiptSendTimeoutError());
+    }, capMs);
   });
   const sending = send();
-  sending.catch(() => undefined);
+  sending.then(
+    () => {
+      if (capped) onLateSettle?.(null);
+    },
+    (error: unknown) => {
+      if (capped) onLateSettle?.(error);
+    }
+  );
   try {
     await Promise.race([sending, timedOut]);
   } finally {

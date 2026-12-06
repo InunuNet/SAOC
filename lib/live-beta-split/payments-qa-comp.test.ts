@@ -12,6 +12,9 @@ import { addStubs, installStubs, resetState, state } from './payments-qa-harness
 
 const created: Array<Record<string, unknown>> = [];
 let mailHangs = false;
+let adminUid = 'admin-1';
+let lateMail: { resolve: () => void } | null = null;
+const timedOutWrites: Array<string> = [];
 let keyCounter = 0;
 
 const CATALOGUE: Record<string, Record<string, unknown>> = {};
@@ -31,7 +34,7 @@ let mailFails = false;
 
 addStubs({
   '@/lib/admin-auth': {
-    getAdminSession: async () => ({ ok: true, decodedToken: { uid: 'admin-1', email: 'admin@example.com' } }),
+    getAdminSession: async () => ({ ok: true, decodedToken: { uid: adminUid, email: 'admin@example.com' } }),
     hasCapability: () => true,
   },
   '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => null },
@@ -49,6 +52,11 @@ addStubs({
         if (query.includes('capacityPool == $pool')) return [];
         return CATALOGUE[String(params['slug'])] ?? null;
       },
+    },
+  },
+  '@/lib/comp-receipt-record': {
+    recordCompReceiptTimedOut: async (orderId: string) => {
+      timedOutWrites.push(orderId);
     },
   },
   '@/lib/receipt-record': {
@@ -69,7 +77,11 @@ addStubs({
       }
     },
     sendConfirmationEmail: async (input: Record<string, unknown>) => {
-      if (mailHangs) return new Promise<void>(() => undefined);
+      if (mailHangs) {
+        return new Promise<void>((resolve) => {
+          lateMail = { resolve };
+        });
+      }
       if (mailFails) throw new Error('smtp down');
       state.mail.push({ kind: 'receipt', input });
     },
@@ -88,7 +100,13 @@ addStubs({
       const order = created.find((entry) => entry['orderId'] === orderId);
       if (!order) return null;
       const outcome = receipts.find((entry) => entry['orderId'] === orderId);
-      return { orderId, bookingRef: String(order['bookingRef']), emailSent: outcome?.['failed'] === false };
+      const stored = String(order['idempotencyKey']);
+      return {
+        orderId,
+        fingerprint: stored.slice(stored.lastIndexOf(':') + 1),
+        bookingRef: String(order['bookingRef']),
+        emailSent: outcome?.['failed'] === false,
+      };
     },
   },
 });
@@ -123,6 +141,9 @@ beforeEach(() => {
   receipts.length = 0;
   mailFails = false;
   mailHangs = false;
+  adminUid = 'admin-1';
+  lateMail = null;
+  timedOutWrites.length = 0;
   console.error = () => undefined;
 });
 
@@ -265,8 +286,27 @@ describe('Codex round 2: a hung mailer and a double submit', () => {
       mock.timers.reset();
     }
     assert.equal(created.length, 1);
+    assert.deepEqual(timedOutWrites, [created[0]?.['orderId']]);
+    assert.equal(receipts.length, 0);
+  });
+
+  test('a send that delivers after the cap corrects the record from timed_out to sent', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    mailHangs = true;
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const pending = post('beta.saoc.co.za');
+      for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+      mock.timers.tick(8000);
+      await pending;
+    } finally {
+      mock.timers.reset();
+    }
+    assert.equal(timedOutWrites.length, 1);
+    (lateMail as { resolve: () => void } | null)?.resolve();
+    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
     assert.equal(receipts.length, 1);
-    assert.equal(receipts[0]?.['failed'], true);
+    assert.equal(receipts[0]?.['failed'], false);
   });
 
   test('the same key twice issues one comp and one mail; the repeat returns the first comp', async () => {
@@ -292,5 +332,35 @@ describe('Codex round 2: a hung mailer and a double submit', () => {
       assert.equal((await post('beta.saoc.co.za', { idempotencyKey })).status, 400);
     }
     assert.equal(created.length, 2);
+  });
+});
+
+describe('Codex round 3: the key is bound to the request', () => {
+  const KEY = { idempotencyKey: 'bound-key-for-one-request-1' };
+
+  test('the same key for a different attendee is 409 and writes nothing', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    assert.equal((await post('beta.saoc.co.za', { ...KEY, attendeeName: 'Alice' })).status, 201);
+    const second = await post('beta.saoc.co.za', { ...KEY, attendeeName: 'Bob', attendeeEmail: 'bob@example.com' });
+    assert.equal(second.status, 409);
+    assert.equal(created.length, 1);
+    assert.equal(state.mail.length, 1);
+  });
+
+  test('the same key from a different admin is 409 and writes nothing', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    assert.equal((await post('beta.saoc.co.za', KEY)).status, 201);
+    adminUid = 'admin-2';
+    assert.equal((await post('beta.saoc.co.za', KEY)).status, 409);
+    assert.equal(created.length, 1);
+  });
+
+  test('an exact repeat returns the first comp', async () => {
+    delete process.env['LIVE_PAYMENTS_ENABLED'];
+    const first = (await (await post('beta.saoc.co.za', KEY)).json()) as Record<string, unknown>;
+    const again = await post('beta.saoc.co.za', KEY);
+    assert.equal(again.status, 201);
+    assert.equal(((await again.json()) as Record<string, unknown>)['bookingRef'], first['bookingRef']);
+    assert.equal(created.length, 1);
   });
 });

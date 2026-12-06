@@ -12,7 +12,8 @@
  * sends through the same sendConfirmationEmail the payment handler uses (no new template), then
  * records the outcome with recordReceiptOutcome.
  *
- * Exit codes: 0 ok, 1 send failed, 2 usage / not found / wrong project, 3 order not paid or not provably real, 4 already sent without --force.
+ * Exit codes: 0 ok, 1 send failed, 2 usage / not found / wrong project, 3 order not paid or not
+ * provably real, 4 already sent, or send timed out (may have delivered), without --force.
  * Never prints an environment value, the full buyer address or the recovery token.
  */
 
@@ -25,6 +26,8 @@ const ENV_FILE = '.env.local';
 const PAID_STATUS = 'paid';
 /** The gateway an admin-issued complimentary ticket carries (lib/comp-tickets.ts). */
 const COMP_GATEWAY = 'comp';
+/** receiptEmail.status of a comp mail that outlived its cap (lib/comp-receipt-record.ts). */
+const TIMED_OUT_STATUS = 'timed_out';
 /** The Ozow sandbox amount; any order carrying it is never resent. */
 const SANDBOX_AMOUNT = 0.01;
 const CONFIRMED_TICKET_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
@@ -120,13 +123,21 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   deps.say(`receiptEmail status: ${order.receiptStatus ?? 'not recorded'}`);
   deps.say(`tickets: ${order.positions.length}`);
   const alreadySent = order.receiptStatus === 'sent';
+  const timedOut = order.receiptStatus === TIMED_OUT_STATUS;
   if (alreadySent) deps.say('already sent; add --force to send again');
+  if (timedOut) {
+    deps.say('the original send timed out and may still have delivered; add --force to send again');
+  }
   if (!options.apply) {
     deps.say('dry run: nothing sent. Re-run with --apply to resend.');
     return EXIT_OK;
   }
   if (alreadySent && !options.force) {
     deps.say('refusing to send: the receipt is already recorded as sent (use --force to send again)');
+    return EXIT_ALREADY_SENT;
+  }
+  if (timedOut && !options.force) {
+    deps.say('refusing to send: the original may still have delivered (use --force to send again)');
     return EXIT_ALREADY_SENT;
   }
   if (order.status !== PAID_STATUS) {

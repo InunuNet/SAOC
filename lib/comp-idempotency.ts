@@ -14,6 +14,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 // Literal, not imported from lib/orders: this module stays loadable where that one is replaced.
 const ORDERS_COLLECTION = 'orders';
 const TICKETS_COLLECTION = 'tickets';
+const FINGERPRINT_SEPARATOR = ':';
 const KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const ORDER_ID_PREFIX = 'comp-';
 const ORDER_ID_HEX_LENGTH = 32;
@@ -28,8 +29,41 @@ export function compOrderIdForKey(key: string): string {
   return `${ORDER_ID_PREFIX}${digest}`;
 }
 
+export interface CompFingerprintParts {
+  env: string;
+  issuerUid: string;
+  ticketType: string;
+  chosenDay: string | null;
+  attendeeName: string;
+  attendeeEmail: string;
+}
+
+/**
+ * What a comp submission asked for, hashed. It is stored with the order (as the tail of its
+ * idempotencyKey), so the same key reused for a different attendee, ticket, issuer or environment
+ * is a conflict, never a silent replay of the first comp.
+ */
+export function compFingerprint(parts: CompFingerprintParts): string {
+  const canonical = JSON.stringify([
+    parts.env,
+    parts.issuerUid,
+    parts.ticketType,
+    parts.chosenDay,
+    parts.attendeeName,
+    parts.attendeeEmail,
+  ]);
+  return createHash('sha256').update(canonical).digest('hex').slice(0, ORDER_ID_HEX_LENGTH);
+}
+
+/** The value stored as the order's idempotencyKey tail: key and fingerprint, joined. */
+export function compStoredKey(key: string, fingerprint: string): string {
+  return `${key}${FINGERPRINT_SEPARATOR}${fingerprint}`;
+}
+
 export interface ExistingComp {
   orderId: string;
+  /** The fingerprint stored with the order, null if it carries none. */
+  fingerprint: string | null;
   bookingRef: string;
   emailSent: boolean;
 }
@@ -43,5 +77,9 @@ export async function findExistingComp(orderId: string): Promise<ExistingComp | 
   const bookingRef = positions.docs[0]?.id;
   if (!bookingRef) return null;
   const receiptStatus = (order.data()?.['receiptEmail'] as { status?: string } | undefined)?.status; // shape written by recordReceiptOutcome
-  return { orderId, bookingRef, emailSent: receiptStatus === 'sent' };
+  const stored = String(order.data()?.['idempotencyKey'] ?? '');
+  const fingerprint = stored.includes(FINGERPRINT_SEPARATOR)
+    ? stored.slice(stored.lastIndexOf(FINGERPRINT_SEPARATOR) + 1)
+    : null;
+  return { orderId, fingerprint, bookingRef, emailSent: receiptStatus === 'sent' };
 }

@@ -294,3 +294,15 @@ test('resend: a live comp is sent with the complimentary fields; a beta comp is 
   assert.equal(await resend.run(['--ref', 'REF1', '--apply'], beta.deps), 3);
   assert.equal(beta.log.sent.length, 0);
 });
+
+test('resend: a timed_out receipt is refused without --force and sent with it', async () => {
+  const dry = harness({ receiptStatus: 'timed_out' });
+  assert.equal(await resend.run(['--ref', 'REF1'], dry.deps), 0);
+  assert.ok(dry.log.lines.join('\n').includes('may still have delivered'));
+  const refused = harness({ receiptStatus: 'timed_out' });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply'], refused.deps), 4);
+  assert.equal(refused.log.sent.length + refused.log.recorded.length, 0);
+  const forced = harness({ receiptStatus: 'timed_out' });
+  assert.equal(await resend.run(['--ref', 'REF1', '--apply', '--force'], forced.deps), 0);
+  assert.equal(forced.log.sent.length, 1);
+});

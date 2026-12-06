@@ -221,6 +221,7 @@ export async function resolveCompStockPlan(
     now: deps.now ?? new Date(),
     qaFixturesAllowed: qaFixturesAllowed(process.env, input.paymentsLive),
   });
+  if (onSale.reason === 'inactive') return { ok: false, status: 400, error: UNKNOWN_TYPE_ERROR(slug) };
   if (onSale.reason === 'demo') return { ok: false, status: 400, error: UNKNOWN_TYPE_ERROR(slug) };
   if (onSale.reason === 'coming-soon') return { ok: false, status: 400, error: WORKSHOP_ERROR };
   if (activeShowId === null || !ticketTypeMatchesActiveShow(doc, activeShowId)) {

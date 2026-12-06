@@ -8,11 +8,19 @@ import { resolveCompChosenDay } from '@/lib/comp-chosen-day';
 import { assertCompFitsStock, CompOverCapacityError, resolveCompStockPlan } from '@/lib/comp-stock';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
 import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
-import { compOrderIdForKey, findExistingComp, isValidCompKey } from '@/lib/comp-idempotency';
+import {
+  compFingerprint,
+  compOrderIdForKey,
+  compStoredKey,
+  findExistingComp,
+  isValidCompKey,
+  type ExistingComp,
+} from '@/lib/comp-idempotency';
+import { recordCompReceiptTimedOut } from '@/lib/comp-receipt-record';
 import { CONTACT_FIELD_MAX_LENGTHS } from '@/lib/contact-input';
 import { createOrderWithPosition } from '@/lib/orders';
 import { issuedInTestModeFor, type DeployEnv } from '@/lib/deploy-env';
-import { recordReceiptOutcome } from '@/lib/receipt-record';
+import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
 import { withReceiptSendCap } from '@/lib/receipt-send-cap';
 import { safeErrorType } from '@/lib/safe-log';
 import { buildCompEmailFields } from '@/lib/ticket-order-fields';
@@ -147,9 +155,19 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   // Idempotent issuing: a repeated key returns the comp already written for it (no new write, no
   // second email, no capacity check), so a retry after a lost answer cannot issue twice.
+  // The key is bound to what was asked for (environment, issuer, ticket, day, attendee): the same
+  // key with a different request is a conflict (409, nothing written), never the first comp.
   const orderId = compOrderIdForKey(body.idempotencyKey);
+  const fingerprint = compFingerprint({
+    env,
+    issuerUid: session.decodedToken.uid,
+    ticketType: body.ticketType,
+    chosenDay: body.chosenDay ?? null,
+    attendeeName: body.attendeeName,
+    attendeeEmail: body.attendeeEmail,
+  });
   const existing = await findExistingComp(orderId);
-  if (existing) return replayResponse(existing);
+  if (existing) return replayResponse(existing, fingerprint);
 
   // T-BUG 9: the same show window and day-selection traits the door decides with, so a comp this
   // route accepts is a comp the door admits. A failed read is a server fault, never a guess.
@@ -185,7 +203,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     chosenDay: day.chosenDay,
     issuedByEmail,
     orderId,
-    idempotencyKey: body.idempotencyKey,
+    idempotencyKey: compStoredKey(body.idempotencyKey, fingerprint),
     bookingRef: generateBookingRef(),
     now: new Date(),
   });
@@ -209,17 +227,19 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     // A concurrent submit with the same key may have written the order first: answer with it.
     const raced = await findExistingComp(orderId).catch(() => null);
-    if (raced) return replayResponse(raced);
+    if (raced) return replayResponse(raced, fingerprint);
     console.error('[admin/tickets/comp] Failed to write comp order/position pair:', error);
     return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
   }
 }
 
-function replayResponse(existing: {
-  orderId: string;
-  bookingRef: string;
-  emailSent: boolean;
-}): NextResponse {
+function replayResponse(existing: ExistingComp, fingerprint: string): NextResponse {
+  if (existing.fingerprint !== fingerprint) {
+    return NextResponse.json(
+      { error: 'This submission key was already used for a different comp.' },
+      { status: 409 }
+    );
+  }
   return NextResponse.json(
     {
       success: true,
@@ -245,26 +265,41 @@ async function deliverCompEmail(
 ): Promise<boolean> {
   let sent = true;
   let sendError: unknown;
+  // A send that outlives its cap may still deliver. The late outcome corrects the record, but only
+  // after the timed_out write has landed, so the final state is the real one.
+  let timedOutRecorded: () => void = () => undefined;
+  const timedOutGate = new Promise<void>((resolve) => {
+    timedOutRecorded = resolve;
+  });
+  const correctLate = (error: unknown | null): void => {
+    void timedOutGate.then(() =>
+      recordReceiptOutcome({ orderId, now: Timestamp.now(), failed: error !== null, error })
+    );
+  };
   await deliverConfirmationEmailAfterCommit(
     () =>
-      // Bounded like the paid path's receipt: a send that never settles is recorded as timed out
-      // and the admin still gets an answer (emailSent: false).
-      withReceiptSendCap(() => sendConfirmationEmail({
-        env,
-        orderId,
-        buyerEmail: built.buyerEmail,
-        buyerName: built.buyerName,
-        recoveryToken: null,
-        positions: [
-          {
-            bookingRef: built.bookingRef,
-            attendeeName: built.attendeeName,
-            ticketType: built.ticketType,
-            chosenDay: built.chosenDay ?? null,
-          },
-        ],
-        ...buildCompEmailFields(built.chosenDay ?? null),
-      })),
+      // Bounded: a send that never settles is recorded as timed out and the admin still gets an
+      // answer (emailSent: false).
+      withReceiptSendCap(
+        () =>
+          sendConfirmationEmail({
+            env,
+            orderId,
+            buyerEmail: built.buyerEmail,
+            buyerName: built.buyerName,
+            recoveryToken: null,
+            positions: [
+              {
+                bookingRef: built.bookingRef,
+                attendeeName: built.attendeeName,
+                ticketType: built.ticketType,
+                chosenDay: built.chosenDay ?? null,
+              },
+            ],
+            ...buildCompEmailFields(built.chosenDay ?? null),
+          }),
+        correctLate
+      ),
     (error) => {
       sent = false;
       sendError = error;
@@ -275,7 +310,13 @@ async function deliverCompEmail(
     }
   );
   // The same outcome record the paid path writes (best effort, never throws), so a failed comp
-  // email is visible on the order after the admin's one-time notice is gone.
-  await recordReceiptOutcome({ orderId, now: Timestamp.now(), failed: !sent, error: sendError });
+  // email is visible on the order after the admin's one-time notice is gone. A timeout is recorded
+  // as 'timed_out', not 'failed': the mail may still have been delivered.
+  if (sendError instanceof ReceiptSendTimeoutError) {
+    await recordCompReceiptTimedOut(orderId, Timestamp.now());
+    timedOutRecorded();
+  } else {
+    await recordReceiptOutcome({ orderId, now: Timestamp.now(), failed: !sent, error: sendError });
+  }
   return sent;
 }
