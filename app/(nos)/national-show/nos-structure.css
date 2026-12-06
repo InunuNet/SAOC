@@ -2866,17 +2866,15 @@ html[data-hub-sticky] {
    the .doc-* classes are the shared API's, this block only re-values them for the NOS ground.
    ============================================================ */
 
-/* Sticky values the shared CSS reads (SAOC 9bff74a6): the aside sticks at 100px, the index scroller
-   under the NOS header (not sticky under 768), and an h2 lands below both. --doc-scroll-margin is the
+/* Sticky values the shared CSS reads (SAOC 9bff74a6): the aside sticks at 112px, 16px under the 96px NOS
+   header, and an h2 lands below the header. --doc-scroll-margin is the
    total landing distance of an h2 from the viewport top, not a remainder. */
 .nos-theme {
-  --doc-aside-top: 100px;
-  --doc-index-top: env(safe-area-inset-top, 0px);
+  --doc-aside-top: 112px;
   --doc-scroll-margin: 80px;
 }
 @media (min-width: 768px) {
   .nos-theme {
-    --doc-index-top: 97px;
     --doc-scroll-margin: 136px;
   }
 }
@@ -3151,58 +3149,6 @@ html[data-hub-sticky] {
   text-decoration-color: var(--green-1);
   text-decoration-thickness: 2px;
   text-underline-offset: 6px;
-}
-
-/* D7: below 1024 the index is a sticky square-link scroller above the body. Under 768 the header is
-   not sticky, so it sticks at the safe-area inset; from 768 it sticks under the header. The trailing
-   mask fades only while the row overflows and is not at its end (a scroll-driven animation is inactive
-   on a row that does not scroll, so the base style, no mask, applies). */
-@media (max-width: 1023.98px) {
-  .nos-theme .aside-card[data-doc-aside-kind='index'] {
-    margin-inline: calc(-1 * var(--nos-axis-pad));
-    padding: 0;
-    border-radius: 0;
-    box-shadow: none;
-    border-bottom: 1px solid var(--rule-soft);
-    background: var(--parchment);
-  }
-  .nos-theme [data-doc-index] {
-    position: relative;
-    gap: 0;
-    height: 48px;
-    padding-inline: var(--nos-axis-pad);
-    scroll-snap-type: x proximity;
-    scroll-padding-inline: var(--nos-axis-pad);
-  }
-  .nos-theme [data-doc-index-link] {
-    display: flex;
-    align-items: center;
-    padding: 12px 14px;
-    min-height: 48px;
-    scroll-snap-align: start;
-  }
-  .nos-theme [data-doc-index-link]:first-child {
-    padding-left: 0;
-  }
-}
-@supports (animation-timeline: scroll()) {
-  @media (max-width: 1023.98px) {
-    .nos-theme [data-doc-index] {
-      animation: nos-index-edge linear both;
-      animation-timeline: scroll(self inline);
-    }
-  }
-}
-@keyframes nos-index-edge {
-  0%,
-  96% {
-    -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
-    mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
-  }
-  100% {
-    -webkit-mask-image: linear-gradient(to right, black, black);
-    mask-image: linear-gradient(to right, black, black);
-  }
 }
 
 /* Browser surfaces (craft floor): selection and caret come from the palette, reversed on dark grounds. */

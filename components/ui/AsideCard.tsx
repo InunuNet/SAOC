@@ -11,6 +11,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/nos/Button';
+import { AsideCardRoot } from '@/components/ui/AsideCardRoot';
 import type { Site } from '@/lib/site-hosts';
 
 /** The heading of the index card DocumentLayout renders for long documents (reused site label). */
@@ -51,10 +52,8 @@ export function AsideCard({
   if (!heading.trim()) throw new Error('AsideCard: heading is required and must not be empty');
   const titleId = headingId ?? `aside-${headingSlug(heading)}`;
   return (
-    <aside
-      data-aside-card=""
-      data-doc-aside=""
-      data-doc-aside-kind={kind}
+    <AsideCardRoot
+      kind={kind}
       className={className ? `aside-card ${className}` : 'aside-card'}
       aria-labelledby={labelSuffixId ? `${titleId} ${labelSuffixId}` : titleId}
       {...dataAttrs}
@@ -63,7 +62,7 @@ export function AsideCard({
         {heading}
       </h2>
       {children}
-    </aside>
+    </AsideCardRoot>
   );
 }
 
@@ -171,10 +170,13 @@ export interface AsideCtaProps extends DataAttrs {
   site: Site;
   href: string;
   label: string;
+  /** Hidden below 1024px when the hero or main column of the page already links to the same href. */
+  desktopOnly?: boolean;
 }
 
 /** Must be the card's last child. NOS: the NOS Button with the arrow. SAOC: the brass link. */
-export function AsideCta({ site, href, label, ...dataAttrs }: AsideCtaProps) {
+export function AsideCta({ site, href, label, desktopOnly = false, ...dataAttrs }: AsideCtaProps) {
+  const desktopOnlyAttr = desktopOnly ? { 'data-aside-cta-desktop-only': '' } : {};
   if (site === 'nos') {
     return (
       <Button<typeof Link>
@@ -182,6 +184,7 @@ export function AsideCta({ site, href, label, ...dataAttrs }: AsideCtaProps) {
         href={href}
         className="aside-card-cta"
         data-aside-slot="cta"
+        {...desktopOnlyAttr}
         {...dataAttrs}
       >
         {label}
@@ -190,7 +193,13 @@ export function AsideCta({ site, href, label, ...dataAttrs }: AsideCtaProps) {
     );
   }
   return (
-    <Link href={href} className={SAOC_CTA_CLASSES} data-aside-slot="cta" {...dataAttrs}>
+    <Link
+      href={href}
+      className={SAOC_CTA_CLASSES}
+      data-aside-slot="cta"
+      {...desktopOnlyAttr}
+      {...dataAttrs}
+    >
       {label}
     </Link>
   );

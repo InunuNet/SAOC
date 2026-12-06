@@ -12,7 +12,7 @@ import { NosSection } from '@/components/nos/NosSection';
 import { NosSubNav } from '@/components/nos/NosSubNav';
 import { subNavGroupFor } from '@/components/nos/nos-subnav-groups';
 import { StatusMarker } from '@/components/show/_shared/StatusMarker';
-import { AsideCard, AsideCta, AsideFacts, AsideSubline } from '@/components/ui/AsideCard';
+import { AsideCard, AsideCta, AsideFacts, AsideGroup, AsideSubline } from '@/components/ui/AsideCard';
 import { JsonLd, nationalShowEventJsonLd } from '@/components/seo/JsonLd';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import {
@@ -345,8 +345,10 @@ export default async function NationalShowPage() {
       <div data-hm-visit-card-track="" className="nos-hm-float-track">
         <AsideCard heading={DATES_LABEL} data-hm-visit-card="">
           <AsideSubline>{DATES_LINE}</AsideSubline>
-          <AsideFacts rows={HOURS.map(([label, value]) => ({ label, value }))} />
-          <AsideCta site="nos" href="/tickets" label={TICKETS_BOOK_LABEL} />
+          <AsideGroup heading="Opening hours">
+            <AsideFacts rows={HOURS.map(([label, value]) => ({ label, value }))} />
+          </AsideGroup>
+          <AsideCta site="nos" href="/tickets" label={TICKETS_BOOK_LABEL} desktopOnly />
         </AsideCard>
       </div>
 

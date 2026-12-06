@@ -134,6 +134,7 @@ export default async function ExhibitorEntryGuidePage() {
               href={ENTRY_FORM_HREF}
               label={ENTRY_FORM_LABEL}
               data-plant-entry-card-cta=""
+              desktopOnly
             />
           </AsideCard>
         }

@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 
 const CARD =
-  '<aside data-aside-card="" data-doc-aside="" data-doc-aside-kind="content" class="aside-card" aria-labelledby="aside-test-card">' +
+  '<aside data-aside-card="" data-doc-aside="" data-doc-aside-kind="content" data-aside-fits="false" data-aside-overflow="false" class="aside-card" aria-labelledby="aside-test-card">' +
   '<h2 id="aside-test-card" class="aside-card-title">Test card</h2>' +
   '<div class="aside-card-prose" data-aside-slot="prose"><p>aside</p></div></aside>';
 

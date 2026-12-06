@@ -977,12 +977,29 @@ h3.font-serif {
   padding: clamp(24px, 3vw, 36px);
 }
 @media (min-width: 1024px) {
-  .aside-card {
+  .aside-card[data-aside-fits='true'],
+  .aside-card[data-doc-aside-kind='index'] {
     position: sticky;
     top: var(--doc-aside-top, 112px);
+  }
+  .aside-card[data-doc-aside-kind='index'] {
+    grid-template-rows: auto minmax(0, 1fr);
     max-height: calc(100vh - var(--doc-aside-top, 112px) - 24px);
+    overflow: hidden;
+  }
+  .aside-card[data-doc-aside-kind='index'] > [data-doc-index] {
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scroll-padding-block: 0 32px;
+  }
+  .aside-card[data-doc-aside-kind='index'][data-aside-overflow='true'] > [data-doc-index] {
+    padding-bottom: 32px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+  }
+  .aside-card[data-doc-aside-kind='index'] [data-doc-index-link]:focus-visible {
+    outline-offset: -2px;
   }
 }
 .aside-card-title {
@@ -1125,19 +1142,31 @@ h3.font-serif {
   outline: 2px solid var(--primary);
   outline-offset: 3px;
 }
-.aside-card-ticket .nk-wrap {
-  max-width: 440px;
+@media (max-width: 1023.98px) {
+  .aside-card-ticket .nk-wrap {
+    max-width: 440px;
+  }
 }
 .aside-card-cta {
   width: 100%;
   justify-content: center;
   text-align: center;
+  text-wrap: balance;
+}
+@media (max-width: 1023.98px) {
+  [data-aside-cta-desktop-only] {
+    display: none;
+  }
+  .aside-card:has([data-aside-cta-desktop-only]):not(:has([data-aside-slot]:not([data-aside-cta-desktop-only]))) {
+    display: none;
+  }
 }
 
 /* Index aside: the h2 index of a long document, rows of at least 44px with hairlines between. */
 [data-doc-index] {
   display: flex;
   flex-direction: column;
+  border-top: 1px solid var(--rule);
 }
 [data-doc-index-link] {
   display: flex;
@@ -1151,9 +1180,6 @@ h3.font-serif {
   color: var(--ink);
   text-decoration: none;
 }
-[data-doc-index-link]:last-child {
-  border-bottom: 0;
-}
 [data-doc-index-link]:hover {
   color: var(--primary);
 }
@@ -1164,63 +1190,6 @@ h3.font-serif {
   text-decoration-thickness: 2px;
   text-underline-offset: 6px;
 }
-/* Below 1024 the index is a sticky horizontal bar: it takes the 48px the layout's top padding gave up. */
-@media (max-width: 1023.98px) {
-  .doc-layout--index {
-    padding-top: 0;
-    gap: 0;
-  }
-  .doc-layout--index [data-doc-main] {
-    padding-top: 32px;
-  }
-  /* A heading reached from the bar lands below the header and the 48px bar, with 16px of air. */
-  .doc-layout--index [data-doc-main] .doc-h2[id] {
-    scroll-margin-top: calc(var(--doc-index-top, 97px) + 64px - var(--scroll-padding-top, 0px));
-  }
-  .aside-card[data-doc-aside-kind='index'] {
-    position: sticky;
-    top: var(--doc-index-top, 97px);
-    z-index: 20;
-    height: 48px;
-    padding: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: var(--parchment);
-    border-bottom: 1px solid var(--rule);
-  }
-  .aside-card[data-doc-aside-kind='index'] {
-    display: block;
-    max-height: none;
-    overflow: visible;
-  }
-  .aside-card[data-doc-aside-kind='index'] > .aside-card-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-  }
-  [data-doc-index] {
-    flex-direction: row;
-    gap: 24px;
-    height: 47px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  [data-doc-index]::-webkit-scrollbar {
-    display: none;
-  }
-  [data-doc-index-link] {
-    flex: none;
-    border-bottom: 0;
-    white-space: nowrap;
-  }
-}
-
 /* PR-1 print stylesheet (NOS Design, 2026-11-08). Backgrounds are off by default in print, so the
    dark bands lose their ground: they print as black ink on white. Screen rendering is untouched. */
 @media print {

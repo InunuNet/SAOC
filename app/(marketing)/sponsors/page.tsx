@@ -87,7 +87,7 @@ export default async function SponsorsPage() {
                 </div>
               </AsideProse>
             )}
-            <AsideCta site="saoc" href="#enquire" label={ENQUIRY_CTA_LABEL} />
+            <AsideCta site="saoc" href="#enquire" label={ENQUIRY_CTA_LABEL} desktopOnly />
           </AsideCard>
         }
       >

@@ -101,7 +101,7 @@ export default async function VendorsPage() {
         aside={
           <AsideCard heading={AVAILABLE_HEADING} data-vendors-card="">
             <AsideList items={AVAILABLE_ITEMS} />
-            <AsideCta site="nos" href={APPLY_HREF} label={APPLY_LABEL} data-vendors-apply="" />
+            <AsideCta site="nos" href={APPLY_HREF} label={APPLY_LABEL} data-vendors-apply="" desktopOnly />
           </AsideCard>
         }
       >
