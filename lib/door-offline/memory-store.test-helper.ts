@@ -118,7 +118,7 @@ export class MemoryDoorStore implements DoorLocalStore {
 
   async queuedScans(limit: number): Promise<QueuedScan[]> {
     return [...this.queue.values()]
-      .sort((a, b) => (a.deviceScannedAt === b.deviceScannedAt ? (a.eventId < b.eventId ? -1 : 1) : a.deviceScannedAt < b.deviceScannedAt ? -1 : 1))
+      .sort((a, b) => (a.deviceScannedAt === b.deviceScannedAt ? 0 : a.deviceScannedAt < b.deviceScannedAt ? -1 : 1))
       .slice(0, limit)
       .map((scan) => structuredClone(scan));
   }
