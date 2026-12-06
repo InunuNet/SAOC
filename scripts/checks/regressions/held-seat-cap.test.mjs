@@ -52,7 +52,18 @@ test('another actor is unaffected: counts are per actor, never pooled', () => {
 
 test('expired holds are excluded by the query, and the read is bounded and indexed', () => {
   const route = readFileSync(path.join(ROOT, 'app/api/tickets/checkout/route.ts'), 'utf8');
-  assert.match(route, /\.where\('expiresAt', '>', Timestamp\.now\(\)\)\s*\.limit\(HELD_SEAT_CAP_PER_ACTOR \+ 1\)/);
+  // One scan serves both the IP and the buyer-email actor (activeHoldsOf): expired holds are left
+  // out by the query, every read is bounded (a page limit, a page ceiling, a one-document probe past
+  // the ceiling), and released holds are filtered in memory, never counted.
+  const scan = route.slice(route.indexOf('const activeHoldsOf'), route.indexOf('const overCap'));
+  assert.match(scan, /\.where\('expiresAt', '>', Timestamp\.now\(\)\)/);
+  assert.match(scan, /\.limit\(BUYER_HOLD_SCAN_PAGE\)/);
+  assert.match(scan, /page < BUYER_HOLD_SCAN_MAX_PAGES/);
+  assert.match(scan, /\.limit\(1\)\.startAfter\(cursor\)/);
+  assert.match(scan, /stillHoldsSeat\(doc\.data\(\)\)/);
+  assert.match(scan, /HELD_SEAT_CAP_PER_ACTOR \+ 1/);
+  assert.ok(Number.isInteger(constants.BUYER_HOLD_SCAN_PAGE) && constants.BUYER_HOLD_SCAN_PAGE > 0);
+  assert.ok(Number.isInteger(constants.BUYER_HOLD_SCAN_MAX_PAGES) && constants.BUYER_HOLD_SCAN_MAX_PAGES > 0);
   const indexes = JSON.parse(readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8')).indexes;
   for (const field of ['holdIpHash', 'holdBuyerEmailHash']) {
     const found = indexes.some(
