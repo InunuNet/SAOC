@@ -1381,12 +1381,12 @@ describe('F5 offline upload: reconciliation conflicts (B6, B7, B9, B8, B11)', ()
       assert.deepEqual(results(body), [[true, 'duplicate-admit']]);
     });
 
-    test('a replayed test event is a duplicate-upload (found in the test audit collection) and writes nothing', async () => {
+    test('a replayed test event answers already-applied like a real ticket (recorded false) and writes nothing', async () => {
       const world = makeWorld({ now: '2027-06-10T12:00:00.000Z', testing: TESTING_JUNE });
       seedTestTicket(world);
       await world.batch(testBatch(), beta);
       const { body } = await world.batch(testBatch(), beta);
-      assert.deepEqual(results(body), [[false, 'duplicate-upload']]);
+      assert.deepEqual(results(body), [[false, 'already-applied']]);
       assert.equal(world.db.commits.length, 1);
     });
   });

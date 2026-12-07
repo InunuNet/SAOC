@@ -12,7 +12,8 @@
  * sends through the same sendConfirmationEmail the payment handler uses (no new template), then
  * records the outcome with recordReceiptOutcome.
  *
- * Exit codes: 0 ok, 1 send failed, 2 usage / not found / wrong project, 3 order not paid or not provably real, 4 already sent without --force.
+ * Exit codes: 0 ok, 1 send failed, 2 usage / not found / wrong project, 3 order not paid or not
+ * provably real, 4 already sent, or send timed out (may have delivered), without --force.
  * Never prints an environment value, the full buyer address or the recovery token.
  */
 
@@ -23,6 +24,10 @@ import { parseArgs } from 'node:util';
 export const EXPECTED_PROJECT_ID = 'saoc-webapp';
 const ENV_FILE = '.env.local';
 const PAID_STATUS = 'paid';
+/** The gateway an admin-issued complimentary ticket carries (lib/comp-tickets.ts). */
+const COMP_GATEWAY = 'comp';
+/** receiptEmail.status of a comp mail that outlived its cap (lib/comp-receipt-record.ts). */
+const TIMED_OUT_STATUS = 'timed_out';
 /** The Ozow sandbox amount; any order carrying it is never resent. */
 const SANDBOX_AMOUNT = 0.01;
 const CONFIRMED_TICKET_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
@@ -45,6 +50,8 @@ export interface ResendOrder {
   /** True unless the order is positively real (issuedInTestMode false, no sandbox amount). */
   notProvablyReal: boolean;
   reference: string;
+  /** An admin-issued comp: the email says Complimentary ticket, never an amount or Paid. */
+  complimentary: boolean;
   amount: number;
   buyerEmail: string;
   buyerName: string;
@@ -58,13 +65,21 @@ export interface ConfirmationSendInput extends EmailFields {
   buyerEmail: string;
   buyerName: string;
   recoveryToken: string | null;
-  orderReference: string;
-  positions: { bookingRef: string; attendeeName: string; ticketType: string }[];
+  /** Undefined for a comp (no payment reference), so the PDF is named by its booking reference. */
+  orderReference?: string;
+  positions: {
+    bookingRef: string;
+    attendeeName: string;
+    ticketType: string;
+    /** Comps only: a comp has no payment reference to look the day up by, so it travels here. */
+    chosenDay?: string | null;
+  }[];
 }
 
 export interface EmailFields {
-  amountPaid: string;
-  paymentStatus: string;
+  amountPaid?: string;
+  paymentStatus?: string;
+  complimentary?: true;
   visitDate?: string;
 }
 
@@ -115,13 +130,21 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   deps.say(`receiptEmail status: ${order.receiptStatus ?? 'not recorded'}`);
   deps.say(`tickets: ${order.positions.length}`);
   const alreadySent = order.receiptStatus === 'sent';
+  const timedOut = order.receiptStatus === TIMED_OUT_STATUS;
   if (alreadySent) deps.say('already sent; add --force to send again');
+  if (timedOut) {
+    deps.say('the original send timed out and may still have delivered; add --force to send again');
+  }
   if (!options.apply) {
     deps.say('dry run: nothing sent. Re-run with --apply to resend.');
     return EXIT_OK;
   }
   if (alreadySent && !options.force) {
     deps.say('refusing to send: the receipt is already recorded as sent (use --force to send again)');
+    return EXIT_ALREADY_SENT;
+  }
+  if (timedOut && !options.force) {
+    deps.say('refusing to send: the original may still have delivered (use --force to send again)');
     return EXIT_ALREADY_SENT;
   }
   if (order.status !== PAID_STATUS) {
@@ -148,17 +171,31 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   return EXIT_OK;
 }
 
+/** A comp prints the Complimentary ticket line (as the route's email does); a sale prints the amount. */
+export function selectEmailFields(
+  order: ResendOrder,
+  builders: {
+    comp(chosenDay: string | null): EmailFields;
+    paid(amount: number, chosenDay: string | null): EmailFields;
+  }
+): EmailFields {
+  const chosenDay = order.positions[0]?.chosenDay ?? null;
+  return order.complimentary ? builders.comp(chosenDay) : builders.paid(order.amount, chosenDay);
+}
+
 function buildSendInput(order: ResendOrder, fields: EmailFields): ConfirmationSendInput {
   return {
     orderId: order.orderId,
     buyerEmail: order.buyerEmail,
     buyerName: order.buyerName,
     recoveryToken: order.recoveryToken,
-    orderReference: order.reference,
-    positions: order.positions.map(({ bookingRef, attendeeName, ticketType }) => ({
+    orderReference: order.complimentary ? undefined : order.reference,
+    positions: order.positions.map(({ bookingRef, attendeeName, ticketType, chosenDay }) => ({
       bookingRef,
       attendeeName,
       ticketType,
+      // A paid order's PDF reads its days by payment reference, so its input stays as it was.
+      ...(order.complimentary ? { chosenDay } : {}),
     })),
     ...fields,
   };
@@ -174,10 +211,11 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
   const { getFirestore, Timestamp } = await import('firebase-admin/firestore');
   const { sendConfirmationEmail } = await import('../../lib/confirmation-email.ts');
   const { recordReceiptOutcome } = await import('../../lib/receipt-record.ts');
-  const { buildOrderEmailFields } = await import('../../lib/ticket-order-fields.ts');
+  const { buildCompEmailFields, buildOrderEmailFields } = await import('../../lib/ticket-order-fields.ts');
   const db = getFirestore(initAdmin());
   return {
-    emailFields: (order) => buildOrderEmailFields(order.amount, order.positions[0]?.chosenDay ?? null),
+    emailFields: (order) =>
+      selectEmailFields(order, { comp: buildCompEmailFields, paid: buildOrderEmailFields }),
     say: (line) => process.stdout.write(line + '\n'),
     loadOrder: async (bookingRef) => {
       const ticket = await db.collection('tickets').doc(bookingRef).get();
@@ -205,6 +243,7 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
         notProvablyReal:
           data.issuedInTestMode !== false || data.expectedGatewayAmount === SANDBOX_AMOUNT,
         reference: String(data.m_payment_id ?? ''),
+        complimentary: data.gateway === COMP_GATEWAY,
         amount: Number(data.amount ?? 0),
         buyerEmail: String(data.buyerEmail ?? ''),
         buyerName: String(data.buyerName ?? ''),
@@ -213,7 +252,8 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
         positions,
       };
     },
-    send: (input) => sendConfirmationEmail(input),
+    // Only provably real (live) orders reach the send, so the mail goes out as the live site.
+    send: (input) => sendConfirmationEmail({ ...input, env: 'live' }),
     record: (input) => recordReceiptOutcome({ ...input, now: Timestamp.now() }),
   };
 }

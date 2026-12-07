@@ -56,6 +56,11 @@ export interface CreateOrderPositionInput {
    *  threaded onto the written position as `compedBy: input.compedBy ?? null`. Additive:
    *  omitting it (every pre-F8 call shape) still compiles and still writes `null`. */
   compedBy?: string | null;
+  /** The visit day (YYYY-MM-DD) of a day-selection ticket, written onto the position as
+   *  `chosenDay: input.chosenDay ?? null`. The door refuses a day-selection ticket without one
+   *  (decideDayAdmission, 'wrong_day'), so a comp of such a type must carry it. Additive: omitting
+   *  it writes `null`, the same value checkout writes for a type with no day. */
+  chosenDay?: string | null;
   /** live-beta-split F4 — the stamp for this order and its position, from the request's payment
    *  mode (issuedInTestModeFor). Required: no call shape may default it. */
   issuedInTestMode: boolean;
@@ -122,7 +127,13 @@ export interface OrdersFirestoreLike {
  */
 export async function createOrderWithPosition(
   input: CreateOrderPositionInput,
-  deps: { db?: OrdersFirestoreLike } = {}
+  deps: {
+    db?: OrdersFirestoreLike;
+    /** Runs inside the transaction after the replay check and before the first write; a throw
+     *  aborts the pair-write. The comp route uses it for the capacity check, so the seat count and
+     *  the write are one atomic step. Omitted by every other caller. */
+    beforeWrite?: (transaction: OrdersTransactionLike) => Promise<void>;
+  } = {}
 ): Promise<CreateOrderPositionResult> {
   const { issuedInTestMode } = input;
   const db: OrdersFirestoreLike = deps.db ?? getFirestore(initAdmin());
@@ -144,6 +155,7 @@ export async function createOrderWithPosition(
       }
       if (existingOrder.exists) return;
     }
+    if (deps.beforeWrite) await deps.beforeWrite(transaction);
 
     const order: Omit<Order, 'id'> = {
       issuedInTestMode,
@@ -180,6 +192,7 @@ export async function createOrderWithPosition(
       pf_payment_id: input.pf_payment_id,
       orderId,
       compedBy: input.compedBy ?? null,
+      chosenDay: input.chosenDay ?? null,
       expiresAt: input.expiresAt,
     };
     transaction.set(positionRef, position);
@@ -226,8 +239,14 @@ export interface OrdersTransactionRwLike extends OrdersTransactionLike {
   update(ref: OrdersDocRefLike, data: Record<string, unknown>): unknown;
 }
 
+export interface OrdersBatchLike {
+  update(ref: OrdersDocRefLike, data: Record<string, unknown>): unknown;
+  commit(): Promise<unknown>;
+}
+
 export interface OrdersFirestoreRwLike {
   collection(name: string): OrdersCollectionRwLike;
+  batch(): OrdersBatchLike;
   runTransaction<T>(fn: (transaction: OrdersTransactionRwLike) => Promise<T> | T): Promise<T>;
 }
 
@@ -659,14 +678,46 @@ export type MarkOrderGatewayVerdictOutcome =
   | { recorded: false; reason: 'unsupported-status' | 'order-gateway-mismatch' | 'already-recorded' };
 
 /**
+ * Writes the verdict onto the order and onto each of its position docs (one field, `status`
+ * untouched) in ONE batch, so the seat count, which reads ticket docs, frees the seat at once
+ * (lib/data/tickets.ts stillHoldsSeat) and a partial failure can never leave the order marked but a
+ * seat still held. `includeOrder` false is the idempotent repair of an already-recorded order: only
+ * positions whose stamp differs are rewritten, and nothing is written when none differ. A position
+ * that has meanwhile been paid ignores the field.
+ */
+async function stampVerdict(
+  db: OrdersFirestoreRwLike,
+  input: MarkOrderGatewayVerdictInput,
+  includeOrder: boolean
+): Promise<number> {
+  const tickets = db.collection(TICKETS_COLLECTION);
+  const snapshot = await tickets.where('orderId', '==', input.orderId).get();
+  const stale = snapshot.docs.filter((doc) => doc.data()?.['gatewayReportedStatus'] !== input.status);
+  if (!includeOrder && stale.length === 0) return 0;
+  const batch = db.batch();
+  if (includeOrder) {
+    batch.update(db.collection(ORDERS_COLLECTION).doc(input.orderId), {
+      gatewayReportedStatus: input.status,
+      gatewayReportedAt: input.now,
+    });
+  }
+  for (const doc of stale) {
+    batch.update(tickets.doc(doc.id), { gatewayReportedStatus: input.status });
+  }
+  await batch.commit();
+  return stale.length;
+}
+
+/**
  * Records a gateway's terminal "not paid" verdict (cancelled, failed, abandoned) on a still
  * 'reserved' order WITHOUT changing `status`, so a later Complete settles it exactly as before and
- * the reconciliation cron stops treating the buyer walking away as a stranded payment. One blind
- * field update, no read and no transaction: the order was read by the caller's lookup (which only
- * returns 'reserved' orders), and the paid writer never looks at these fields. Idempotent: a
- * replay of the same verdict writes nothing; a different verdict simply overwrites. If a Complete
- * lands between the lookup and this write the order is paid and carries a harmless informational
- * field (reconciliation only ever scans 'reserved').
+ * the reconciliation cron stops treating the buyer walking away as a stranded payment. The order
+ * was read by the caller's lookup (which only returns 'reserved' orders), and the paid writer never
+ * looks at these fields. The order verdict and every position stamp commit in one batch
+ * (all-or-nothing). A replay of the same verdict re-checks the positions and repairs any whose stamp
+ * differs, so an interrupted earlier delivery heals on the gateway's retry; a different verdict
+ * simply overwrites. If a Complete lands between the lookup and this write the order is paid and
+ * carries a harmless informational field (reconciliation only ever scans 'reserved').
  */
 export async function markOrderGatewayVerdictByPaymentId(
   input: MarkOrderGatewayVerdictInput,
@@ -678,18 +729,12 @@ export async function markOrderGatewayVerdictByPaymentId(
   if (input.known.gateway !== input.expectedGateway) {
     return { recorded: false, reason: 'order-gateway-mismatch' };
   }
+  const db: OrdersFirestoreRwLike = deps.db ?? (getFirestore(initAdmin()) as unknown as OrdersFirestoreRwLike);
   if (input.known.gatewayReportedStatus === input.status) {
+    await stampVerdict(db, input, false);
     return { recorded: false, reason: 'already-recorded' };
   }
-  const db: OrdersFirestoreRwLike = deps.db ?? (getFirestore(initAdmin()) as unknown as OrdersFirestoreRwLike);
-  const orderRef = db.collection(ORDERS_COLLECTION).doc(input.orderId);
-  if (!orderRef.update) {
-    throw new Error('orders doc reference cannot update');
-  }
-  await orderRef.update({
-    gatewayReportedStatus: input.status,
-    gatewayReportedAt: input.now,
-  });
+  await stampVerdict(db, input, true);
   return { recorded: true, orderId: input.orderId };
 }
 

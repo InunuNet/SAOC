@@ -91,6 +91,7 @@ for (const [mode, expected] of MODES) {
         attendeeName: 'Pat',
         attendeeEmail: 'pat@example.com',
         ticketType: 'adult',
+        chosenDay: null,
         issuedByEmail: 'admin@example.com',
         bookingRef: 'REF1',
         now: new Date(1_000_000),
