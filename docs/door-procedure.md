@@ -107,7 +107,7 @@ lookup key and the day, in its own store, in the same transaction. A new list, a
 upload acknowledgement never removes a mark. Marks are kept for seven days and are removed only
 when a full list is applied; a delta or an acknowledgement never removes one. A salt or iterations change keeps the marks: the previous parameters are kept with them
 until the end of that list's day, so the old keys still refuse a second admission. Every offline decision reads the marks, and
-a ticket this phone queued as admitted today is answered "already checked in" on the phone
+a ticket this phone queued as admitted today is answered "Already checked in" on the phone
 without asking the server. If an online admission cannot write its mark (full storage), the
 storage failure shows and the mark is not written: nothing is held in memory or retried.
 
