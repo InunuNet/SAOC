@@ -143,7 +143,6 @@ function buildSampleTicketPdf(order: SampleOrder): Promise<Uint8Array> {
       emergency: SAMPLE_EMERGENCY,
       onSiteContact: null,
       organiser: null,
-      showOffice: null,
       questionsEmail: SAMPLE_QUESTIONS_EMAIL,
       openingTimes: SAMPLE_OPENING_TIMES,
     },
