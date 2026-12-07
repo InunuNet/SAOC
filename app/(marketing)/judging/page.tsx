@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { PortableText } from '@portabletext/react';
 import type { PortableTextBlock } from '@portabletext/react';
 
+import { MentionPortableText } from '@/components/mentions/MentionText';
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { DocumentLayout, type DocumentIndexEntry } from '@/components/ui/DocumentLayout';
 import { RouteHero } from '@/components/ui/RouteHero';
@@ -77,7 +78,9 @@ export default async function JudgingPage() {
   const prose = (blocks: PortableTextBlock[] | null | undefined, fallback: ReactNode) => {
     if (blocks && blocks.length > 0) {
       const shown = withhold ? sourcedBlocks(blocks) : blocks;
-      return shown ? <PortableText value={shown} components={PROSE_COMPONENTS} /> : null;
+      return shown ? (
+        <MentionPortableText value={shown} own="saoc" components={PROSE_COMPONENTS} />
+      ) : null;
     }
     return withhold ? null : fallback;
   };

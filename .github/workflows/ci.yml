@@ -80,7 +80,7 @@ jobs:
         run: pnpm exec tsx scripts/checks/buy-path-live-reads.mts
 
       - name: Secret bundle loader tests
-        run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts
+        run: pnpm exec tsx --test lib/secrets.test.ts lib/newsletter-handler-export.test.ts lib/admin-capability-gate.test.ts lib/client-ip.test.ts components/tickets/ConfirmedTicketList.test.ts lib/door-qrbox.test.ts lib/door-scanner-lifecycle.test.ts lib/deploy-env.test.ts lib/analytics.test.ts
 
       # Run by directory glob so a new test file in the folder is picked up without editing this
       # file. Offline: no credentials, network, build or server.
@@ -98,6 +98,9 @@ jobs:
 
       - name: Door contract suites (day-aware, reject-test-tickets)
         run: pnpm exec tsx --test --experimental-test-module-mocks contracts/checks/door-day-aware/*.test.mjs contracts/checks/door-reject-test-tickets/*.test.mjs
+
+      - name: Ticket resend suites (roles, comp delivery, staff script)
+        run: pnpm exec tsx --test lib/admin-role-window.test.ts lib/comp-tickets-deliver.test.ts lib/ticket-resend.test.ts lib/ticket-resend-store.test.ts && pnpm exec node --test scripts/checks/regressions/receipt-failure-admin-signal.test.mjs
 
       # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
       # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,

@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { MentionText } from '@/components/mentions/MentionText';
 import { NosHero, heroFactsForEvent } from '@/components/nos/NosHero';
 import { NOS_ROUTE_HEROES } from '@/components/nos/nos-route-heroes';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { SalesStatusLine, TicketCard } from '@/components/tickets/keepsake';
+import { AsideCard, AsideTicket } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
@@ -35,6 +37,8 @@ export const metadata: Metadata = buildPageMetadata({
     'For visitors interested in orchid science, cultivation, conservation and horticulture.',
   path: '/national-show/conferences',
 });
+
+const TICKETS_HEADING = 'Tickets';
 
 interface ConferenceRow {
   id: Extract<TicketProductId, 'symposium' | 'wosa'>;
@@ -110,22 +114,29 @@ export default async function ConferencesTicketsPage() {
               <DocumentLayout
                 aside={
                   vm ? (
-                    <div className="nk-grid">
-                      <div className="nk-wrap">
-                        <TicketCard
-                          headingLevel="p"
-                          productId={row.id}
-                          vm={vm}
-                          name={vm.name}
-                          partnerName={partnerNameOf(row.id, cards)}
-                          showProvisional={showProvisional}
-                        />
-                      </div>
-                    </div>
+                    <AsideCard
+                      heading={TICKETS_HEADING}
+                      headingId={`cr-${row.id}-tickets`}
+                      labelSuffixId={`cr-${row.id}-h`}
+                    >
+                      <AsideTicket>
+                        <div className="nk-grid">
+                          <div className="nk-wrap">
+                            <TicketCard
+                              headingLevel="p"
+                              productId={row.id}
+                              vm={vm}
+                              name={vm.name}
+                              partnerName={partnerNameOf(row.id, cards)}
+                              showProvisional={showProvisional}
+                            />
+                          </div>
+                        </div>
+                      </AsideTicket>
+                    </AsideCard>
                   ) : undefined
                 }
                 asideFirst
-                asideBare
               >
                 <div className="nos-cr-main">
                   <h2 id={`cr-${row.id}-h`}>{row.heading}</h2>
@@ -133,7 +144,7 @@ export default async function ConferencesTicketsPage() {
                     {row.standfirst}
                   </p>
                   <p data-conference-body="" className="nos-cr-text">
-                    {row.body}
+                    <MentionText own="nos">{row.body}</MentionText>
                   </p>
                   <Link href={nosPath(row.href)} className="nos-cr-link">
                     {row.linkLabel} <span aria-hidden="true">&rarr;</span>

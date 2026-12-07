@@ -18,6 +18,7 @@ import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorPaymentAdminNoticeEmail } from '@/lib/vendor-payment-admin-notice';
 import { sendVendorPaymentConfirmationEmail } from '@/lib/vendor-payment-confirmation';
 import { mailOriginsFor } from '@/lib/mail-origins';
+import { runListingSyncAfterCommit, syncVendorListingAfterPayment } from '@/lib/vendor-listing-sync';
 
 /**
  * Vendor stand-payment notification handler -- SECURITY BOUNDARY, FAIL CLOSED (mission
@@ -108,6 +109,11 @@ export interface VendorStandPaymentNotificationDeps {
   db?: ReturnType<typeof getFirestore>;
   /** Injected by tests so no real key is read (live-beta-split F4). */
   providerDeps?: ProviderFactoryDeps;
+  /** vendor-listing-finish: the post-commit listing publish; injected by tests, default
+   *  lib/vendor-listing-sync.ts. Runs only for a live order this delivery flipped to paid. */
+  syncListingAfterPayment?: (vendorSubmissionId: string) => Promise<void>;
+  /** Bound on the listing sync; tests shorten it. Default LISTING_SYNC_TIMEOUT_MS. */
+  listingSyncTimeoutMs?: number;
 }
 
 export async function POST(
@@ -213,6 +219,9 @@ export async function POST(
   // settlement transaction below (the only place submissionRef's data is read), but sent
   // strictly AFTER that transaction resolves.
   let paidNotice: PaidNotice | null = null;
+  // set only inside the paid branch of the settlement transaction, for a live stand order,
+  // and acted on strictly AFTER that transaction commits. Reset per attempt.
+  let listingSubmissionId: string | null = null;
 
 
   // F6 -- everything below runs inside a nested, VOID-returning closure so every guard exit can
@@ -341,6 +350,7 @@ export async function POST(
         // Per-attempt reset -- must run before any read or branch, since Firestore replays this
         // entire callback from scratch on every contention retry.
         paidNotice = null;
+        listingSubmissionId = null;
 
         const orderDoc = await transaction.get(standOrderRef);
         const order = orderDoc.data() as StandOrder | undefined;
@@ -411,6 +421,10 @@ export async function POST(
           gatewayPaymentId: notification.gatewayPaymentId,
         });
         transaction.update(submissionRef, { paymentReceived: true });
+        // A sandbox (beta) order never publishes to the shared Sanity dataset.
+        if (envOfPaymentRecord(order?.issuedInTestMode) === 'live') {
+          listingSubmissionId = vendorSubmissionId;
+        }
       });
     } else if (status === 'pending') {
       // F31 -- the gateway is still processing (Pending / PendingInvestigation). Record a marker
@@ -487,6 +501,16 @@ export async function POST(
     }
   }
 
+  // vendor-listing-finish -- the listing publish starts after the settlement transaction has
+  // committed, beside the emails, never inside the transaction. It never rejects and is bounded.
+  const listingTarget: string | null = listingSubmissionId;
+  const listingPromise = listingTarget
+    ? runListingSyncAfterCommit(
+        () => (deps.syncListingAfterPayment ?? syncVendorListingAfterPayment)(listingTarget),
+        deps.listingSyncTimeoutMs,
+      )
+    : Promise.resolve();
+
   // 5. G1 (vendor-flow-notifications) -- fired STRICTLY OUTSIDE the transaction above, once,
   // wrapped in the REAL deliverConfirmationEmailAfterCommit so a failed send never blocks the
   // gateway's 200 acknowledgement.
@@ -562,6 +586,7 @@ export async function POST(
 
     await Promise.allSettled([adminNoticePromise, vendorReceiptPromise]);
   }
+  await listingPromise;
 
   return acknowledge();
 }

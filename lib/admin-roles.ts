@@ -20,6 +20,9 @@ export const CAPABILITIES = [
   // Switch check-in testing on or off. Admin (owner) only: owner derives it from CAPABILITIES;
   // it is deliberately absent from the hand-listed manager bundle and from door-staff.
   'manage-checkin-testing',
+  // Resend an order's original ticket confirmation email to the stored buyer address. Its own
+  // capability (not issue-comp or issue-refund): it mails, it never issues or refunds.
+  'resend-ticket-email',
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -46,6 +49,7 @@ export const ROLE_TO_CAPABILITIES: Record<RoleName, ReadonlySet<Capability>> = {
     'export-buyer-data',
     'review-vendor-applications',
     'view-plant-entries',
+    'resend-ticket-email',
   ]),
   // Derived from CAPABILITIES, not hand-listed: owner is defined semantically as "every
   // currently-defined capability, full stop" (spec §5.3). A hand-typed literal here would go

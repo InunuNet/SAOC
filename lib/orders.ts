@@ -814,6 +814,9 @@ export async function getConfirmedTicketForDisplay(
 
 export interface ConfirmedOrderDisplay {
   reference: string;
+  /** The order's Firestore document id. Server only: the confirmation page hashes it into the GA
+   *  purchase dedupe key (lib/analytics/purchase-key.ts); it is never rendered or sent to a client. */
+  orderId: string;
   /** Every PAID (or checked-in) position belonging to the order, reusing the existing
    *  per-position ConfirmedTicketDisplay shape unchanged. */
   positions: ConfirmedTicketDisplay[];
@@ -896,7 +899,7 @@ export async function getConfirmedOrderForDisplay(
     return null;
   }
 
-  return { reference, positions: confirmedPositions, env: orderEnvOf(order) };
+  return { reference, orderId: orderDoc.id, positions: confirmedPositions, env: orderEnvOf(order) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -992,5 +995,10 @@ export async function getConfirmedOrderByOrderId(
     return null;
   }
 
-  return { reference: order.m_payment_id ?? '', positions: confirmedPositions, env: orderEnvOf(order) };
+  return {
+    reference: order.m_payment_id ?? '',
+    orderId,
+    positions: confirmedPositions,
+    env: orderEnvOf(order),
+  };
 }

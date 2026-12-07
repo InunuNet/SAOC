@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { DoorScannerSwitch } from '@/components/admin/DoorScannerSwitch';
 import { StatusPill } from '@/components/admin/StatusPill';
-import { BUTTON_PRIMARY, BUTTON_SECONDARY, CARD_CLASS, FOCUS_RING } from '@/components/admin/tokens';
+import { CARD_CLASS, FOCUS_RING } from '@/components/admin/tokens';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
 import { formatAdminDateTime } from '@/lib/admin-format';
 
@@ -92,22 +93,13 @@ export function CheckinTestingPanel({ initialOn, initialEndsAt }: CheckinTesting
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => void change(true)}
-          className={BUTTON_PRIMARY}
-        >
-          {ON_LABEL}
-        </button>
-        <button
-          type="button"
-          disabled={saving || !on}
-          onClick={() => void change(false)}
-          className={BUTTON_SECONDARY}
-        >
-          {OFF_LABEL}
-        </button>
+        <DoorScannerSwitch
+          on={on}
+          saving={saving}
+          onLabel={ON_LABEL}
+          offLabel={OFF_LABEL}
+          onChange={(next) => void change(next)}
+        />
       </div>
       {error ? (
         <div className="mt-3">

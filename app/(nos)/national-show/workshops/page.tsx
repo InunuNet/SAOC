@@ -1,4 +1,4 @@
-import { SaocPortableText } from '@/components/nos/SaocText';
+import { MentionPortableText } from '@/components/mentions/MentionText';
 import type { Metadata } from 'next';
 import { defineQuery } from 'next-sanity';
 
@@ -6,6 +6,7 @@ import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NOS_ROUTE_HEROES } from '@/components/nos/nos-route-heroes';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { TicketCard } from '@/components/tickets/keepsake';
+import { AsideCard, AsideTicket } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
@@ -26,6 +27,7 @@ import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 export const dynamic = 'force-dynamic';
 
 const FACTS_LABELS = ['Dates', 'Venue', 'Host'] as const;
+const TICKETS_HEADING = 'Tickets';
 const FAQ_HEADING = 'Frequently asked questions';
 const FAQ_IDS = ['showFaq-q58', 'showFaq-q59', 'showFaq-q60'];
 // FAQ v1.0 question 57, its first two sentences, word for word.
@@ -77,22 +79,25 @@ export default async function WorkshopsPage() {
       <DocumentLayout
         aside={
           card ? (
-            <div className="nk-grid">
-              <div className="nk-wrap">
-                <TicketCard
-                  headingLevel="p"
-                  productId="workshops"
-                  vm={card}
-                  name={card.name}
-                  partnerName={null}
-                  showProvisional={!withholdPlaceholderProse()}
-                />
-              </div>
-            </div>
+            <AsideCard heading={TICKETS_HEADING}>
+              <AsideTicket>
+                <div className="nk-grid">
+                  <div className="nk-wrap">
+                    <TicketCard
+                      headingLevel="p"
+                      productId="workshops"
+                      vm={card}
+                      name={card.name}
+                      partnerName={null}
+                      showProvisional={!withholdPlaceholderProse()}
+                    />
+                  </div>
+                </div>
+              </AsideTicket>
+            </AsideCard>
           ) : undefined
         }
         asideFirst
-        asideBare
       >
         <div className="nos-ev-main">
           <p className="doc-standfirst">{STANDFIRST}</p>
@@ -104,7 +109,7 @@ export default async function WorkshopsPage() {
                 {answered.map((faq) => (
                   <div key={faq._id}>
                     <h3>{faq.question}</h3>
-                    <SaocPortableText value={faq.answer ?? []} />
+                    <MentionPortableText own="nos" value={faq.answer ?? []} />
                   </div>
                 ))}
               </div>

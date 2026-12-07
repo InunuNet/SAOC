@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { RouteHero } from '@/components/ui/RouteHero';
@@ -31,17 +30,7 @@ export default function MembersPage() {
       />
       <Breadcrumb items={[{ label: 'Members Portal' }]} />
 
-      <DocumentLayout
-        aside={
-          <p className="font-sans text-[16px] leading-[1.55] text-ink/80">
-            Have a question about the Members Portal, or how to become a paid-up member?{' '}
-            <Link href="/contact" className="text-ink underline underline-offset-2">
-              Contact SAOC
-            </Link>
-            .
-          </p>
-        }
-      >
+      <DocumentLayout>
         <section className="doc-section">
           <div className="doc-prose">
             <DraftNotice leadIn="Not yet available." placeholder>

@@ -7,6 +7,7 @@ import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { SponsorEnquirySection } from '@/components/sponsors/SponsorEnquirySection';
+import { AsideCard, AsideCta, AsideFacts, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { nosPath } from '@/lib/nos-paths';
@@ -15,7 +16,7 @@ import { sanityFetch } from '@/sanity/lib/fetch';
 import { urlFor } from '@/sanity/lib/image';
 import { showSponsorsQuery } from '@/sanity/queries';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 import { SiteLink } from '@/components/ui/SiteLink';
 
 // NOS Design golden SP-1 (comms.md, 2026-10-25): hero, a 7/5 body with one sticky contact card, a
@@ -185,25 +186,25 @@ export default async function ShowSponsorsPage() {
 
       <DocumentLayout
         aside={
-          <div data-sp-card="" className="nos-sp-card">
-            <h2 className="nos-sp-card-title nos-card-title">{CTA_LABEL}</h2>
-            <p>{CARD_SENTENCE}</p>
-            <div className="nos-sp-who">
-              <span>Lee-Ann, organising committee</span>
-              <a href={SPONSORSHIP_MAILTO} className="nos-sp-mail">
-                {SPONSORSHIP_EMAIL}
-              </a>
-            </div>
-            <Button as="a" href="#enquire" className="nos-sp-card-cta">
-              {CTA_LABEL}
-              <Arrow />
-            </Button>
-          </div>
+          <AsideCard heading="Sponsorship prospectus" data-sp-card="">
+            <AsideProse>
+              <p>{CARD_SENTENCE}</p>
+            </AsideProse>
+            <AsideFacts
+              rows={[
+                {
+                  label: 'Lee-Ann, organising committee',
+                  value: <a href={SPONSORSHIP_MAILTO}>{SPONSORSHIP_EMAIL}</a>,
+                },
+              ]}
+            />
+            <AsideCta site="nos" href="#enquire" label={CTA_LABEL} desktopOnly />
+          </AsideCard>
         }
       >
         <div className="doc-prose nos-sp-main">
           <p className="doc-standfirst">
-            <SaocText>{STANDFIRST}</SaocText>
+            <MentionText own="nos">{STANDFIRST}</MentionText>
           </p>
 
           <section className="doc-section" aria-labelledby="sp-theme">
@@ -278,7 +279,7 @@ export default async function ShowSponsorsPage() {
             Show sponsors
           </h2>
           <p>
-            <SaocText>{WALL_THANKS}</SaocText>
+            <MentionText own="nos">{WALL_THANKS}</MentionText>
           </p>
         </div>
         {groups.length === 0 ? (

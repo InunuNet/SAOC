@@ -22,6 +22,8 @@ export interface DocumentIndexEntry {
 // a clicked row is always the active one whatever offsets a theme sets.
 const SPY_LINE_PX = 140;
 const SPY_AIR_PX = 28;
+// The fade at the foot of the scrolling list (globals.css), kept clear when the current row moves.
+const INDEX_FADE_PX = 32;
 
 function spyLine(heading: HTMLElement, scrollPadding: number): number {
   const landing = scrollPadding + (parseFloat(getComputedStyle(heading).scrollMarginTop) || 0);
@@ -63,12 +65,18 @@ export function DocumentIndex({ entries }: { entries: readonly DocumentIndexEntr
     };
   }, [entries]);
 
-  // In the horizontal bar (below 1024px) keep the current link in view without moving the page.
+  // Keep the current entry inside the scrolling list (from 1024px the list scrolls under the card's
+  // h2). It moves the list only, never the page, so scrollIntoView is not used.
   useEffect(() => {
-    const bar = nav.current;
-    const link = bar?.querySelector<HTMLElement>('[aria-current="location"]');
-    if (bar && link && bar.scrollWidth > bar.clientWidth) {
-      bar.scrollTo({ left: link.offsetLeft - bar.clientWidth / 3 });
+    const list = nav.current;
+    const link = list?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!list || !link || list.scrollHeight <= list.clientHeight) return;
+    // offsetTop is measured from the positioned card, so take the list's own offset off it.
+    const linkTop = link.offsetTop - list.offsetTop;
+    if (linkTop < list.scrollTop) {
+      list.scrollTop = linkTop;
+    } else if (linkTop + link.offsetHeight > list.scrollTop + list.clientHeight - INDEX_FADE_PX) {
+      list.scrollTop = linkTop + link.offsetHeight - list.clientHeight + INDEX_FADE_PX;
     }
   }, [active]);
 

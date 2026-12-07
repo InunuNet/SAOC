@@ -41,8 +41,10 @@ test.describe('NOS contact page', () => {
   test('the aside routes to the show pages', async ({ page, baseURL }) => {
     await page.goto(`${nosBase(baseURL!)}/contact`);
 
-    const aside = page.locator('nav.nos-contact-aside');
-    await expect(aside.getByRole('heading', { name: 'Looking for something else' })).toBeVisible();
+    const aside = page.locator('[data-aside-card] [data-aside-slot="links"]');
+    await expect(
+      page.getByRole('heading', { level: 3, name: 'Looking for something else' }),
+    ).toBeVisible();
     for (const { label, href } of ASIDE_ROWS) {
       await expect(aside.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
     }

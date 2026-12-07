@@ -10,6 +10,8 @@ interface VendorRegisterSuccessProps {
 // M2 F18 (vendor-gated-registration-flow) -- logo/product-photo uploads happen here, not in
 // the register form itself: descriptor.id is the first point in the flow where a real
 // submission id exists to upload against, mirroring F7's proof-of-payment out-of-band posture.
+// The register 201 also carries descriptor.resumeToken, the vendor's photo link token, which the
+// upload API requires for this submission id.
 export function VendorRegisterSuccess({ descriptor }: VendorRegisterSuccessProps) {
   return (
     <div role="status" className="space-y-3 border border-rule bg-parchment p-8">
@@ -27,19 +29,27 @@ export function VendorRegisterSuccess({ descriptor }: VendorRegisterSuccessProps
             slots (0 to 3 uploaded) are all optional and none gates registration. Placement stays
             post-submission (no submission id exists any earlier, mirroring F7). */}
         <p className="font-sans text-[14px] text-ink/80">Optional: upload your logo.</p>
-        <VendorMarketingUploadField submissionId={descriptor.id} assetSlot="logo" label="Logo" />
         <VendorMarketingUploadField
           submissionId={descriptor.id}
+          resumeToken={descriptor.resumeToken ?? ''}
+          assetSlot="logo"
+          label="Logo"
+        />
+        <VendorMarketingUploadField
+          submissionId={descriptor.id}
+          resumeToken={descriptor.resumeToken ?? ''}
           assetSlot="product-photo-1"
           label="Product photo 1"
         />
         <VendorMarketingUploadField
           submissionId={descriptor.id}
+          resumeToken={descriptor.resumeToken ?? ''}
           assetSlot="product-photo-2"
           label="Product photo 2"
         />
         <VendorMarketingUploadField
           submissionId={descriptor.id}
+          resumeToken={descriptor.resumeToken ?? ''}
           assetSlot="product-photo-3"
           label="Product photo 3"
         />

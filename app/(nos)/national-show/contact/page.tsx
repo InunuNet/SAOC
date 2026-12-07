@@ -2,11 +2,11 @@ import type { Metadata } from 'next';
 
 import { CONTACT_LINK } from '@/components/chrome/nav-config';
 import { ContactForm } from '@/components/contact/ContactForm';
-import { NosContactAside } from '@/components/contact/NosContactAside';
 import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
-import { SaocText } from '@/components/nos/SaocText';
-import { ShowContactDetails } from '@/components/nos/ShowContactDetails';
+import { MentionText } from '@/components/mentions/MentionText';
+import { ContactRoutingLinks, ShowContactDetails } from '@/components/nos/ShowContactDetails';
+import { AsideCard } from '@/components/ui/AsideCard';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import { nationalShowVenueQuery } from '@/sanity/queries';
 import { loadShowFacts } from '@/lib/data/show-facts';
@@ -28,6 +28,7 @@ export const metadata: Metadata = buildPageMetadata({
 // Her row for Otto and Nerine (no surnames yet), the show's web address and her "Email address??"
 // notes are not rendered (owner item dddd). The address is in the card (the telephone number was removed 19 Nov 2026 at Brad's instruction)
 // (ShowContactDetails). The page is presentation only: ContactForm keeps every field and handler.
+const ADDRESS_HEADING = 'Address of the show';
 const COMMITTEE_HEADING = 'Committee';
 const COMMITTEE: readonly { name: string; role: string }[] = [
   { name: 'Hendrik Schoeman', role: 'Chair of show' },
@@ -81,10 +82,10 @@ export default async function NosContactPage() {
         <div data-nos-contact-form="" data-doc-main="" className="nos-ct-form">
           <ContactForm site="nos" />
         </div>
-        <aside data-ct-card="" className="ds-card nos-ct-card">
+        <AsideCard heading={ADDRESS_HEADING} className="nos-ct-card" data-ct-card="">
           <ShowContactDetails venue={show?.venue} />
-          <NosContactAside />
-        </aside>
+          <ContactRoutingLinks />
+        </AsideCard>
         <section className="nos-ct-team" aria-labelledby="ct-committee-h">
           <h2 id="ct-committee-h" className="doc-h2">
             {COMMITTEE_HEADING}
@@ -95,7 +96,7 @@ export default async function NosContactPage() {
                 <dt>{member.name}</dt>
                 <dd>
                   <p>
-                    <SaocText>{member.role}</SaocText>
+                    <MentionText own="nos">{member.role}</MentionText>
                   </p>
                 </dd>
               </div>

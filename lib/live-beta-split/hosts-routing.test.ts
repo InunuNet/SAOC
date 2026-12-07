@@ -402,7 +402,7 @@ test('HR21 cross-site links are /go hops, never absolute origins', () => {
     'components/home/ShowBand.tsx',
     'components/site-chrome/NosFrame.tsx',
     'components/nos-chrome/NosFooter.tsx',
-    'components/nos/SaocText.tsx',
+    'lib/mention-entities.ts',
     'components/show/ShowHoldingNote.tsx',
     'components/events/event-link.ts',
     'components/home/NavCards.tsx',

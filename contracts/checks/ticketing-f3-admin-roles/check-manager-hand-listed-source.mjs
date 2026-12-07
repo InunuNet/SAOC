@@ -40,6 +40,7 @@ const CAPABILITIES = [
   'export-buyer-data',
   'review-vendor-applications',
   'view-plant-entries',
+  'resend-ticket-email',
 ];
 
 const failures = [];

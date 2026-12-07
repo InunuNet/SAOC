@@ -21,28 +21,30 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import {
+  buildSendInput,
+  classifyOrderRealness,
+  CONFIRMED_TICKET_STATUSES,
+  COMP_GATEWAY,
+  decideResend,
+  maskEmail,
+  selectEmailFields,
+  TIMED_OUT_RECEIPT_STATUS,
+  type ConfirmationSendInput,
+  type EmailFields,
+  type ResendPosition,
+} from '../../lib/ticket-resend.ts';
+
+export { maskEmail, selectEmailFields };
+export type { ConfirmationSendInput, EmailFields, ResendPosition };
+
 export const EXPECTED_PROJECT_ID = 'saoc-webapp';
 const ENV_FILE = '.env.local';
-const PAID_STATUS = 'paid';
-/** The gateway an admin-issued complimentary ticket carries (lib/comp-tickets.ts). */
-const COMP_GATEWAY = 'comp';
-/** receiptEmail.status of a comp mail that outlived its cap (lib/comp-receipt-record.ts). */
-const TIMED_OUT_STATUS = 'timed_out';
-/** The Ozow sandbox amount; any order carrying it is never resent. */
-const SANDBOX_AMOUNT = 0.01;
-const CONFIRMED_TICKET_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
 const EXIT_OK = 0;
 const EXIT_SEND_FAILED = 1;
 const EXIT_USAGE = 2;
 const EXIT_NOT_PAID = 3;
 const EXIT_ALREADY_SENT = 4;
-
-export interface ResendPosition {
-  bookingRef: string;
-  attendeeName: string;
-  ticketType: string;
-  chosenDay: string | null;
-}
 
 export interface ResendOrder {
   orderId: string;
@@ -60,29 +62,6 @@ export interface ResendOrder {
   positions: ResendPosition[];
 }
 
-export interface ConfirmationSendInput extends EmailFields {
-  orderId: string;
-  buyerEmail: string;
-  buyerName: string;
-  recoveryToken: string | null;
-  /** Undefined for a comp (no payment reference), so the PDF is named by its booking reference. */
-  orderReference?: string;
-  positions: {
-    bookingRef: string;
-    attendeeName: string;
-    ticketType: string;
-    /** Comps only: a comp has no payment reference to look the day up by, so it travels here. */
-    chosenDay?: string | null;
-  }[];
-}
-
-export interface EmailFields {
-  amountPaid?: string;
-  paymentStatus?: string;
-  complimentary?: true;
-  visitDate?: string;
-}
-
 export interface ResendDeps {
   /** The order facts the per-type email prints; the real one is the handler's own builder. */
   emailFields(order: ResendOrder): EmailFields;
@@ -90,13 +69,6 @@ export interface ResendDeps {
   send(input: ConfirmationSendInput): Promise<void>;
   record(input: { orderId: string; failed: boolean; error?: unknown }): Promise<void>;
   say(line: string): void;
-}
-
-/** b***@domain: the first character of the local part and the full domain, nothing else. */
-export function maskEmail(email: string): string {
-  const at = email.lastIndexOf('@');
-  if (at < 1) return '***';
-  return `${email[0]}***${email.slice(at)}`;
 }
 
 function parseOptions(argv: string[]): { ref: string; apply: boolean; force: boolean } | null {
@@ -110,6 +82,27 @@ function parseOptions(argv: string[]): { ref: string; apply: boolean; force: boo
     return ref === '' ? null : { ref, apply: values.apply === true, force: values.force === true };
   } catch {
     return null;
+  }
+}
+
+function refusalExit(code: string, order: ResendOrder, deps: ResendDeps): number {
+  switch (code) {
+    case 'confirm-needed':
+      deps.say(
+        order.receiptStatus === TIMED_OUT_RECEIPT_STATUS
+          ? 'refusing to send: the original may still have delivered (use --force to send again)'
+          : 'refusing to send: the receipt is already recorded as sent (use --force to send again)'
+      );
+      return EXIT_ALREADY_SENT;
+    case 'wrong-environment':
+      deps.say('refusing to send: the order is a test order or not provably a real sale');
+      return EXIT_NOT_PAID;
+    case 'not-paid':
+      deps.say(`refusing to send: order status is '${order.status}', not 'paid'`);
+      return EXIT_NOT_PAID;
+    default:
+      deps.say('refusing to send: the order has no confirmed tickets');
+      return EXIT_USAGE;
   }
 }
 
@@ -130,7 +123,7 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   deps.say(`receiptEmail status: ${order.receiptStatus ?? 'not recorded'}`);
   deps.say(`tickets: ${order.positions.length}`);
   const alreadySent = order.receiptStatus === 'sent';
-  const timedOut = order.receiptStatus === TIMED_OUT_STATUS;
+  const timedOut = order.receiptStatus === TIMED_OUT_RECEIPT_STATUS;
   if (alreadySent) deps.say('already sent; add --force to send again');
   if (timedOut) {
     deps.say('the original send timed out and may still have delivered; add --force to send again');
@@ -139,26 +132,24 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
     deps.say('dry run: nothing sent. Re-run with --apply to resend.');
     return EXIT_OK;
   }
-  if (alreadySent && !options.force) {
-    deps.say('refusing to send: the receipt is already recorded as sent (use --force to send again)');
-    return EXIT_ALREADY_SENT;
-  }
-  if (timedOut && !options.force) {
-    deps.say('refusing to send: the original may still have delivered (use --force to send again)');
-    return EXIT_ALREADY_SENT;
-  }
-  if (order.status !== PAID_STATUS) {
-    deps.say(`refusing to send: order status is '${order.status}', not '${PAID_STATUS}'`);
-    return EXIT_NOT_PAID;
-  }
-  if (order.notProvablyReal) {
-    deps.say('refusing to send: the order is a test order or not provably a real sale');
-    return EXIT_NOT_PAID;
-  }
-  if (order.positions.length === 0) {
-    deps.say('refusing to send: the order has no confirmed tickets');
-    return EXIT_USAGE;
-  }
+  // The staff script runs from live only and keeps no claim history, so the cooldown and the
+  // per-order cap (which need the audit trail the admin route writes) never apply here.
+  const decision = decideResend({
+    facts: {
+      status: order.status,
+      realness: order.notProvablyReal ? 'unknown' : 'real',
+      buyerEmail: order.buyerEmail,
+      receiptStatus: order.receiptStatus,
+      ticketCount: order.positions.length,
+      claimCount: 0,
+      lastClaimAtMs: null,
+    },
+    env: 'live',
+    nowMs: Date.now(),
+    confirmSent: options.force,
+    replay: null,
+  });
+  if (decision.kind === 'refuse') return refusalExit(decision.code, order, deps);
   try {
     await deps.send(buildSendInput(order, deps.emailFields(order)));
   } catch (error) {
@@ -169,36 +160,6 @@ export async function run(argv: string[], deps: ResendDeps): Promise<number> {
   await deps.record({ orderId: order.orderId, failed: false });
   deps.say('receipt sent. The status record is best effort: check receiptEmail on the order.');
   return EXIT_OK;
-}
-
-/** A comp prints the Complimentary ticket line (as the route's email does); a sale prints the amount. */
-export function selectEmailFields(
-  order: ResendOrder,
-  builders: {
-    comp(chosenDay: string | null): EmailFields;
-    paid(amount: number, chosenDay: string | null): EmailFields;
-  }
-): EmailFields {
-  const chosenDay = order.positions[0]?.chosenDay ?? null;
-  return order.complimentary ? builders.comp(chosenDay) : builders.paid(order.amount, chosenDay);
-}
-
-function buildSendInput(order: ResendOrder, fields: EmailFields): ConfirmationSendInput {
-  return {
-    orderId: order.orderId,
-    buyerEmail: order.buyerEmail,
-    buyerName: order.buyerName,
-    recoveryToken: order.recoveryToken,
-    orderReference: order.complimentary ? undefined : order.reference,
-    positions: order.positions.map(({ bookingRef, attendeeName, ticketType, chosenDay }) => ({
-      bookingRef,
-      attendeeName,
-      ticketType,
-      // A paid order's PDF reads its days by payment reference, so its input stays as it was.
-      ...(order.complimentary ? { chosenDay } : {}),
-    })),
-    ...fields,
-  };
 }
 
 async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
@@ -240,8 +201,7 @@ async function defaultDeps(projectRoot: string): Promise<ResendDeps> {
         orderId,
         status: String(data.status ?? ''),
         // Fail closed: only an order flagged real, with no sandbox amount, is ever resent.
-        notProvablyReal:
-          data.issuedInTestMode !== false || data.expectedGatewayAmount === SANDBOX_AMOUNT,
+        notProvablyReal: classifyOrderRealness(data) !== 'real',
         reference: String(data.m_payment_id ?? ''),
         complimentary: data.gateway === COMP_GATEWAY,
         amount: Number(data.amount ?? 0),

@@ -12,6 +12,7 @@ import { NosSection } from '@/components/nos/NosSection';
 import { NosSubNav } from '@/components/nos/NosSubNav';
 import { subNavGroupFor } from '@/components/nos/nos-subnav-groups';
 import { StatusMarker } from '@/components/show/_shared/StatusMarker';
+import { AsideCard, AsideCta, AsideFacts, AsideGroup, AsideSubline } from '@/components/ui/AsideCard';
 import { JsonLd, nationalShowEventJsonLd } from '@/components/seo/JsonLd';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import {
@@ -45,7 +46,7 @@ import type { ShowVenue, ShowVisitorInfo } from '@/types';
 import { nosUrl } from '@/lib/site-hosts';
 import type { SanityImageSource } from '@sanity/image-url';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 
 // F1 cms-loop: bound CDN staleness to 60s (no programmatic purge API exists for
 // Firebase App Hosting — see docs/f1-cdn-purge-api-findings.md) so a Sanity publish
@@ -120,7 +121,7 @@ const CLOSING = "Whether your passion lies in conservation, scientific discovery
 const FACT_LABELS = ['Dates', 'Venue'] as const;
 const ABOUT_HEADING = '2027 South African National Orchid Show';
 const ABOUT_LINK_LABEL = 'About the show';
-const WTE_LINK_LABEL = 'What to expect';
+const TICKETS_BOOK_LABEL = 'See ticket prices and book';
 // The Plant Entry and Vendors links close the plant-entry band (Brad 2026-11-09; the Exhibit band is gone).
 // The labels are home-page overrides; the nav keeps its own.
 const EXHIBIT_LINKS = [
@@ -251,7 +252,6 @@ export default async function NationalShowPage() {
   });
 
   const aboutLink = leafFor('about-the-show');
-  const wteLink = leafFor('what-to-expect');
   // The row the inner pages have, with no current item: the home is not one of its leaves.
   const subNavGroup = subNavGroupFor(aboutLink.href, await getVisibleNav());
 
@@ -282,6 +282,7 @@ export default async function NationalShowPage() {
                     as={Link}
                     href={nosPath(HUB_PLAN_LINK.href)}
                     variant="ghost-on-dark"
+                    className="hero-ghost-tint"
                     data-nos-hero-button=""
                   >
                     <span data-nos-hero-text="btn-plan-label">{HUB_PLAN_LINK.label}</span>
@@ -341,33 +342,25 @@ export default async function NationalShowPage() {
 
       {/* Brad 2026-10-29: the show-dates card floats beside every band from the intro to the closing,
           like the What to expect card. .nos-hm-float is the sticky track (see nos-structure.css). */}
-      <div className="nos-hm-float">
+      <div className="nos-hm-float" data-doc-layout="">
       <div data-hm-visit-card-track="" className="nos-hm-float-track">
-        <div data-hm-visit-card="" className="ds-card nos-hm-card">
-          <p className="nos-hm-card-label">{DATES_LABEL}</p>
-          <p className="nos-hm-card-dates">{DATES_LINE}</p>
-          <dl>
-            {HOURS.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <Link href={nosPath(wteLink.href)} className="nos-hm-link">
-            {WTE_LINK_LABEL} <span aria-hidden="true">&rarr;</span>
-          </Link>
-        </div>
+        <AsideCard heading={DATES_LABEL} data-hm-visit-card="">
+          <AsideSubline>{DATES_LINE}</AsideSubline>
+          <AsideGroup heading="Opening hours">
+            <AsideFacts rows={HOURS.map(([label, value]) => ({ label, value }))} />
+          </AsideGroup>
+          <AsideCta site="nos" href="/tickets" label={TICKETS_BOOK_LABEL} desktopOnly />
+        </AsideCard>
       </div>
 
-      <div className="nos-hm-bands">
+      <div className="nos-hm-bands" data-doc-main="">
       <NosSection data-hm-section="intro" aria-labelledby="hm-intro-h">
         <h2 id="hm-intro-h" className="nos-hm-h2">
           {LANDING_INTRO.tagline}
         </h2>
         {LANDING_INTRO.paragraphs.map((paragraph, index) => (
           <p key={paragraph} className={index === 0 ? 'nos-hm-lead' : 'nos-hm-body'}>
-            <SaocText>{paragraph}</SaocText>
+            <MentionText own="nos">{paragraph}</MentionText>
           </p>
         ))}
       </NosSection>
@@ -377,7 +370,7 @@ export default async function NationalShowPage() {
           {ABOUT_HEADING}
         </h2>
         <p className="nos-hm-lead">
-          <SaocText>{ABOUT_LEAD}</SaocText>
+          <MentionText own="nos">{ABOUT_LEAD}</MentionText>
         </p>
         <p className="nos-hm-body">{ABOUT_BODY}</p>
         <Link href={nosPath(aboutLink.href)} className="nos-hm-link">
@@ -404,7 +397,7 @@ export default async function NationalShowPage() {
 
       <NosSection data-hm-section="plant-entry" aria-labelledby="hm-plant-entry-h">
         <h2 id="hm-plant-entry-h" className="nos-hm-h2">
-          <SaocText>{PLANT_ENTRY_HEADING}</SaocText>
+          <MentionText own="nos">{PLANT_ENTRY_HEADING}</MentionText>
         </h2>
         <div>
           {PLANT_ENTRY_STAGES.map(({ stage, title, description }) => (

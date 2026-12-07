@@ -25,6 +25,7 @@ import { createInMemoryVendorRegistrationRateLimitStore } from '@/lib/vendor-reg
 import { sendVendorRegistrationConfirmationEmail } from '@/lib/vendor-registration-confirmation';
 import { sendVendorSubmissionAdminNoticeEmail } from '@/lib/vendor-submission-admin-notice';
 import { mailOriginsFor } from '@/lib/mail-origins';
+import { withRegistrationUploadToken } from '@/lib/vendor-upload-gate';
 
 /**
  * POST /api/vendors/register -- gated, single-use vendor submission route (mission
@@ -228,5 +229,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     cookieStore.delete(VENDOR_REGISTRATION_SESSION_COOKIE_NAME);
   }
 
-  return toResponse(result);
+  // The single-use session is spent on a 201, so the success screen's uploads need their own
+  // credential: a fresh photo link token for the new submission id (other results unchanged).
+  return toResponse(
+    withRegistrationUploadToken(result, getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET'), now),
+  );
 }

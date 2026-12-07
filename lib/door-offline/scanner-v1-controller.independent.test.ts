@@ -8,11 +8,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { FakeFirestore } from '@/lib/checkin-testing/fake-firestore.test-helper';
+import { checkInTestTicket } from '@/lib/checkin-testing/test-checkin';
+
 import { stopAllDoorControllers } from './controller';
 import { MemoryDoorStore } from './memory-store.test-helper';
 import { scanOffline } from './offline-scan';
 import {
-  FakeTimers, SALT2, UID, applyAt, controllerFor, entry, fakeFetch, intercept, json, keyUnder, manifest, metaAt, queued, sast, settle, v1,
+  FakeTimers, SALT2, UID, applyAt, controllerFor, entry, fakeFetch, intercept, json, keyUnder, manifest, metaAt, queued, sast, settle, settleUntil, v1,
   independent, T0, type Handler, type Seen,
 } from './scanner-test-kit';
 import { StoreError } from './store';
@@ -95,6 +98,33 @@ describe('SV03-SV06 online admission, queue check before an online scan (R3, R4)
     assert.deepEqual(offlineResult(second), { kind: 'refused', code: 'already-checked-in' });
     assert.deepEqual(markIds(store), [`${kA}|${D24}`]);
     assert.deepEqual(store.entries.get(kA)?.c, []);
+  });
+
+  it('SV03b: a door-test ticket admitted online by the real test path carries its day, so an offline rescan is already-checked-in', PENDING_DEV, async () => {
+    const REF_T = 'TEST-2027-ABCDEFGHJKMN';
+    const db = new FakeFirestore();
+    db.seed('doorTestTickets', 'ticket1', {
+      bookingRef: REF_T, env: 'beta', ticketType: 'weekend', chosenDay: null, attendeeName: 'Test Person',
+      status: 'paid', checkIns: null, checkedInAt: null,
+    });
+    const window = { startDate: new Date('2027-09-23T00:00:00+02:00'), endDate: new Date('2027-09-26T23:59:59+02:00') };
+    const result = await checkInTestTicket(REF_T, 'beta', new Date(sast(D24, '10:00:00')), {
+      db: db.asFirestore(),
+      getContext: async () => ({ window, daySelectionTypes: [], excludedDaysByType: {} }),
+      readTesting: async () => ({ on: true, startedAt: new Date('2027-09-24T09:00:00+02:00'), endsAt: new Date('2027-09-25T09:00:00+02:00') }),
+    });
+    assert.ok(result.ok);
+    // The body exactly as handleTestScan in app/api/admin/checkin/route.ts builds it.
+    const body = { success: true, test: true, ticket: result.ticket, firstAdmission: result.firstAdmission };
+    const kT = independent(REF_T, 'x').k;
+    const store = await seededAt(D24, '09:00:00', [entry({ k: kT, t: 'weekend', c: [] })]);
+    const door = doorOn(store, sast(D24, '10:00:00'), { handler: routes({ manifest: () => json(quietDelta(door.timers)), checkin: () => json(body) }) });
+    await door.controller.start();
+    assert.equal((await door.controller.scan(REF_T)).via, 'online');
+    door.route.handler = netDown;
+    door.timers.now = sast(D24, '10:01:00');
+    assert.deepEqual(offlineResult(await door.controller.scan(REF_T)), { kind: 'refused', code: 'already-checked-in' });
+    assert.deepEqual(markIds(store), [`${kT}|${D24}`]);
   });
 
   it('SV04: a delta prepared before an online admission is applied after it; the mark survives the apply', PENDING_DEV, async () => {
@@ -600,7 +630,7 @@ describe('SV37-SV38 the online answer table (rule b) and the lost answer (eventI
     });
     await door.controller.start();
     const pending = door.controller.scan(REF_A);
-    await settle();
+    await settleUntil(() => sent !== '', 'the check-in request was sent');
     await door.timers.advance(5_000);
     const outcome = await pending;
     assert.equal(offlineResult(outcome).kind, 'admitted');

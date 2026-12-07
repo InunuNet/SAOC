@@ -1,4 +1,4 @@
-import { SaocPortableText } from '@/components/nos/SaocText';
+import { MentionPortableText, MentionText } from '@/components/mentions/MentionText';
 import type { Metadata } from 'next';
 import { defineQuery } from 'next-sanity';
 
@@ -7,6 +7,7 @@ import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { PresenterSection } from '@/components/nos/PresenterSection';
 import { NOS_ROUTE_HEROES } from '@/components/nos/nos-route-heroes';
 import { TicketCard } from '@/components/tickets/keepsake';
+import { AsideCard, AsideTicket } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { FAQ_SECTIONS } from '@/lib/data/faq-sections';
@@ -34,6 +35,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 60;
 
 const EVENT = 'wosa-conference';
+const TICKETS_HEADING = 'Tickets';
 const FAQ_HEADING = 'Frequently asked questions';
 const FAQ_IDS = [
   'showFaq-q46',
@@ -103,26 +105,33 @@ export default async function WosaConferencePage() {
       <DocumentLayout
         aside={
           card ? (
-            <div className="nk-grid">
-              <div className="nk-wrap">
-                <TicketCard
-                  headingLevel="p"
-                  productId="wosa"
-                  vm={card}
-                  name={card.name}
-                  partnerName={null}
-                  showProvisional={!withholdPlaceholderProse()}
-                />
-              </div>
-            </div>
+            <AsideCard heading={TICKETS_HEADING}>
+              <AsideTicket>
+                <div className="nk-grid">
+                  <div className="nk-wrap">
+                    <TicketCard
+                      headingLevel="p"
+                      productId="wosa"
+                      vm={card}
+                      name={card.name}
+                      partnerName={null}
+                      showProvisional={!withholdPlaceholderProse()}
+                    />
+                  </div>
+                </div>
+              </AsideTicket>
+            </AsideCard>
           ) : undefined
         }
         asideFirst
-        asideBare
       >
         <div className="nos-ev-main">
-          <p className="doc-standfirst">{STANDFIRST}</p>
-          <p>{WOSA_PARAGRAPH}</p>
+          <p className="doc-standfirst">
+            <MentionText own="nos">{STANDFIRST}</MentionText>
+          </p>
+          <p>
+            <MentionText own="nos">{WOSA_PARAGRAPH}</MentionText>
+          </p>
           {answered.length > 0 ? (
             <section className="nos-ev-faq" aria-labelledby="wosa-faq-h">
               <h2 id="wosa-faq-h">{FAQ_HEADING}</h2>
@@ -130,7 +139,7 @@ export default async function WosaConferencePage() {
                 {answered.map((faq) => (
                   <div key={faq._id}>
                     <h3>{faq.question}</h3>
-                    <SaocPortableText value={faq.answer ?? []} />
+                    <MentionPortableText own="nos" value={faq.answer ?? []} />
                   </div>
                 ))}
               </div>
