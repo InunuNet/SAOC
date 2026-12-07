@@ -913,6 +913,7 @@ describe('F5 offline upload: applying an admission (B3, B10) and attribution', (
     assert.ok(audit);
     assert.equal(audit['uploadedByUid'], 'uploader-uid');
     assert.equal(audit['scannedByUid'], 'door-staff-claim');
+    assert.equal(audit['uidMismatch'], true, 'claimed scanner differs from the uploader session: flagged, not trusted silently');
     assert.equal(iso(audit['deviceScannedAt']), '2027-09-24T07:00:00.000Z', 'the phone claim is kept verbatim');
     assert.equal(iso(audit['scannedAt']), '2027-09-24T08:00:00.000Z', 'phone time plus the measured offset');
     assert.equal(iso(audit['effectiveScannedAt']), '2027-09-24T08:00:00.000Z');
@@ -920,7 +921,7 @@ describe('F5 offline upload: applying an admission (B3, B10) and attribution', (
     assert.equal(audit['source'], 'offline-queued');
     assert.deepEqual(Object.keys(audit).sort(), [
       'bookingRef', 'clockSuspect', 'conflict', 'deviceId', 'deviceScannedAt', 'doorKey', 'effectiveScannedAt', 'eventId',
-      'orderId', 'outcome', 'refusalReason', 'scannedAt', 'scannedByUid', 'showId', 'source', 'syncedAt', 'uploadedByUid',
+      'orderId', 'outcome', 'refusalReason', 'scannedAt', 'scannedByUid', 'showId', 'source', 'syncedAt', 'uidMismatch', 'uploadedByUid',
     ], 'only the contracted fields reach the audit; nothing a phone adds is kept');
   });
 

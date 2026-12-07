@@ -47,6 +47,8 @@ export interface OfflineAttemptRecord extends CheckinAttemptRecord {
   effectiveScannedAt: Date;
   clockSuspect: boolean;
   uploadedByUid: string;
+  /** True when the phone's claimed scanner is not the account that uploaded the batch. */
+  uidMismatch: boolean;
 }
 
 export interface OfflineAttemptInput {
@@ -84,6 +86,7 @@ export function buildOfflineAttemptRecord(input: OfflineAttemptInput): OfflineAt
     effectiveScannedAt: input.effectiveScannedAt,
     clockSuspect: input.clockSuspect,
     uploadedByUid: input.uploadedByUid,
+    uidMismatch: event.scannedByUid !== input.uploadedByUid,
   };
 }
 
