@@ -1,0 +1,9 @@
+{
+  "_doc": "LISTING_REFUSAL_MESSAGES in lib/vendor-listing.ts, returned as `error` with HTTP 409 and `reason` by POST /api/admin/vendors/[id]/publish-listing. Admin status lines. consent-missing keeps its existing text because VendorReviewTable keys its confirm dialog on `reason`, not text.",
+  "test-record": "Test record: test vendors are never listed on the public site.",
+  "not-approved": "Not listed: the vendor is not approved.",
+  "not-paid": "Not listed: payment has not been received. The listing publishes when the vendor pays.",
+  "consent-missing": "No consent signal",
+  "not-listed": "There is no listing to refresh yet. Use Publish to listing.",
+  "draft-open": "An editor has unpublished changes to this listing in the Studio. Publish or discard them first."
+}

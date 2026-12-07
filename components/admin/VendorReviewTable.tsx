@@ -6,7 +6,8 @@ import { CircleAlert } from 'lucide-react';
 
 import type { VendorSubmission, VendorSubmissionStatus, VendorStandOrderStatus } from '@/types/index';
 import type { VendorReviewAction } from '@/lib/vendor-review';
-import { isVendorListingEligible } from '@/lib/vendor-listing';
+import { isVendorListingCandidate } from '@/lib/vendor-listing';
+import { LISTING_STATUS_TEXT, listingStatusLines, withListingAudit } from '@/lib/vendor-listing-status';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
@@ -169,7 +170,11 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
 
   // F30 -- publishes the allowlisted projection to the public listing. A 'consent-missing'
   // refusal asks for explicit confirmation and retries once with acknowledgeNoConsent.
-  async function handlePublishListing(id: string, acknowledgeNoConsent = false) {
+  async function handlePublishListing(
+    id: string,
+    acknowledgeNoConsent = false,
+    mode: 'publish' | 'refresh' = 'publish',
+  ) {
     setPendingId(id);
     setError(null);
 
@@ -177,18 +182,20 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
       const res = await fetch(`/api/admin/vendors/${id}/publish-listing`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ acknowledgeNoConsent }),
+        body: JSON.stringify({ acknowledgeNoConsent, mode }),
       });
       const body = await readAdminResponseBody<{
         success?: boolean;
-        outcome?: 'created' | 'already-listed';
+        outcome?: 'created' | 'already-listed' | 'refreshed';
         reason?: string;
         error?: string;
+        warnings?: string[];
+        listing?: unknown;
       }>(res);
 
       if (res.status === 409 && body.reason === 'consent-missing' && !acknowledgeNoConsent) {
         if (window.confirm(LISTING_CONSENT_CONFIRM)) {
-          await handlePublishListing(id, true);
+          await handlePublishListing(id, true, mode);
         }
         return;
       }
@@ -198,10 +205,20 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
         return;
       }
 
-      setListingStateById((current) => ({
-        ...current,
-        [id]: body.outcome === 'already-listed' ? 'Already listed' : 'Published',
-      }));
+      const outcome =
+        body.outcome === 'refreshed'
+          ? 'Refreshed'
+          : body.outcome === 'already-listed'
+            ? 'Already listed'
+            : 'Published';
+      setListingStateById((current) => ({ ...current, [id]: outcome }));
+      // The drawer's status lines are derived from the row: take the audit the route just wrote.
+      const listing = body.listing;
+      setRows((current) => current.map((row) => (row.id === id ? withListingAudit(row, listing) : row)));
+      const warning = body.warnings?.find(
+        (code): code is keyof typeof LISTING_STATUS_TEXT => code in LISTING_STATUS_TEXT,
+      );
+      if (warning) setError(LISTING_STATUS_TEXT[warning]);
     } catch {
       setError('Publish failed');
     } finally {
@@ -334,11 +351,8 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
       uploadedProductPhotoCount,
     }).ok;
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
-    const showPublishListing = isVendorListingEligible({
-      status: row.status,
-      paymentReceived: row.paymentReceived,
-      standOrderStatus: standPaymentStatusById[row.id] ?? null,
-    });
+    const showListingControls = isVendorListingCandidate(row);
+    const listingLines = listingStatusLines(row);
     const busy = pendingId === row.id;
 
     return (
@@ -366,9 +380,19 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
               onRequestLink={() => handleResendPaymentLink(row.id)}
             />
           )}
-          {showPublishListing &&
+          {showListingControls &&
             (listingState ? (
-              <span className="text-muted">{listingState}</span>
+              <>
+                <span className="text-muted">{listingState}</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handlePublishListing(row.id, false, 'refresh')}
+                  className={BUTTON_SECONDARY}
+                >
+                  {busy ? 'Saving…' : 'Refresh listing'}
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -387,6 +411,16 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
             />
           )}
         </div>
+        <ul className="mt-3 space-y-1 font-sans text-[13px]" data-listing-status="">
+          {listingLines.map((line) => (
+            <li
+              key={line.code}
+              className={line.warning ? 'text-[var(--status-warning)]' : 'text-muted'}
+            >
+              {line.text}
+            </li>
+          ))}
+        </ul>
       </div>
     );
   }

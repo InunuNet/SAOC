@@ -1,6 +1,12 @@
 {
  "schema": "saoc.writer-registry/v1",
  "scripts": {
+  ".agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts": {
+   "class": "FAKE",
+   "match": "function fakeSanity\\(",
+   "note": "in-memory Sanity client and logo reader; Firestore and firebase-admin are the payments-qa-harness FakeStore stubs; POST calls run the route handlers in-process",
+   "target": "in-memory fakes only"
+  },
   ".agent/memory/project/specs/nos-order-recovery/goldens/run_mutations.py": {
    "class": "STATIC_FP",
    "match": "def mutate\\(text: str, mode: str",
@@ -260,6 +266,12 @@
    "class": "REAL_SANITY",
    "note": "live Studio edit round trip, sentinel text published to the production dataset and restored",
    "target": "Sanity 26yfbug4/production via the deployed Studio (Playwright publish) then restore"
+  },
+  "contracts/checks/launch-weekend/f30/check-c-publish.mts": {
+   "class": "FAKE",
+   "match": "import \\{ fakeSanity, golden, hasUndefinedOwnProp, makeChecker \\} from '\\./_lib\\.mts';",
+   "note": "publish/refresh run against the in-memory fakeSanity double from _lib.mts (getDocument, createIfNotExists, patch, uploadImage; any other method throws); readLogo is a local stub; no network, no real client",
+   "target": "in-memory fakeSanity only"
   },
   "contracts/checks/launch-weekend/f30/check-d-static.mjs": {
    "class": "STATIC_FP",

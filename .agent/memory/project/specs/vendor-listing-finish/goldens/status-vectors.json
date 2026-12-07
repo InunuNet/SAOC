@@ -1,0 +1,393 @@
+{
+  "_doc": "listingStatusLines(input) -> expected codes in order. texts pins LISTING_STATUS_TEXT exactly (admin status lines, not site copy). warnings lists the codes that render as warnings. Times are ISO strings; the module also accepts Date, epoch millis and Firestore Timestamp-like {toMillis}. The logo counts only when logoPath is exactly vendor-marketing/<id>/logo.<ext> for the input's own id. 'logo-changed' compares logoUploadedAt with listingLogoSyncedAt (falling back to listingPublishedAt), never listingSyncedAt. vid marks vectors added for the PR #365 cross-model review.",
+  "texts": {
+    "test-record": "Test record: never listed on the public site.",
+    "not-approved": "Not listed: the vendor is not approved yet.",
+    "waiting-for-payment": "Not listed yet: waiting for payment.",
+    "paid-not-listed": "Paid, not listed yet: use Publish to listing.",
+    "listed": "Listed on the vendors page.",
+    "listed-hidden-unpaid": "Listing hidden: the vendor is not paid.",
+    "payment-withdrawn": "Payment is no longer recorded but the listing still shows: use Refresh listing to hide it.",
+    "consent-missing": "No listing consent on the form.",
+    "bio-missing": "No bio: the listing will show the name only.",
+    "logo-missing": "No logo uploaded: the listing will show no logo.",
+    "listed-without-bio": "Listed without a bio.",
+    "listed-without-logo": "Listed without a logo.",
+    "logo-not-copied": "The logo did not reach the listing: use Refresh listing.",
+    "logo-not-owned": "The logo on record is not stored under this vendor, so it is not used.",
+    "logo-changed": "Logo uploaded after the listing was made: use Refresh listing.",
+    "logo-low-resolution": "Logo is small and may look soft on the vendors page."
+  },
+  "warnings": [
+    "paid-not-listed",
+    "listed-hidden-unpaid",
+    "payment-withdrawn",
+    "consent-missing",
+    "bio-missing",
+    "logo-missing",
+    "listed-without-bio",
+    "listed-without-logo",
+    "logo-not-copied",
+    "logo-not-owned",
+    "logo-changed",
+    "logo-low-resolution"
+  ],
+  "vectors": [
+    {
+      "name": "beta record",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "beta",
+        "bio": "x",
+        "logoPath": "vendor-marketing/a/logo.png"
+      },
+      "codes": [
+        "test-record"
+      ]
+    },
+    {
+      "name": "not approved",
+      "input": {
+        "id": "a",
+        "status": "under-review",
+        "deployEnv": "live"
+      },
+      "codes": [
+        "not-approved"
+      ]
+    },
+    {
+      "name": "approved, unpaid, complete",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": false,
+        "deployEnv": "live",
+        "marketingPermission": "full",
+        "bio": "A real bio.",
+        "logoPath": "vendor-marketing/a/logo.png"
+      },
+      "codes": [
+        "waiting-for-payment"
+      ]
+    },
+    {
+      "name": "approved, unpaid, nothing supplied, no consent",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "deployEnv": "live",
+        "bio": "   "
+      },
+      "codes": [
+        "waiting-for-payment",
+        "consent-missing",
+        "bio-missing",
+        "logo-missing"
+      ]
+    },
+    {
+      "name": "paid, not listed, no logo",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "marketingPermission": "listing-only",
+        "bio": "A real bio."
+      },
+      "codes": [
+        "paid-not-listed",
+        "logo-missing"
+      ]
+    },
+    {
+      "name": "listed, complete, sharp logo",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 600,
+        "listingLogoHeightPx": 120,
+        "logoUploadedAt": "2026-12-01T10:00:00Z",
+        "listingLogoSyncedAt": "2026-12-02T10:00:00Z"
+      },
+      "codes": [
+        "listed"
+      ]
+    },
+    {
+      "name": "listed without bio and without logo",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": false,
+        "listingHasLogo": false
+      },
+      "codes": [
+        "listed",
+        "listed-without-bio",
+        "listed-without-logo"
+      ]
+    },
+    {
+      "name": "logo upload failed to copy",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": false,
+        "logoUploadedAt": "2026-12-01T10:00:00Z",
+        "listingSyncedAt": "2026-12-02T10:00:00Z"
+      },
+      "codes": [
+        "listed",
+        "logo-not-copied"
+      ]
+    },
+    {
+      "name": "logo changed after sync",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 800,
+        "listingLogoHeightPx": 400,
+        "logoUploadedAt": "2026-12-03T10:00:00Z",
+        "listingLogoSyncedAt": "2026-12-02T10:00:00Z"
+      },
+      "codes": [
+        "listed",
+        "logo-changed"
+      ]
+    },
+    {
+      "name": "logo changed, legacy listing has only listingPublishedAt",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "logoUploadedAt": 1796292000000,
+        "listingPublishedAt": "2026-12-01T10:00:00Z"
+      },
+      "codes": [
+        "listed",
+        "logo-changed"
+      ]
+    },
+    {
+      "name": "low resolution logo",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 200,
+        "listingLogoHeightPx": 100
+      },
+      "codes": [
+        "listed",
+        "logo-low-resolution"
+      ]
+    },
+    {
+      "name": "wide logo is sharp by width",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 256,
+        "listingLogoHeightPx": 60
+      },
+      "codes": [
+        "listed"
+      ]
+    },
+    {
+      "name": "tall logo is sharp by height",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 90,
+        "listingLogoHeightPx": 128
+      },
+      "codes": [
+        "listed"
+      ]
+    },
+    {
+      "name": "listing hidden after refresh of an unpaid vendor",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": false,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": false,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 600,
+        "listingLogoHeightPx": 300
+      },
+      "codes": [
+        "listed-hidden-unpaid"
+      ]
+    },
+    {
+      "name": "payment withdrawn, listing still shows",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": false,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 600,
+        "listingLogoHeightPx": 300
+      },
+      "codes": [
+        "payment-withdrawn"
+      ]
+    },
+    {
+      "vid": "V365-S1",
+      "name": "cross-vendor logo path, before publishing",
+      "input": {
+        "id": "vendorA",
+        "status": "approved",
+        "paymentReceived": false,
+        "deployEnv": "live",
+        "marketingPermission": "full",
+        "bio": "A real bio.",
+        "logoPath": "vendor-marketing/vendorB/logo.png"
+      },
+      "codes": [
+        "waiting-for-payment",
+        "logo-not-owned"
+      ]
+    },
+    {
+      "vid": "V365-S2",
+      "name": "cross-vendor logo path, listed without a logo",
+      "input": {
+        "id": "vendorA",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/vendorB/logo.png",
+        "listingDocumentId": "vendorNursery-vendorA",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": false,
+        "listingLogoWidthPx": null,
+        "listingLogoHeightPx": null
+      },
+      "codes": [
+        "listed",
+        "logo-not-owned",
+        "listed-without-logo"
+      ]
+    },
+    {
+      "vid": "V365-S3",
+      "name": "traversal logo path is not owned",
+      "input": {
+        "id": "vendorA",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/vendorA/../vendorB/logo.png",
+        "marketingPermission": "full"
+      },
+      "codes": [
+        "paid-not-listed",
+        "logo-not-owned"
+      ]
+    },
+    {
+      "vid": "V365-S4",
+      "name": "refresh whose logo copy failed keeps the live logo's state and the pending change",
+      "input": {
+        "id": "a",
+        "status": "approved",
+        "paymentReceived": true,
+        "deployEnv": "live",
+        "bio": "b",
+        "logoPath": "vendor-marketing/a/logo.png",
+        "listingDocumentId": "vendorNursery-a",
+        "listingPaid": true,
+        "listingHasBio": true,
+        "listingHasLogo": true,
+        "listingLogoWidthPx": 200,
+        "listingLogoHeightPx": 100,
+        "logoUploadedAt": "2026-12-03T10:00:00Z",
+        "listingLogoSyncedAt": "2026-12-02T10:00:00Z",
+        "listingSyncedAt": "2026-12-04T10:00:00Z"
+      },
+      "codes": [
+        "listed",
+        "logo-changed",
+        "logo-low-resolution"
+      ]
+    }
+  ]
+}
