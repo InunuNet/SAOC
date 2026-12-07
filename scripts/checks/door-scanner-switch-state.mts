@@ -1,0 +1,46 @@
+/**
+ * door-scanner-switch-state.mts: the Door scanner On/Off buttons follow the current setting.
+ * Exit 0 when every case passes, 1 otherwise.
+ */
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import { DoorScannerSwitch } from '../../components/admin/DoorScannerSwitch';
+
+const SELECTED_CLASS = 'bg-primary';
+const OUTLINE_CLASS = 'border-accent';
+
+function buttons(on: boolean): { label: string; pressed: string; cls: string }[] {
+  const html = renderToStaticMarkup(
+    React.createElement(DoorScannerSwitch, {
+      on,
+      saving: false,
+      onLabel: 'On',
+      offLabel: 'Off',
+      onChange: () => undefined,
+    }),
+  );
+  return [...html.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map((m) => ({
+    label: m[2],
+    pressed: /aria-pressed="(true|false)"/.exec(m[1])?.[1] ?? 'missing',
+    cls: /class="([^"]*)"/.exec(m[1])?.[1] ?? '',
+  }));
+}
+
+let failures = 0;
+function expect(name: string, ok: boolean): void {
+  if (!ok) failures += 1;
+  process.stdout.write(`${ok ? 'PASS' : 'FAIL'} ${name}\n`);
+}
+
+for (const on of [true, false]) {
+  const [onBtn, offBtn] = buttons(on);
+  const [sel, other] = on ? [onBtn, offBtn] : [offBtn, onBtn];
+  expect(`on=${on}: ${sel.label} pressed`, sel.pressed === 'true');
+  expect(`on=${on}: ${other.label} not pressed`, other.pressed === 'false');
+  expect(`on=${on}: ${sel.label} selected style`, sel.cls.includes(SELECTED_CLASS));
+  expect(`on=${on}: ${other.label} outline style`, other.cls.includes(OUTLINE_CLASS));
+  expect(`on=${on}: ${other.label} not selected style`, !other.cls.includes(SELECTED_CLASS));
+}
+
+process.exit(failures === 0 ? 0 : 1);
