@@ -870,6 +870,16 @@ export interface VendorSubmission {
   listingPublishedAt?: Date | null;
   listingPublishedBy?: string | null;
   listingDocumentId?: string | null;
+  listingSyncedAt?: Date | null;
+  /** When the listing's logo state was last written; a failed logo refresh leaves it as stored. */
+  listingLogoSyncedAt?: Date | null;
+  listingPaid?: boolean | null;
+  listingHasBio?: boolean | null;
+  listingHasLogo?: boolean | null;
+  listingLogoWidthPx?: number | null;
+  listingLogoHeightPx?: number | null;
+  /** live-beta-split stamp; only 'live' is a live record (lib/deploy-env.ts envOfFormRecord). */
+  deployEnv?: string | null;
 }
 
 // ---------------------------------------------------------------------------

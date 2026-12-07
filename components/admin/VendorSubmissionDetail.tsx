@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { VendorApplication, VendorStandOrderStatus, VendorSubmission } from '@/types/index';
 import { formatAdminDateTime } from '@/lib/admin-format';
 import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
+import { listingStatusLines } from '@/lib/vendor-listing-status';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
@@ -384,6 +385,16 @@ function uploadRows(s: VendorSubmission): DetailRow[] {
       text(s.listingDocumentId)
         ? (joined(['Published', when(s.listingPublishedAt)], ' ') ?? 'Published')
         : 'Not published',
+    ),
+    row(
+      'Listing status',
+      <ul className="space-y-1">
+        {listingStatusLines(s).map((line) => (
+          <li key={line.code} className={line.warning ? 'text-[var(--status-warning)]' : undefined}>
+            {line.text}
+          </li>
+        ))}
+      </ul>,
     ),
   ];
 }

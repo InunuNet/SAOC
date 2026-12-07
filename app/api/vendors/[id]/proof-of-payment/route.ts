@@ -4,6 +4,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { getSecret } from '@/lib/secrets';
+import { authoriseVendorUpload } from '@/lib/vendor-upload-gate';
 import { getStorageBucketName, initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_SUBMISSIONS_COLLECTION, isUploadLockedStatus } from '@/lib/vendor-submissions';
 import { base64BodyLimitBytes, isFirestoreAutoId, readJsonBodyWithinLimit } from '@/lib/request-guards';
@@ -67,6 +69,7 @@ interface ProofOfPaymentRequestBody {
   mimeType?: unknown;
   sizeBytes?: unknown;
   fileBase64?: unknown;
+  resumeToken?: unknown;
 }
 
 export async function POST(
@@ -125,20 +128,35 @@ export async function POST(
     return NextResponse.json({ error: 'File upload is temporarily unavailable.' }, { status: 500 });
   }
 
-  const db = getFirestore(initAdmin());
+  const secret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
+  if (!secret) {
+    console.error('[vendors/[id]/proof-of-payment/route] VENDOR_STAND_PAYMENT_TOKEN_SECRET is unset; refusing all uploads.');
+  }
+
+  // Firestore is only opened lazily, after the token gate, so a refused caller never reaches it.
+  const getDb = () => getFirestore(initAdmin());
 
   // Submission ids are Firestore auto-ids: any other shape cannot exist, so skip the read
   // (the handler's response is identical whether or not the submission exists). A submission
   // the committee has decided on is treated like a missing one. Used both for the existence
   // check and again right before the Storage save.
+  const readVisibleSubmission = async (submissionId: string) => {
+    if (!isFirestoreAutoId(submissionId)) return null;
+    const snapshot = await getDb().collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
+    if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) return null;
+    return snapshot.data() ?? {};
+  };
+
+  // The vendor's photo link must be presented for THIS submission id, checked before any read.
+  const access = await authoriseVendorUpload(
+    { token: body.resumeToken, pathId: id, secret, now },
+    { loadSubmission: readVisibleSubmission },
+  );
+  if (!access.ok) return NextResponse.json(access.body, { status: access.status });
+
   const uploadable = async (submissionId: string): Promise<boolean> => {
-    if (!isFirestoreAutoId(submissionId)) return false;
-    const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
-    return (
-      snapshot.exists &&
-      formRecordVisibleToRequest(request, snapshot.data()) &&
-      !isUploadLockedStatus(snapshot.data()?.status)
-    );
+    const data = await readVisibleSubmission(submissionId);
+    return data !== null && !isUploadLockedStatus(data.status);
   };
   const result = await handleProofOfPaymentUpload(
     {
@@ -161,7 +179,7 @@ export async function POST(
         await file.save(Buffer.from(fileBase64, 'base64'), { contentType: mimeType });
       },
       updateSubmission: async (submissionId, patch) => {
-        await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).update(patch);
+        await getDb().collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).update(patch);
       },
     },
   );
