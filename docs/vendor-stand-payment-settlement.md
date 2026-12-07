@@ -289,6 +289,36 @@ only when the active gateway is Ozow and the Ozow Sandbox Test Mode toggle was o
 notification against `expectedGatewayAmount ?? amount`, so `null` and a missing field behave the same.
 `order.amount` is always the real price. See [vendor-flow-fixes.md](vendor-flow-fixes.md).
 
+## SEC-22 — one live payment link, a 30 minute window, and late payments
+
+**Link record.** `vendorSubmissions/{id}.standPaymentLink` holds the newest link's nonce, who
+minted it and when, and an optional `revokedAt`. Every mint (approval, resend, "Get new payment
+link") writes a new record, so every earlier emailed link stops working. A submission with no
+record (a link emailed before this change) still works until the first new link or revoke. The
+record is dropped by `serializeVendorSubmission`, so the nonce never reaches a client component;
+the admin sees only `standPaymentLinkAdminView`.
+
+**Revoke.** `POST /api/admin/vendors/[id]/revoke-payment-link` marks the record revoked
+(first revoke wins) and refuses every link for that vendor until the next "Get new payment link".
+It never touches the stand order, so a payment already at the bank still settles.
+
+**In-flight window.** A stand order that is `pending` and was created less than 30 minutes ago
+blocks a second initiate with the existing pending 409. After 30 minutes a re-initiate succeeds.
+`createdAt` more than a minute in the future or missing never blocks.
+
+**Ledger and adoption.** A re-initiate keeps the replaced attempt's own terms (amount, gateway,
+test-mode stamp) in `supersededAttempts` (20 entries, newest kept). A gateway-confirmed `paid`
+notification for a superseded attempt settles the order on that attempt's terms
+(`settledFromEarlierAttempt`), verified with that attempt's own key set.
+
+**Exceptions.** A confirmed `paid` notification that cannot settle (a second payment after the
+order is paid, or an attempt the order has never heard of) is recorded in `paymentExceptions`
+(deduplicated by payment id, capped at 50) and the admins get a "needs checking" email. An
+unknown attempt costs one gateway confirm. Nothing is refunded automatically.
+
+**Refunds are by hand.** When a vendor pays twice, an admin checks the Ozow merchant dashboard
+and refunds the second payment manually. No vendor-facing refund or credit text exists.
+
 ---
 
 ## What these contracts do NOT prove

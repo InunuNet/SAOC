@@ -14,6 +14,17 @@ import {
 } from '@/lib/vendor-stand-orders';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { vendorStandOrderAmountMatches } from '@/lib/vendor-stand-order-amount';
+import {
+  appendStandPaymentException,
+  buildAdoptionPatch,
+  buildStandPaymentException,
+  classifyStandNotificationAttempt,
+  decideStandPaidNotification,
+  isStandPaymentExceptionRecorded,
+  sameStandPaidDecision,
+  stampForVerification,
+} from '@/lib/vendor-stand-attempts';
+import type { StandPaymentExceptionKind } from '@/lib/vendor-stand-attempts';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorPaymentAdminNoticeEmail } from '@/lib/vendor-payment-admin-notice';
 import { sendVendorPaymentConfirmationEmail } from '@/lib/vendor-payment-confirmation';
@@ -103,7 +114,34 @@ interface PaidNotice {
   env: ReturnType<typeof envOfPaymentRecord>;
 }
 
-type StandOrder = { gateway?: string; status?: string; amount?: number; expectedGatewayAmount?: number | null; boothSize?: 1 | 2 | 3; attemptId?: string; issuedInTestMode?: unknown };
+/** SEC-22 (D6): a confirmed payment that did not settle the stand, emailed to the admin after commit. */
+interface ExceptionNotice {
+  kind: StandPaymentExceptionKind;
+  businessName: string;
+  contactPersonName: string;
+  standOrderRef: string;
+  gatewayPaymentId: string | null;
+  grossAmountCents: number | null;
+  env: ReturnType<typeof envOfPaymentRecord>;
+}
+
+type StandOrder = {
+  gateway?: string;
+  status?: string;
+  amount?: number;
+  expectedGatewayAmount?: number | null;
+  boothSize?: 1 | 2 | 3;
+  attemptId?: string;
+  issuedInTestMode?: unknown;
+  businessName?: string;
+  supersededAttempts?: unknown;
+  paymentExceptions?: unknown;
+  gatewayPaymentId?: string | null;
+};
+
+type SubmissionNames = { businessName?: string; contactPersonName?: string; contactEmail?: string };
+
+const GATEWAY_DISPLAY_NAMES: Record<string, string> = { ozow: 'Ozow', payfast: 'PayFast' };
 
 export interface VendorStandPaymentNotificationDeps {
   db?: ReturnType<typeof getFirestore>;
@@ -162,6 +200,11 @@ export async function POST(
     return acknowledge();
   }
   const preOrder = preReadSnapshot.data() as StandOrder | undefined;
+  // SEC-22 (D3): which attempt does this notification belong to (current, superseded, unknown)?
+  // The claimed suffix picks the stamp whose key verifies the signature; the signed reference is
+  // compared with the claim below, so a forged suffix cannot change what is settled.
+  const notificationAttemptId = parseAttemptIdFromStandOrderRef(claimedReference);
+  const attempt = classifyStandNotificationAttempt(preOrder, notificationAttemptId);
 
   // 2. Verification -- the provider parses the posted body, fails closed if its own credentials
   // are unset, and authenticates the body against the shared secret, using ONLY the key set of
@@ -170,7 +213,7 @@ export async function POST(
   const verification = await verifyNotificationForOrder(
     providerId,
     { rawBody, headers: request.headers },
-    preOrder?.issuedInTestMode,
+    stampForVerification(preOrder, attempt),
     deps.providerDeps,
   );
   if (!verification.verified) {
@@ -222,7 +265,10 @@ export async function POST(
   // set only inside the paid branch of the settlement transaction, for a live stand order,
   // and acted on strictly AFTER that transaction commits. Reset per attempt.
   let listingSubmissionId: string | null = null;
-
+  // SEC-22 (D6): set only inside the paid transaction when a confirmed payment is recorded as an
+  // exception; sent strictly after commit.
+  // Assigned inside the transaction callback; the cast stops TS narrowing the let to `null`.
+  let exceptionNotice = null as ExceptionNotice | null;
 
   // F6 -- everything below runs inside a nested, VOID-returning closure so every guard exit can
   // use a bare `return;` (mirroring the pre-F6 shape, where these same guards lived inside a
@@ -254,6 +300,14 @@ export async function POST(
     // non-transactional pre-read is an optimisation that decides whether confirming is even worth
     // attempting, same relationship as lib/orders.ts's markOrderAndPositionPaidByPaymentId's own
     // re-check-then-write pattern. See the golden README's "F6" for the full decision record.
+    // SEC-22 (D3/D6): a PAID notification is decided by decideStandPaidNotification (replay,
+    // ignore, settle the current or a superseded attempt, or record an exception), which also
+    // covers the gateway, status and attempt guards below. Confirmed money is never dropped.
+    if (status === 'paid') {
+      await settlePaid();
+      return;
+    }
+
     // Cross-gateway guard -- a payfast notification must never settle an order created under
     // Ozow, or vice versa. Same reasoning as lib/orders.ts's markOrderAndPositionPaidByPaymentId
     // expectedGateway check. Re-verified inside the transaction below.
@@ -267,166 +321,24 @@ export async function POST(
     }
 
     // Idempotency -- a duplicate/replayed notification for an already-settled order (paid, failed,
-    // or cancelled) no-ops before ever reaching a confirm round trip. Re-verified transactionally.
+    // or cancelled) no-ops. Re-verified transactionally.
     if (preOrder?.status !== 'pending') {
       return;
     }
 
-    // F3 (vendor-stand-payment-confirm-gate) -- attempt-identity guard, gating EVERY notification
-    // treated as authoritative for this order (the 'paid' path below AND the 'failed'/'cancelled'
-    // path further down alike) -- gating only the paid path would leave the stale-terminal-
-    // notification poisoning path open, which is the whole defect. See the golden README's "F3"
-    // for the full decision record.
-    //
-    // `order.attemptId` presence is the ONLY signal for the migration-window carve-out. Once an
-    // order carries an attemptId, a notification with NO parseable suffix is exactly as much a
-    // mismatch as one that parses but differs -- there is no fallback-accept. The reference is
-    // entirely our own construction (buildVendorStandOrderReference) and is echoed back verbatim
-    // by both PayFast and Ozow, so every legitimate post-fix notification always carries the real
-    // attempt suffix minted at initiate time. A bare/no-suffix notification against an order that
-    // HAS an attemptId is therefore never legitimate -- it is either a stale legacy-shaped replay
-    // or a forged reference (vendorSubmissionId is not secret), and is rejected the same as a
-    // disagreeing suffix. The carve-out survives only for orders that predate the fix and
-    // therefore have no `attemptId` at all (order?.attemptId is falsy, so this whole branch never
-    // runs and the notification is accepted unconditionally, i.e. today's exact pre-fix
-    // behaviour, bounded to orders that predate the fix). See the golden README's "F3" for the
-    // full decision record.
-    if (preOrder?.attemptId) {
-      const notificationAttemptId = parseAttemptIdFromStandOrderRef(notification.reference);
-      if (notificationAttemptId !== preOrder.attemptId) {
-        console.error(
-          '[vendors/stand-payment] Notification belongs to a superseded payment attempt -- ignoring',
-          { vendorSubmissionId },
-        );
-        return;
-      }
+    // F3 (vendor-stand-payment-confirm-gate) -- attempt-identity guard for the pending, failed and
+    // cancelled notifications: only the order's current attempt may change it. An order with no
+    // attemptId keeps the migration-window carve-out (classified 'current'). A notification with
+    // no parseable suffix, or one that is not the current attempt, is ignored.
+    if (preOrder?.attemptId && attempt.kind !== 'current') {
+      console.error(
+        '[vendors/stand-payment] Notification belongs to a superseded payment attempt -- ignoring',
+        { vendorSubmissionId },
+      );
+      return;
     }
 
-    if (status === 'paid') {
-      // Amount guard -- the stored, server-derived amount is the ONLY thing ever compared
-      // against; the notification's amount is never written anywhere as authoritative. Runs
-      // BEFORE confirmNotification() so a tampered-amount notification never spends a real
-      // gateway round trip -- re-verified transactionally below.
-      if (!vendorStandOrderAmountMatches(preOrder ?? {}, notification.grossAmountCents)) {
-        console.error('[vendors/stand-payment] Gross amount does not match stand order -- rejecting', {
-          provider: paymentProvider.id,
-          vendorSubmissionId,
-          grossAmountCents: notification.grossAmountCents,
-          orderAmount: preOrder?.amount ?? null,
-          expectedGatewayAmount: preOrder?.expectedGatewayAmount ?? null,
-        });
-        return;
-      }
-
-      // F1 (vendor-stand-payment-confirm-gate) -- the gateway's own out-of-band server-confirm
-      // round trip (PayFast's /eng/query/validate, Ozow's GetTransactionByReference), mirroring
-      // lib/tickets-notification.ts's own step 8. Signature verification alone (step 1) proves a
-      // notification was signed with the shared secret -- it does not prove the gateway itself
-      // processed a real payment. This check is deliberately reason-agnostic: there is no
-      // ConfirmResult reason ('not-valid', 'request-failed', 'not-configured') that means "trust
-      // the inbound signature instead" -- see the golden README's "Fail-closed semantics". F6
-      // moves this call to run exactly ONCE, here, before any transaction -- see this block's
-      // opening comment.
-      const confirmation = await paymentProvider.confirmNotification(notification);
-      // Only a status check that failed to RUN asks the gateway to retry (503); every other
-      // unconfirmed outcome is still acknowledged below. Either way the guard returns before the write.
-      statusCheckFailed = !confirmation.confirmed && confirmation.reason === 'request-failed';
-      if (!confirmation.confirmed) {
-        console.error('[vendors/stand-payment] Server confirmation failed -- rejecting notification', {
-          provider: paymentProvider.id,
-          vendorSubmissionId,
-          reason: confirmation.reason,
-        });
-        return;
-      }
-
-      // F6 -- ONE Firestore transaction that RE-VERIFIES every guard above at write time (state
-      // can have changed since the non-transactional pre-read, e.g. a concurrent duplicate
-      // delivery already settled this order) and performs the write. confirmNotification() is
-      // NEVER called in here -- its result was already obtained, for real, exactly once, above; a
-      // Firestore retry replaying this callback re-checks state and re-applies the SAME already-
-      // obtained confirmation, it does not re-ask the gateway.
-      await db.runTransaction(async (transaction) => {
-        // Per-attempt reset -- must run before any read or branch, since Firestore replays this
-        // entire callback from scratch on every contention retry.
-        paidNotice = null;
-        listingSubmissionId = null;
-
-        const orderDoc = await transaction.get(standOrderRef);
-        const order = orderDoc.data() as StandOrder | undefined;
-        if (
-          !orderDoc.exists ||
-          order?.gateway !== paymentProvider.id ||
-          !orderModeMatches(order?.issuedInTestMode, mode) ||
-          order?.status !== 'pending'
-        ) {
-          return;
-        }
-        if (order?.attemptId) {
-          const notificationAttemptId = parseAttemptIdFromStandOrderRef(notification.reference);
-          if (notificationAttemptId !== order.attemptId) {
-            return;
-          }
-        }
-        if (!vendorStandOrderAmountMatches(order ?? {}, notification.grossAmountCents)) {
-          return;
-        }
-
-        // G1 (vendor-flow-notifications) -- read BEFORE the first write in this transaction
-        // (Firestore requires every transaction.get() to precede every transaction.set/update/
-        // delete in the same transaction).
-        const submissionDoc = await transaction.get(submissionRef);
-        const submission = submissionDoc.data() as
-          | { businessName?: string; contactPersonName?: string; contactEmail?: string }
-          | undefined;
-        if (submission?.businessName && submission.contactPersonName) {
-          // F1 (vendor-payment-confirmation) -- boothSize/amount are order-time fields (chosen
-          // at /api/vendors/stand-payment/initiate) that are never present on `submission`, so
-          // `order` is their only correct source. The amount guard above already proves
-          // `order.amount` is a real, finite, currently-settling amount; `order.boothSize` is
-          // written by that same initiate transaction alongside `amount` and never mutated
-          // before settlement, so it narrows a same-guaranteed field, not unrelated data.
-          const orderBoothSize = order?.boothSize as 1 | 2 | 3;
-          const orderAmount = order?.amount as number;
-          // contactEmail is sourced from `submission`, NOT `order` -- `submission` reflects the
-          // vendor's CURRENT contact details, while `order.contactEmail` is only a snapshot
-          // copied at initiate time and can go stale between initiate and settlement. Trimmed
-          // and coalesced to null (never an empty string masquerading as a real address) so a
-          // missing/blank contactEmail is diagnosable downstream without ever crashing here.
-          const contactEmail = submission.contactEmail?.trim() || null;
-          paidNotice = {
-            businessName: submission.businessName,
-            contactPersonName: submission.contactPersonName,
-            standOrderRef: notification.reference,
-            contactEmail,
-            boothSize: orderBoothSize,
-            amount: orderAmount,
-            env: envOfPaymentRecord(order?.issuedInTestMode),
-          };
-        } else {
-          // F4 (vendor-stand-payment-confirm-gate) -- settlement continues unchanged below (money
-          // already moved; refusing to settle would be worse), but the skip must not be silent.
-          // Same "vendorSubmissionId only, never a submitted field" shape as the existing
-          // missing-contactEmail else branch further down this file.
-          console.error(
-            '[vendors/stand-payment] Paid order settled but submission is missing businessName/contactPersonName -- no confirmation emails sent',
-            { vendorSubmissionId },
-          );
-        }
-
-        const now = Timestamp.now();
-        transaction.update(standOrderRef, {
-          status: 'paid',
-          paidAt: now,
-          gatewayPaymentId: notification.gatewayPaymentId,
-        });
-        transaction.update(submissionRef, { paymentReceived: true });
-        // A sandbox (beta) order never publishes to the shared Sanity dataset.
-        if (envOfPaymentRecord(order?.issuedInTestMode) === 'live') {
-          listingSubmissionId = vendorSubmissionId;
-        }
-      });
-    } else if (status === 'pending') {
+    if (status === 'pending') {
       // F31 -- the gateway is still processing (Pending / PendingInvestigation). Record a marker
       // so initiate and the payment page can refuse a second payment while the first may still
       // complete; the order stays 'pending', nothing is marked paid and no email is sent. No
@@ -499,6 +411,163 @@ export async function POST(
         rawStatus: notification.rawStatus,
       });
     }
+  }
+
+  /**
+   * SEC-22 -- the whole 'paid' path. Pre-read decision -> gateway confirm, once, outside any
+   * transaction (F6) -> one transaction that re-classifies, re-decides and writes only when the
+   * decision is unchanged. Replay and ignore never reach the confirm call; a confirmed payment
+   * that does not settle is recorded on the order (never dropped). Nothing here refunds.
+   */
+  async function settlePaid(): Promise<void> {
+    const facts = {
+      providerId: paymentProvider.id,
+      gatewayPaymentId: notification.gatewayPaymentId ?? null,
+      grossAmountCents: notification.grossAmountCents ?? null,
+    };
+    const preDecision = decideStandPaidNotification({ order: preOrder, attempt, facts });
+    if (preDecision.action === 'replay') return;
+    if (preDecision.action === 'ignore') {
+      console.error('[vendors/stand-payment] Paid notification ignored -- order left untouched', {
+        provider: paymentProvider.id,
+        vendorSubmissionId,
+        reason: preDecision.reason,
+        grossAmountCents: notification.grossAmountCents,
+      });
+      return;
+    }
+    if (
+      preDecision.action === 'record' &&
+      isStandPaymentExceptionRecorded(
+        preOrder?.paymentExceptions,
+        buildStandPaymentException({
+          kind: preDecision.kind,
+          attemptId: notificationAttemptId,
+          facts,
+          recordedAt: new Date(),
+        }),
+      )
+    ) {
+      return;
+    }
+
+    // F1 (vendor-stand-payment-confirm-gate) -- the gateway's own out-of-band server-confirm
+    // round trip. Signature verification alone proves the shared secret signed the body, not that
+    // the gateway processed a payment. Reason-agnostic and fail closed. Runs ONCE, here (F6).
+    const confirmation = await paymentProvider.confirmNotification(notification);
+    // Only a status check that failed to RUN asks the gateway to retry (503).
+    statusCheckFailed = !confirmation.confirmed && confirmation.reason === 'request-failed';
+    if (!confirmation.confirmed) {
+      console.error('[vendors/stand-payment] Server confirmation failed -- rejecting notification', {
+        provider: paymentProvider.id,
+        vendorSubmissionId,
+        reason: confirmation.reason,
+      });
+      return;
+    }
+
+    await db.runTransaction(async (transaction) => {
+      // Per-attempt reset: Firestore replays this callback from scratch on contention.
+      paidNotice = null;
+      listingSubmissionId = null;
+      exceptionNotice = null;
+
+      const orderDoc = await transaction.get(standOrderRef);
+      const order = orderDoc.data() as StandOrder | undefined;
+      if (!orderDoc.exists || !order) return;
+      const txAttempt = classifyStandNotificationAttempt(order, notificationAttemptId);
+      if (!orderModeMatches(stampForVerification(order, txAttempt), mode)) return;
+      const decision = decideStandPaidNotification({ order, attempt: txAttempt, facts });
+      if (!sameStandPaidDecision(preDecision, decision)) return;
+
+      // Every transaction.get() precedes every write.
+      const submissionDoc = await transaction.get(submissionRef);
+      const submission = submissionDoc.data() as SubmissionNames | undefined;
+      const now = Timestamp.now();
+      const env = envOfPaymentRecord(order.issuedInTestMode);
+
+      if (decision.action === 'record') {
+        const entry = buildStandPaymentException({
+          kind: decision.kind,
+          attemptId: notificationAttemptId,
+          facts,
+          recordedAt: now.toDate(),
+        });
+        const appended = appendStandPaymentException(order.paymentExceptions, entry);
+        if (appended.outcome === 'already-recorded') return;
+        if (appended.outcome === 'added') {
+          transaction.update(standOrderRef, { paymentExceptions: appended.exceptions });
+        } else {
+          console.error('[vendors/stand-payment] Payment exception list is full -- not stored, admin emailed', {
+            vendorSubmissionId,
+          });
+        }
+        exceptionNotice = {
+          kind: decision.kind,
+          businessName: submission?.businessName || order.businessName || '',
+          contactPersonName: submission?.contactPersonName || '',
+          standOrderRef: notification.reference,
+          gatewayPaymentId: facts.gatewayPaymentId,
+          grossAmountCents: facts.grossAmountCents,
+          env,
+        };
+        return;
+      }
+      if (decision.action !== 'settle') return;
+
+      // The terms the vendor actually paid on: the order's own for the current attempt, the
+      // ledger entry's for a superseded one (adoption).
+      const terms = decision.source === 'superseded' ? decision.entry : order;
+      const termsBoothSize = terms.boothSize;
+      const termsAmount = terms.amount;
+      if (
+        submission?.businessName &&
+        submission.contactPersonName &&
+        (termsBoothSize === 1 || termsBoothSize === 2 || termsBoothSize === 3) &&
+        typeof termsAmount === 'number'
+      ) {
+        paidNotice = {
+          businessName: submission.businessName,
+          contactPersonName: submission.contactPersonName,
+          standOrderRef: notification.reference,
+          // The vendor's CURRENT contact details, not the initiate-time snapshot.
+          contactEmail: submission.contactEmail?.trim() || null,
+          boothSize: termsBoothSize,
+          amount: termsAmount,
+          env,
+        };
+      } else {
+        // F4 -- settlement continues (money already moved) but the skipped emails are not silent.
+        console.error(
+          '[vendors/stand-payment] Paid order settled but submission or order terms are incomplete -- no confirmation emails sent',
+          { vendorSubmissionId },
+        );
+      }
+
+      if (decision.source === 'superseded') {
+        transaction.update(
+          standOrderRef,
+          buildAdoptionPatch({
+            order,
+            entry: decision.entry,
+            gatewayPaymentId: facts.gatewayPaymentId,
+            paidAt: now,
+            now: now.toDate(),
+          }),
+        );
+      } else {
+        transaction.update(standOrderRef, {
+          status: 'paid',
+          paidAt: now,
+          gatewayPaymentId: notification.gatewayPaymentId,
+        });
+      }
+      transaction.update(submissionRef, { paymentReceived: true });
+      // A sandbox (beta) order never publishes to the shared Sanity dataset.
+      if (env === 'live') {
+        listingSubmissionId = vendorSubmissionId;
+      }
+    });
   }
 
   // vendor-listing-finish -- the listing publish starts after the settlement transaction has
@@ -585,6 +654,32 @@ export async function POST(
         })();
 
     await Promise.allSettled([adminNoticePromise, vendorReceiptPromise]);
+  }
+  const exceptionToSend = exceptionNotice;
+  if (exceptionToSend) {
+    await deliverConfirmationEmailAfterCommit(
+      () =>
+        withTimeout(
+          sendVendorPaymentAdminNoticeEmail({
+            env: exceptionToSend.env,
+            businessName: exceptionToSend.businessName,
+            contactPersonName: exceptionToSend.contactPersonName,
+            standOrderRef: exceptionToSend.standOrderRef,
+            reviewUrl: `${mailOriginsFor(exceptionToSend.env).saoc}/admin/vendors`,
+            exception: exceptionToSend.kind,
+            gatewayPaymentId: exceptionToSend.gatewayPaymentId,
+            grossAmountCents: exceptionToSend.grossAmountCents,
+            gatewayName: GATEWAY_DISPLAY_NAMES[paymentProvider.id] ?? null,
+          }),
+          EMAIL_SEND_TIMEOUT_MS,
+        ),
+      (error) => {
+        console.error(
+          '[vendors/stand-payment] Payment exception admin notice failed (non-fatal):',
+          error instanceof Error ? redactEmailAddresses(error.message) : 'unknown error',
+        );
+      },
+    );
   }
   await listingPromise;
 

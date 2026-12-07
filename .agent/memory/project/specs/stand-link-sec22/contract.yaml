@@ -1,0 +1,95 @@
+schema: athanor.contract/v1
+slug: stand-link-sec22
+goal: Close SEC-22 so a vendor stand-payment link can be superseded and revoked, a second initiate inside 30 minutes is refused, and every gateway-confirmed stand payment either settles the stand once or is recorded on the order and emailed to the admin, never dropped.
+created_at: '2026-12-08'
+autonomy: high
+
+features:
+  - id: F1
+    name: Stand-payment link record, revoke, 30 minute in-flight window, attempt ledger with late settlement, and recorded payment exceptions (spec.md D1 to D6, hunks H1 to H18)
+    status: pending
+
+goldens:
+  - .agent/memory/project/specs/stand-link-sec22/spec.md
+  - .agent/memory/project/specs/stand-link-sec22/goldens/vectors.json
+  - .agent/memory/project/specs/stand-link-sec22/goldens/scenarios.md
+  - .agent/memory/project/specs/stand-link-sec22/goldens/stand-link-sec22.golden.mts
+  - .agent/memory/project/specs/stand-link-sec22/goldens/reference/lib/stand-order-standing.ts
+  - .agent/memory/project/specs/stand-link-sec22/goldens/reference/lib/vendor-stand-payment-link.ts
+  - .agent/memory/project/specs/stand-link-sec22/goldens/reference/lib/vendor-stand-attempts.ts
+  - .agent/memory/project/specs/stand-link-sec22/goldens/reference/lib/vendor-stand-payment-token.ts
+  - .agent/memory/project/specs/stand-link-sec22/goldens/reference/app/api/admin/vendors/[id]/revoke-payment-link/route.ts
+
+# Run the gate from the repo root of a worktree cut from origin/main with this spec directory present.
+# The golden and the serialise check import the real lib modules; the route checks drive the real
+# routes under the route-runner harness (Firestore, gateway, mailer and admin auth faked). Nothing here
+# builds, starts a server, spawns a child process (except git in the zero-cost check and tsx children
+# in the regression runner, serial and process-group killed) or touches the network or Firestore.
+# Negative verification, done by the architect on db47b7fac: every golden section and every route case
+# fails on unmodified main for the intended reason (expired by mutating token expiry, since main already
+# refuses it); the golden passes on goldens/reference and kills 42 of 42 mutants (checks/run_mutations.py);
+# the static checks pass on correct wiring and fail on 9 mutants of a fake tree; zero-cost fails when
+# firestore.indexes.json changes; the serialise check fails on main and passes on a one-line fix.
+assertions:
+  phase: 4
+  checks:
+    - id: A1
+      description: isStandAttemptInFlight and decideStandOrderOutcome match every inFlight and outcome vector, so a double initiate inside 30 minutes is own-attempt-in-flight, the gateway hold and paid outrank it, and a missing or far-future createdAt never blocks
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/goldens/stand-link-sec22.golden.mts --section inflight
+    - id: A2
+      description: decideStandLinkUse, buildStandPaymentLinkRevocation, buildStandPaymentLinkRecord and standPaymentLinkAdminView match every vector, so a legacy link works, a superseded, revoked or malformed record refuses, revoke is first-wins and the admin view never carries the nonce
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/goldens/stand-link-sec22.golden.mts --section link
+    - id: A3
+      description: carryForwardOnReinitiate keeps the replaced attempt's own terms in a 20 entry ledger, carries exceptions forward, starts empty for a beta order replaced from live, stores a missing stamp as beta and throws for a refusing outcome
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/goldens/stand-link-sec22.golden.mts --section ledger
+    - id: A4
+      description: classifyStandNotificationAttempt, stampForVerification, decideStandPaidNotification, sameStandPaidDecision and buildAdoptionPatch match every paid vector, so a late paid superseded attempt settles on its own terms, a second payment is a duplicate, an unknown attempt is unmatched and the existing amount and gateway guards on the current attempt are unchanged
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/goldens/stand-link-sec22.golden.mts --section settle
+    - id: A5
+      description: appendStandPaymentException dedupes a gateway retry, adds a different payment, never drops at the cap of 50, and buildStandPaymentException coalesces blanks to null
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/goldens/stand-link-sec22.golden.mts --section exceptions
+    - id: A6
+      description: mint returns the nonce inside the token, verify returns it, the payload shape is unchanged, a TTL over 30 days is clamped, a non-positive or non-finite TTL throws RangeError and an expired link is refused
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/goldens/stand-link-sec22.golden.mts --section token
+    - id: A7
+      description: Through the real initiate route a second initiate inside 30 minutes gets the pending 409 verbatim with no overwrite and no gateway call, and after 31 minutes a re-initiate succeeds and keeps the replaced attempt in supersededAttempts
+      command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case in-flight
+    - id: A8
+      description: Through the real resend, revoke and initiate routes a new link supersedes the old one, revoke refuses every link without touching stand orders, a second revoke keeps the first revokedAt, a refused or unknown revoke changes nothing, and revoking a legacy submission kills its emailed link
+      command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case link
+    - id: A9
+      description: An expired link gets the generic 403 with no order written and no gateway call
+      command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case expired
+    - id: A10
+      description: Through the real payfast-itn route a late confirmed payment for a superseded attempt settles the stand on that attempt's terms with one receipt, the second payment is recorded once as a duplicate and emailed to the admin, retries and replays record nothing and make no confirm call, an unconfirmed payment is never recorded and a failed confirm returns 503
+      command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case late-paid
+    - id: A11
+      description: A payment for an attempt started before its link was revoked still settles normally
+      command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case revoked-attempt
+    - id: A12
+      description: Approval records the link before emailing it, the emailed link is the recorded one and works, and a link minted before approval is superseded
+      command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case approval
+    - id: A13
+      description: A confirmed payment for an attempt never issued leaves an unpaid stand untouched, is recorded as unmatched and emailed to the admin, and sends the vendor nothing
+      command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case unmatched
+    - id: A14
+      description: serializeVendorSubmission drops standPaymentLink so the link nonce never reaches a client component, and keeps every other field
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-serialise.mts
+    - id: A15
+      description: The payment page runs the link gate after the approved check and before the stand order read, falls back on a refused link, and shows the pending notice while an attempt is in flight
+      command: python3 .agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py --check page
+    - id: A16
+      description: The revoke route exports only POST, gates cross-site then session then capability before Firestore, refuses the other environment, revokes in a transaction with update only and never touches vendorStandOrders
+      command: python3 .agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py --check revoke-route
+    - id: A17
+      description: The admin link control copies a shown link without minting again, is labelled Get new payment link, and the review table wires the revoke control
+      command: python3 .agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py --check admin-control
+    - id: A18
+      description: The admin detail page derives the link state with standPaymentLinkAdminView, reads paymentExceptions, and no admin page or component reads or passes a link nonce
+      command: python3 .agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py --check admin-detail
+    - id: A19
+      description: No Firestore index, rule, hosting or Firebase config file changes against the merge base, so the feature adds no paid infrastructure or scheduled job
+      command: python3 .agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py --check zero-cost
+    - id: A20
+      description: All 27 stand-payment checks and unit tests that pass on main still pass, including the two amended by hunk H2, run serially with process-group kill
+      command: python3 .agent/memory/project/specs/stand-link-sec22/checks/run_regressions.py

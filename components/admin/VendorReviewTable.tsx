@@ -22,6 +22,7 @@ import { TableToolbar, type FilterOption } from './table/TableToolbar';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 import { useDrawerParam } from './useDrawerParam';
 import { VendorPaymentLinkControl } from './VendorPaymentLinkControl';
+import { VendorPaymentLinkRevokeControl } from './VendorPaymentLinkRevokeControl';
 import { VendorPhotoLinkControl } from './VendorPhotoLinkControl';
 
 // Stand-payment pill tones reuse StatusPill's existing styles: in-flight reads as "in progress",
@@ -134,6 +135,33 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     } finally {
       setPendingId(null);
     }
+  }
+
+  // SEC-22: copies the link already shown; minting again would disable the one just handed out.
+  async function handleCopyPaymentLink(id: string) {
+    const paymentUrl = paymentUrlById[id];
+    if (!paymentUrl || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(paymentUrl);
+    } catch {
+      // Clipboard blocked -- the URL stays visible inline as a manual-copy fallback.
+    }
+  }
+
+  // SEC-22 (D4): disables every payment link for the vendor; the row stops showing the old one.
+  async function handleRevokePaymentLink(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/admin/vendors/${id}/revoke-payment-link`, { method: 'POST' });
+      if (!res.ok) return false;
+    } catch {
+      return false;
+    }
+    setPaymentUrlById((current) => {
+      const { [id]: _shown, ...rest } = current;
+      void _shown;
+      return rest;
+    });
+    return true;
   }
 
   // Same pendingId/error state and copy-with-visible-fallback behaviour as the payment link.
@@ -378,6 +406,13 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
               isPending={busy}
               paymentUrl={paymentUrlById[row.id] ?? null}
               onRequestLink={() => handleResendPaymentLink(row.id)}
+              onCopyLink={() => handleCopyPaymentLink(row.id)}
+            />
+          )}
+          {row.status === 'approved' && standPaymentStatus !== 'paid' && (
+            <VendorPaymentLinkRevokeControl
+              disabled={busy}
+              onRevoke={() => handleRevokePaymentLink(row.id)}
             />
           )}
           {showListingControls &&

@@ -1,0 +1,107 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
+import { BUTTON_PRIMARY, BUTTON_SECONDARY } from './tokens';
+
+const OPEN_LABEL = 'Disable payment link';
+const CONFIRM_LABEL = 'Disable link';
+const DONE_TEXT = 'Payment link disabled.';
+const CANCEL_LABEL = NEWSLETTER_COPY.adminConfirmCancel;
+const FAILURE_TEXT = NEWSLETTER_COPY.genericError;
+
+interface VendorPaymentLinkRevokeControlProps {
+  disabled: boolean;
+  /** Sends the revoke request (owned by the table); resolves true when the server confirmed. */
+  onRevoke: () => Promise<boolean>;
+}
+
+/**
+ * Two-step "Disable payment link" action (SEC-22, D4), same pattern as TicketVoidControl: the
+ * first button opens the confirm step, the second sends the request. Stops every link for the
+ * vendor until the next "Get new payment link"; a payment already at the bank still settles.
+ */
+export function VendorPaymentLinkRevokeControl({
+  disabled,
+  onRevoke,
+}: VendorPaymentLinkRevokeControlProps) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+
+  useEffect(() => {
+    if (!confirming && returnFocus.current) {
+      returnFocus.current = false;
+      openerRef.current?.focus();
+    }
+  }, [confirming]);
+
+  async function submit() {
+    setBusy(true);
+    setError('');
+    try {
+      if (!(await onRevoke())) {
+        setError(FAILURE_TEXT);
+        return;
+      }
+      setDone(true);
+      setConfirming(false);
+    } catch {
+      setError(FAILURE_TEXT);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <p role="status" className="font-sans text-[14px] text-muted">
+        {DONE_TEXT}
+      </p>
+    );
+  }
+
+  if (!confirming) {
+    return (
+      <button
+        ref={openerRef}
+        type="button"
+        disabled={disabled}
+        onClick={() => setConfirming(true)}
+        className={BUTTON_SECONDARY}
+      >
+        {OPEN_LABEL}
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {error === '' ? null : (
+        <p role="alert" className="font-sans text-[14px] text-ink">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => void submit()} disabled={busy} aria-busy={busy} className={BUTTON_PRIMARY}>
+          {CONFIRM_LABEL}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            returnFocus.current = true;
+            setConfirming(false);
+          }}
+          disabled={busy}
+          className={BUTTON_SECONDARY}
+        >
+          {CANCEL_LABEL}
+        </button>
+      </div>
+    </div>
+  );
+}

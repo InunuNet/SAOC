@@ -48,7 +48,7 @@ import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { vendorSubmissions, vendorStandOrders, resetAllCollections } = require('../../harness/route-runner/store.mjs');
+const { vendorSubmissions, vendorStandOrders, resetAllCollections, FakeTimestamp } = require('../../harness/route-runner/store.mjs');
 const { resetPaymentsFixture, initiateCalls } = require('../../harness/route-runner/fixture-payments.mjs');
 const { setActiveGateway } = require('../../harness/route-runner/fixture-active-gateway.mjs');
 const { setShowWindowFixture } = require('../../harness/route-runner/fixture-show-window-lookup.mjs');
@@ -130,6 +130,11 @@ assert(
 //      Attempt B legitimately overwrites the SAME document back to 'pending' (the real
 //      initiate route's own documented, intentional behaviour).
 // =============================================================================================
+// SEC-22: a fresh attempt blocks a re-initiate for 30 minutes, so age the stored order past it.
+vendorStandOrders.set(VENDOR_SUBMISSION_ID, {
+  ...vendorStandOrders.get(VENDOR_SUBMISSION_ID),
+  createdAt: FakeTimestamp.fromDate(new Date(Date.now() - 31 * 60 * 1000)),
+});
 const initiateB = await callInitiate(token);
 if (initiateB.status !== 200) {
   throw new Error(`test setup error: attempt B initiate returned ${initiateB.status}: ${JSON.stringify(initiateB.body)}`);

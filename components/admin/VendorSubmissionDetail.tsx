@@ -7,6 +7,7 @@ import { listingStatusLines } from '@/lib/vendor-listing-status';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
+import type { StandLinkAdminState, StandLinkAdminView } from '@/lib/vendor-stand-payment-link';
 import { CARD_CLASS } from './tokens';
 
 // Read-only view of one full vendor registration. Every field is read as optional and
@@ -21,7 +22,33 @@ interface VendorSubmissionDetailProps {
   standOrderStatus: VendorStandOrderStatus | null;
   /** Best-effort match (business name and email); null when zero or several rows match. */
   application: VendorApplication | null;
+  /** SEC-22: link state and ledger facts, derived server-side; never carries a link nonce. */
+  standPayment: StandPaymentFacts;
 }
+
+export interface StandPaymentFacts {
+  link: StandLinkAdminView;
+  settledFromEarlierAttempt: boolean;
+  exceptions: ReadonlyArray<{
+    kind: 'duplicate' | 'unmatched';
+    gatewayPaymentId: string | null;
+    grossAmountCents: number | null;
+    recordedAt: Date | null;
+  }>;
+}
+
+const LINK_STATE_LABELS: Record<StandLinkAdminState, string> = {
+  none: 'No link issued yet',
+  active: 'Active',
+  expired: 'Expired',
+  revoked: 'Disabled',
+  malformed: 'Needs a new link',
+};
+const EXCEPTION_KIND_LABELS = {
+  duplicate: 'Second payment on a paid stand',
+  unmatched: 'Payment not matched to an open attempt',
+} as const;
+const CENTS_PER_RAND = 100;
 
 type DetailRow = { label: string; value: ReactNode };
 
@@ -408,13 +435,42 @@ function insuranceRows(s: VendorSubmission): DetailRow[] {
   ];
 }
 
-function paymentRows(s: VendorSubmission, standOrderStatus: VendorStandOrderStatus | null): DetailRow[] {
+function linkRow(link: StandLinkAdminView): DetailRow {
+  const parts = [LINK_STATE_LABELS[link.state]];
+  const issued = when(link.issuedAt);
+  if (issued) parts.push(`issued ${issued}`);
+  const revoked = when(link.revokedAt);
+  if (revoked) parts.push(`disabled ${revoked}`);
+  return row('Payment link', parts.join(' · '));
+}
+
+function exceptionRows(facts: StandPaymentFacts): DetailRow[] {
+  if (facts.exceptions.length === 0) return [];
+  const lines = facts.exceptions.map((entry) =>
+    joined([
+      EXCEPTION_KIND_LABELS[entry.kind],
+      entry.grossAmountCents === null ? null : `R${(entry.grossAmountCents / CENTS_PER_RAND).toFixed(2)}`,
+      entry.gatewayPaymentId,
+      when(entry.recordedAt),
+    ]),
+  );
+  return [row('Extra payments', lines.join('\n'))];
+}
+
+function paymentRows(
+  s: VendorSubmission,
+  standOrderStatus: VendorStandOrderStatus | null,
+  facts: StandPaymentFacts,
+): DetailRow[] {
   const stand =
     standOrderStatus === null
       ? STAND_PAYMENT_LABELS['not-started']
       : (STAND_PAYMENT_LABELS[standOrderStatus] ?? humanise(String(standOrderStatus)));
   return [
     row('Stand payment (gateway)', stand),
+    ...(facts.settledFromEarlierAttempt ? [row('Settled from an earlier attempt', 'Yes')] : []),
+    linkRow(facts.link),
+    ...exceptionRows(facts),
     row('Payment methods accepted', labelledList(s.paymentMethodsAccepted, PAYMENT_METHOD_LABELS)),
     row('Payment reference', text(s.paymentReference)),
     row('Proof of payment', upload(s.proofOfPaymentPath, s.proofOfPaymentUploadedAt)),
@@ -450,6 +506,7 @@ export function VendorSubmissionDetail({
   submission,
   standOrderStatus,
   application,
+  standPayment,
 }: VendorSubmissionDetailProps) {
   return (
     <div className="space-y-6">
@@ -475,7 +532,7 @@ export function VendorSubmissionDetail({
       />
       <Section title="Marketing and uploads" rows={uploadRows(submission)} />
       <Section title="Insurance" rows={insuranceRows(submission)} />
-      <Section title="Payment" rows={paymentRows(submission, standOrderStatus)} />
+      <Section title="Payment" rows={paymentRows(submission, standOrderStatus, standPayment)} />
       <Section title="Declaration and terms" rows={declarationRows(submission)} />
       {application ? (
         <Section

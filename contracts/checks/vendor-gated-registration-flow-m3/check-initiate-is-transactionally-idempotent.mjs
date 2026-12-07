@@ -14,7 +14,7 @@ import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { vendorSubmissions, vendorStandOrders, resetAllCollections } = require(
+const { vendorSubmissions, vendorStandOrders, resetAllCollections, FakeTimestamp } = require(
   '../../harness/route-runner/store.mjs',
 );
 const { resetPaymentsFixture } = require('../../harness/route-runner/fixture-payments.mjs');
@@ -70,6 +70,11 @@ assert(
 );
 
 // --- Legitimate retry (before payment) overwrites the SAME document ----------------------------
+// SEC-22: a fresh attempt blocks a re-initiate for 30 minutes, so age the stored order past it.
+vendorStandOrders.set('sub-idem', {
+  ...vendorStandOrders.get('sub-idem'),
+  createdAt: FakeTimestamp.fromDate(new Date(Date.now() - 31 * 60 * 1000)),
+});
 const retry = await callInitiate(token, 3);
 assert(retry.status === 200, `expected a legitimate retry to succeed, got ${retry.status}`);
 assert(

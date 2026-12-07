@@ -72,6 +72,11 @@ function loadHandler(fakeProvider, verified = true) {
     },
     '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
     '@/lib/vendor-stand-order-amount': { vendorStandOrderAmountMatches: () => true },
+    // SEC-22: the attempt ledger and paid-notification decision are pure, so the real module is loaded.
+    '@/lib/vendor-stand-attempts': loadPure('lib/vendor-stand-attempts.ts', {
+      '@/lib/deploy-env': loadPureDeployEnv(),
+      '@/lib/vendor-stand-order-amount': { vendorStandOrderAmountMatches: () => true },
+    }),
     '@/lib/confirmation-email': { deliverConfirmationEmailAfterCommit: async () => undefined },
     '@/lib/vendor-payment-admin-notice': { sendVendorPaymentAdminNoticeEmail: async () => undefined },
     '@/lib/vendor-payment-confirmation': { sendVendorPaymentConfirmationEmail: async () => undefined },

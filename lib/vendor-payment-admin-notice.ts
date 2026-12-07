@@ -4,6 +4,10 @@ import React from 'react';
 import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import VendorPaymentAdminNotice from '@/emails/VendorPaymentAdminNotice';
+import type { VendorPaymentExceptionKind } from '@/emails/VendorPaymentAdminNotice';
+
+export const VENDOR_PAYMENT_EXCEPTION_SUBJECT = 'Vendor stand payment needs checking — SAOC';
+export const VENDOR_PAYMENT_RECEIVED_SUBJECT = 'Vendor stand payment received — SAOC';
 
 /**
  * G1 (vendor-flow-notifications) -- admin notice fired when a vendor's stand payment settles as
@@ -22,6 +26,12 @@ export interface VendorPaymentAdminNoticeInput {
   contactPersonName: string;
   standOrderRef: string;
   reviewUrl: string;
+  /** SEC-22 (D6): set when the payment did not settle the stand and needs a manual check. */
+  exception?: VendorPaymentExceptionKind;
+  gatewayPaymentId?: string | null;
+  grossAmountCents?: number | null;
+  /** Names the merchant dashboard in the exception wording. */
+  gatewayName?: string | null;
 }
 
 /** Deliberately narrow -- matches only what lib/email.ts's real `sendEmail` already satisfies
@@ -53,12 +63,16 @@ export async function sendVendorPaymentAdminNoticeEmail(
     contactPersonName: input.contactPersonName,
     standOrderRef: input.standOrderRef,
     reviewUrl: input.reviewUrl,
+    exception: input.exception ?? null,
+    gatewayPaymentId: input.gatewayPaymentId ?? null,
+    grossAmountCents: input.grossAmountCents ?? null,
+    gatewayName: input.gatewayName ?? null,
   });
 
   await sendToAllRecipients(recipients, (to) =>
       mailer.send({
         to,
-        subject: 'Vendor stand payment received — SAOC',
+        subject: input.exception ? VENDOR_PAYMENT_EXCEPTION_SUBJECT : VENDOR_PAYMENT_RECEIVED_SUBJECT,
         react,
         from: FORMS_FROM_ADDRESS,
       }),

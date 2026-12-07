@@ -206,7 +206,12 @@ await callItn(payfastItnPost, {
   ...GUARD_PAID,
   gatewayPaymentId: 'pf-pre-2',
 });
-assert(preAttemptRef && confirmNotificationCalls.length === 0, 'pre-read attempt guard missing: a stale-attempt notification reached confirmNotification().');
+// SEC-22 (D6): an unknown-attempt paid notice now gets exactly ONE confirm (the gateway must vouch
+// for it before it is recorded as an exception), but must never settle the order.
+assert(
+  preAttemptRef && confirmNotificationCalls.length <= 1 && vendorStandOrders.get('sub-pre-attempt')?.status === 'pending',
+  'pre-read attempt guard missing: a stale-attempt notification settled the order or spent more than one confirm.',
+);
 
 resetAllCollections();
 resetPaymentsFixture();

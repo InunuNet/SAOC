@@ -22,6 +22,8 @@ import {
   vendorStandAmountToCents,
 } from '@/lib/vendor-stand-price-quote';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import { decideStandLinkUse } from '@/lib/vendor-stand-payment-link';
+import { carryForwardOnReinitiate } from '@/lib/vendor-stand-attempts';
 import { resolveProvider } from '@/lib/payments';
 import { PENDING_NOTICE_BODY } from '@/lib/payments/pending-hold';
 import { PAYFAST_FIELD_MAX_LENGTH, clampToMaxLength } from '@/lib/payments/gateway-field-limits';
@@ -103,6 +105,7 @@ function standOrderRefusal(outcome: StandOrderOutcome): NextResponse | null {
     case 'own-paid':
       return NextResponse.json({ error: ALREADY_PAID_MESSAGE }, { status: 409 });
     case 'own-pending-hold':
+    case 'own-attempt-in-flight':
       return NextResponse.json({ error: PENDING_NOTICE_BODY }, { status: 409 });
     default:
       return null;
@@ -215,6 +218,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // refusal as a missing one. Decided from the SAME environment the payment mode came from, and
   // only after the payment-mode refusal above so that refusal keeps its own answer.
   if (!formRecordVisibleIn(env, submissionData.deployEnv)) {
+    return genericTokenRefusal();
+  }
+  // SEC-22 (D1): only the newest, unrevoked link works. No record = a link emailed before link
+  // tracking (accepted). Superseded, revoked and malformed records get the same generic refusal.
+  if (!decideStandLinkUse({ tokenNonce: verification.nonce, record: submissionData.standPaymentLink }).ok) {
     return genericTokenRefusal();
   }
 
@@ -352,6 +360,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       return { ok: false as const, outcome };
     }
 
+    // SEC-22 (D3): the replaced attempt stays in the ledger so a late confirmed payment for it
+    // still settles; recorded payment exceptions are carried over the overwrite.
+    const carried = carryForwardOnReinitiate({ outcome, previous: order, now });
     transaction.set(standOrderRef, {
       id: vendorSubmissionId,
       vendorSubmissionId,
@@ -370,6 +381,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       createdAt: Timestamp.now(),
       paidAt: null,
       failedAt: null,
+      supersededAttempts: carried.supersededAttempts,
+      paymentExceptions: carried.paymentExceptions,
     });
     return { ok: true as const };
   });

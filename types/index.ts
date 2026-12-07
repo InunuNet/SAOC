@@ -1038,6 +1038,27 @@ export interface VendorStandOrder {
   gatewayPaymentId: string | null;
   // `VSO-{vendorSubmissionId}`, echoed to the gateway as its reference.
   standOrderRef: string;
+  // The payment attempt this document currently holds (absent on pre-attemptId orders).
+  attemptId?: string;
+  // SEC-22: replaced attempts, newest last, capped at 20 (lib/vendor-stand-attempts.ts).
+  supersededAttempts?: Array<{
+    attemptId: string;
+    amount: number | null;
+    boothSize: VendorStandBoothSize | null;
+    gateway: string | null;
+    supersededAt: Date;
+  }>;
+  // SEC-22: gateway-confirmed payments that did not settle the stand. Refunds are made by hand.
+  paymentExceptions?: Array<{
+    kind: 'duplicate' | 'unmatched';
+    attemptId: string | null;
+    gatewayPaymentId: string | null;
+    grossAmountCents: number | null;
+    provider: string;
+    recordedAt: Date;
+  }>;
+  // SEC-22: true when the stand was settled by a payment on an attempt a later initiate replaced.
+  settledFromEarlierAttempt?: boolean;
   createdAt: Date;
   paidAt: Date | null;
   failedAt: Date | null;

@@ -10,6 +10,7 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import { buildStandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
 import { mailOriginsFor } from '@/lib/mail-origins';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { buildVendorStandPaymentUrl } from '@/lib/vendor-stand-payment-url';
@@ -25,6 +26,9 @@ import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
  * Same "reissue, not unlock" shape as F25 (M4)'s reissue-code route -- ALWAYS mints a fresh
  * token and returns it (no email), never a "view the existing link" mechanism. Callable any time the
  * submission is currently 'approved' and its stand order (if any) is not yet 'paid'.
+ *
+ * SEC-22: each mint writes vendorSubmissions/{id}.standPaymentLink, so the previous link stops
+ * working. The admin control copies a link it already shows instead of minting again.
  *
  * Reissue, no email (mission backlog-wave-2026-10-28, F2a): approval already emails the link
  * and the admin control is copy-only, so this route sends nothing -- a click must not hand the
@@ -91,7 +95,33 @@ export async function POST(
 
   // ALWAYS mints fresh -- never re-reads or re-derives a prior token. See "reissue, not
   // unlock" above.
-  const { token } = mintVendorStandPaymentToken({ vendorSubmissionId: id, secret, now });
+  const { token, nonce, expiresAt } = mintVendorStandPaymentToken({
+    vendorSubmissionId: id,
+    secret,
+    now,
+  });
+  // SEC-22 (D1): record the new link BEFORE it is returned. It supersedes every earlier link
+  // (only the newest nonce is accepted). A failed write returns no URL, so no unrecorded link
+  // can reach a vendor.
+  try {
+    await submissionRef.update({
+      standPaymentLink: buildStandPaymentLinkRecord({
+        nonce,
+        issuedAt: now,
+        expiresAt,
+        issuedBy: session.decodedToken.email ?? null,
+      }),
+    });
+  } catch (error) {
+    console.error(
+      '[admin/vendors/resend-payment-link] Could not record the new payment link:',
+      error instanceof Error ? error.message : 'unknown error',
+    );
+    return NextResponse.json(
+      { error: 'Could not save the new payment link. Please try again.' },
+      { status: 500 },
+    );
+  }
   const paymentUrl = buildVendorStandPaymentUrl(
     token,
     mailOriginsFor(hostContextOfHeaders(request.headers).env),
