@@ -65,7 +65,12 @@ The strip at the top of the door page (`components/admin/DoorStatusStrip.tsx`) s
   phone learns of it only after it syncs.
 - When the phone cannot know, it says "This phone can't check tickets right now. Use another
   phone." (`doorStrings.ts:20`, `doorOfflineResult.ts:47-49`). It does not admit and does not
-  refuse: check the ticket by hand or online. This happens when there is no list or the list
+  refuse. Never admit the visitor on this answer, and do not check the ticket "by hand": nothing
+  outside the scanner can tell paid, void or already-checked-in. Typing the booking reference
+  on the same phone goes down the same path and gives the same answer
+  (`DoorScannerClient.tsx:184-194,301-305`). Send the visitor to another phone that is online
+  or has a ready list. If no phone can decide, hold the visitor and call the door lead. This
+  happens when there is no list or the list
   belongs to another account, offline checking is off, the list is for another day, the ticket is
   missing from a list that is still downloading, the phone clock is far behind, or the browser
   cannot work out the ticket's key (`offline-scan.ts:39,62-68,90-92`, `scan-plan.ts:15,81`,
@@ -146,5 +151,7 @@ This page is a procedure, not a design. The code and its tests are the source of
 - Page survives a reload offline: `public/door-sw.js` (a hand-written service worker, production
   builds only) and `lib/door-offline/door-shell.ts`, with the tests in
   `contracts/checks/door-service-worker/door-sw.test.mjs`.
-- Server routes: the F4/F5 manifest and batch routes (`/api/admin/door/offline-batch`,
-  `/api/admin/checkin`).
+- Server routes: `/api/admin/door/manifest` (GET: downloads the ticket list the phone keeps;
+  `sync.ts:10`), `/api/admin/door/offline-batch` (uploads scans admitted offline; `sync.ts:11`)
+  and `/api/admin/checkin` (the online scan and manual entry, decided by the server). All three
+  need a signed-in admin session with the `scan-checkin` capability.
