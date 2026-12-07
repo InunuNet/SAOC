@@ -74,6 +74,10 @@ const RECOVER_HEADERS = [
   { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
 ];
 
+// Firebase Auth's popup handler and its config, served from our own host so the Google consent
+// screen names SAOC (lib/firebase-auth-domain.ts). Exact paths only: nothing else is proxied.
+const FIREBASE_AUTH_ORIGIN = 'https://saoc-webapp.firebaseapp.com';
+
 const nextConfig: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   outputFileTracingExcludes: {
@@ -124,6 +128,16 @@ const nextConfig: NextConfig = {
       { source: '/tickets/recover', headers: RECOVER_HEADERS },
       { source: '/:path((?!tickets/recover/?$).*)', headers: SECURITY_HEADERS },
     ];
+  },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: '/__/auth/:path*', destination: `${FIREBASE_AUTH_ORIGIN}/__/auth/:path*` },
+        { source: '/__/firebase/init.json', destination: `${FIREBASE_AUTH_ORIGIN}/__/firebase/init.json` },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   async redirects() {
     return [

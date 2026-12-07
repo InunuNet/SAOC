@@ -240,7 +240,9 @@ const RETIRED_CONSTITUTION_PATH = '/constitution';
 
 // Host-neutral: served identically on every host, never redirected or rewritten. /admin and
 // /api/admin share one sign-in; /api carries the payment webhooks; /og and /studio are tooling.
-const NEUTRAL_PREFIXES = ['/admin', '/api', '/studio', '/og', '/_next'];
+// /__ is Firebase Auth's handler, proxied to firebaseapp.com by next.config.ts rewrites; it must
+// never be NOS-prefixed or redirected on any host.
+const NEUTRAL_PREFIXES = ['/admin', '/api', '/studio', '/og', '/_next', '/__'];
 const NEUTRAL_EXACT = new Set<string>([
   '/robots.txt',
   '/sitemap.xml',
