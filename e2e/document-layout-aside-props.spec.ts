@@ -39,30 +39,9 @@ test.describe('DocumentLayout aside props: markup', () => {
   });
 });
 
-async function sponsors(page: Page, width: number) {
-  await page.setViewportSize({ width, height: 900 });
-  await page.goto('/sponsors');
-  return page.evaluate(
-    () => {
-      const layout = document.querySelector('[data-doc-layout]') as HTMLElement;
-      const aside = layout.querySelector(':scope > [data-doc-aside]') as HTMLElement;
-      const main = layout.querySelector(':scope > [data-doc-main]') as HTMLElement;
-      const cs = getComputedStyle(aside);
-      const a = aside.getBoundingClientRect();
-      const m = main.getBoundingClientRect();
-      return {
-        asideTop: a.top,
-        mainTop: m.top,
-        asideLeft: a.left,
-        mainRight: m.right,
-        asideWidth: a.width,
-        position: cs.position,
-      };
-    }
-  );
-}
-
 // Swaps /sponsors' layout for DocumentLayout's own markup (one link in the aside, one in the body).
+// The injected card is never hydrated, so the client root's fit flag is set by hand: the card is
+// short, so it fits (F11 golden section 17.1: sticky only when the card fits).
 async function injected(page: Page, width: number, props: Record<string, boolean>) {
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/sponsors');
@@ -72,6 +51,7 @@ async function injected(page: Page, width: number, props: Record<string, boolean
     old.outerHTML = html;
     const layout = document.querySelector('[data-doc-layout]') as HTMLElement;
     const aside = layout.querySelector(':scope > [data-doc-aside]') as HTMLElement;
+    aside.setAttribute('data-aside-fits', 'true');
     const main = layout.querySelector(':scope > [data-doc-main]') as HTMLElement;
     const a = aside.getBoundingClientRect();
     const m = main.getBoundingClientRect();
@@ -89,9 +69,9 @@ async function injected(page: Page, width: number, props: Record<string, boolean
 
 test.describe('DocumentLayout aside props: rendered', () => {
   test('default: aside after the prose below 1024, sticky from 1024', async ({ page }) => {
-    const narrow = await sponsors(page, 800);
+    const narrow = await injected(page, 800, {});
     expect(narrow.asideTop).toBeGreaterThan(narrow.mainTop);
-    const wide = await sponsors(page, 1440);
+    const wide = await injected(page, 1440, {});
     expect(wide.asideLeft).toBeGreaterThanOrEqual(wide.mainRight);
     expect(wide.position).toBe('sticky');
   });
