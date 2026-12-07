@@ -80,3 +80,72 @@ test('signed out (401) forgets the confirmed uid', async () => {
   assert.equal(await resolveSessionUid(d), null);
   assert.equal(d.readConfirmedUid(), null);
 });
+
+// An epoch that moves when the test says so; the writes show what the resolver did.
+function epochDeps(
+  fetchFn: SessionUidDeps['fetchFn'],
+  readStoredMeta: SessionUidDeps['readStoredMeta'],
+): { deps: SessionUidDeps; bump: () => void; writes: Array<string | null> } {
+  let epoch = 0;
+  const writes: Array<string | null> = [];
+  return {
+    bump: () => {
+      epoch += 1;
+    },
+    writes,
+    deps: {
+      fetchFn,
+      readStoredMeta,
+      readConfirmedUid: () => 'A',
+      readEpoch: () => epoch,
+      writeConfirmedUid: (uid) => {
+        writes.push(uid);
+      },
+    },
+  };
+}
+
+test('race: the network-failure fallback returns nothing when B signed in during the stored read', async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const ctx = epochDeps(
+    async () => {
+      throw new TypeError('Failed to fetch');
+    },
+    async () => {
+      await gate;
+      return { uid: 'A' };
+    },
+  );
+  const pending = resolveSessionUid(ctx.deps);
+  ctx.bump(); // B signs in from another tab while the stored list is being read
+  release();
+  assert.equal(await pending, null);
+});
+
+test('race: a delayed 401 of an earlier session does not clear the uid B confirmed', async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const ctx = epochDeps(
+    async () => {
+      await gate;
+      return new Response('{}', { status: 401 });
+    },
+    async () => null,
+  );
+  const pending = resolveSessionUid(ctx.deps);
+  ctx.bump(); // B signed in and confirmed its uid after this request began
+  release();
+  assert.equal(await pending, null);
+  assert.deepEqual(ctx.writes, []);
+});
+
+test('a 401 in the same session still clears the confirmed uid', async () => {
+  const ctx = epochDeps(async () => new Response('{}', { status: 401 }), async () => null);
+  assert.equal(await resolveSessionUid(ctx.deps), null);
+  assert.deepEqual(ctx.writes, [null]);
+});

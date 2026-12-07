@@ -14,7 +14,7 @@ import { writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
  * admissions is NOT touched; it is uploaded after the next sign-in. G8 (a warning before signing
  * out with unsent scans) has no approved wording and is not built.
  */
-async function wipeDoorListBestEffort(): Promise<void> {
+export async function wipeDoorListBestEffort(): Promise<void> {
   try {
     const [{ openIndexedDbStore }, { wipeDoorPhoneOnSignOut }] = await Promise.all([
       import('@/lib/door-offline/idb-store'),

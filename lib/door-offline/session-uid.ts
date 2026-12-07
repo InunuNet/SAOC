@@ -25,11 +25,12 @@ export async function resolveSessionUid(deps: SessionUidDeps): Promise<string | 
   try {
     response = await deps.fetchFn(DOOR_SESSION_URL, { credentials: 'same-origin', cache: 'no-store' });
   } catch {
-    return storedUid(deps); // no network: the list this phone holds names its account
+    return storedUid(deps, epochAtStart); // no network: the list this phone holds names its account
   }
-  if (response.status >= 500) return storedUid(deps);
+  if (response.status >= 500) return storedUid(deps, epochAtStart);
   if (!response.ok) {
-    deps.writeConfirmedUid(null);
+    // A delayed 401 of an earlier session must not clear the uid a later sign-in confirmed.
+    if (deps.readEpoch() === epochAtStart) deps.writeConfirmedUid(null);
     return null;
   }
   const body: unknown = await response.json().catch(() => null);
@@ -46,10 +47,11 @@ export async function resolveSessionUid(deps: SessionUidDeps): Promise<string | 
   return null;
 }
 
-async function storedUid(deps: SessionUidDeps): Promise<string | null> {
+async function storedUid(deps: SessionUidDeps, epochAtStart: number): Promise<string | null> {
   try {
     const confirmed = deps.readConfirmedUid();
     const stored = (await deps.readStoredMeta())?.uid ?? null;
+    if (deps.readEpoch() !== epochAtStart) return null; // a sign-in or sign-out came meanwhile
     return confirmed !== null && stored === confirmed ? stored : null;
   } catch {
     return null;
