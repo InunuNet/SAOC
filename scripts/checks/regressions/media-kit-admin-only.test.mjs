@@ -39,9 +39,11 @@ function loadModule(relative, stubs, cache = new Map()) {
   return loaded.exports;
 }
 
-function loadRoute(session) {
+// `granted` lists the capabilities the admin holds; the default is the manager-level one the route asks for.
+function loadRoute(session, granted = ['view-admin-dashboard']) {
   return loadModule('app/api/admin/media-kit/[...path]/route.ts', {
     '@/lib/admin-auth': { getAdminSession: async () => session },
+    '@/lib/admin-capability-gate': { adminHasCapability: async (_token, capability) => granted.includes(capability) },
   });
 }
 
@@ -70,6 +72,15 @@ test('admin gets the file, uncacheable, with the right type', async () => {
   const bytes = Buffer.from(await res.arrayBuffer());
   assert.equal(bytes.length, Number(res.headers.get('content-length')));
   assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+});
+
+test('signed-in admin without view-admin-dashboard (no roles, door-staff): 403, no bytes', async () => {
+  const session = { ok: true, decodedToken: { uid: 'a' } };
+  for (const granted of [[], ['scan-checkin', 'lookup-booking-ref']]) {
+    const res = await call(loadRoute(session, granted), KNOWN_FILE);
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('content-type')?.startsWith('image/'), false);
+  }
 });
 
 test('admin: traversal, hidden, unknown type and missing files are 404', async () => {
