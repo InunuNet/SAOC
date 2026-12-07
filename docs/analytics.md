@@ -48,9 +48,23 @@ fails closed: if gtag.js changes shape, data is lost, not privacy.
   have a strict format. `cid` must look like a GA client id (`digits.digits`), so a phone number or a word in
   it drops the line.
 - `dl`, `dr` and `dt` are rebuilt from the route table, `en` must be on the event allowlist, `ep.*` and
-  `epn.*` must be in the event's schema and pass its rule (`engagement_time_msec` digits only, `link_origin`
-  exactly what the outbound rule produces: an origin with no path, or `mailto:` or `tel:`), and `pr<n>` must
-  be a public item slug with optional quantity and price.
+  `epn.*` must be in the event's schema and pass its rule (`link_origin` exactly what the outbound rule
+  produces: an origin with no path, or `mailto:` or `tel:`), and `pr<n>` must be a public item slug with at
+  most one quantity and one price token.
+- Every numeric field is bounded by one shared rule in `sanitise.ts`, so no long digit run (a phone number, an
+  id) can pass as a number:
+
+  | Field | Rule |
+  |---|---|
+  | money (`epn.value`, item price `pr`) | 0 to 1,000,000, at most 2 decimals, no exponent or leading zero |
+  | item quantity `qt` | 1 to 99 |
+  | `engagement_time_msec` | 1 to 3,600,000 ms |
+  | `_et` | 1 to 7 digits, no leading zero |
+  | `sid`, the time half of `cid` | unix seconds, 1.6e9 to 4.1e9 |
+  | `sct`, `_s`, `sr` | short digit formats (`sct` 1 to 3 digits, `_s` 1 to 4, `sr` `WxH`) |
+
+  The client schema uses the same money rule (`isMoneyNumber`), so a price with more than 2 decimals is
+  refused before it is sent.
 - An unknown key (`uid`, `user_id`, `up.*`, `upn.*`, a query key, a future gtag key) is never copied.
 - A listed key with a bad format, or sent more than once, drops the whole line. A batched body is checked line
   by line, and a non-string body is dropped.

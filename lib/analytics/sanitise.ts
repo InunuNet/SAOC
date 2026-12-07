@@ -193,8 +193,17 @@ export function sanitiseOutboundUrl(url: string, ownOrigins: readonly string[] =
 }
 
 type Rule = (v: unknown) => boolean;
-const isMoney: Rule = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1_000_000;
-const isInt: Rule = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 99;
+// One bounded numeric rule, shared with the collect guard. Money is 0 to 1,000,000 with at most 2 decimals, so a
+// 10 or 11 digit phone-shaped number is never a price. Quantity is 1 to 99 (a ticket order never nears it; two digits).
+export const MONEY_MAX = 1_000_000;
+export const QTY_MAX = 99;
+export const ENGAGEMENT_MAX_MS = 3_600_000;
+export const isMoneyNumber = (v: number): boolean => Number.isFinite(v) && v >= 0 && v <= MONEY_MAX && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+export const isMoneyText = (s: string): boolean => /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/.test(s) && isMoneyNumber(Number(s));
+export const isQtyText = (s: string): boolean => /^[1-9]\d?$/.test(s) && Number(s) <= QTY_MAX;
+export const isEngagementText = (s: string): boolean => /^[1-9]\d{0,6}$/.test(s) && Number(s) <= ENGAGEMENT_MAX_MS;
+const isMoney: Rule = (v) => typeof v === 'number' && isMoneyNumber(v);
+const isInt: Rule = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= QTY_MAX;
 const isSlug: Rule = (v) => typeof v === 'string' && isPublicSlug(v);
 const oneOf = (...a: string[]): Rule => (v) => typeof v === 'string' && a.includes(v);
 const isOrigin: Rule = (v) => typeof v === 'string' && (v === 'mailto:' || v === 'tel:' || /^https?:\/\/[a-z0-9.-]+(:\d+)?$/.test(v));

@@ -1,7 +1,7 @@
 // Rebuilds or drops every hit to a GA collect endpoint, including gtag.js automatic hits. See docs/analytics.md.
 // The guard REBUILDS every collect hit from a closed allowlist of keys. It never edits the incoming hit, so a key
 // nobody thought of cannot pass: it is not copied.
-import { ALLOWED_EVENTS, EVENT_SCHEMA, STAFF_EVENTS, isPublicSlug, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
+import { ALLOWED_EVENTS, EVENT_SCHEMA, STAFF_EVENTS, isEngagementText, isMoneyText, isPublicSlug, isQtyText, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
 
 export const OWN_ORIGINS: readonly string[] = ['https://saoc.co.za', 'https://www.saoc.co.za', 'https://nos.saoc.co.za'];
 
@@ -17,13 +17,14 @@ const PLAIN_KEYS: Readonly<Record<string, RegExp>> = {
   gtm: /^[0-9a-z]{2,20}$/,
   // GA's own client id shape: a 5 to 10 digit random part, a dot, a 10 digit unix time. A bare number (a phone
   // number) or any word does not match.
-  cid: /^\d{5,10}\.\d{10}$/,
-  sid: /^\d{10}$/,
+  cid: /^\d{5,10}\.(?:1[6-9]|[23]\d|40)\d{8}$/,
+  // sid and the time half of cid are unix seconds, 1.6e9 to 4.1e9, so they are never a phone-shaped number.
+  sid: /^(?:1[6-9]|[23]\d|40)\d{8}$/,
   sct: /^\d{1,3}$/,
   seg: /^[01]$/,
   _p: /^\d{1,16}$/,
   _s: /^\d{1,4}$/,
-  _et: /^\d{1,7}$/,
+  _et: /^[1-9]\d{0,6}$/,
   _fv: /^[01]$/,
   _nsi: /^[01]$/,
   _ss: /^[01]$/,
@@ -58,12 +59,14 @@ function allowedParamNames(en: string): string[] {
 // A custom parameter value must pass the same rule the client schema applies, not just a character set.
 // link_origin is the outbound rule: an origin (no path) or the mailto and tel scheme, nothing else.
 function paramOk(en: string, name: string, value: string, numeric: boolean): boolean {
-  if (name === 'engagement_time_msec') return /^\d{1,7}$/.test(value);
+  if (name === 'engagement_time_msec') return isEngagementText(value);
   if (name === 'link_origin') {
     const clean = sanitiseOutboundUrl(value, OWN_ORIGINS);
     return clean !== '' && clean === value;
   }
   if (!SAFE_EP.test(value)) return false;
+  // A numeric parameter is a plain decimal in the money rule, never exponent or a long digit run.
+  if (numeric && !isMoneyText(value)) return false;
   const rule = Object.hasOwn(EVENT_SCHEMA, en) ? EVENT_SCHEMA[en][name] : undefined;
   return rule === undefined ? true : rule(numeric ? Number(value) : value);
 }
@@ -71,7 +74,10 @@ function paramOk(en: string, name: string, value: string, numeric: boolean): boo
 function itemOk(v: string): boolean {
   const [id, ...rest] = v.split('~');
   if (!id.startsWith('id') || !isPublicSlug(id.slice(2))) return false;
-  return rest.every((t) => /^qt\d{1,2}$/.test(t) || /^pr\d+(\.\d+)?$/.test(t));
+  const qts = rest.filter((t) => t.startsWith('qt'));
+  const prs = rest.filter((t) => t.startsWith('pr'));
+  if (qts.length > 1 || prs.length > 1 || qts.length + prs.length !== rest.length) return false;
+  return qts.every((t) => isQtyText(t.slice(2))) && prs.every((t) => isMoneyText(t.slice(2)));
 }
 
 // fallback is null for the head line (the URL query): that line MUST carry its own dl, so a hit whose page cannot be
