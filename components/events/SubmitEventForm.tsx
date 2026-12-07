@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 
+import { LeadEvent } from '@/components/analytics/FunnelEvents';
+
 import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
 import { SELECT_CLASS, SelectChevron } from '@/components/forms/select-class';
 import { useHydrated } from '@/lib/hooks/useHydrated';
@@ -201,6 +203,7 @@ export function SubmitEventForm({ societies }: SubmitEventFormProps) {
   if (status === 'success') {
     return (
       <div className="border border-rule bg-parchment p-8">
+        <LeadEvent form="event_submit" />
         <p role="status" className="font-sans text-[16px] leading-[1.55] text-ink/80">
           Submitted for council review. Thank you — we will be in touch.
         </p>

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 
 import { NosHero } from '@/components/nos/NosHero';
 import { JsonLd, breadcrumbJsonLd } from '@/components/seo/JsonLd';
+import { TicketItemView } from '@/components/analytics/FunnelEvents';
 import { SalesClosedNotice, TicketPurchaseForm } from '@/components/tickets';
 import type { TicketTypeCardData } from '@/components/tickets';
 import { TicketBuyCrumbs } from '@/components/tickets/TicketBuyCrumbs';
@@ -184,6 +185,7 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
 
   return (
     <>
+      <TicketItemView item={{ quantity: 1, price: effectivePrice }} />
       <JsonLd
         data={breadcrumbJsonLd([
           ...HUB_TRAIL.map(({ name, href }) => ({ name, url: nosUrl(nosPath(href)) })),

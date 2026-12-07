@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { LeadEvent } from '@/components/analytics/FunnelEvents';
 import { TicketFieldAlert } from '@/components/tickets/TicketFormField';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
 import { PlaceholderMarker } from '@/components/ui/PlaceholderMarker';
@@ -135,6 +136,7 @@ export function ContactForm({ site = 'saoc', markPlaceholders = false }: Contact
           <div
             className={`border border-rule bg-parchment p-8${site === 'nos' ? ' rounded-[14px]' : ''}`}
           >
+            <LeadEvent form="contact" />
             <h3
               ref={successHeading}
               tabIndex={-1}
