@@ -34,7 +34,7 @@ The card's logo box is unchanged: 64 px tall, 128 px wide, `object-contain`. `co
 
 `lib/vendor-listing-status.ts` gives the status lines shown in the vendor drawer and on the full registration page. Before publishing they say what is missing (no bio, no logo, no consent, waiting for payment). After publishing they say what the listing shows (listed without a bio or logo, the logo did not reach the listing, a logo uploaded after the listing was made, a logo too small to look sharp, payment withdrawn).
 
-After Publish to listing or Refresh listing, the route returns the audit it just stored (`listing` in its response) and the drawer applies it to the row (`withListingAudit`), so the status lines change at once without a reload. If the audit write failed, the response has no `listing` and the row stays as stored.
+After Publish to listing or Refresh listing, the route returns the audit it just stored (`listing` in its response) and the drawer applies it to the row (`withListingAudit`), so the status lines change at once without a reload. The row takes it only when it is a complete audit for that vendor: its `listingDocumentId` is `vendorNursery-<that submission id>`, `listingSyncedAt` and `listingPaid` are present, and the logo and first-publish groups are each whole or absent. Anything else, including a response with no `listing` because the audit write failed, leaves the row as stored.
 
 ## What the public page shows
 

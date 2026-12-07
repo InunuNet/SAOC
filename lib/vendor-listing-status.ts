@@ -3,6 +3,7 @@ import {
   LOGO_SHARP_MIN_WIDTH_PX,
   isLiveVendorRecord,
   isVendorListingPaid,
+  listingDocumentId,
   ownedLogoPath,
   resolveListingConsent,
 } from '@/lib/vendor-listing';
@@ -165,36 +166,102 @@ export function listingStatusLines(input: ListingStatusInput): ListingStatusLine
   return lines;
 }
 
-const AUDIT_DATE_KEYS = ['listingSyncedAt', 'listingLogoSyncedAt', 'listingPublishedAt'] as const;
-const AUDIT_FLAG_KEYS = ['listingPaid', 'listingHasBio', 'listingHasLogo'] as const;
-const AUDIT_SIZE_KEYS = ['listingLogoWidthPx', 'listingLogoHeightPx'] as const;
+type ListingAuditFields = Pick<
+  VendorSubmission,
+  | 'listingDocumentId'
+  | 'listingSyncedAt'
+  | 'listingPaid'
+  | 'listingHasBio'
+  | 'listingHasLogo'
+  | 'listingLogoWidthPx'
+  | 'listingLogoHeightPx'
+  | 'listingLogoSyncedAt'
+  | 'listingPublishedAt'
+  | 'listingPublishedBy'
+>;
+
+/** The logo keys the publish step writes together, or (ADR D10, a kept logo) not at all. */
+const LOGO_AUDIT_KEYS = [
+  'listingHasLogo',
+  'listingLogoWidthPx',
+  'listingLogoHeightPx',
+  'listingLogoSyncedAt',
+];
+/** The first-publish keys, written together on outcome 'created' only. */
+const PUBLISH_AUDIT_KEYS = ['listingPublishedAt', 'listingPublishedBy'];
+
+function isoDate(value: unknown): Date | null {
+  if (typeof value !== 'string') return null;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : new Date(parsed);
+}
+
+function isPixelSize(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value));
+}
+
+/** The logo group: absent (kept logo), or all four keys well-typed; anything else is refused. */
+function parseLogoAudit(source: Record<string, unknown>): Partial<ListingAuditFields> | null {
+  const present = LOGO_AUDIT_KEYS.filter((key) => key in source).length;
+  if (present === 0) return {};
+  const syncedAt = isoDate(source.listingLogoSyncedAt);
+  const { listingHasLogo, listingLogoWidthPx, listingLogoHeightPx } = source;
+  if (present !== LOGO_AUDIT_KEYS.length || !syncedAt) return null;
+  if (typeof listingHasLogo !== 'boolean') return null;
+  if (!isPixelSize(listingLogoWidthPx) || !isPixelSize(listingLogoHeightPx)) return null;
+  return { listingHasLogo, listingLogoWidthPx, listingLogoHeightPx, listingLogoSyncedAt: syncedAt };
+}
+
+/** The first-publish group: absent, or both keys well-typed; anything else is refused. */
+function parsePublishAudit(source: Record<string, unknown>): Partial<ListingAuditFields> | null {
+  const present = PUBLISH_AUDIT_KEYS.filter((key) => key in source).length;
+  if (present === 0) return {};
+  const publishedAt = isoDate(source.listingPublishedAt);
+  const publishedBy = source.listingPublishedBy;
+  if (present !== PUBLISH_AUDIT_KEYS.length || !publishedAt) return null;
+  if (typeof publishedBy !== 'string' && publishedBy !== null) return null;
+  return { listingPublishedAt: publishedAt, listingPublishedBy: publishedBy };
+}
 
 /**
- * The admin row after a publish or refresh: the listing* audit fields the route just wrote
- * (`listing` in its JSON response, dates as ISO strings) merged over the row, so the drawer's
- * status lines describe the listing as it now is. A key the response leaves out was not written
- * (a refresh that kept the live logo omits the logo fields, ADR D10) and keeps the row's value;
- * a key of the wrong type is ignored.
+ * The route's `listing` as row fields, or null unless it is a complete audit for this vendor: its
+ * listingDocumentId is exactly this submission's listing id, the always-written fields
+ * (listingSyncedAt, listingPaid) are present and well-typed, and every optional group is either
+ * absent or whole. A mismatched, partial or malformed audit is refused as a whole.
+ */
+function parseListingAudit(
+  submissionId: string,
+  audit: unknown,
+): Partial<ListingAuditFields> | null {
+  if (typeof audit !== 'object' || audit === null || Array.isArray(audit)) return null;
+  // Untrusted JSON object: every field is type-checked below before it is used.
+  const source = audit as Record<string, unknown>;
+  if (source.listingDocumentId !== listingDocumentId(submissionId)) return null;
+  const syncedAt = isoDate(source.listingSyncedAt);
+  if (!syncedAt || typeof source.listingPaid !== 'boolean') return null;
+  const hasBio = source.listingHasBio;
+  if ('listingHasBio' in source && typeof hasBio !== 'boolean') return null;
+  const logo = parseLogoAudit(source);
+  const publish = parsePublishAudit(source);
+  if (!logo || !publish) return null;
+  return {
+    listingDocumentId: source.listingDocumentId,
+    listingSyncedAt: syncedAt,
+    listingPaid: source.listingPaid,
+    ...(typeof hasBio === 'boolean' ? { listingHasBio: hasBio } : {}),
+    ...logo,
+    ...publish,
+  };
+}
+
+/**
+ * The admin row after a publish or refresh: the listing* audit the route just stored (`listing` in
+ * its JSON response, dates as ISO strings) merged over the row, so the drawer's status lines
+ * describe the listing as it now is. Applied only when it is a complete audit for THIS vendor (see
+ * parseListingAudit); otherwise the row is returned unchanged. A key the audit legitimately leaves
+ * out (a refresh that kept the live logo omits the logo group, ADR D10) keeps the row's value.
  */
 export function withListingAudit(row: VendorSubmission, audit: unknown): VendorSubmission {
-  if (typeof audit !== 'object' || audit === null) return row;
-  // Untrusted JSON object: every field is type-checked below before it reaches the row.
-  const source = audit as Record<string, unknown>;
-  const next: VendorSubmission = { ...row };
-  if (typeof source.listingDocumentId === 'string') next.listingDocumentId = source.listingDocumentId;
-  const publishedBy = source.listingPublishedBy;
-  if (typeof publishedBy === 'string' || publishedBy === null) next.listingPublishedBy = publishedBy;
-  for (const key of AUDIT_DATE_KEYS) {
-    const value = source[key];
-    if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) next[key] = new Date(value);
-  }
-  for (const key of AUDIT_FLAG_KEYS) {
-    const value = source[key];
-    if (typeof value === 'boolean') next[key] = value;
-  }
-  for (const key of AUDIT_SIZE_KEYS) {
-    const value = source[key];
-    if (value === null || (typeof value === 'number' && Number.isFinite(value))) next[key] = value;
-  }
-  return next;
+  const fields = parseListingAudit(row.id, audit);
+  return fields ? { ...row, ...fields } : row;
 }

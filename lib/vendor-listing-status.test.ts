@@ -110,6 +110,57 @@ test('no listing in the response, or wrongly typed fields, leave the row as it w
   assert.deepEqual(next, row);
 });
 
+/** A complete, valid refresh audit for vendor `a` (unpaid, kept logo), as received. */
+function refreshAuditFor(documentId: string): Record<string, unknown> {
+  const audit = buildListingAuditPatch({
+    documentId, now: NOW, paid: false, hasBio: true, logo: 'kept', firstPublish: null,
+  });
+  return overTheWire(audit) as Record<string, unknown>;
+}
+
+test('Codex r3: an audit for another vendor listing is never applied to this row', () => {
+  const row = withdrawnRow();
+  assert.equal(withListingAudit(row, { listingDocumentId: 'vendorNursery-b', listingPaid: false }), row);
+  // Even a complete, well-typed audit is refused when it names another vendor's listing.
+  assert.equal(withListingAudit(row, refreshAuditFor('vendorNursery-b')), row);
+  assert.equal(withListingAudit(row, refreshAuditFor('vendorNursery-a ')), row);
+  assert.equal(withListingAudit(row, refreshAuditFor('a')), row);
+});
+
+test('Codex r3: a partial audit leaves the row as it was', () => {
+  const row = withdrawnRow();
+  assert.equal(withListingAudit(row, { listingPaid: false }), row);
+  const full = refreshAuditFor('vendorNursery-a');
+  for (const required of ['listingDocumentId', 'listingSyncedAt', 'listingPaid']) {
+    const partial = { ...full };
+    delete partial[required];
+    assert.equal(withListingAudit(row, partial), row, `missing ${required} must be refused`);
+  }
+  // Half a logo group or half a first-publish group is not a complete audit either.
+  assert.equal(withListingAudit(row, { ...full, listingHasLogo: false }), row);
+  assert.equal(withListingAudit(row, { ...full, listingPublishedBy: 'x@example.invalid' }), row);
+  // A wrongly typed optional field refuses the whole audit rather than half-applying it.
+  assert.equal(withListingAudit(row, { ...full, listingHasBio: 'yes' }), row);
+});
+
+test('ADR D10: a complete audit that omits the kept logo group still applies', () => {
+  const row = withdrawnRow();
+  const audit = refreshAuditFor('vendorNursery-a');
+  assert.equal('listingHasLogo' in audit, false);
+  const next = withListingAudit(row, audit);
+  assert.notEqual(next, row);
+  assert.equal(next.listingPaid, false);
+  assert.equal(next.listingHasLogo, true);
+  assert.equal(next.listingLogoWidthPx, 600);
+  // The already-listed path writes only the three always-written fields; that applies too.
+  const minimal = {
+    listingDocumentId: 'vendorNursery-a',
+    listingSyncedAt: NOW.toISOString(),
+    listingPaid: false,
+  };
+  assert.equal(withListingAudit(row, minimal).listingPaid, false);
+});
+
 test('the route returns the stored audit and the admin table applies it to the row', () => {
   const route = source('app/api/admin/vendors/[id]/publish-listing/route.ts');
   assert.match(route, /auditWritten \? \{ listing: result\.auditPatch \} : \{\}/);
