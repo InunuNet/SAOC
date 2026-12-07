@@ -43,6 +43,9 @@ export interface ConfirmationEmailPosition {
   bookingRef: string;
   attendeeName: string;
   ticketType: TicketType;
+  /** The position's own visit day when the caller holds it (a comp has no order reference to look
+   *  it up by); the PDF falls back to the order lookup when absent. */
+  chosenDay?: string | null;
 }
 
 export interface SendConfirmationEmailInput {
@@ -65,13 +68,15 @@ export interface SendConfirmationEmailInput {
   paymentStatus?: string;
   /** Display string of the chosen visit day. Absent renders as "[To be confirmed]". */
   visitDate?: string;
+  /** A comp: the per-ticket-type email prints one "Complimentary ticket" line, no amount or status. */
+  complimentary?: boolean;
 }
 
 export interface TicketPdfEmailInput {
   /** The order's environment: picks the host printed on the ticket. */
   env: DeployEnv;
   orderReference: string | null;
-  positions: TicketPdfPosition[];
+  positions: Array<TicketPdfPosition & { chosenDay?: string | null }>;
 }
 
 /** Deliberately narrow — matches only what lib/email.ts's real `sendEmail` already satisfies
@@ -106,6 +111,11 @@ async function defaultBuildTicketPdf(input: TicketPdfEmailInput): Promise<Uint8A
     loadChosenDays(input.orderReference),
     loadTicketTypeTraits(),
   ]);
+  for (const position of input.positions) {
+    if (position.chosenDay && !chosenDays.has(position.bookingRef)) {
+      chosenDays.set(position.bookingRef, position.chosenDay);
+    }
+  }
   return renderTicketPdf({
     orderReference: input.orderReference,
     positions: toPdfPositions(input.positions, chosenDays, visit, traits),
@@ -122,10 +132,11 @@ async function buildPdfAttachment(
     const bytes = await build({
       env: input.env,
       orderReference: input.orderReference ?? null,
-      positions: input.positions.map(({ bookingRef, attendeeName, ticketType }) => ({
+      positions: input.positions.map(({ bookingRef, attendeeName, ticketType, chosenDay }) => ({
         bookingRef,
         attendeeName,
         ticketType,
+        chosenDay,
       })),
     });
     const stem = (input.orderReference ?? input.positions[0].bookingRef).replace(/[^A-Za-z0-9-]/g, '-');
@@ -221,6 +232,7 @@ export async function sendConfirmationEmail(
           amountPaid: input.amountPaid ?? null,
           paymentStatus: input.paymentStatus ?? null,
           visitDate: input.visitDate ?? null,
+          complimentary: input.complimentary === true,
         },
         positions,
         recoveryUrl,

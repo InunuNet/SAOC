@@ -373,7 +373,7 @@ async function bindEvent(
 }
 
 /**
- * A repeat of an admit whose event id is bound to the very real ticket its key finds: an idempotent replay
+ * A repeat of an admit whose event id is bound to the very ticket (real or door-test) its key finds: an idempotent replay
  * that answers already-applied and writes nothing, so the first audit is never rewritten. Any other
  * repeat (a refusal, another ticket, no binding, an unreadable one, a ticket this door refuses) stays a
  * duplicate-upload.
@@ -384,8 +384,10 @@ async function isSameTicketReplay(
   event: QueuedEvent,
   ctx: BatchContext
 ): Promise<boolean> {
-  // Real tickets only: a replayed door-test event stays a duplicate-upload (author row, test audit collection).
-  const found = await findRealTicket(db, transaction, event.k, ctx.ticketEnv);
+  // A door-test ticket replays exactly like a real one (same binding, same environment rule).
+  const found =
+    (await findRealTicket(db, transaction, event.k, ctx.ticketEnv)) ??
+    (await findByDoorKey(db, transaction, DOOR_TEST_TICKETS_COLLECTION, event.k));
   if (found === null) return false;
   return (await replayStateForDoor(transaction, db, event.eventId, found.ref, found.data(), ctx)).kind === 'replay';
 }

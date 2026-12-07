@@ -36,6 +36,7 @@ const buildInput: BuildCompOrderInput = {
   attendeeName: 'Test Attendee',
   attendeeEmail: 'attendee@example.com',
   ticketType: 'general-admission',
+  chosenDay: null,
   issuedByEmail: 'manager@example.com',
   bookingRef: 'SAOC-2027-TYPECHECK01',
   now: new Date(),

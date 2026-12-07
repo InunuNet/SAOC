@@ -1,10 +1,29 @@
+import { Timestamp } from 'firebase-admin/firestore';
 import { NextResponse } from 'next/server';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { generateBookingRef } from '@/lib/booking-ref';
+import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
+import { resolveCompChosenDay } from '@/lib/comp-chosen-day';
+import { assertCompFitsStock, CompOverCapacityError, resolveCompStockPlan } from '@/lib/comp-stock';
 import { buildCompOrderInput } from '@/lib/comp-tickets';
+import { deliverConfirmationEmailAfterCommit, sendConfirmationEmail } from '@/lib/confirmation-email';
+import {
+  compFingerprint,
+  compOrderIdForKey,
+  compStoredKey,
+  findExistingComp,
+  isValidCompKey,
+  type ExistingComp,
+} from '@/lib/comp-idempotency';
+import { recordCompReceiptTimedOut } from '@/lib/comp-receipt-record';
+import { CONTACT_FIELD_MAX_LENGTHS } from '@/lib/contact-input';
 import { createOrderWithPosition } from '@/lib/orders';
-import { issuedInTestModeFor } from '@/lib/deploy-env';
+import { issuedInTestModeFor, type DeployEnv } from '@/lib/deploy-env';
+import { ReceiptSendTimeoutError, recordReceiptOutcome } from '@/lib/receipt-record';
+import { withReceiptSendCap } from '@/lib/receipt-send-cap';
+import { safeErrorType } from '@/lib/safe-log';
+import { buildCompEmailFields } from '@/lib/ticket-order-fields';
 import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
@@ -38,16 +57,27 @@ import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+interface ValidCompBody {
+  showId: string;
+  attendeeName: string;
+  attendeeEmail: string;
+  ticketType: string;
+  chosenDay?: string;
+  idempotencyKey: string;
+}
+
 interface CompRequestBody {
   showId?: unknown;
   attendeeName?: unknown;
   attendeeEmail?: unknown;
   ticketType?: unknown;
+  /** Required for a day-selection type (Day Pass), refused for any other. */
+  chosenDay?: unknown;
+  /** One client-generated key per form submission (lib/comp-idempotency.ts). */
+  idempotencyKey?: unknown;
 }
 
-function isValidCompBody(
-  body: CompRequestBody
-): body is { showId: string; attendeeName: string; attendeeEmail: string; ticketType: string } {
+function isValidCompBody(body: CompRequestBody): body is ValidCompBody {
   return (
     // showId must be the known pinned nationalShow singleton id — same posture as
     // checkout's isValidCheckoutBody, since hasCapability() below scopes its per-show
@@ -56,10 +86,16 @@ function isValidCompBody(
     body.showId === NATIONAL_SHOW_ID &&
     typeof body.attendeeName === 'string' &&
     body.attendeeName.trim().length > 0 &&
+    // Same bounds as checkout's parseAttendee (lib/contact-input.ts), so a comp stores nothing a
+    // purchase could not.
+    body.attendeeName.length <= CONTACT_FIELD_MAX_LENGTHS.name &&
     typeof body.attendeeEmail === 'string' &&
     EMAIL_PATTERN.test(body.attendeeEmail) &&
+    body.attendeeEmail.length <= CONTACT_FIELD_MAX_LENGTHS.email &&
     typeof body.ticketType === 'string' &&
-    body.ticketType.trim().length > 0
+    body.ticketType.trim().length > 0 &&
+    isValidCompKey(body.idempotencyKey) &&
+    (body.chosenDay === undefined || typeof body.chosenDay === 'string')
   );
 }
 
@@ -117,25 +153,170 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  // Idempotent issuing: a repeated key returns the comp already written for it (no new write, no
+  // second email, no capacity check), so a retry after a lost answer cannot issue twice.
+  // The key is bound to what was asked for (environment, issuer, ticket, day, attendee): the same
+  // key with a different request is a conflict (409, nothing written), never the first comp.
+  const orderId = compOrderIdForKey(body.idempotencyKey);
+  const fingerprint = compFingerprint({
+    env,
+    issuerUid: session.decodedToken.uid,
+    ticketType: body.ticketType,
+    chosenDay: body.chosenDay ?? null,
+    attendeeName: body.attendeeName,
+    attendeeEmail: body.attendeeEmail,
+  });
+  const existing = await findExistingComp(orderId);
+  if (existing) return replayResponse(existing, fingerprint);
+
+  // T-BUG 9: the same show window and day-selection traits the door decides with, so a comp this
+  // route accepts is a comp the door admits. A failed read is a server fault, never a guess.
+  let context: CheckinContext;
+  try {
+    context = await getCheckinContext(now);
+  } catch (error) {
+    console.error('[admin/tickets/comp] Failed to read the show window or ticket traits:', error);
+    return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
+  }
+  const day = resolveCompChosenDay(body.ticketType, body.chosenDay, context, now);
+  if (!day.ok) {
+    return NextResponse.json({ error: day.error }, { status: 400 });
+  }
+
+  // Codex round 1: the same catalogue and capacity gates a purchase passes. An unknown or inactive
+  // type is refused here; the seat count itself runs inside the write transaction below.
+  const stock = await resolveCompStockPlan({
+    ticketType: body.ticketType,
+    chosenDay: day.chosenDay,
+    paymentsLive: paymentMode !== 'sandbox',
+  });
+  if (!stock.ok) {
+    return NextResponse.json({ error: stock.error }, { status: stock.status });
+  }
+
   const built = buildCompOrderInput({
     issuedInTestMode: issuedInTestModeFor(paymentMode),
     showId: body.showId,
     attendeeName: body.attendeeName,
     attendeeEmail: body.attendeeEmail,
     ticketType: body.ticketType,
+    chosenDay: day.chosenDay,
     issuedByEmail,
+    orderId,
+    idempotencyKey: compStoredKey(body.idempotencyKey, fingerprint),
     bookingRef: generateBookingRef(),
     now: new Date(),
   });
 
   try {
-    const result = await createOrderWithPosition(built);
+    const result = await createOrderWithPosition(built, {
+      beforeWrite: (transaction) => assertCompFitsStock(stock.plan, built.showId, transaction, env),
+    });
+    const emailSent = await deliverCompEmail(result.orderId, built, env);
     return NextResponse.json(
-      { success: true, orderId: result.orderId, bookingRef: built.bookingRef },
+      { success: true, orderId: result.orderId, bookingRef: built.bookingRef, emailSent },
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof CompOverCapacityError) {
+      console.error('[admin/tickets/comp] over-capacity for types:', error.ticketTypes);
+      return NextResponse.json(
+        { error: 'This ticket type is sold out.', ticketTypes: error.ticketTypes },
+        { status: 409 }
+      );
+    }
+    // A concurrent submit with the same key may have written the order first: answer with it.
+    const raced = await findExistingComp(orderId).catch(() => null);
+    if (raced) return replayResponse(raced, fingerprint);
     console.error('[admin/tickets/comp] Failed to write comp order/position pair:', error);
     return NextResponse.json({ error: 'Failed to issue comp ticket. Please try again.' }, { status: 500 });
   }
+}
+
+function replayResponse(existing: ExistingComp, fingerprint: string): NextResponse {
+  if (existing.fingerprint !== fingerprint) {
+    return NextResponse.json(
+      { error: 'This submission key was already used for a different comp.' },
+      { status: 409 }
+    );
+  }
+  return NextResponse.json(
+    {
+      success: true,
+      orderId: existing.orderId,
+      bookingRef: existing.bookingRef,
+      emailSent: existing.emailSent,
+      replayed: true,
+    },
+    { status: 201 }
+  );
+}
+
+/**
+ * T-BUG 9: sends the attendee the same confirmation a paid order gets (QR, PDF, order mail), after
+ * the comp is committed. A failed send is logged by error type only and reported as `false`; the
+ * comp stays issued and the booking reference stays available to the admin. The comp has no
+ * recovery token (none is minted for a comp), so the mail carries no recovery link.
+ */
+async function deliverCompEmail(
+  orderId: string,
+  built: ReturnType<typeof buildCompOrderInput>,
+  env: DeployEnv
+): Promise<boolean> {
+  let sent = true;
+  let sendError: unknown;
+  // A send that outlives its cap may still deliver. The late outcome corrects the record, but only
+  // after the timed_out write has landed, so the final state is the real one.
+  let timedOutRecorded: () => void = () => undefined;
+  const timedOutGate = new Promise<void>((resolve) => {
+    timedOutRecorded = resolve;
+  });
+  const correctLate = (error: unknown | null): void => {
+    void timedOutGate.then(() =>
+      recordReceiptOutcome({ orderId, now: Timestamp.now(), failed: error !== null, error })
+    );
+  };
+  await deliverConfirmationEmailAfterCommit(
+    () =>
+      // Bounded: a send that never settles is recorded as timed out and the admin still gets an
+      // answer (emailSent: false).
+      withReceiptSendCap(
+        () =>
+          sendConfirmationEmail({
+            env,
+            orderId,
+            buyerEmail: built.buyerEmail,
+            buyerName: built.buyerName,
+            recoveryToken: null,
+            positions: [
+              {
+                bookingRef: built.bookingRef,
+                attendeeName: built.attendeeName,
+                ticketType: built.ticketType,
+                chosenDay: built.chosenDay ?? null,
+              },
+            ],
+            ...buildCompEmailFields(built.chosenDay ?? null),
+          }),
+        correctLate
+      ),
+    (error) => {
+      sent = false;
+      sendError = error;
+      console.error('[admin/tickets/comp] Confirmation email failed — comp already issued', {
+        orderId,
+        error: safeErrorType(error),
+      });
+    }
+  );
+  // The same outcome record the paid path writes (best effort, never throws), so a failed comp
+  // email is visible on the order after the admin's one-time notice is gone. A timeout is recorded
+  // as 'timed_out', not 'failed': the mail may still have been delivered.
+  if (sendError instanceof ReceiptSendTimeoutError) {
+    await recordCompReceiptTimedOut(orderId, Timestamp.now());
+    timedOutRecorded();
+  } else {
+    await recordReceiptOutcome({ orderId, now: Timestamp.now(), failed: !sent, error: sendError });
+  }
+  return sent;
 }
