@@ -211,9 +211,10 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
             ? 'Already listed'
             : 'Published';
       setListingStateById((current) => ({ ...current, [id]: outcome }));
-      if (body.warnings?.includes('logo-not-copied')) {
-        setError(LISTING_STATUS_TEXT['logo-not-copied']);
-      }
+      const warning = body.warnings?.find(
+        (code): code is keyof typeof LISTING_STATUS_TEXT => code in LISTING_STATUS_TEXT,
+      );
+      if (warning) setError(LISTING_STATUS_TEXT[warning]);
     } catch {
       setError('Publish failed');
     } finally {

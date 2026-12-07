@@ -1,0 +1,15 @@
+{
+  "_doc": "listingRefusal(input) -> expected. Paid means paymentReceived === true exactly (set by lib/vendor-stand-payment-notification.ts in the settlement transaction, and by the office EFT path via lib/vendor-payment.ts decideVendorPaymentUpdate). A record is live only when deployEnv === 'live' (lib/deploy-env.ts envOfFormRecord). candidate = isVendorListingCandidate (admin sees Publish/Refresh).",
+  "vectors": [
+    { "name": "approved, paid, live", "input": { "status": "approved", "paymentReceived": true, "deployEnv": "live" }, "refusal": null, "eligible": true, "candidate": true },
+    { "name": "approved, unpaid, live", "input": { "status": "approved", "paymentReceived": false, "deployEnv": "live" }, "refusal": "not-paid", "eligible": false, "candidate": true },
+    { "name": "approved, payment field absent", "input": { "status": "approved", "deployEnv": "live" }, "refusal": "not-paid", "eligible": false, "candidate": true },
+    { "name": "approved, paymentReceived is the string true", "input": { "status": "approved", "paymentReceived": "true", "deployEnv": "live" }, "refusal": "not-paid", "eligible": false, "candidate": true },
+    { "name": "approved, paymentReceived null", "input": { "status": "approved", "paymentReceived": null, "deployEnv": "live" }, "refusal": "not-paid", "eligible": false, "candidate": true },
+    { "name": "under review, paid", "input": { "status": "under-review", "paymentReceived": true, "deployEnv": "live" }, "refusal": "not-approved", "eligible": false, "candidate": false },
+    { "name": "rejected, paid", "input": { "status": "rejected", "paymentReceived": true, "deployEnv": "live" }, "refusal": "not-approved", "eligible": false, "candidate": false },
+    { "name": "beta record, approved and paid", "input": { "status": "approved", "paymentReceived": true, "deployEnv": "beta" }, "refusal": "test-record", "eligible": false, "candidate": false },
+    { "name": "unstamped record, approved and paid", "input": { "status": "approved", "paymentReceived": true }, "refusal": "test-record", "eligible": false, "candidate": false },
+    { "name": "malformed stamp", "input": { "status": "approved", "paymentReceived": true, "deployEnv": "LIVE" }, "refusal": "test-record", "eligible": false, "candidate": false }
+  ]
+}

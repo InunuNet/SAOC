@@ -75,6 +75,24 @@ export function resolveListingConsent(marketingPermission?: string | null): List
     : 'missing';
 }
 
+const SAFE_SUBMISSION_ID = /^[A-Za-z0-9_-]+$/;
+const LOGO_FILE_EXTENSIONS: readonly string[] = ['jpg', 'png', 'webp'];
+
+/**
+ * The vendor's OWN logo path, or null. The only accepted shape is exactly
+ * `vendor-marketing/<submissionId>/logo.<jpg|png|webp>` (what lib/vendor-marketing-upload.ts
+ * plans), compared as whole strings: another vendor's directory, traversal, encoded or doubled
+ * slashes, extra segments, case changes, surrounding whitespace or an unsafe id are all refused.
+ */
+export function ownedLogoPath(submissionId: unknown, logoPath: unknown): string | null {
+  if (typeof submissionId !== 'string' || !SAFE_SUBMISSION_ID.test(submissionId)) return null;
+  if (typeof logoPath !== 'string') return null;
+  for (const extension of LOGO_FILE_EXTENSIONS) {
+    if (logoPath === `vendor-marketing/${submissionId}/logo.${extension}`) return logoPath;
+  }
+  return null;
+}
+
 /** Hyphen, never a dot: a dot in a Sanity _id makes the document non-public. */
 export function listingDocumentId(submissionId: string): string {
   return `${LISTING_DOCUMENT_TYPE}-${submissionId}`;
@@ -140,8 +158,9 @@ export interface LogoFile {
   contentType: string;
 }
 
-/** Reads the vendor's uploaded logo from Firebase Storage; null when the object is missing. */
-export type ReadVendorLogo = (logoPath: string) => Promise<LogoFile | null>;
+/** Reads the vendor's uploaded logo from Firebase Storage; null when the object is missing or the
+ *  path is not that vendor's own (the reader re-checks ownedLogoPath before touching Storage). */
+export type ReadVendorLogo = (logoPath: string, submissionId: string) => Promise<LogoFile | null>;
 
 export interface ListingDeps {
   sanity: ListingSanityClient;
@@ -154,7 +173,7 @@ type ListingSubmission = ProjectionSource &
     deployEnv?: unknown;
   };
 
-export type ListingWarning = 'logo-not-copied';
+export type ListingWarning = 'logo-not-copied' | 'logo-not-owned';
 
 /** Absent keys are left as stored; a present key is never undefined. */
 export interface ListingAuditPatch {
@@ -165,6 +184,9 @@ export interface ListingAuditPatch {
   listingHasLogo?: boolean;
   listingLogoWidthPx?: number | null;
   listingLogoHeightPx?: number | null;
+  /** When the listing's logo state was last written (copied, or removed). A failed or refused
+   *  copy that keeps the existing logo leaves this and the three logo fields as stored. */
+  listingLogoSyncedAt?: Date;
   listingPublishedAt?: Date;
   listingPublishedBy?: string | null;
 }
@@ -199,25 +221,40 @@ function finiteOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** Copies the Storage logo into a Sanity image asset. Never throws: any failure is null. Sanity
- *  keys assets by content hash, so a repeat upload of the same bytes returns the same asset. */
-async function copyLogo(deps: ListingDeps, submission: ListingSubmission): Promise<CopiedLogo | null> {
-  const logoPath = nonBlank(submission.logoPath);
-  if (!logoPath) return null;
+/** What happened to the logo: copied, no logo on the submission, a path that is not this
+ *  vendor's (never read), or a read/upload that failed. */
+type LogoCopy =
+  | { kind: 'copied'; logo: CopiedLogo }
+  | { kind: 'none' }
+  | { kind: 'not-owned' }
+  | { kind: 'failed' };
+
+/** Copies the vendor's own Storage logo into a Sanity image asset. Never throws. Sanity keys
+ *  assets by content hash, so a repeat upload of the same bytes returns the same asset. */
+async function copyLogo(deps: ListingDeps, submission: ListingSubmission): Promise<LogoCopy> {
+  if (nonBlank(submission.logoPath) === undefined) return { kind: 'none' };
+  const logoPath = ownedLogoPath(submission.id, submission.logoPath);
+  if (!logoPath) {
+    console.error('[vendor-listing] Logo path does not belong to the vendor; not copied:', submission.id);
+    return { kind: 'not-owned' };
+  }
   try {
-    const file = await deps.readLogo(logoPath);
-    if (!file) return null;
+    const file = await deps.readLogo(logoPath, submission.id);
+    if (!file) return { kind: 'failed' };
     const extension = LOGO_EXTENSIONS[file.contentType as keyof typeof LOGO_EXTENSIONS];
-    if (!extension) return null;
+    if (!extension) return { kind: 'failed' };
     const asset = await deps.sanity.uploadImage(file.data, {
       filename: `vendor-${submission.id}-logo.${extension}`,
       contentType: file.contentType,
     });
-    if (!asset || typeof asset._id !== 'string' || asset._id.length === 0) return null;
+    if (!asset || typeof asset._id !== 'string' || asset._id.length === 0) return { kind: 'failed' };
     return {
-      field: { _type: 'image', asset: { _type: 'reference', _ref: asset._id } },
-      width: finiteOrNull(asset.metadata?.dimensions?.width),
-      height: finiteOrNull(asset.metadata?.dimensions?.height),
+      kind: 'copied',
+      logo: {
+        field: { _type: 'image', asset: { _type: 'reference', _ref: asset._id } },
+        width: finiteOrNull(asset.metadata?.dimensions?.width),
+        height: finiteOrNull(asset.metadata?.dimensions?.height),
+      },
     };
   } catch (error) {
     console.error(
@@ -225,17 +262,29 @@ async function copyLogo(deps: ListingDeps, submission: ListingSubmission): Promi
       submission.id,
       error instanceof Error ? error.name : 'unknown error',
     );
-    return null;
+    return { kind: 'failed' };
   }
 }
 
+function logoWarnings(copy: LogoCopy): ListingWarning[] {
+  if (copy.kind === 'not-owned') return ['logo-not-owned'];
+  if (copy.kind === 'failed') return ['logo-not-copied'];
+  return [];
+}
+
 /** Firestore audit builder: every optional is coalesced, no undefined own-property. */
+/**
+ * `logo` is the logo state the Sanity document now has: a copied logo, `null` when the document
+ * has no logo, or `'kept'` when a refresh left the existing logo untouched (copy failed or path
+ * refused). For `'kept'` the logo audit fields are omitted, so Firestore keeps describing the logo
+ * that is actually live (ADR D10).
+ */
 export function buildListingAuditPatch(input: {
   documentId: string;
   now: Date;
   paid: boolean;
   hasBio: boolean;
-  logo: CopiedLogo | null;
+  logo: CopiedLogo | null | 'kept';
   firstPublish: { by: string | null } | null;
 }): ListingAuditPatch {
   const patch: ListingAuditPatch = {
@@ -243,10 +292,13 @@ export function buildListingAuditPatch(input: {
     listingSyncedAt: input.now,
     listingPaid: input.paid,
     listingHasBio: input.hasBio,
-    listingHasLogo: input.logo !== null,
-    listingLogoWidthPx: input.logo?.width ?? null,
-    listingLogoHeightPx: input.logo?.height ?? null,
   };
+  if (input.logo !== 'kept') {
+    patch.listingHasLogo = input.logo !== null;
+    patch.listingLogoWidthPx = input.logo?.width ?? null;
+    patch.listingLogoHeightPx = input.logo?.height ?? null;
+    patch.listingLogoSyncedAt = input.now;
+  }
   if (input.firstPublish) {
     patch.listingPublishedAt = input.now;
     patch.listingPublishedBy = input.firstPublish.by ?? null;
@@ -298,7 +350,8 @@ export async function publishVendorListing(
     };
   }
 
-  const logo = await copyLogo(deps, submission);
+  const copy = await copyLogo(deps, submission);
+  const logo = copy.kind === 'copied' ? copy.logo : null;
   await deps.sanity.createIfNotExists({
     _id: documentId,
     _type: LISTING_DOCUMENT_TYPE,
@@ -306,11 +359,11 @@ export async function publishVendorListing(
     ...(logo ? { logo: logo.field } : {}),
     listingPaid: true,
   });
-  const warnings: ListingWarning[] = nonBlank(submission.logoPath) && !logo ? ['logo-not-copied'] : [];
   return {
     ok: true,
     outcome: 'created',
     documentId,
+    // A new document has exactly the logo just copied, or none.
     auditPatch: buildListingAuditPatch({
       documentId,
       now: deps.now,
@@ -319,7 +372,7 @@ export async function publishVendorListing(
       logo,
       firstPublish: { by: input.actor },
     }),
-    warnings,
+    warnings: logoWarnings(copy),
   };
 }
 
@@ -346,14 +399,14 @@ export async function refreshVendorListing(
 
   const projection = projectVendorListing(submission);
   const paid = isVendorListingEligible(submission);
-  const logo = await copyLogo(deps, submission);
-  const hasLogoPath = nonBlank(submission.logoPath) !== undefined;
+  const copy = await copyLogo(deps, submission);
 
   const set: Record<string, unknown> = { ...projection, listingPaid: paid };
-  if (logo) set.logo = logo.field;
+  if (copy.kind === 'copied') set.logo = copy.logo.field;
   const unset = (['country', 'website', 'bio'] as const).filter((key) => projection[key] === undefined) as string[];
-  // A failed copy keeps whatever logo the document has; only a vendor with no logo loses it.
-  if (!hasLogoPath) unset.push('logo');
+  // A failed or refused copy keeps whatever logo the document has; only a vendor with no logo
+  // loses it.
+  if (copy.kind === 'none') unset.push('logo');
 
   await deps.sanity.patch(documentId, set, unset);
   return {
@@ -365,10 +418,10 @@ export async function refreshVendorListing(
       now: deps.now,
       paid,
       hasBio: projection.bio !== undefined,
-      logo,
+      logo: copy.kind === 'copied' ? copy.logo : copy.kind === 'none' ? null : 'kept',
       firstPublish: null,
     }),
-    warnings: hasLogoPath && !logo ? ['logo-not-copied'] : [],
+    warnings: logoWarnings(copy),
   };
 }
 

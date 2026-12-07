@@ -201,6 +201,9 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/live-reads-behaviour.json
 !.agent/memory/project/specs/conference-workshop-tickets/goldens/f1-early-bird-remaining-cases.json
 !.agent/memory/project/specs/launch-weekend/goldens/f18/tokens.json
+!.agent/memory/project/specs/launch-weekend/goldens/f30/pii-fixture.json
+!.agent/memory/project/specs/launch-weekend/goldens/f30/projection-allowlist.json
+!.agent/memory/project/specs/launch-weekend/goldens/f30/scope-allowlist.json
 !.agent/memory/project/specs/launch-weekend/goldens/f8/placeholder-sections.json
 !.agent/memory/project/specs/menu-system-layout4/goldens/f1-nav-hrefs.json
 !.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-negative-fixtures/nav-config-ticket-rail-404.mjs
@@ -213,5 +216,13 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/vendor-flow-fixes/goldens/f2/resume-state-matrix.json
 !.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/copy-strings.json
 !.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/return-state-matrix.json
+!.agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts
+!.agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py
+!.agent/memory/project/specs/vendor-listing-finish/goldens/gate-vectors.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/logo-path-vectors.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/refusal-messages.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/sanity-fixtures.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/status-vectors.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/vendor-grid-baseline.json
 !.agent/memory/project/specs/vendor-page-fixes/checks/check_regex.py
 # END ci-read spec files

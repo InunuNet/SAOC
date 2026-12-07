@@ -14,6 +14,12 @@ autonomy: high
 # behind /api/vendors/stand-payment/ozow-itn and /payfast-itn); the two route files are untouched.
 # Superseded F30 checks (launch-weekend contract-f30 A1, A3, A4) pin approved-only, create-only,
 # no-patch behaviour and must be amended in the same PR; see the ADR "Superseded checks" section.
+# Round 2 (PR #365 Codex FAIL, 2026-12-07): A16 (logo ownership, vectors V365-P01..P24, V365-O1..O3)
+# and A17 (refresh audit consistency, V365-R1..R6), plus status vectors V365-S1..S4; ADR D10, D11.
+# Untracked inputs: .gitignore ignores .agent/memory/project/specs/** except contract*.yaml, so the
+# check scripts and golden JSON this contract reads (and the F30 goldens check-a..f read) are absent
+# from a fresh worktree or CI checkout. The PR adds them to the .gitignore "ci-read spec files"
+# negation block (exact lines in goldens/reference-diff.md), the precedent set by 0bb5af58d.
 
 features:
   - id: F1
@@ -28,6 +34,7 @@ goldens:
   - .agent/memory/project/specs/vendor-listing-finish/goldens/refusal-messages.json
   - .agent/memory/project/specs/vendor-listing-finish/goldens/sanity-fixtures.json
   - .agent/memory/project/specs/vendor-listing-finish/goldens/vendor-grid-baseline.json
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/logo-path-vectors.json
   - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing.ts
   - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing-status.ts
   - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing-sync.ts
@@ -85,3 +92,9 @@ assertions:
     - id: A15
       description: the existing stand-payment notification suites (mode isolation and order-environment send sites) still pass with the listing hook in place
       command: pnpm exec tsx --test lib/live-beta-split/payments-qa-stand-itn.test.ts lib/live-beta-split/send-site-order-env.test.ts
+    - id: A16
+      description: ownedLogoPath accepts only vendor-marketing/<own id>/logo.<jpg|png|webp> for every V365-P vector; publish and refresh never read, upload or attach a foreign or malformed path and return logo-not-owned, refresh leaves the live logo and its audit untouched, and the Storage reader opens nothing for a path it does not own
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check ownership
+    - id: A17
+      description: a refresh whose logo copy fails (read throws, object missing, upload fails) keeps the live logo and omits every logo audit field so the admin still sees the small-logo warning and the pending newer upload, while a successful copy, a removed logo and a new listing each record listingLogoSyncedAt
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check refresh-audit

@@ -3,6 +3,7 @@ import {
   LOGO_SHARP_MIN_WIDTH_PX,
   isLiveVendorRecord,
   isVendorListingPaid,
+  ownedLogoPath,
   resolveListingConsent,
 } from '@/lib/vendor-listing';
 
@@ -29,6 +30,7 @@ export type ListingStatusCode =
   | 'listed-without-bio'
   | 'listed-without-logo'
   | 'logo-not-copied'
+  | 'logo-not-owned'
   | 'logo-changed'
   | 'logo-low-resolution';
 
@@ -53,6 +55,7 @@ export const LISTING_STATUS_TEXT: Record<ListingStatusCode, string> = {
   'listed-without-bio': 'Listed without a bio.',
   'listed-without-logo': 'Listed without a logo.',
   'logo-not-copied': 'The logo did not reach the listing: use Refresh listing.',
+  'logo-not-owned': 'The logo on record is not stored under this vendor, so it is not used.',
   'logo-changed': 'Logo uploaded after the listing was made: use Refresh listing.',
   'logo-low-resolution': 'Logo is small and may look soft on the vendors page.',
 };
@@ -67,6 +70,7 @@ const WARNING_CODES: ReadonlySet<ListingStatusCode> = new Set<ListingStatusCode>
   'listed-without-bio',
   'listed-without-logo',
   'logo-not-copied',
+  'logo-not-owned',
   'logo-changed',
   'logo-low-resolution',
 ]);
@@ -90,6 +94,8 @@ function present(value: unknown): boolean {
 }
 
 export interface ListingStatusInput {
+  /** The submission id: the logo is only this vendor's own vendor-marketing/<id>/logo.<ext>. */
+  id?: string | null;
   status: string;
   paymentReceived?: boolean | null;
   deployEnv?: unknown;
@@ -99,6 +105,8 @@ export interface ListingStatusInput {
   logoUploadedAt?: TimeLike;
   listingDocumentId?: string | null;
   listingSyncedAt?: TimeLike;
+  /** When the listing's logo state was last written; a failed refresh leaves it as stored. */
+  listingLogoSyncedAt?: TimeLike;
   listingPublishedAt?: TimeLike;
   listingPaid?: boolean | null;
   listingHasBio?: boolean | null;
@@ -124,19 +132,23 @@ export function listingStatusLines(input: ListingStatusInput): ListingStatusLine
     if (resolveListingConsent(input.marketingPermission) === 'missing') lines.push(line('consent-missing'));
     if (!present(input.bio)) lines.push(line('bio-missing'));
     if (!present(input.logoPath)) lines.push(line('logo-missing'));
+    else if (!ownedLogoPath(input.id, input.logoPath)) lines.push(line('logo-not-owned'));
     return lines;
   }
 
   if (input.listingPaid === false) lines.push(line('listed-hidden-unpaid'));
   else lines.push(line(paid ? 'listed' : 'payment-withdrawn'));
   if (input.listingHasBio === false) lines.push(line('listed-without-bio'));
-  if (present(input.logoPath)) {
+  if (present(input.logoPath) && ownedLogoPath(input.id, input.logoPath)) {
     if (input.listingHasLogo === false) lines.push(line('logo-not-copied'));
     const uploaded = millis(input.logoUploadedAt);
-    const synced = millis(input.listingSyncedAt) ?? millis(input.listingPublishedAt);
+    // The logo's own sync time, never listingSyncedAt: a refresh whose logo copy failed moves
+    // listingSyncedAt but leaves the old logo live, so the change is still pending.
+    const synced = millis(input.listingLogoSyncedAt) ?? millis(input.listingPublishedAt);
     if (uploaded !== null && synced !== null && uploaded > synced) lines.push(line('logo-changed'));
-  } else if (input.listingHasLogo !== true) {
-    lines.push(line('listed-without-logo'));
+  } else {
+    if (present(input.logoPath)) lines.push(line('logo-not-owned'));
+    if (input.listingHasLogo !== true) lines.push(line('listed-without-logo'));
   }
   const width = input.listingLogoWidthPx;
   const height = input.listingLogoHeightPx;

@@ -24,6 +24,10 @@ Publishing is create-once: if the listing (or its Studio draft) already exists, 
 
 On publish the logo is read from Firebase Storage (`vendor-marketing/<id>/logo.<ext>`) and uploaded to Sanity as an image asset. Sanity stores assets by content hash, so a repeat upload of the same file reuses the asset. If the copy fails the listing is still published without a logo, and the admin sees a warning.
 
+Only the vendor's own file is copied: the path must be exactly `vendor-marketing/<submission id>/logo.<jpg|png|webp>`. Any other path (another vendor's folder, `..`, encoded slashes, extra segments) is never read; the listing gets no logo and the admin sees "The logo on record is not stored under this vendor, so it is not used."
+
+When Refresh listing cannot copy the logo, the listing keeps the logo it already shows and the registration keeps the logo details it recorded (`listingHasLogo`, its pixel size and `listingLogoSyncedAt`), so the warnings always describe the logo that is live. A newer upload stays flagged until a refresh copies it.
+
 The card's logo box is unchanged: 64 px tall, 128 px wide, `object-contain`. `components/vendors/vendor-logo.ts` requests the image at 2x (256 x 128, `fit=max`, so a small file is never upscaled) and next/image serves a 1x/2x srcset through `lib/image-loader.ts`. The alt text is "<vendor name> logo".
 
 ## Admin warnings
