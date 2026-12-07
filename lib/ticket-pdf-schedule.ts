@@ -92,8 +92,10 @@ const MONTHS = [
 ];
 const MIN_PREFIX_LENGTH = 3;
 const JOINERS = new Set(['&', 'and', ',', '/']);
-const RANGE_WORDS = new Set(['to', '-']);
+const RANGE_WORDS = new Set(['to', 'through', '-']);
 const DAYS_PER_WEEK = 7;
+// Clock times in a label never decide who a row is for: 9.00, 9:00, 09h00, 9am, 5 pm.
+const CLOCK_TIME = /\b\d{1,2}\s?(?:[.:h]\s?\d{2}|am|pm)\b/gi;
 
 function weekdayIndex(token: string): number {
   const lower = token.toLowerCase();
@@ -104,7 +106,7 @@ function weekdayIndex(token: string): number {
 
 function isIgnorable(token: string): boolean {
   const lower = token.toLowerCase().replace(/\.$/, '');
-  if (/^\d{1,2}(st|nd|rd|th)?$/.test(lower)) return true;
+  if (/^\d+$/.test(lower)) return true;
   return MONTHS.some(
     (month) => month === lower || (lower.length >= MIN_PREFIX_LENGTH && month.startsWith(lower))
   );
@@ -113,6 +115,7 @@ function isIgnorable(token: string): boolean {
 /** Weekday indexes (0 = Sunday) an opening-hours label covers, or null for a restricted-audience row. */
 export function daysCoveredByLabel(label: string): number[] | null {
   const tokens = label
+    .replace(CLOCK_TIME, ' ')
     .replace(/(\d)(st|nd|rd|th)\b/gi, '$1')
     .replace(/(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/g, ' ')
     .replace(/[-–—]/g, ' - ')
