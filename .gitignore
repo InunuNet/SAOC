@@ -218,8 +218,10 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/return-state-matrix.json
 !.agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts
 !.agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py
+!.agent/memory/project/specs/vendor-listing-finish/goldens/adr-vendor-listing-finish.md
 !.agent/memory/project/specs/vendor-listing-finish/goldens/gate-vectors.json
 !.agent/memory/project/specs/vendor-listing-finish/goldens/logo-path-vectors.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/reference-diff.md
 !.agent/memory/project/specs/vendor-listing-finish/goldens/refusal-messages.json
 !.agent/memory/project/specs/vendor-listing-finish/goldens/sanity-fixtures.json
 !.agent/memory/project/specs/vendor-listing-finish/goldens/status-vectors.json

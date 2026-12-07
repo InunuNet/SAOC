@@ -98,8 +98,10 @@ export async function POST(
     return NextResponse.json({ error: LISTING_REFUSAL_MESSAGES[result.reason], reason: result.reason }, { status: 409 });
   }
 
+  let auditWritten = false;
   try {
     await ref.update({ ...result.auditPatch });
+    auditWritten = true;
   } catch (error) {
     console.error(
       '[admin/vendors/publish-listing] Audit write failed:',
@@ -108,10 +110,13 @@ export async function POST(
     );
   }
 
+  // `listing` is the audit just stored, so the admin row can show it without a reload; it is
+  // left out when the write failed, so the row never runs ahead of Firestore.
   return NextResponse.json({
     success: true,
     outcome: result.outcome,
     documentId: result.documentId,
     warnings: result.warnings,
+    ...(auditWritten ? { listing: result.auditPatch } : {}),
   });
 }

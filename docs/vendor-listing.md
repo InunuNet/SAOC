@@ -34,6 +34,8 @@ The card's logo box is unchanged: 64 px tall, 128 px wide, `object-contain`. `co
 
 `lib/vendor-listing-status.ts` gives the status lines shown in the vendor drawer and on the full registration page. Before publishing they say what is missing (no bio, no logo, no consent, waiting for payment). After publishing they say what the listing shows (listed without a bio or logo, the logo did not reach the listing, a logo uploaded after the listing was made, a logo too small to look sharp, payment withdrawn).
 
+After Publish to listing or Refresh listing, the route returns the audit it just stored (`listing` in its response) and the drawer applies it to the row (`withListingAudit`), so the status lines change at once without a reload. If the audit write failed, the response has no `listing` and the row stays as stored.
+
 ## What the public page shows
 
 `vendorNurseriesQuery` and the two country queries in `sanity/queries.ts` show a listing made by this pipeline (`_id` starts with `vendorNursery-`) only while `listingPaid == true`, using `string::startsWith(_id, "vendorNursery-")`. A nursery an editor creates directly in the Studio always shows. `listingPaid` is read-only in the Studio.

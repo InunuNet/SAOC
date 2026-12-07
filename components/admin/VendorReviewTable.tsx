@@ -7,7 +7,7 @@ import { CircleAlert } from 'lucide-react';
 import type { VendorSubmission, VendorSubmissionStatus, VendorStandOrderStatus } from '@/types/index';
 import type { VendorReviewAction } from '@/lib/vendor-review';
 import { isVendorListingCandidate } from '@/lib/vendor-listing';
-import { LISTING_STATUS_TEXT, listingStatusLines } from '@/lib/vendor-listing-status';
+import { LISTING_STATUS_TEXT, listingStatusLines, withListingAudit } from '@/lib/vendor-listing-status';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
@@ -190,6 +190,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
         reason?: string;
         error?: string;
         warnings?: string[];
+        listing?: unknown;
       }>(res);
 
       if (res.status === 409 && body.reason === 'consent-missing' && !acknowledgeNoConsent) {
@@ -211,6 +212,9 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
             ? 'Already listed'
             : 'Published';
       setListingStateById((current) => ({ ...current, [id]: outcome }));
+      // The drawer's status lines are derived from the row: take the audit the route just wrote.
+      const listing = body.listing;
+      setRows((current) => current.map((row) => (row.id === id ? withListingAudit(row, listing) : row)));
       const warning = body.warnings?.find(
         (code): code is keyof typeof LISTING_STATUS_TEXT => code in LISTING_STATUS_TEXT,
       );

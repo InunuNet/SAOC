@@ -6,6 +6,7 @@ import {
   ownedLogoPath,
   resolveListingConsent,
 } from '@/lib/vendor-listing';
+import type { VendorSubmission } from '@/types/index';
 
 /**
  * Admin status lines for the public listing, shown in the vendor drawer (VendorReviewTable) and on
@@ -162,4 +163,38 @@ export function listingStatusLines(input: ListingStatusInput): ListingStatusLine
     lines.push(line('logo-low-resolution'));
   }
   return lines;
+}
+
+const AUDIT_DATE_KEYS = ['listingSyncedAt', 'listingLogoSyncedAt', 'listingPublishedAt'] as const;
+const AUDIT_FLAG_KEYS = ['listingPaid', 'listingHasBio', 'listingHasLogo'] as const;
+const AUDIT_SIZE_KEYS = ['listingLogoWidthPx', 'listingLogoHeightPx'] as const;
+
+/**
+ * The admin row after a publish or refresh: the listing* audit fields the route just wrote
+ * (`listing` in its JSON response, dates as ISO strings) merged over the row, so the drawer's
+ * status lines describe the listing as it now is. A key the response leaves out was not written
+ * (a refresh that kept the live logo omits the logo fields, ADR D10) and keeps the row's value;
+ * a key of the wrong type is ignored.
+ */
+export function withListingAudit(row: VendorSubmission, audit: unknown): VendorSubmission {
+  if (typeof audit !== 'object' || audit === null) return row;
+  // Untrusted JSON object: every field is type-checked below before it reaches the row.
+  const source = audit as Record<string, unknown>;
+  const next: VendorSubmission = { ...row };
+  if (typeof source.listingDocumentId === 'string') next.listingDocumentId = source.listingDocumentId;
+  const publishedBy = source.listingPublishedBy;
+  if (typeof publishedBy === 'string' || publishedBy === null) next.listingPublishedBy = publishedBy;
+  for (const key of AUDIT_DATE_KEYS) {
+    const value = source[key];
+    if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) next[key] = new Date(value);
+  }
+  for (const key of AUDIT_FLAG_KEYS) {
+    const value = source[key];
+    if (typeof value === 'boolean') next[key] = value;
+  }
+  for (const key of AUDIT_SIZE_KEYS) {
+    const value = source[key];
+    if (value === null || (typeof value === 'number' && Number.isFinite(value))) next[key] = value;
+  }
+  return next;
 }
