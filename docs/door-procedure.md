@@ -33,12 +33,18 @@ this page quotes it. The remaining open gaps are listed at the end.
 - When the grant has run out (see "The grant") the phone refuses the scan with the device card
   "Offline time is up. Get signal and sign in again." Get signal and sign in again; the ticket
   itself was not judged.
-- When the phone cannot know (no list, a different account's list, offline checking switched off
-  for the day, a list of another day that has not yet expired, an unusable ticket code, the phone
-  clock was changed) it says "This phone can't check tickets right now. Use another phone." and
-  does not admit and does not refuse. Check the ticket by hand or online. A ticket that is not on
-  a complete list reads "Not on this phone's list. It may be a new ticket: send them to the ticket
-  desk." A refunded ticket reads "This ticket was refunded and is no longer valid."
+- When the phone cannot know it says "This phone can't check tickets right now. Use another phone."
+  and does not admit and does not refuse. Check the ticket by hand or online. The causes are: no
+  list, or a list that belongs to a different account; offline checking switched off for the day;
+  a list of another day whose grant has not yet run out; a ticket that is not on a list that is
+  still downloading (incomplete); the phone clock more than 5 minutes behind the latest time it
+  saved (the strip also shows the clock warning); the browser failing to work out the ticket's
+  key, or stored times it cannot read; and a list that changed or was removed between the check
+  and the write.
+- A phone clock set forward past the grant is not a cannot-decide: it gives the expired-grant
+  card above. A scan text that is not a booking reference is looked up like any other and reads
+  "Not on this phone's list. It may be a new ticket: send them to the ticket desk." (on a complete
+  list). A refunded ticket reads "This ticket was refunded and is no longer valid."
 
 ## What the phone keeps
 
