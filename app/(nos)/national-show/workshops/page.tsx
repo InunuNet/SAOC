@@ -1,4 +1,4 @@
-import { SaocPortableText } from '@/components/nos/SaocText';
+import { MentionPortableText } from '@/components/mentions/MentionText';
 import type { Metadata } from 'next';
 import { defineQuery } from 'next-sanity';
 
@@ -109,7 +109,7 @@ export default async function WorkshopsPage() {
                 {answered.map((faq) => (
                   <div key={faq._id}>
                     <h3>{faq.question}</h3>
-                    <SaocPortableText value={faq.answer ?? []} />
+                    <MentionPortableText own="nos" value={faq.answer ?? []} />
                   </div>
                 ))}
               </div>

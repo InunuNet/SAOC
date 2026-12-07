@@ -628,3 +628,11 @@ export const ticketTypeScheduleTraitsQuery = defineQuery(`
     excludedDays
   }
 `);
+
+// Mention linker table (lib/data/mention-entities.ts): the listed societies and the active sponsor
+// rows whose names become links in page copy. One read, see docs/mention-links.md.
+export const mentionEntitiesQuery = defineQuery(`{
+  "societies": *[_type == "society" && listed != false]{ _id, name, "slug": slug.current, website, facebookUrl, listed },
+  "sponsors": *[_type == "sponsor" && active == true]{ _id, name, website, active },
+  "showSponsors": *[_type == "showSponsor" && active == true]{ _id, name, website, active }
+}`);

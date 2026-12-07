@@ -1,7 +1,7 @@
-import { PortableText } from '@portabletext/react';
 import type { PortableTextBlock } from '@portabletext/react';
 import Link from 'next/link';
 
+import { MentionPortableText } from '@/components/mentions/MentionText';
 import { PlaceholderMarker } from '@/components/ui/PlaceholderMarker';
 import { portableLinkMarks } from '@/components/ui/SiteLink';
 
@@ -30,7 +30,7 @@ export function EventsAbout({ intro, placeholderNote = null }: EventsAboutProps)
     <section data-events-about className="saoc-container pb-10 pt-16">
       {hasIntro ? (
         <div className="mb-8 max-w-[62ch] space-y-4 font-sans text-[16px] leading-[1.6] text-ink/85">
-          <PortableText value={intro ?? []} components={INTRO_COMPONENTS} />
+          <MentionPortableText value={intro ?? []} own="saoc" components={INTRO_COMPONENTS} />
         </div>
       ) : null}
       <div className="flex flex-wrap items-center justify-start gap-x-8 gap-y-4">

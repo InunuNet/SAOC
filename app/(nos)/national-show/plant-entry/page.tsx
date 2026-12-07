@@ -16,7 +16,7 @@ import {
 } from '@/lib/plant-entry-copy';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 
 // Bound CDN staleness to 60s, matching every other CMS-backed route on the site.
 export const revalidate = 60;
@@ -141,7 +141,7 @@ export default async function ExhibitorEntryGuidePage() {
       >
         {STANDFIRST.map((paragraph) => (
           <p key={paragraph} className="doc-standfirst nos-ex-standfirst">
-            <SaocText>{paragraph}</SaocText>
+            <MentionText own="nos">{paragraph}</MentionText>
           </p>
         ))}
         <div data-qa-list="" className="nos-ex-qa">
