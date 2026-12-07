@@ -4,7 +4,7 @@ import { CONTACT_LINK } from '@/components/chrome/nav-config';
 import { ContactForm } from '@/components/contact/ContactForm';
 import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 import { ContactRoutingLinks, ShowContactDetails } from '@/components/nos/ShowContactDetails';
 import { AsideCard } from '@/components/ui/AsideCard';
 import { sanityFetch } from '@/sanity/lib/fetch';
@@ -96,7 +96,7 @@ export default async function NosContactPage() {
                 <dt>{member.name}</dt>
                 <dd>
                   <p>
-                    <SaocText>{member.role}</SaocText>
+                    <MentionText own="nos">{member.role}</MentionText>
                   </p>
                 </dd>
               </div>

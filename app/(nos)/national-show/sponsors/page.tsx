@@ -16,7 +16,7 @@ import { sanityFetch } from '@/sanity/lib/fetch';
 import { urlFor } from '@/sanity/lib/image';
 import { showSponsorsQuery } from '@/sanity/queries';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 import { SiteLink } from '@/components/ui/SiteLink';
 
 // NOS Design golden SP-1 (comms.md, 2026-10-25): hero, a 7/5 body with one sticky contact card, a
@@ -204,7 +204,7 @@ export default async function ShowSponsorsPage() {
       >
         <div className="doc-prose nos-sp-main">
           <p className="doc-standfirst">
-            <SaocText>{STANDFIRST}</SaocText>
+            <MentionText own="nos">{STANDFIRST}</MentionText>
           </p>
 
           <section className="doc-section" aria-labelledby="sp-theme">
@@ -279,7 +279,7 @@ export default async function ShowSponsorsPage() {
             Show sponsors
           </h2>
           <p>
-            <SaocText>{WALL_THANKS}</SaocText>
+            <MentionText own="nos">{WALL_THANKS}</MentionText>
           </p>
         </div>
         {groups.length === 0 ? (

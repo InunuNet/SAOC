@@ -20,7 +20,7 @@
 // before the first category.
 // =============================================================
 
-import { SaocPortableText } from '@/components/nos/SaocText';
+import { MentionPortableText } from '@/components/mentions/MentionText';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -186,7 +186,7 @@ export function ShowFaqList({
                         )}
                         {hasFaqAnswer(faq) ? (
                           <div className="doc-prose">
-                            <SaocPortableText value={faq.answer ?? []} />
+                            <MentionPortableText own="nos" value={faq.answer ?? []} />
                           </div>
                         ) : null}
                       </div>
