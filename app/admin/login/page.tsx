@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   getAuth,
@@ -13,6 +13,7 @@ import {
 } from 'firebase/auth';
 
 import { writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
+import { purgeDoorShell } from '@/lib/door-offline/door-shell';
 import { getFirebaseApp } from '@/lib/firebase';
 import {
   GENERIC_SIGN_IN_ERROR,
@@ -116,6 +117,15 @@ export default function AdminLoginPage() {
   const [resetting, setResetting] = useState(false);
   // A ref as well as state: two clicks in one tick both see resetting === false.
   const resetInFlight = useRef(false);
+  // Reaching the login page, by sign-out or by an expired session redirected on the server (also
+  // through a client navigation, which the worker never sees), ends the previous account's door
+  // session: its confirmed uid is forgotten and the stored door page is purged.
+  useEffect(() => {
+    writeConfirmedUid(null);
+    void purgeDoorShell(typeof caches === 'undefined' ? undefined : caches, Date.now()).catch(
+      () => undefined, // no Cache API or storage refused: the worker's next build or prune removes it
+    );
+  }, []);
   const [federatedLoading, setFederatedLoading] = useState<FederatedProviderId | null>(null);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {

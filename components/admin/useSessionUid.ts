@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { readConfirmedUid, writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
+import { readConfirmedEpoch, readConfirmedUid, writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
 import { openIndexedDbStore } from '@/lib/door-offline/idb-store';
 import { resolveSessionUid } from '@/lib/door-offline/session-uid';
 
@@ -21,6 +21,7 @@ export function useSessionUid(given: string | undefined, hydrate: boolean): stri
       readStoredMeta: () => openIndexedDbStore().readState().then((state) => state.meta),
       readConfirmedUid,
       writeConfirmedUid,
+      readEpoch: readConfirmedEpoch,
     }).then((uid) => {
       if (live) setFetched(uid);
     });

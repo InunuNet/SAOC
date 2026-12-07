@@ -850,3 +850,10 @@ test('regression: a percent-encoded address is staff identity, a malformed % doe
   assert.equal(sw.carriesStaffIdentity('<a href="/x?q=100%25&r=%zz">x</a>'), false);
   assert.equal(sw.carriesStaffIdentity('<img src="/logo%402x.png">'), false);
 });
+
+test('regression: a double or triple encoded address is staff identity, a long chain of encoding stops', () => {
+  assert.equal(sw.carriesStaffIdentity('<a href="/admin?u=staff%2540saoc.co.za">x</a>'), true);
+  assert.equal(sw.carriesStaffIdentity('<a href="/admin?u=staff%252540saoc.co.za">x</a>'), true);
+  assert.equal(sw.carriesStaffIdentity('<img src="/logo%25402x.png">'), false);
+  assert.equal(sw.carriesStaffIdentity(`<a href="/x?q=${'%25'.repeat(40)}">x</a>`), false);
+});

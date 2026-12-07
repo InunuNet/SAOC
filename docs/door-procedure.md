@@ -19,8 +19,9 @@ and visual gaps (G1 to G13) are listed at the end for the designer and the owner
 
 ## During the show
 
-- Online, every scan goes to the server first (5 second limit) and the answer is the same as it
-  always was.
+- Online, a scan goes to the server first (5 second limit) and the answer is the same as it
+  always was. One exception: a ticket this same phone has already queued as admitted for today is
+  answered "Already checked in" on the phone at once, without asking the server.
 - If the server does not answer in time, answers with an error, or answers with a page that is not
   the door (a Wi-Fi login page), the phone switches to offline and decides from its own list. A
   scan done offline shows a dashed border, the day and the ticket type, never a name.
@@ -42,8 +43,9 @@ script; an offline phone stops deciding at the end of its grant either way.
 
 ## The grant
 
-An offline list may decide for at most 12 hours after the last sync and never past 02:00 SAST the
-next day. After that every offline scan is refused as expired until the phone signs in online and
+An offline list may decide for at most 12 hours after the last sync, never past the first 02:00
+SAST after that sync, and never past the end (midnight SAST) of the list's own day: a list for one
+day does not decide for the next. After that every offline scan is refused as expired until the phone signs in online and
 syncs. The list stays on the phone; only a 401 or 403 from the server removes it.
 
 ## The queue of unsent scans
@@ -71,14 +73,13 @@ home-screen app on real phones.
 
 ## Clock
 
-The phone adds the distance to the server clock measured at each sync, and never lets that time
-go below the latest time it has seen (the high-water mark, saved on the phone at every round and
-every scan). Setting the phone's clock back therefore cannot reopen a finished day or an expired
-grant. A clock more than five minutes behind the mark raises the clock warning, which does not
-stop scanning. A good sync sets the mark to the server's own time. While the page is open the time
-also never falls below the saved mark plus the time elapsed on the phone's monotonic timer, so a
-clock moved back during the shift cannot reopen an expired grant. A clock more than 24 hours off
-the server is treated as a failed sync and waits the normal backoff.
+The phone adds the distance to the server clock measured at each sync. It saves the latest time
+it has seen (`lastSeenMs`) at every round and every scan. An offline scan whose time is more than
+five minutes behind that saved time is not decided: the phone shows the clock warning and says it
+cannot decide, so setting the clock back cannot reopen a finished day or an expired grant. The
+five minutes are a tolerance for small clock corrections, not a promise that time never moves back
+by a few minutes. A good sync sets the saved time to the server's own time. A clock more than 24
+hours off the server is treated as a failed sync and waits the normal backoff.
 
 ## One scan, one decision
 
@@ -87,12 +88,12 @@ ticket and the list. Two scans of one ticket (two tabs, a double tap) admit once
 new list that arrived between the check and the write wins: the scan is decided again, never
 written from the old read. Every admission (offline or online) also writes a durable mark: the
 lookup key and the day, in its own store, in the same transaction. A new list, a delta or an
-upload acknowledgement never removes a mark. Marks of earlier days are removed when a newer list
-arrives. A salt or iterations change keeps the marks: the previous parameters are kept with them
+upload acknowledgement never removes a mark. Marks are kept for seven days and are removed only
+when a full list is applied; a delta or an acknowledgement never removes one. A salt or iterations change keeps the marks: the previous parameters are kept with them
 until the end of that list's day, so the old keys still refuse a second admission. Every offline decision reads the marks, and
-an online scan of a marked ticket is answered "already checked in" on the phone without asking
-the server. If an online admission cannot write its mark (full storage), the mark is held in
-memory and retried each round, and the storage failure shows meanwhile.
+a ticket this phone queued as admitted today is answered "already checked in" on the phone
+without asking the server. If an online admission cannot write its mark (full storage), the
+storage failure shows and the mark is not written: nothing is held in memory or retried.
 
 ## When the server answers
 
@@ -112,8 +113,9 @@ stored list discards the list (never the queue) and fetches a full list at once.
 ## Signing out
 
 Signing out stops the sync, marks the phone signed out (so a pull in flight cannot refill the
-list), removes the list, retries once, and only then deletes the whole database, and only when
-the queue was read and is empty. If the queue cannot be read the database and the mark stay. A failed wipe is logged without data (G14).
+list), removes the list and retries the removal once. The database itself is never deleted: the queue,
+the marks, the key parameters and the device id stay on the phone. A failed wipe keeps the signed-out
+mark, so the list reads as absent, and is logged without data (G14).
 
 ## The page survives a reload offline (F8)
 
@@ -122,14 +124,15 @@ kill, with no network. No dependency, no env var, no header change.
 
 - **Scope.** Registered at `/admin/door` (no trailing slash: a slash scope would not cover the page
   itself) from the script at the site root, in production builds only. It handles only requests
-  from the door page: the door page itself (exactly `/admin/door` or `/admin/door/`, no query) and
-  `GET /_next/static/*`. It never handles the public site, tickets, checkout, payment returns or
+  from the door page: the door page itself (exactly `/admin/door`, no query; `/admin/door/` is not
+  handled) and `GET /_next/static/*`. It never handles the public site, tickets, checkout, payment returns or
   any other admin page.
 - **The network wins when it answers.** The stored page is served only when the request itself
   fails (offline, 3 s timeout) or the answer is a gateway error or a page that is not the door
-  page (a Wi-Fi sign-in screen). Any redirect or refusal the server gives online goes to the
-  browser untouched, so the worker answers for exactly `/admin/door`, never `/admin/door/`.
-  A late answer is never dropped: if the stored page was served at the 3 s mark and the network
+  page (a Wi-Fi sign-in screen). A redirect to the login page, or a 401 or 403, purges the stored
+  page (below) and the answer goes to the browser. Another redirect goes to the browser untouched.
+  When the network answers with a gateway error or a page that is not the door page, the worker
+  can answer with the stored page instead. A late answer is never dropped: if the stored page was served at the 3 s mark and the network
   then answers 401, 403 or a redirect to the login page (judged by where the redirect points,
   before the target's own status), the purge still runs; a late door page refreshes the store.
 - **Only the marked page is stored.** The signed-in door page carries `data-door-page="signed-in"`
@@ -174,13 +177,22 @@ kill, with no network. No dependency, no env var, no header change.
 - **Sign-out leaves nothing usable.** Sign-out wipes the ticket list and deletes every stored page
   cache (the unsent queue is kept). A build in flight when sign-out happens discards itself. If a
   phone was signed out elsewhere, the first online load that redirects to the login page (or
-  answers 401/403) purges the cache too. The stored page holds the staff uid and the checked-in
-  count, no guest names; another account on the same phone also finds the list refused (uid check).
+  answers 401/403) purges the cache too. The stored page holds no staff uid and no guest names:
+  the page learns the account at run time (see Which account), so another account on the same
+  phone finds the list refused (uid check).
 - **Readiness.** The stored-page check reads only the current cache (the newest complete one),
   never other caches, so a half-built cache cannot make it look whole. `data-door-ready` on the status strip is true only when the worker is active, the
   page and every file it loaded are stored, the list is complete and belongs to this account, the
   grant is current with a trusted clock, storage is persisted, and the queue is empty. The
   `data-door-ready-*` attributes give each answer separately. G4 stays open: no sentence or mark.
+- **Which account.** With no network the page learns the account from the list this phone holds,
+  and only when that list's uid equals the uid the server last confirmed. The confirmed uid is
+  kept in `localStorage`, so a killed door tab reopened offline still matches its own list. It is
+  forgotten at every sign-in, at sign-out, whenever the login page opens (including the redirect
+  after an expired session, also one reached by a client navigation, which the worker never sees)
+  and on a 401 or 403 from the session route. Each clear also bumps a counter in `localStorage`; a
+  session answer that began before a clear is dropped, so a slow answer for the previous account
+  cannot write its uid back. Opening the login page also purges the stored door page.
 - **Limits.** Images and `/_next/image` are not stored, so images can be missing offline. An older
   tab on a previous build asks the network for chunks it never loaded. One door URL per origin: iOS
   Safari and a home-screen app have separate storage, so each must be opened online once.
