@@ -14,7 +14,12 @@ Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, co
 g.HTMLElement = dom.window.HTMLElement;
 g.KeyboardEvent = dom.window.KeyboardEvent;
 g.IS_REACT_ACT_ENVIRONMENT = true;
-g.fetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
+// Each search fetch stays pending until the test resolves it, to model a late API response.
+let resolveFetch: (hits: unknown[]) => void = () => undefined;
+g.fetch = () =>
+  new Promise((resolve) => {
+    resolveFetch = (hits) => resolve({ ok: true, json: () => Promise.resolve(hits) });
+  });
 
 const React = await import('react');
 const { createRoot } = await import('react-dom/client');
@@ -90,6 +95,67 @@ await act(async () => {
   window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }));
 });
 assert.ok(closed >= 2, 'Escape still closes');
+
+// ---- Cancelable key events: IME, modifiers, late results ----
+const pressKey = async (init: KeyboardEventInit): Promise<boolean> => {
+  const ev = new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+  await act(async () => {
+    input.dispatchEvent(ev);
+  });
+  return ev.defaultPrevented;
+};
+const activeId = () => input.getAttribute('aria-activedescendant');
+const selectedCount = () =>
+  options().filter((o) => o.getAttribute('aria-selected') === 'true').length;
+const typeQuery = async (value: string) => {
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')
+    ?.set as (v: string) => void; // jsdom native setter: React ignores a plain `.value =`
+  await act(async () => {
+    setter.call(input, value);
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+};
+
+await typeQuery('about');
+const pagesBefore = options().length;
+assert.ok(pagesBefore > 0, 'page results render for the query');
+
+assert.equal(await pressKey({ key: 'ArrowDown' }), true, 'plain ArrowDown is handled');
+const activeBefore = activeId();
+assert.ok(activeBefore, 'ArrowDown activates a row');
+
+for (const mod of ['altKey', 'ctrlKey', 'metaKey'] as const) {
+  assert.equal(await pressKey({ key: 'ArrowDown', [mod]: true }), false, `${mod}+ArrowDown not prevented`);
+  assert.equal(activeId(), activeBefore, `${mod}+ArrowDown leaves the active row`);
+}
+
+const closedBefore = closed;
+let clickedIme = 0;
+const imeTarget = document.getElementById(activeBefore ?? '');
+imeTarget?.addEventListener('click', (e) => {
+  e.preventDefault();
+  clickedIme += 1;
+});
+assert.equal(await pressKey({ key: 'Enter', isComposing: true }), false, 'IME Enter not prevented');
+assert.equal(await pressKey({ key: 'Enter', keyCode: 229 }), false, 'keyCode 229 Enter not prevented');
+assert.equal(clickedIme, 0, 'IME Enter does not open the active option');
+assert.equal(closed, closedBefore);
+
+// A society result arriving after ArrowDown must not leave Enter on a different item.
+const activeLabel = document.getElementById(activeBefore ?? '')?.textContent;
+await act(async () => {
+  await new Promise((r) => setTimeout(r, 400)); // past the debounce, so the fetch is pending
+});
+await act(async () => {
+  resolveFetch([{ name: 'About Orchid Society', slug: 'about-os', province: null, region: null }]);
+});
+const afterId = activeId();
+assert.ok(
+  afterId === null || document.getElementById(afterId)?.textContent === activeLabel,
+  'late results leave no active row or the same item',
+);
+assert.ok(selectedCount() <= 1, 'at most one active row after late results');
+assert.equal(afterId === null, selectedCount() === 0, 'aria-activedescendant matches the DOM');
 
 await act(async () => root.unmount());
 process.stdout.write('search-overlay-keys: PASS\n');

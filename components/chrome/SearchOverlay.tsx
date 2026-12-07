@@ -42,7 +42,9 @@ const LISTBOX_ID = 'search-overlay-listbox';
 const NO_ACTIVE = -1;
 const optionId = (index: number) => `search-overlay-option-${index}`;
 
-// The active option reuses the existing hover style (bg-bone) through aria-selected.
+// The active option (aria-selected) gets a bone fill plus the primary ring that rows show on Tab
+// focus; bone alone is only 1.13:1 against parchment.
+const IME_KEY_CODE = 229;
 const OPTION_CLASS =
   'flex items-center justify-between px-3 py-2 rounded-sm scroll-my-2 aria-selected:bg-bone aria-selected:outline-2 aria-selected:outline-solid aria-selected:outline-primary aria-selected:outline-offset-[3px] text-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]';
 
@@ -114,9 +116,18 @@ export function SearchOverlay({ open, onClose, showPastShows }: SearchOverlayPro
     const timer = window.setTimeout(() => {
       fetch(`/api/societies/search?q=${encodeURIComponent(term)}`, { signal: controller.signal })
         .then((res) => (res.ok ? res.json() : []))
-        .then((data: SocietyHit[]) => setResponse({ term, hits: Array.isArray(data) ? data : [] }))
+        .then((data: SocietyHit[]) => {
+          // New results shift option positions: clear the active row so Enter never opens a
+          // different item from the one highlighted.
+          // New results shift option positions: clear the active row so Enter never opens a
+          // different item from the one highlighted.
+          setActiveIndex(NO_ACTIVE);
+          setResponse({ term, hits: Array.isArray(data) ? data : [] });
+        })
         .catch(() => {
-          if (!controller.signal.aborted) setResponse({ term, hits: [] });
+          if (controller.signal.aborted) return;
+          setActiveIndex(NO_ACTIVE);
+          setResponse({ term, hits: [] });
         });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
@@ -146,6 +157,9 @@ export function SearchOverlay({ open, onClose, showPastShows }: SearchOverlayPro
   if (!open) return null;
 
   const handleInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    // Leave IME composition and browser/OS shortcuts (Alt/Ctrl/Meta + key) alone.
+    if (e.nativeEvent.isComposing || e.keyCode === IME_KEY_CODE) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (optionCount === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
