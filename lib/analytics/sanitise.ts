@@ -243,11 +243,15 @@ const isItems: Rule = (v) =>
       Object.entries(it).every(([k, val]) => Object.hasOwn(itemRules, k) && itemRules[k](val)),
   );
 
+// The add_payment_info payment_type GA receives. It is an analytics dimension, never text a buyer sees, and it
+// lives here so people-facing ticket code carries no gateway name (gateway-neutral-copy regression test).
+export const GA_PAYMENT_TYPE = 'ozow';
+
 export const EVENT_SCHEMA: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
   view_item_list: { item_list_id: oneOf('tickets', 'vendors') },
   view_item: { currency: oneOf('ZAR'), value: isMoney, items: isItems },
   begin_checkout: { currency: oneOf('ZAR'), value: isMoney, items: isItems },
-  add_payment_info: { currency: oneOf('ZAR'), value: isMoney, payment_type: oneOf('ozow'), items: isItems },
+  add_payment_info: { currency: oneOf('ZAR'), value: isMoney, payment_type: oneOf(GA_PAYMENT_TYPE), items: isItems },
   purchase: { currency: oneOf('ZAR'), value: isMoney, items: isItems },
   generate_lead: { form_id: oneOf('vendor_apply', 'vendor_register', 'event_submit', 'contact') },
   outbound_click: { link_origin: isOrigin },

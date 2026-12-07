@@ -60,6 +60,24 @@ const resolveMissing = cache(
 // Per-order payment-return page: never indexed, whichever arm resolves.
 const NOINDEX: Metadata = { robots: { index: false, follow: false } };
 
+// One purchase line per ticket type: how many, and the per-ticket price (the type itself is not sent).
+// Declared before generateMetadata so the SEO check (polish-wave F3 A1), which reads every return
+// between generateMetadata and the next async function, sees only the metadata returns.
+function purchaseItemsOf(positions: ConfirmedOrderDisplay['positions']): FunnelItem[] {
+  const byType = new Map<string, { quantity: number; amount: number }>();
+  for (const position of positions) {
+    const line = byType.get(position.ticketType) ?? { quantity: 0, amount: 0 };
+    byType.set(position.ticketType, {
+      quantity: line.quantity + 1,
+      amount: line.amount + position.amount,
+    });
+  }
+  return [...byType.values()].map((line) => ({
+    quantity: line.quantity,
+    price: line.amount / line.quantity,
+  }));
+}
+
 export async function generateMetadata({
   searchParams,
 }: {
@@ -78,22 +96,6 @@ export async function generateMetadata({
   return (await resolveMissing(bookingRef)).kind === 'not-found'
     ? { title: BOOKING_NOT_FOUND_TITLE, ...NOINDEX }
     : { ...NOINDEX };
-}
-
-// One purchase line per ticket type: how many, and the per-ticket price (the type itself is not sent).
-function purchaseItemsOf(positions: ConfirmedOrderDisplay['positions']): FunnelItem[] {
-  const byType = new Map<string, { quantity: number; amount: number }>();
-  for (const position of positions) {
-    const line = byType.get(position.ticketType) ?? { quantity: 0, amount: 0 };
-    byType.set(position.ticketType, {
-      quantity: line.quantity + 1,
-      amount: line.amount + position.amount,
-    });
-  }
-  return [...byType.values()].map((line) => ({
-    quantity: line.quantity,
-    price: line.amount / line.quantity,
-  }));
 }
 
 async function BookingNotFound() {

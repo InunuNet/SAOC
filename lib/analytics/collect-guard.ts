@@ -2,10 +2,15 @@
 // The guard REBUILDS every collect hit from a closed allowlist of keys. It never edits the incoming hit, so a key
 // nobody thought of cannot pass: it is not copied.
 import { GA_MEASUREMENT_ID } from '@/lib/analytics';
+import { ENV_HOSTS } from '@/lib/deploy-env';
 
 import { ALLOWED_EVENTS, ENGAGEMENT_MAX_MS, EVENT_SCHEMA, ITEM_IDS, MAX_ITEMS, STAFF_EVENTS, intText, isEngagementText, isMoneyText, isQtyText, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
 
-export const OWN_ORIGINS: readonly string[] = ['https://saoc.co.za', 'https://www.saoc.co.za', 'https://nos.saoc.co.za'];
+const HTTPS_SCHEME = 'https://';
+
+// The live hosts of the one host table (lib/deploy-env.ts), the same table the tag's host gate reads, as https
+// origins: saoc.co.za, www.saoc.co.za and nos.saoc.co.za. No literal origin in lib/ (audit-fixes-2026-10-25 A9).
+export const OWN_ORIGINS: readonly string[] = Object.keys(ENV_HOSTS.live).map((host) => `${HTTPS_SCHEME}${host}`);
 
 const COLLECT_PATH = /\/(?:[gjr]\/)?collect\/?$/;
 const SAFE_EP = /^[A-Za-z0-9._:/ -]{0,100}$/;

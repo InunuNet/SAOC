@@ -30,6 +30,7 @@ import { DayCount, DayCountNote, hasDayCountLine } from '@/components/tickets/ke
 import { isDayClosed } from '@/components/tickets/keepsake/days';
 import type { KeepsakeDay } from '@/components/tickets/keepsake/types';
 import type { CheckoutLineItemInput } from '@/app/api/tickets/checkout/route';
+import { GA_PAYMENT_TYPE } from '@/lib/analytics/sanitise';
 import { CART_MAX_LINE_ITEMS, MAX_TICKETS_PER_BOOKING } from '@/lib/cart';
 import { TERMS_NOT_ACCEPTED_ERROR } from '@/lib/checkout-terms';
 import { registrationAttendee, type RegistrationPerson } from '@/lib/registration';
@@ -289,7 +290,7 @@ export function TicketPurchaseForm({
     if (lines.length === 0) return;
     const checkout = { currency: 'ZAR', value: cart.estimatedTotal, items: lines };
     analytics.track('begin_checkout', checkout);
-    analytics.track('add_payment_info', { ...checkout, payment_type: 'ozow' });
+    analytics.track('add_payment_info', { ...checkout, payment_type: GA_PAYMENT_TYPE });
     // Fires once, when the order is handed to the payment gateway; later edits cannot reach it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handedToGateway]);
