@@ -13,7 +13,11 @@ this page quotes it. The remaining open gaps are listed at the end.
 1. Sign in on the door phone in ONE place only: Safari, or the home-screen app, not both. On iOS
    they keep separate storage.
 2. Open the door page while online and wait for the status strip to show a last-sync time. The
-   phone has now downloaded the ticket list.
+   time appears after the first list pull is applied, even when the list is still incomplete, so
+   it does not prove the whole list is on the phone. The strip has no sentence for "list not
+   complete yet" (gap G4); the signal is the attribute `data-door-ready-list-complete`, and a
+   ticket missing from an incomplete list reads "This phone can't check tickets right now. Use
+   another phone." Keep the page open online until the next sync completes the list.
 3. Do not use a private tab. Its storage is deleted when the tab closes.
 4. Keep the phone charged and the screen awake; the page requests a screen wake lock.
 
@@ -24,10 +28,13 @@ this page quotes it. The remaining open gaps are listed at the end.
   answered "Already checked in" on the phone at once, without asking the server.
 - If the server does not answer in time, the network fails, it answers 5xx or `infra-error`, or it
   answers with a page that is not a check-in answer (a Wi-Fi login page), the phone decides from
-  its own list. A 429 or another 4xx without a decision stays online and decides nothing. A scan
-  done offline shows the ticket type and the show day, never a name, and the status strip gets a
-  dashed border. A dashed border on the result card itself means a test ticket, not offline.
-- Offline, the phone checks every 20 seconds whether the server is back. Online it asks for
+  its own list. A 429 or another 4xx without a decision stays online and decides nothing. An
+  offline ADMISSION shows the ticket type and the show day, never a name; a refusal shows only
+  its refusal line (no type, no day). Offline, the status strip gets a dashed border. A dashed
+  border on the result card itself means a test ticket, not offline.
+- Offline with a list, the first failed check is retried after 20 seconds, then every 2 minutes
+  (a 429 or a pending upload wait can make it longer); with no list the wait starts at 2 minutes
+  and doubles up to 30. Online it asks for
   changes every 2 minutes (30 an hour, half the 60-an-hour limit, so ten phones stay well inside
   the free daily database reads).
 - A ticket admitted offline is refused on a second scan on the same phone straight away. Another
@@ -116,15 +123,19 @@ storage failure shows and the mark is not written: nothing is held in memory or 
 
 ## When the server answers
 
-A network error, timeout, any 5xx, an unreadable 200 or an `infra-error` answer is decided on
-the phone with the same event id (an `infra-error` answer at any status counts). A 401 or 403, from
+For a scan, the answer is read in this order (`controller.ts` scanOnline): a 401 asks to sign in;
+a 429 is "busy" (stays online, nothing decided, the body is not read); a 5xx, a network error or
+a timeout is decided on the phone with the same event id; then a 403 that is not a ticket code
+signs out; then an `infra-error` body at any other status is decided on the phone; an unreadable
+or non-check-in body decides on the phone at 2xx and is "busy" at 4xx. A 401 or 403, from
 a scan, an upload or a list pull alike, runs one sign-out path (a 403 from a scan that carries its
 own ticket code, such as `wrong_day` or `test_ticket`, is the door's answer about that ticket and
 does not sign the phone out): requests in flight are aborted, the
 phone is marked signed out, and the list is removed (the queue stays). While the mark is set no
 offline decision is made and no list is written; only a successful signed-in list pull lifts it,
 never a page load or an upload. The phone then asks to sign in. If the page start finds a list left
-by a failed sign-out wipe it removes it again and shows the storage failure. With the store
+by a failed sign-out wipe (or one from another account) it removes it again; the storage failure
+shows only if that second removal throws. With the store
 unusable the phone scans online only. A 429 or any other answer without a decision stays online and decides
 nothing (G14: it shows the shipped network text). A delta whose salt or iterations differ from the
 stored list discards the list (never the queue) and fetches a full list at once.
@@ -182,11 +193,14 @@ kill, with no network. No dependency, no env var, no header change.
   for `/admin/door` and deletes its caches; it probes again if `registration.update()` rejects; a non-production build does the same. Offline or a server error never
   removes it. To remove it deliberately, ship a `/door-sw.js` whose activate handler calls
   `self.registration.unregister()` and deletes every `door-shell-*` cache (described, not built).
-- **Never stored or replayed.** Anything under `/api/`, any non-GET, Range requests, RSC requests,
-  `/_next/image`, other origins, and anything that carries a cookie. For these the worker does not
-  answer at all; the browser makes the request as if no worker existed. Proven by a table of
-  requests in `contracts/checks/door-service-worker/`. Separately, redirects, error pages and JSON
-  are never put in the store; but a door navigation (`/admin/door`) the server would redirect can
+- **What the worker handles.** `decideFetch` (`public/door-sw.js:50-69`) answers only a GET
+  navigation to exactly `/admin/door` (no query) and a GET of `/_next/static/*`, same origin, with
+  no Range or framework (RSC) header. Everything else passes untouched: anything under `/api/`,
+  any non-GET, Range and RSC requests, `/_next/image`, other origins, other paths. The filter
+  does not look at cookies on the request; a stored response is refused if it carries
+  `Set-Cookie` (`door-sw.js:205-237`), a check that can only catch a header an engine leaks.
+  Proven by a table of requests in `contracts/checks/door-service-worker/`. Separately, redirects,
+  error pages and JSON are never put in the store; but a door navigation (`/admin/door`) the server would redirect can
   still be answered with the stored shell (see "The network wins" above), and the page's own auth
   check decides where it goes.
 - **Stored.** The door page HTML and the static files it names, in one cache named
