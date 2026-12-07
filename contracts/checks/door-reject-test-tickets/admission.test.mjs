@@ -28,6 +28,8 @@ function loader({ testMode = true, hostEnv = null, db, session = { ok: true, dec
     '@/sanity/queries': { ticketTypeScheduleTraitsQuery: 'fixture schedule traits' },
     '@/lib/show-window-lookup': {
       resolveShowWindowLookupStrict: async () => () => showWindow,
+      // The capability gate now resolves the window for every admin; the same fixed window.
+      resolveShowWindowLookup: async () => () => showWindow,
       computeShowDays: (window) => {
         assert.equal(window, showWindow);
         return [today];

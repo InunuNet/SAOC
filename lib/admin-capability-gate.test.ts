@@ -27,8 +27,8 @@ const ROUTE_CAPABILITIES: Record<string, Capability> = {
 };
 
 for (const [route, capability] of Object.entries(ROUTE_CAPABILITIES)) {
-  test(`${route}: a legacy admin with no roles claim keeps access`, async () => {
-    assert.equal(await adminHasCapability(token(), capability), true);
+  test(`${route}: an admin with roles undefined is denied`, async () => {
+    assert.equal(await adminHasCapability(token(), capability), false);
   });
 }
 
@@ -46,11 +46,11 @@ test('manager is allowed all four routes', async () => {
   }
 });
 
-test('an empty roles claim (left by a revoke) is strict, not legacy', async () => {
+test('an empty roles claim (left by a revoke) is denied', async () => {
   assert.equal(await adminHasCapability(token({}), 'export-buyer-data'), false);
 });
 
-test('a present but malformed roles claim is strict, never legacy', async () => {
+test('a present but malformed roles claim is denied', async () => {
   for (const roles of [null, 'owner', ['owner']]) {
     assert.equal(await adminHasCapability(token(roles), 'export-buyer-data'), false, String(roles));
     assert.equal(await adminHasCapability(token(roles), 'scan-checkin'), false, String(roles));
@@ -60,6 +60,6 @@ test('a present but malformed roles claim is strict, never legacy', async () => 
 test('a non-admin token never passes, roles or not', async () => {
   const notAdmin = { ...token({ '*': ['owner'] }), admin: false } as unknown as DecodedIdToken;
   assert.equal(await adminHasCapability(notAdmin, 'scan-checkin'), false);
-  const legacyNotAdmin = { ...token(), admin: false } as unknown as DecodedIdToken;
-  assert.equal(await adminHasCapability(legacyNotAdmin, 'scan-checkin'), false);
+  const rolelessNotAdmin = { ...token(), admin: false } as unknown as DecodedIdToken;
+  assert.equal(await adminHasCapability(rolelessNotAdmin, 'scan-checkin'), false);
 });
