@@ -46,7 +46,7 @@ import type { ShowVenue, ShowVisitorInfo } from '@/types';
 import { nosUrl } from '@/lib/site-hosts';
 import type { SanityImageSource } from '@sanity/image-url';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 
 // F1 cms-loop: bound CDN staleness to 60s (no programmatic purge API exists for
 // Firebase App Hosting — see docs/f1-cdn-purge-api-findings.md) so a Sanity publish
@@ -360,7 +360,7 @@ export default async function NationalShowPage() {
         </h2>
         {LANDING_INTRO.paragraphs.map((paragraph, index) => (
           <p key={paragraph} className={index === 0 ? 'nos-hm-lead' : 'nos-hm-body'}>
-            <SaocText>{paragraph}</SaocText>
+            <MentionText own="nos">{paragraph}</MentionText>
           </p>
         ))}
       </NosSection>
@@ -370,7 +370,7 @@ export default async function NationalShowPage() {
           {ABOUT_HEADING}
         </h2>
         <p className="nos-hm-lead">
-          <SaocText>{ABOUT_LEAD}</SaocText>
+          <MentionText own="nos">{ABOUT_LEAD}</MentionText>
         </p>
         <p className="nos-hm-body">{ABOUT_BODY}</p>
         <Link href={nosPath(aboutLink.href)} className="nos-hm-link">
@@ -397,7 +397,7 @@ export default async function NationalShowPage() {
 
       <NosSection data-hm-section="plant-entry" aria-labelledby="hm-plant-entry-h">
         <h2 id="hm-plant-entry-h" className="nos-hm-h2">
-          <SaocText>{PLANT_ENTRY_HEADING}</SaocText>
+          <MentionText own="nos">{PLANT_ENTRY_HEADING}</MentionText>
         </h2>
         <div>
           {PLANT_ENTRY_STAGES.map(({ stage, title, description }) => (

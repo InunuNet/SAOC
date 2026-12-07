@@ -1,4 +1,4 @@
-import { SaocPortableText } from '@/components/nos/SaocText';
+import { MentionPortableText, MentionText } from '@/components/mentions/MentionText';
 import type { Metadata } from 'next';
 import { defineQuery } from 'next-sanity';
 
@@ -126,8 +126,12 @@ export default async function WosaConferencePage() {
         asideFirst
       >
         <div className="nos-ev-main">
-          <p className="doc-standfirst">{STANDFIRST}</p>
-          <p>{WOSA_PARAGRAPH}</p>
+          <p className="doc-standfirst">
+            <MentionText own="nos">{STANDFIRST}</MentionText>
+          </p>
+          <p>
+            <MentionText own="nos">{WOSA_PARAGRAPH}</MentionText>
+          </p>
           {answered.length > 0 ? (
             <section className="nos-ev-faq" aria-labelledby="wosa-faq-h">
               <h2 id="wosa-faq-h">{FAQ_HEADING}</h2>
@@ -135,7 +139,7 @@ export default async function WosaConferencePage() {
                 {answered.map((faq) => (
                   <div key={faq._id}>
                     <h3>{faq.question}</h3>
-                    <SaocPortableText value={faq.answer ?? []} />
+                    <MentionPortableText own="nos" value={faq.answer ?? []} />
                   </div>
                 ))}
               </div>

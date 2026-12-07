@@ -21,7 +21,7 @@ import type { ReactNode } from 'react';
 
 import type { ShowPageSection } from '@/lib/data/show-pages';
 
-import { SaocPortableText } from './SaocText';
+import { MentionPortableText } from '@/components/mentions/MentionText';
 import { unwrapGatedProse } from './gated-prose-internal';
 
 export interface ShowPageProseProps {
@@ -65,7 +65,7 @@ export function ShowPageProse({ section }: ShowPageProseProps) {
         </p>
       ) : null}
       {section.heading ? <h2>{section.heading}</h2> : null}
-      <SaocPortableText value={blocks} />
+      <MentionPortableText own="nos" value={blocks} />
     </div>
   );
 }
@@ -95,7 +95,7 @@ export function showPageProseParts(section: ShowPageSection): ShowPageProseParts
   return {
     heading: section.heading,
     paragraphs: blocks.map((block) => (
-      <SaocPortableText key={block._key} value={[block]} components={INLINE_PARAGRAPH} />
+      <MentionPortableText own="nos" key={block._key} value={[block]} components={INLINE_PARAGRAPH} />
     )),
   };
 }

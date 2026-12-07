@@ -1,3 +1,4 @@
+import { MentionText } from '@/components/mentions/MentionText';
 import { SiteLink } from '@/components/ui/SiteLink';
 
 export interface MissionBlockProps {
@@ -25,7 +26,9 @@ export function MissionBlock({ missionText }: MissionBlockProps) {
           {/* Right: body text */}
           <div className="flex max-w-[64ch] flex-col gap-6 self-end">
             {hasCms ? (
-              <p className="font-sans text-[16px] leading-[1.55] text-ink">{missionText}</p>
+              <p className="font-sans text-[16px] leading-[1.55] text-ink">
+                <MentionText own="saoc">{missionText}</MentionText>
+              </p>
             ) : null}
             <p className="font-sans text-[16px] leading-[1.55] text-ink">
               Our remit is orchids <strong>in cultivation</strong> — on the show bench, in the

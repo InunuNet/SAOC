@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { MentionText } from '@/components/mentions/MentionText';
 import { NosHero, heroFactsForEvent } from '@/components/nos/NosHero';
 import { NOS_ROUTE_HEROES } from '@/components/nos/nos-route-heroes';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
@@ -143,7 +144,7 @@ export default async function ConferencesTicketsPage() {
                     {row.standfirst}
                   </p>
                   <p data-conference-body="" className="nos-cr-text">
-                    {row.body}
+                    <MentionText own="nos">{row.body}</MentionText>
                   </p>
                   <Link href={nosPath(row.href)} className="nos-cr-link">
                     {row.linkLabel} <span aria-hidden="true">&rarr;</span>
