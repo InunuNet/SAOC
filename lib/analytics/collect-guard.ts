@@ -1,5 +1,5 @@
 // Rewrites or drops every hit to a GA collect endpoint, including gtag.js automatic hits. See docs/analytics.md.
-import { ALLOWED_EVENTS, AUTOMATIC_EVENTS, EVENT_SCHEMA, isPublicSlug, sanitisePageLocation, sanitiseReferrer } from './sanitise';
+import { ALLOWED_EVENTS, AUTOMATIC_EVENTS, EVENT_SCHEMA, isPublicSlug, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
 
 export const OWN_ORIGINS: readonly string[] = ['https://saoc.co.za', 'https://www.saoc.co.za', 'https://nos.saoc.co.za'];
 
@@ -23,6 +23,19 @@ export function isCollectUrl(raw: string): boolean {
 function allowedParamNames(en: string): string[] {
   const own = Object.hasOwn(EVENT_SCHEMA, en) ? Object.keys(EVENT_SCHEMA[en]) : [];
   return [...own.filter((k) => k !== 'items' && k !== 'currency'), 'engagement_time_msec'];
+}
+
+// A custom parameter value must pass the same rule the client schema applies, not just a character set.
+// link_origin is the outbound rule: an origin (no path) or the mailto and tel scheme, nothing else.
+function paramOk(en: string, name: string, value: string, numeric: boolean): boolean {
+  if (name === 'engagement_time_msec') return /^\d{1,7}$/.test(value);
+  if (name === 'link_origin') {
+    const clean = sanitiseOutboundUrl(value, OWN_ORIGINS);
+    return clean !== '' && clean === value;
+  }
+  if (!SAFE_EP.test(value)) return false;
+  const rule = Object.hasOwn(EVENT_SCHEMA, en) ? EVENT_SCHEMA[en][name] : undefined;
+  return rule === undefined ? true : rule(numeric ? Number(value) : value);
 }
 
 function itemOk(v: string): boolean {
@@ -59,18 +72,20 @@ function scrubLine(p: URLSearchParams, fallback: { title: string | null; staff: 
   // Staff surfaces (admin, door, studio, api): automatic events only, never a custom one.
   if (staff && !AUTOMATIC_EVENTS.includes(en)) return null;
   const names = allowedParamNames(en);
+  // Every occurrence of every key is checked. A key sent twice must pass twice, never only on its first value.
+  if (p.getAll('en').length !== 1) return null;
   for (const key of [...new Set(p.keys())]) {
-    const value = p.get(key) ?? '';
+    const values = p.getAll(key);
     if (key === 'uid' || key.startsWith('up.') || key.startsWith('upn.')) {
       p.delete(key);
     } else if (key.startsWith('ep.') || key.startsWith('epn.')) {
       const name = key.slice(key.indexOf('.') + 1);
       if (!names.includes(name)) p.delete(key);
-      else if (!SAFE_EP.test(value)) return null;
+      else if (!values.every((v) => paramOk(en, name, v, key.startsWith('epn.')))) return null;
     } else if (/^pr\d+$/.test(key)) {
-      if (!itemOk(value)) return null;
+      if (!values.every(itemOk)) return null;
     } else if (!['dl', 'dr', 'dt', 'en'].includes(key)) {
-      if (RESIDUAL.some((re) => re.test(value))) return null;
+      if (values.some((value) => RESIDUAL.some((re) => re.test(value)))) return null;
     }
   }
   return { p, title, staff };
@@ -144,7 +159,11 @@ export function installCollectGuard(t: GuardTarget): void {
     const setHeader = xhr.setRequestHeader as Fn | undefined;
     const pending = new WeakMap<object, { args: unknown[]; headers: unknown[][] }>();
     xhr.open = function (this: object, ...args: unknown[]): unknown {
-      if (!isCollectUrl(String(args[1]))) return (open as unknown as (...a: unknown[]) => unknown).apply(this, args);
+      // A new open() always replaces the previous one, so a pending collect request never outlives it.
+      if (!isCollectUrl(String(args[1]))) {
+        pending.delete(this);
+        return (open as unknown as (...a: unknown[]) => unknown).apply(this, args);
+      }
       pending.set(this, { args, headers: [] });
       return undefined;
     };

@@ -37,6 +37,13 @@ the schema, and drops a line that still looks like an email, a booking reference
 enhanced measurement events that gtag produces on its own. A request that is not a collect hit passes through
 unchanged. The guard fails closed: if gtag.js changes shape, data is lost, not privacy.
 
+Each kept event parameter must pass the same rule the client schema applies, not only a character set:
+`engagement_time_msec` is digits only, and `link_origin` must be exactly what the outbound rule produces (an
+origin with no path, or the `mailto:` or `tel:` scheme). Every occurrence of every key is checked, in the URL
+and in each line of a batched body, so a key sent twice must pass twice; a line with more than one `en` is
+dropped. On `XMLHttpRequest`, a later `open()` to any other URL clears a pending collect request, so a reused
+object sends the unrelated request with its own URL, headers and body.
+
 ## Events (closed schema)
 
 Allowlist: automatic events (`page_view`, `session_start`, `first_visit`, `user_engagement`) plus
