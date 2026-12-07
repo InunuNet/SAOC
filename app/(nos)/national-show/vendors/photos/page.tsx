@@ -86,6 +86,7 @@ export default async function VendorPhotosPage({ searchParams }: VendorPhotosPag
           {state.kind === 'upload' && (
             <VendorPhotoResumeUploads
               submissionId={state.vendorSubmissionId}
+              resumeToken={token}
               missingSlots={state.missingSlots}
               serverUploadedCount={state.uploadedCount}
             />

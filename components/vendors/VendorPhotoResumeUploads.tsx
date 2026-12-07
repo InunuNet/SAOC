@@ -12,6 +12,7 @@ import type { ProductPhotoSlot } from '@/lib/vendor-photo-resume-gate';
 // and keeps its own "Uploaded." feedback.
 interface VendorPhotoResumeUploadsProps {
   submissionId: string;
+  resumeToken: string;
   missingSlots: ProductPhotoSlot[];
   serverUploadedCount: number;
 }
@@ -24,6 +25,7 @@ const SLOT_LABELS: Record<ProductPhotoSlot, string> = {
 
 export function VendorPhotoResumeUploads({
   submissionId,
+  resumeToken,
   missingSlots,
   serverUploadedCount,
 }: VendorPhotoResumeUploadsProps) {
@@ -45,6 +47,7 @@ export function VendorPhotoResumeUploads({
         <VendorMarketingUploadField
           key={slot}
           submissionId={submissionId}
+          resumeToken={resumeToken}
           assetSlot={slot}
           label={SLOT_LABELS[slot]}
           onUploaded={() => setUploadedNowSlots((prev) => addUploadedSlot(prev, slot))}

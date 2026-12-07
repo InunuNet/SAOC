@@ -1,0 +1,64 @@
+schema: athanor.contract/v1
+slug: vendor-upload-token-gate
+goal: Every public vendor upload API verifies the vendor's photo-resume token bound to the URL id before any Firestore or Storage access, the photo page and post-register success screen keep uploading, and resend-photo-link counts only the vendor's own photos.
+created_at: '2026-12-07'
+autonomy: high
+
+features:
+  - id: F1
+    name: vendor upload routes require the photo-resume token (marketing-asset, proof-of-payment), register 201 hands the success screen a token, owned-path photo count (P3)
+    status: pending
+
+goldens:
+  - .agent/memory/project/specs/vendor-upload-token-gate/goldens/adr-vendor-upload-token-gate.md
+  - .agent/memory/project/specs/vendor-upload-token-gate/goldens/upload-gate-vectors.json
+  - .agent/memory/project/specs/vendor-upload-token-gate/goldens/owned-photo-paths.json
+  - .agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-upload-gate.ts
+  - .agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-product-photos.owned.ts
+  - .agent/memory/project/specs/vendor-upload-token-gate/goldens/gitignore-unignore.txt
+
+assertions:
+  phase: 4
+  checks:
+    - id: A1
+      description: authoriseVendorUpload answers G1-G14 exactly (no token, empty, non-string, wrong secret, tampered, another vendor's token, expired, stand-payment token and unset secret all get one identical 403 with no submission read; missing submission 403, approved or rejected 409, pending or status-less ok)
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check gate
+    - id: A2
+      description: the REAL marketing-asset route, with Firebase credentials removed, answers absent, wrong-secret, another vendor's, expired and stand-payment tokens with the exact 403 before touching Firestore, and lets a valid token for the path id through to the Firestore layer
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check route-marketing
+    - id: A3
+      description: the REAL proof-of-payment route obeys the same six route vectors as A2
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check route-proof
+    - id: A4
+      description: withRegistrationUploadToken adds a verifiable 30-day photo-resume token for the new id to a 201 only, leaves 400/429/500 and an unset secret unchanged, never mutates input, and the success descriptor carries resumeToken only when the body has one
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check register
+    - id: A5
+      description: countOwnedProductPhotoPaths counts only vendor-marketing/<id>/product-photo-N.<jpg|png|webp> in slot N (P1-P9), and the photo page offers a slot holding a foreign path for upload instead of counting it
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check photos-owned
+    - id: A6
+      description: client and route hand-offs are wired (required resumeToken prop sent in the fetch body, photo page and success screen pass their token, register route wraps its result, resend-photo-link uses the owned count with the path id, both upload routes call the gate with VENDOR_STAND_PAYMENT_TOKEN_SECRET)
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check wiring
+    - id: A7
+      description: the project typechecks, so every VendorMarketingUploadField caller supplies the now-required resumeToken
+      command: pnpm exec tsc --noEmit
+    - id: A8
+      description: the spec's check and golden files are un-ignored so CI and QA checkouts have them
+      command: python3 .agent/memory/project/specs/vendor-upload-token-gate/checks/check_unignored.py
+    - id: A9
+      description: regression, the F5 handler's 201 body is still exactly id and success (the token is added at the route, not the handler)
+      command: npx tsx contracts/checks/vendor-f5-register-route/check-zero-authorization-meaning.mjs
+    - id: A10
+      description: regression, the marketing upload handler keeps its existence-blind and rate-limit-first behaviour behind the gate
+      command: npx tsx contracts/checks/vendor-gated-registration-flow-m2/check-marketing-upload-handler-existence-blind.mjs
+    - id: A11
+      description: regression, the proof-of-payment handler stays existence-blind and the route stays a thin wrapper
+      command: npx tsx contracts/checks/vendor-f7-payment-path/check-nonenumerable-existence.mjs
+    - id: A12
+      description: regression, the proof-of-payment route wiring check still holds
+      command: npx tsx contracts/checks/vendor-f7-payment-path/check-public-proof-of-payment-route-wiring.mjs
+    - id: A13
+      description: regression, the register handler and route notification wiring is unchanged
+      command: npx tsx contracts/checks/vendor-flow-notifications/check-register-handler-wiring.mjs
+    - id: A14
+      description: regression, the register response descriptor fixtures still map exactly
+      command: npx tsx contracts/checks/vendor-form-ui/check-response-descriptor.mjs
