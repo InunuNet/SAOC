@@ -1,3 +1,4 @@
+import { DOOR_COPY } from '@/components/admin/doorStrings';
 import { formatShowDay } from '@/lib/show-day-format';
 import type { TicketType } from '@/types/index';
 
@@ -95,11 +96,16 @@ export function DoorResultBanner({ result, typeTitles }: DoorResultBannerProps) 
         result.success && result.test ? BANNER_MARK_BORDER[kind] : BANNER_BORDER[kind]
       }`}
     >
-      <span className="text-[32px] leading-none" aria-hidden="true">
+      <span className="w-8 shrink-0 text-center text-[32px] leading-none" aria-hidden="true">
         {BANNER_ICONS[kind]}
       </span>
       {result.success ? (
         <div className="min-w-0">
+          {result.test ? (
+            <p className="break-words font-sans text-[14px] font-bold tracking-[0.04em]">
+              {DOOR_COPY.practiceAdmit}
+            </p>
+          ) : null}
           {result.offline ? (
             // G6: the ticket type title and the show day; the existing "Checked in" words, no name,
             // no reference (spec B2: none of them exist on the phone).
