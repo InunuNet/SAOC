@@ -11,12 +11,9 @@ import { requestHostContext } from '@/lib/request-deploy-env';
 export const dynamic = 'force-dynamic';
 
 export default async function DoorPage() {
-  const session = await requireAdminPage('scan-checkin');
+  await requireAdminPage('scan-checkin');
   const checkedInCount = await fetchCheckedInCount((await requestHostContext()).env);
-  return (
-    <DoorScannerClient
-      initialCheckedInCount={checkedInCount}
-      sessionUid={session.decodedToken.uid}
-    />
-  );
+  // No uid in the page: the door service worker stores this document, which must hold no staff
+  // identity. The scanner fetches the uid online (api/admin/door/session).
+  return <DoorScannerClient initialCheckedInCount={checkedInCount} hydrateSessionUid />;
 }

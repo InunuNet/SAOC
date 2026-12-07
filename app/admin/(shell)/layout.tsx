@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { AdminPill } from '@/components/admin/AdminPill';
 import { AdminShell } from '@/components/admin/shell/AdminShell';
+import { DOOR_PAGE_PATH } from '@/lib/door-offline/door-shell';
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { ADMIN_PATH_HEADER, adminLoginUrlFor } from '@/lib/admin-login-redirect';
 import { fetchPendingApplicationCount } from '@/lib/admin-dashboard';
@@ -19,10 +20,14 @@ export const dynamic = 'force-dynamic';
 
 export default async function AdminShellLayout({ children }: { children: React.ReactNode }) {
   const session = await getAdminSession();
+  const requestedPath = (await headers()).get(ADMIN_PATH_HEADER);
   if (!session.ok) {
     // Keep the page they asked for (door staff land back on the scanner after sign-in).
-    redirect(adminLoginUrlFor((await headers()).get(ADMIN_PATH_HEADER)));
+    redirect(adminLoginUrlFor(requestedPath));
   }
+  // The door service worker stores this document for offline reloads, so the door page carries
+  // no staff identity at all (spec F8): the e-mail is left out here and the uid is fetched online.
+  const shellEmail = requestedPath === DOOR_PAGE_PATH ? '' : (session.decodedToken.email ?? '');
 
   const now = new Date();
   const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
@@ -49,7 +54,7 @@ export default async function AdminShellLayout({ children }: { children: React.R
   return (
     <>
       <AdminShell
-        email={session.decodedToken.email ?? ''}
+        email={shellEmail}
         canReviewVendors={canReviewVendors}
         canManagePaymentSettings={canManagePaymentSettings}
         canViewPlantEntries={canViewPlantEntries}
