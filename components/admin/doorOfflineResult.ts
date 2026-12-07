@@ -45,8 +45,8 @@ function offlineBanner(result: OfflineScanResult): CheckInResult {
         ? { success: false, error: REFUSAL_TEXT[result.code], offline: true, device: true }
         : { success: false, error: REFUSAL_TEXT[result.code], offline: true };
     case 'cannot-decide':
-      // G7/G12: the phone cannot know, so it says what it said before offline mode existed.
-      return { success: false, error: SHIPPED.network, offline: true, device: true };
+      // G7/G12: the phone cannot know; it says so and sends the visitor to another phone.
+      return { success: false, error: DOOR_COPY.cannotCheck, offline: true, device: true };
     case 'storage-failed':
       // A failed local write is never an admission (B10).
       return { success: false, error: DOOR_COPY.scanNotSaved, offline: true, device: true };

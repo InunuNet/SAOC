@@ -17,6 +17,7 @@ export const DOOR_COPY = {
   refunded: 'This ticket was refunded and is no longer valid.',
   practiceAdmit: 'PRACTICE TICKET: not a real entry',
   listStale: 'Ticket list is out of date. Get signal soon.',
+  cannotCheck: "This phone can't check tickets right now. Use another phone.",
   practiceHeading: 'Practice tickets',
   practiceSubmit: 'Issue practice ticket',
 } as const;
@@ -61,7 +62,11 @@ export function doorProblemLine(
   if (state.storageFailure !== null) return DOOR_COPY.storageFailure;
   if (state.offlineOff || state.signInNeeded) return DOOR_COPY.offlineOff;
   if (!state.listReady || uidUnconfirmed) return DOOR_COPY.listNotReady;
-  if (!readiness.listCurrent) return DOOR_COPY.listStale;
+  // Online there is signal, so "get signal soon" would contradict the mode line: the list is simply
+  // not ready yet.
+  if (!readiness.listCurrent) {
+    return state.mode === 'online' ? DOOR_COPY.listNotReady : DOOR_COPY.listStale;
+  }
   if (state.clockWarning) return DOOR_COPY.clockWrong;
   if (state.notPersistent) return DOOR_COPY.notPersistent;
   const phoneReady = readiness.workerActive && readiness.shellComplete && readiness.listComplete;

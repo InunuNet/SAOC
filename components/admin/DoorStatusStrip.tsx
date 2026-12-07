@@ -58,12 +58,12 @@ export function DoorStatusStrip({
       data-door-ready-list-current={readiness.listCurrent}
       data-door-ready-persisted={readiness.persisted}
       data-door-ready-queue-empty={readiness.queueEmpty}
-      className={`mt-3 flex items-start justify-between gap-3 rounded-[2px] px-3 py-2 font-mono text-[13px] ${
+      className={`mt-3 flex flex-col gap-1 rounded-[2px] px-3 py-2 font-mono text-[13px] ${
         offline ? 'border-2 border-dashed border-primary' : 'border border-rule'
       } ${needsAttention ? 'bg-accent text-primary-800' : 'text-ink'}`}
     >
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="flex items-center gap-2">
+      <div className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 items-center gap-2">
           {needsAttention ? (
             <span aria-hidden="true" className="text-[18px] leading-none">
               ⚠
@@ -71,12 +71,12 @@ export function DoorStatusStrip({
           ) : null}
           <span>{modeLine(state.mode)}</span>
         </span>
-        <span>{queueLine(state.queued)}</span>
-        <span role="status" aria-live="polite" className="break-words font-bold">
-          {problem}
-        </span>
+        {synced === null ? null : <span className="shrink-0">{lastSyncLine(synced)}</span>}
       </div>
-      {synced === null ? null : <span className="shrink-0">{lastSyncLine(synced)}</span>}
+      <span>{queueLine(state.queued)}</span>
+      <span role="status" aria-live="polite" className="break-words font-bold">
+        {problem}
+      </span>
     </div>
   );
 }

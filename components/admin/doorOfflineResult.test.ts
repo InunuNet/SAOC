@@ -44,6 +44,9 @@ test('A3: device problems get the warning card, an offline refusal keeps the err
     assert.match(html, /⚠/);
     assert.doesNotMatch(html, /bg-error|✕/);
   }
+  assert.match(undecided, /Not checked in/);
+  assert.match(undecided, /This phone can&#x27;t check tickets right now\. Use another phone\./);
+  assert.doesNotMatch(undecided, /Network error/);
   const refused = render({ kind: 'refused', code: 'void' } as OfflineScanResult);
   assert.match(refused, /bg-error/);
   assert.doesNotMatch(refused, /border-dashed/);

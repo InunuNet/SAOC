@@ -31,8 +31,8 @@ and visual gaps (G1 to G13) are listed at the end for the designer and the owner
 - A ticket admitted offline is refused on a second scan on the same phone straight away. Another
   phone learns of it only after it syncs.
 - When the phone cannot know (no list, the list is not complete, a different account's list, the
-  grant has expired, the phone clock was changed) it says "Network error — try again" and does
-  not admit and does not refuse. Check the ticket by hand or online.
+  grant has expired, the phone clock was changed) it says "This phone can't check tickets right now.
+  Use another phone." and does not admit and does not refuse. Check the ticket by hand or online.
 
 ## What the phone keeps
 

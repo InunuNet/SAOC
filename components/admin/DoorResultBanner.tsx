@@ -96,7 +96,7 @@ export function DoorResultBanner({ result, typeTitles }: DoorResultBannerProps) 
         result.success && result.test ? BANNER_MARK_BORDER[kind] : BANNER_BORDER[kind]
       }`}
     >
-      <span className="text-[32px] leading-none" aria-hidden="true">
+      <span className="w-8 shrink-0 text-center text-[32px] leading-none" aria-hidden="true">
         {BANNER_ICONS[kind]}
       </span>
       {result.success ? (

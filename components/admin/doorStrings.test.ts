@@ -160,16 +160,22 @@ test('one scan reads in the singular, queue and sign-in lines', () => {
 
 test('list out of date line sits after list-not-ready and before the clock', () => {
   const stale = { ...READY, listCurrent: false };
-  assert.equal(doorProblemLine(HEALTHY, stale, false), DOOR_COPY.listStale);
+  const offline: DoorState = { ...HEALTHY, mode: 'offline' };
+  assert.equal(doorProblemLine(offline, stale, false), DOOR_COPY.listStale);
   assert.equal(DOOR_COPY.listStale, 'Ticket list is out of date. Get signal soon.');
   assert.equal(
-    doorProblemLine({ ...HEALTHY, clockWarning: true }, stale, false),
+    doorProblemLine({ ...offline, clockWarning: true }, stale, false),
     DOOR_COPY.listStale,
   );
   assert.equal(
-    doorProblemLine({ ...HEALTHY, listReady: false }, stale, false),
+    doorProblemLine({ ...offline, listReady: false }, stale, false),
     DOOR_COPY.listNotReady,
   );
+});
+
+test('online, a list that is not current shows list-not-ready, never "get signal soon"', () => {
+  const stale = { ...READY, listCurrent: false };
+  assert.equal(doorProblemLine(HEALTHY, stale, false), DOOR_COPY.listNotReady);
 });
 
 test('only the problem line is the live region; the queue count is not announced', () => {
