@@ -1,48 +1,35 @@
-// Regression test: media kit files are served only to a verified admin (Brad 2026-12-05, "Put
-// behind sign-in"). No session gets 401, a signed-in non-admin 403, an admin gets the bytes; the
-// files are no longer under public/, and nothing the browser receives names a public URL.
-// The route is transpiled in memory with the session stubbed; no SDK, network or secrets.
+// Regression test: media kit files are served only to a verified admin who holds
+// view-admin-dashboard (Brad 2026-12-05, "Put behind sign-in"). No session gets 401, a signed-in
+// non-admin 403, an admin without the capability 403 (no roles claim, empty roles, door-staff),
+// manager and owner get the bytes; the files are no longer under public/.
+// The route runs with the REAL session check and capability gate (see real-gate-loader.mjs);
+// only the cookie store and Firebase verification are stubbed, so the token's claims decide.
 //   node --test scripts/checks/regressions/media-kit-admin-only.test.mjs
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+import { ROLE_CASES, ROOT, loadModule, sessionStubs } from './real-gate-loader.mjs';
+
 process.chdir(ROOT); // lib/media-kit-file.ts resolves its root from the cwd, as the server does
-const nodeRequire = createRequire(import.meta.url);
 const KNOWN_FILE = ['saoc', 'mark', 'saoc-mark-colour.png'];
 
-function loadModule(relative, stubs, cache = new Map()) {
-  if (cache.has(relative)) return cache.get(relative).exports;
-  const source = readFileSync(path.join(ROOT, relative), 'utf8');
-  const code = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-  }).outputText;
-  const loaded = { exports: {} };
-  cache.set(relative, loaded);
-  const resolve = (name) => {
-    if (Object.hasOwn(stubs, name)) return stubs[name];
-    if (name === '@/lib/media-kit-file') return loadModule('lib/media-kit-file.ts', stubs, cache);
-    assert.ok(name.startsWith('node:'), `Unapproved module: ${name}`);
-    return nodeRequire(name);
-  };
-  vm.runInNewContext(
-    code,
-    { module: loaded, exports: loaded.exports, require: resolve, Response, String, Object, Promise, process },
-    { filename: relative, timeout: 5000 },
-  );
-  return loaded.exports;
+// `token`: a role-shaped admin token, null for no cookie, an Error for an invalid cookie.
+function loadRoute(token) {
+  return loadModule('app/api/admin/media-kit/[...path]/route.ts', sessionStubs(token));
 }
 
-function loadRoute(session) {
-  return loadModule('app/api/admin/media-kit/[...path]/route.ts', {
-    '@/lib/admin-auth': { getAdminSession: async () => session },
-  });
+// The token a refusal reason maps to under the real getAdminSession().
+function sessionFor(reason) {
+  const admin = ROLE_CASES.manager;
+  return {
+    'no-session': null,
+    'invalid-session': new Error('bad cookie'),
+    'no-claim': { ...admin, admin: false },
+    'email-unverified': { ...admin, email_verified: false },
+    'not-allowlisted': { ...admin, email: 'stranger@example.org' },
+  }[reason];
 }
 
 const call = (route, segments) =>
@@ -50,7 +37,7 @@ const call = (route, segments) =>
 
 test('no session: 401, and no file bytes', async () => {
   for (const reason of ['no-session', 'invalid-session']) {
-    const res = await call(loadRoute({ ok: false, reason }), KNOWN_FILE);
+    const res = await call(loadRoute(sessionFor(reason)), KNOWN_FILE);
     assert.equal(res.status, 401);
     assert.equal(res.headers.get('content-type')?.startsWith('image/'), false);
   }
@@ -58,12 +45,12 @@ test('no session: 401, and no file bytes', async () => {
 
 test('signed in but not an admin: 403', async () => {
   for (const reason of ['no-claim', 'email-unverified', 'not-allowlisted']) {
-    assert.equal((await call(loadRoute({ ok: false, reason }), KNOWN_FILE)).status, 403);
+    assert.equal((await call(loadRoute(sessionFor(reason)), KNOWN_FILE)).status, 403);
   }
 });
 
 test('admin gets the file, uncacheable, with the right type', async () => {
-  const res = await call(loadRoute({ ok: true, decodedToken: { uid: 'a' } }), KNOWN_FILE);
+  const res = await call(loadRoute(ROLE_CASES.manager), KNOWN_FILE);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'image/png');
   assert.match(res.headers.get('cache-control') ?? '', /no-store/);
@@ -72,8 +59,20 @@ test('admin gets the file, uncacheable, with the right type', async () => {
   assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
 });
 
+test('signed-in admin without view-admin-dashboard (no roles, empty roles, door-staff): 403, no bytes', async () => {
+  for (const name of ['noRolesClaim', 'emptyRoles', 'doorStaff']) {
+    const res = await call(loadRoute(ROLE_CASES[name]), KNOWN_FILE);
+    assert.equal(res.status, 403, name);
+    assert.equal(res.headers.get('content-type')?.startsWith('image/'), false, name);
+  }
+});
+
+test('manager and owner admins get the file', async () => {
+  for (const name of ['manager', 'owner']) assert.equal((await call(loadRoute(ROLE_CASES[name]), KNOWN_FILE)).status, 200, name);
+});
+
 test('admin: traversal, hidden, unknown type and missing files are 404', async () => {
-  const route = loadRoute({ ok: true, decodedToken: { uid: 'a' } });
+  const route = loadRoute(ROLE_CASES.manager);
   const bad = [
     ['..', '..', 'package.json'],
     ['saoc', '..', '..', 'package.json'],
