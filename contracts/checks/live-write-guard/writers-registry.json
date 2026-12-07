@@ -806,6 +806,18 @@
    "match": "(?m)^mutate\\(\\) \\{\\n  local id=\"\\$1\" file=\"\\$2\" old=\"\\$3\" new=\"\\$4\" fragment=\"\\$5\" tree rc",
    "note": "the MUT signal is the local shell function mutate(): it copies nine repo source files into a mktemp directory, git-inits that copy, edits one string in it with python3 and runs check-a-static.mjs against the copy via F8_ROOT; the working tree is never written, the temp directory is removed by an EXIT trap, and no network, Firestore, Sanity or other live service is touched",
    "target": "source text only (throwaway temp copy)"
+  },
+  "scripts/checks/regressions/vendor-upload-hardening-routes.test.mjs": {
+   "class": "FAKE",
+   "match": "'firebase-admin/firestore': \\{ getFirestore: \\(\\) => db, FieldValue: \\{\\} \\}",
+   "note": "firebase-admin/firestore, firebase-admin/storage, lib/firebase-admin, next/server and the admin session are stubbed modules inside the test's own TS loader; the POST Request objects are handed straight to the imported route handlers in process (http://localhost is never fetched); Firestore and Storage are in-memory maps",
+   "target": "in-memory fakes only"
+  },
+  "scripts/checks/regressions/vendor-upload-status-lock.test.mjs": {
+   "class": "FAKE",
+   "match": "'firebase-admin/firestore': \\{\\s*getFirestore: \\(\\) => \\(\\{",
+   "note": "firebase-admin/firestore, firebase-admin/storage, lib/firebase-admin and next/server are stubbed modules inside the test's own TS loader; the POST Request objects are handed straight to the imported route handlers in process (http://localhost is never fetched); Firestore and Storage are in-memory objects",
+   "target": "in-memory fakes only"
   }
  }
 }

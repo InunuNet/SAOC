@@ -71,34 +71,48 @@ function makeLoader(stubs) {
 }
 
 // `status` may be a list: each read of the submission returns the next entry (the last repeats),
-// which models an admin deciding while an upload is in flight.
+// which models an admin deciding while an upload is in flight. Storage keeps a set of object paths
+// (save adds, move renames, delete removes) so the staged promote is observable; Firestore has
+// transactions (tx.get / tx.update), which is the only way the routes write the submission now.
 function fakeWorld(status) {
   const statuses = Array.isArray(status) ? [...status] : [status];
   const state = {
     docs: { [SUBMISSION_ID]: { status: statuses[0] } },
-    saved: [],
+    objects: new Set(),
     updates: [],
+  };
+  const readDoc = async (id) => {
+    if (state.docs[id] !== undefined) {
+      state.docs[id] = { status: statuses.length > 1 ? statuses.shift() : statuses[0] };
+    }
+    return { exists: state.docs[id] !== undefined, data: () => state.docs[id] };
   };
   const stubs = {
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     'firebase-admin/firestore': {
       getFirestore: () => ({
         collection: () => ({
-          doc: (id) => ({
-            get: async () => {
-              if (state.docs[id] !== undefined) {
-                state.docs[id] = { status: statuses.length > 1 ? statuses.shift() : statuses[0] };
-              }
-              return { exists: state.docs[id] !== undefined, data: () => state.docs[id] };
-            },
-            update: async (patch) => void state.updates.push({ id, patch }),
-          }),
+          doc: (id) => ({ id, get: () => readDoc(id) }),
         }),
+        runTransaction: async (fn) =>
+          fn({
+            get: (ref) => readDoc(ref.id),
+            update: (ref, patch) => void state.updates.push({ id: ref.id, patch }),
+          }),
       }),
     },
     'firebase-admin/storage': {
       getStorage: () => ({
-        bucket: () => ({ file: (p) => ({ save: async () => void state.saved.push(p) }) }),
+        bucket: () => ({
+          file: (p) => ({
+            save: async () => void state.objects.add(p),
+            move: async (to) => {
+              state.objects.delete(p);
+              state.objects.add(to);
+            },
+            delete: async () => void state.objects.delete(p),
+          }),
+        }),
       }),
     },
     '@/lib/firebase-admin': { initAdmin: noop, getStorageBucketName: () => 'bucket' },
@@ -148,7 +162,7 @@ for (const routeName of Object.keys(ROUTES)) {
       const result = await upload(routeName, status);
       assert.equal(result.status, 409, status);
       assert.deepEqual(result.body, { error: VENDOR_UPLOAD_LOCKED_ERROR }, status);
-      assert.equal(result.state.saved.length, 0, `${status}: nothing may be stored`);
+      assert.deepEqual([...result.state.objects], [], `${status}: nothing may be stored`);
       assert.equal(result.state.updates.length, 0, `${status}: nothing may be written`);
     }
   });
@@ -158,8 +172,10 @@ for (const routeName of Object.keys(ROUTES)) {
       const result = await upload(routeName, status);
       assert.equal(result.status, 202, status);
       assert.deepEqual(result.body, { accepted: true }, status);
-      assert.equal(result.state.saved.length, 1, `${status}: file stored`);
-      assert.equal(result.state.updates.length, 1, `${status}: submission updated`);
+      const real = [...result.state.objects];
+      assert.equal(real.length, 1, `${status}: exactly the real object remains`);
+      assert.ok(!real[0].includes('.staging-'), `${status}: no staging object left`);
+      assert.equal(result.state.updates.length, 1, `${status}: one transactional update`);
     }
   });
 
@@ -168,7 +184,7 @@ for (const routeName of Object.keys(ROUTES)) {
       const result = await upload(routeName, 'submitted', SUBMISSION_ID, host);
       assert.equal(result.status, 403, String(host));
       assert.deepEqual(result.body, { error: VENDOR_UPLOAD_REFUSED_ERROR }, String(host));
-      assert.equal(result.state.saved.length, 0, `${host}: nothing may be stored`);
+      assert.equal(result.state.objects.size, 0, `${host}: nothing may be stored`);
       assert.equal(result.state.updates.length, 0, `${host}: nothing may be written`);
     }
   });
@@ -179,7 +195,7 @@ for (const routeName of Object.keys(ROUTES)) {
     assert.equal(result.status, 403);
     assert.deepEqual(result.body, { error: VENDOR_UPLOAD_REFUSED_ERROR });
     assert.deepEqual(result.body, noToken.body, 'same body as any token failure');
-    assert.equal(result.state.saved.length, 0);
+    assert.equal(result.state.objects.size, 0);
     assert.equal(result.state.updates.length, 0);
   });
 }
@@ -190,7 +206,7 @@ for (const routeName of Object.keys(ROUTES)) {
       const result = await upload(routeName, 'submitted', SUBMISSION_ID, 'beta.saoc.co.za', token);
       assert.equal(result.status, 403, token);
       assert.deepEqual(result.body, { error: VENDOR_UPLOAD_REFUSED_ERROR }, token);
-      assert.equal(result.state.saved.length, 0, `${token}: nothing may be stored`);
+      assert.equal(result.state.objects.size, 0, `${token}: nothing may be stored`);
       assert.equal(result.state.updates.length, 0, `${token}: nothing may be written`);
     }
     const unknown = await upload(routeName, 'submitted', MISSING_ID, 'beta.saoc.co.za', 'none');
@@ -199,11 +215,13 @@ for (const routeName of Object.keys(ROUTES)) {
 }
 
 for (const routeName of Object.keys(ROUTES)) {
-  test(`${routeName}: a decision made while the upload is in flight stops the save`, async () => {
+  test(`${routeName}: a decision made while the upload is in flight gets 409 and stores nothing`, async () => {
+    // vendor-upload-hardening spec section 5: the old 202 told the link holder "accepted" for an
+    // upload that was dropped; the transaction now refuses it and the staging object is discarded.
     const result = await upload(routeName, ['submitted', 'approved']);
-    assert.equal(result.status, 202);
-    assert.deepEqual(result.body, { accepted: true });
-    assert.equal(result.state.saved.length, 0, 'nothing may be stored');
+    assert.equal(result.status, 409);
+    assert.deepEqual(result.body, { error: VENDOR_UPLOAD_LOCKED_ERROR });
+    assert.equal(result.state.objects.size, 0, 'nothing at the real path, no staging object left');
     assert.equal(result.state.updates.length, 0, 'nothing may be written');
   });
 }

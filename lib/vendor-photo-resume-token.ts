@@ -3,6 +3,8 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { constantTimeEqual, isWellFormedHexDigest } from './recovery-token.ts';
 
 /**
+ * vendor-upload-hardening ADR-2: the optional signed generation `g` (omitted when 0).
+ *
  * Signed, single-submission-scoped vendor photo-resume token (mission vendor-flow-fixes, F2).
  * See .agent/memory/project/specs/vendor-flow-fixes/goldens/f2/f2-vendor-photo-resume.golden.md.
  *
@@ -30,6 +32,9 @@ export interface MintVendorPhotoResumeTokenInput {
   secret: string;
   now: Date;
   ttlMs?: number;
+  /** g: the submission's photoLinkGeneration this link is for. Default 0, which is omitted from
+   *  the payload so a generation-0 token is byte-shaped exactly as before (keys e,n,u). */
+  generation?: number;
 }
 
 export interface MintedVendorPhotoResumeToken {
@@ -41,6 +46,12 @@ interface VendorPhotoResumeTokenPayload {
   u: string;
   e: number;
   n: string;
+  g?: number;
+}
+
+/** g: a non-negative safe integer. */
+function isGeneration(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 function encodePayload(payload: VendorPhotoResumeTokenPayload): string {
@@ -58,8 +69,14 @@ export function mintVendorPhotoResumeToken(
 ): MintedVendorPhotoResumeToken {
   const ttlMs = input.ttlMs ?? VENDOR_PHOTO_RESUME_TOKEN_DEFAULT_TTL_MS;
   const expiresAtEpochMs = input.now.getTime() + ttlMs;
+  const generation = input.generation ?? 0;
+  if (!isGeneration(generation)) throw new RangeError('photo-resume token generation must be a non-negative safe integer');
   const nonce = randomBytes(NONCE_BYTES).toString('hex');
-  const payloadSegment = encodePayload({ u: input.vendorSubmissionId, e: expiresAtEpochMs, n: nonce });
+  const payloadSegment = encodePayload(
+    generation === 0
+      ? { u: input.vendorSubmissionId, e: expiresAtEpochMs, n: nonce }
+      : { u: input.vendorSubmissionId, e: expiresAtEpochMs, n: nonce, g: generation },
+  );
 
   return {
     token: `${payloadSegment}.${signPayload(payloadSegment, input.secret)}`,
@@ -68,7 +85,7 @@ export function mintVendorPhotoResumeToken(
 }
 
 export type VendorPhotoResumeTokenVerification =
-  | { ok: true; vendorSubmissionId: string; expiresAt: Date }
+  | { ok: true; vendorSubmissionId: string; expiresAt: Date; generation: number }
   | { ok: false; reason: 'malformed' | 'bad-signature' | 'expired' };
 
 export interface VerifyVendorPhotoResumeTokenInput {
@@ -108,6 +125,10 @@ function parseToken(
   ) {
     return null;
   }
+  // g is optional; when present it must be a generation, or the whole token is malformed.
+  // Object shape proven above.
+  const record = decoded as Record<string, unknown>;
+  if (Object.hasOwn(record, 'g') && !isGeneration(record.g)) return null;
 
   // Shape proven by the guards above.
   return { payloadSegment, signatureSegment, payload: decoded as VendorPhotoResumeTokenPayload };
@@ -137,5 +158,5 @@ export function verifyVendorPhotoResumeToken(
     return { ok: false, reason: 'expired' };
   }
 
-  return { ok: true, vendorSubmissionId: payload.u, expiresAt };
+  return { ok: true, vendorSubmissionId: payload.u, expiresAt, generation: payload.g ?? 0 };
 }
