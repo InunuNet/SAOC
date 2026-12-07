@@ -1,16 +1,12 @@
-import { PlaceholderMarker } from '@/components/ui/PlaceholderMarker';
-import { isUnsourced } from '@/components/ui/provenance';
+import { MentionText } from '@/components/mentions/MentionText';
 import { SiteLink } from '@/components/ui/SiteLink';
 
 export interface MissionBlockProps {
   missionText?: string | null;
-  /** True on the public build: facts the Council has not supplied are not rendered. */
-  withhold?: boolean;
 }
 
-export function MissionBlock({ missionText, withhold = false }: MissionBlockProps) {
+export function MissionBlock({ missionText }: MissionBlockProps) {
   const hasCms = typeof missionText === 'string' && missionText.trim().length > 0;
-  const cmsUnsourced = typeof missionText === 'string' && hasCms && isUnsourced(missionText);
 
   return (
     <section className="py-24 bg-parchment">
@@ -29,11 +25,9 @@ export function MissionBlock({ missionText, withhold = false }: MissionBlockProp
 
           {/* Right: body text */}
           <div className="flex max-w-[64ch] flex-col gap-6 self-end">
-            {hasCms && !cmsUnsourced ? (
-              <p className="font-sans text-[16px] leading-[1.55] text-ink">{missionText}</p>
-            ) : !withhold && cmsUnsourced ? (
-              <p data-placeholder="true" className="font-sans text-[16px] leading-[1.55] text-ink">
-                {missionText}
+            {hasCms ? (
+              <p className="font-sans text-[16px] leading-[1.55] text-ink">
+                <MentionText own="saoc">{missionText}</MentionText>
               </p>
             ) : null}
             <p className="font-sans text-[16px] leading-[1.55] text-ink">
@@ -48,7 +42,6 @@ export function MissionBlock({ missionText, withhold = false }: MissionBlockProp
               </SiteLink>{' '}
               leads that work.
             </p>
-            {!withhold && cmsUnsourced ? <PlaceholderMarker /> : null}
           </div>
         </div>
       </div>

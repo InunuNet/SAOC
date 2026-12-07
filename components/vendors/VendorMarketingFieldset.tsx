@@ -13,7 +13,7 @@ import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 
 // Lee-Ann's 26 Aug source form, "MARKETING" section. M2 F18 (vendor-gated-registration-flow)
-// -- bio gets a live word-count indicator (150-200 words, mirrors the server-side
+// -- bio gets a live word-count indicator (20-100 words, mirrors the server-side
 // validateBioWordCount() bounds in lib/vendor-submissions.ts); marketingPermission is a new
 // 2-option radio. Logo/product-photo upload widgets are rendered separately from
 // VendorRegisterSuccess.tsx, not here -- see that file's own comment for why (no submission id

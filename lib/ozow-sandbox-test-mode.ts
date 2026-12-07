@@ -1,5 +1,4 @@
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
-import { unstable_cache } from 'next/cache';
 
 import { initAdmin } from '@/lib/firebase-admin';
 import {
@@ -34,7 +33,7 @@ export async function isOzowSandboxTestModeEnabled(deps?: {
   }
 }
 
-/** The raw read. A Firestore failure throws, so a caching wrapper never stores it as `false`. */
+/** The raw read. A Firestore failure throws; isOzowSandboxTestModeEnabled maps it to `false`. */
 async function readOzowSandboxTestMode(db?: Pick<Firestore, 'collection'>): Promise<boolean> {
   const firestore = db ?? getFirestore(initAdmin());
   const snapshot = await firestore
@@ -43,33 +42,4 @@ async function readOzowSandboxTestMode(db?: Pick<Firestore, 'collection'>): Prom
     .get();
   if (!snapshot.exists) return false;
   return snapshot.data()?.enabled === true;
-}
-
-/**
- * DISPLAY ONLY. The public checkout banner polls this flag on every page view, so that read goes
- * through a short tagged cache (one Firestore read per OZOW_SANDBOX_BANNER_REVALIDATE_SECONDS per
- * server instance). The admin PUT route calls revalidateTag(OZOW_SANDBOX_BANNER_CACHE_TAG), which
- * clears only the instance that handled the PUT; the other instance (apphosting.yaml allows two,
- * with no shared cache handler) can show the old state for up to the 60 s revalidate window.
- * Never use this to decide sandbox vs live: checkout, the vendor stand payment and the admin
- * screens all call isOzowSandboxTestModeEnabled() directly, uncached.
- *
- * The function inside the cache throws on a read failure, so a failed read is never stored; the
- * catch that maps it to the fail-closed `false` sits outside the cache.
- */
-export const OZOW_SANDBOX_BANNER_CACHE_TAG = 'ozow-sandbox-banner';
-export const OZOW_SANDBOX_BANNER_REVALIDATE_SECONDS = 60;
-
-const readBannerFlagCached = unstable_cache(
-  () => readOzowSandboxTestMode(),
-  [OZOW_SANDBOX_BANNER_CACHE_TAG],
-  { revalidate: OZOW_SANDBOX_BANNER_REVALIDATE_SECONDS, tags: [OZOW_SANDBOX_BANNER_CACHE_TAG] },
-);
-
-export async function getCachedOzowSandboxTestModeForDisplay(): Promise<boolean> {
-  try {
-    return await readBannerFlagCached();
-  } catch {
-    return false;
-  }
 }

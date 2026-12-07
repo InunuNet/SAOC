@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-gated-registration-flow M3/F30 (A60) -- behavioural proof, via the route-runner
 // harness, that POST /api/vendors/stand-payment/initiate is transactionally idempotent: two
 // concurrent calls for the same vendorSubmissionId produce exactly ONE vendorStandOrders
@@ -23,7 +24,7 @@ const { setShowWindowFixture } = require('../../harness/route-runner/fixture-sho
 const INITIATE = '../../../app/api/vendors/stand-payment/initiate/route.ts';
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { mintVendorStandPaymentToken } = await import(TOKEN);
 
 const TEST_SECRET = 'test-stand-payment-secret-not-real';

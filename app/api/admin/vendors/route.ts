@@ -1,8 +1,10 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
+import { formRecordVisibleIn } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
@@ -16,7 +18,7 @@ import { serializeVendorSubmission } from '@/lib/firestore-serialization';
  * (app/api/admin/tickets/comp/route.ts). See
  * contracts/golden/vendor-f6-review-workflow/README.md.
  */
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -32,7 +34,10 @@ export async function GET(): Promise<NextResponse> {
   try {
     const db = getFirestore(initAdmin());
     const snapshot = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).get();
-    const submissions = snapshot.docs.map((doc) => serializeVendorSubmission(doc.id, doc.data()));
+    const { env } = hostContextOfHeaders(request.headers);
+    const submissions = snapshot.docs
+      .filter((doc) => formRecordVisibleIn(env, doc.data().deployEnv))
+      .map((doc) => serializeVendorSubmission(doc.id, doc.data()));
     return NextResponse.json({ submissions });
   } catch (error) {
     // Generic message + error.message only -- never the submissions array or any single

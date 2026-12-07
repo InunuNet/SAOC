@@ -1,12 +1,14 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
+import { paymentRecordVisibleIn } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import type { Ticket, TicketType, TicketStatus } from '@/types/index';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -20,7 +22,11 @@ export async function GET() {
   const db = getFirestore(initAdmin());
   const snapshot = await db.collection('tickets').get();
 
-  const tickets: Ticket[] = snapshot.docs.map((doc) => {
+  // Each environment lists only its own tickets (split F5, DR1): the filter runs in memory.
+  const { env } = hostContextOfHeaders(request.headers);
+  const tickets: Ticket[] = snapshot.docs
+    .filter((doc) => paymentRecordVisibleIn(env, doc.data()['issuedInTestMode']))
+    .map((doc) => {
     const data = doc.data();
     return {
       id: doc.id,
@@ -37,7 +43,7 @@ export async function GET() {
       pf_payment_id: data['pf_payment_id'] ?? null,
       orderId: data['orderId'] ?? null,
     };
-  });
+    });
 
   return NextResponse.json(tickets);
 }

@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import EventSubmissionAdminNotice from '@/emails/EventSubmissionAdminNotice';
 
@@ -14,6 +15,8 @@ import EventSubmissionAdminNotice from '@/emails/EventSubmissionAdminNotice';
  */
 
 export interface EventSubmissionAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   eventDraftId: string;
   title: string;
   kind: string;
@@ -40,8 +43,8 @@ export async function sendEventSubmissionAdminNotice(
   input: EventSubmissionAdminNoticeInput,
   deps: SendEventSubmissionAdminNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients('saoc');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients('saoc', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn('[event-submission-admin-notice] No admin recipients configured — no notice sent.');

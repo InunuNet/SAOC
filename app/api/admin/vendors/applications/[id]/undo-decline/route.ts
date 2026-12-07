@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
@@ -11,6 +12,7 @@ import {
   type UndoDeclineAuthorisation,
   type UndoDeclineDb,
 } from '@/lib/vendor-application-undo-decline';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 
 /**
  * POST /api/admin/vendors/applications/[id]/undo-decline -- admin-only. Same
@@ -38,9 +40,12 @@ async function authorise(now: Date): Promise<UndoDeclineAuthorisation> {
 }
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const { id } = await params;
   const now = new Date();
   try {
@@ -49,6 +54,7 @@ export async function POST(
       // The Admin SDK Firestore satisfies the structural subset the helper needs.
       db: getFirestore(initAdmin()) as unknown as UndoDeclineDb,
       applicationsCollection: VENDOR_APPLICATIONS_COLLECTION,
+      isVisible: (record) => formRecordVisibleToRequest(request, record),
     });
     return NextResponse.json(outcome.body, { status: outcome.status });
   } catch (error) {

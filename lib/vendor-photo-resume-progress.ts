@@ -4,7 +4,7 @@
  * whose uploads succeeded this session.
  */
 
-export const REQUIRED_PRODUCT_PHOTO_COUNT = 3;
+import { MAX_PRODUCT_PHOTO_COUNT } from './vendor-product-photos.ts';
 
 export interface ResumeProgressInput {
   serverUploadedCount: number;
@@ -24,13 +24,14 @@ export function addUploadedSlot(prev: ReadonlySet<string>, slot: string): Set<st
 
 /**
  * Only slots in the SEEDED `missingSlots` count, so a slot already counted server-side is
- * never double counted and the logo never counts. Capped at the required total.
+ * never double counted and the logo never counts. Capped at the maximum; `complete` means every
+ * slot is filled, not that registration needs it (photos are optional).
  */
 export function computeResumeProgress(input: ResumeProgressInput): ResumeProgress {
   const uploadedNow = input.missingSlots.filter((slot) => input.uploadedNowSlots.has(slot)).length;
   const uploadedCount = Math.min(
     input.serverUploadedCount + uploadedNow,
-    REQUIRED_PRODUCT_PHOTO_COUNT,
+    MAX_PRODUCT_PHOTO_COUNT,
   );
-  return { uploadedCount, complete: uploadedCount >= REQUIRED_PRODUCT_PHOTO_COUNT };
+  return { uploadedCount, complete: uploadedCount >= MAX_PRODUCT_PHOTO_COUNT };
 }

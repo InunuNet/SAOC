@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
@@ -19,7 +20,7 @@ import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApplicationConfirmationEmail } from '@/lib/vendor-application-confirmation';
 import { sendVendorApplicationAdminNoticeEmail } from '@/lib/vendor-application-admin-notice';
 import type { VendorApplicationDraft } from '@/types/index';
-import { saocUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * POST /api/vendors/apply -- public, unauthenticated vendor application route (mission
@@ -46,6 +47,9 @@ const attempts = createAttemptStore(VENDOR_APPLY_WINDOW_MS);
 const MAX_BODY_BYTES = 16384;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  // The environment comes from the request host only; unknown writes and mails nothing.
+  const formEnv = formEnvOfRequest(request.headers);
+  if (!formEnv) return unknownEnvironmentResponse();
   if (!isDeclaredLengthWithinLimit(request.headers.get('content-length'), MAX_BODY_BYTES)) {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
   }
@@ -93,6 +97,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       .collection(VENDOR_APPLICATIONS_COLLECTION)
       .add({
         ...built,
+        deployEnv: formEnv.deployEnv,
         // Belt-and-braces alongside buildVendorApplication()'s own forced 'pending' -- the
         // literal is repeated here so this write can never regress to persisting anything
         // other than 'pending', even if buildVendorApplication() were ever refactored.
@@ -106,6 +111,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           businessName: built.businessName,
           contactPersonName: built.contactPersonName,
           contactEmail: built.contactEmail,
+          env: formEnv.env,
         }),
       (error) => {
         console.error(
@@ -121,7 +127,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           businessName: built.businessName,
           contactPersonName: built.contactPersonName,
           applicationId: ref.id,
-          reviewUrl: saocUrl('/admin/vendors/applications'),
+          reviewUrl: `${mailOriginsFor(formEnv.env).saoc}/admin/vendors/applications`,
+          env: formEnv.env,
         }),
       (error) => {
         console.error(

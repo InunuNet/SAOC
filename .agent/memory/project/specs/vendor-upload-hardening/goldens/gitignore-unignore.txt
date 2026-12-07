@@ -1,0 +1,15 @@
+# Lines the dev appends to .gitignore (after the existing vendor-upload-token-gate block) so CI and QA
+# checkouts have every check and golden file of vendor-upload-hardening. spec.md stays private (untracked).
+!.agent/memory/project/specs/vendor-upload-hardening/checks/check_unignored.py
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/gitignore-unignore.txt
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-promote.test.mjs
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-photo-link-lifetime.test.mjs
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-hardening-routes.test.mjs
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-promote.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-io.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-link-generation.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-resume-token.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-gate.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-resume-gate.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-link-eligibility.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/r2-from-e23d3a3c6.diff

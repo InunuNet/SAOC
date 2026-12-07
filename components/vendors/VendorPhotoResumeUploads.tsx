@@ -12,6 +12,7 @@ import type { ProductPhotoSlot } from '@/lib/vendor-photo-resume-gate';
 // and keeps its own "Uploaded." feedback.
 interface VendorPhotoResumeUploadsProps {
   submissionId: string;
+  resumeToken: string;
   missingSlots: ProductPhotoSlot[];
   serverUploadedCount: number;
 }
@@ -24,6 +25,7 @@ const SLOT_LABELS: Record<ProductPhotoSlot, string> = {
 
 export function VendorPhotoResumeUploads({
   submissionId,
+  resumeToken,
   missingSlots,
   serverUploadedCount,
 }: VendorPhotoResumeUploadsProps) {
@@ -34,23 +36,18 @@ export function VendorPhotoResumeUploads({
     <div className="space-y-4">
       {progress.complete ? (
         <p role="status" className="font-sans text-[15px] text-ink">
-          All 3 required product photos have been uploaded.
+          All 3 product photos have been uploaded.
         </p>
       ) : (
-        <>
-          <p className="font-sans text-[14px] text-ink/80">
-            Your registration is not complete until you have uploaded all 3 required product
-            photos.
-          </p>
-          <p className="font-sans text-[14px] text-ink/80">
-            {progress.uploadedCount} of 3 product photos uploaded.
-          </p>
-        </>
+        <p className="font-sans text-[14px] text-ink/80">
+          {progress.uploadedCount} of 3 product photos uploaded.
+        </p>
       )}
       {missingSlots.map((slot) => (
         <VendorMarketingUploadField
           key={slot}
           submissionId={submissionId}
+          resumeToken={resumeToken}
           assetSlot={slot}
           label={SLOT_LABELS[slot]}
           onUploaded={() => setUploadedNowSlots((prev) => addUploadedSlot(prev, slot))}

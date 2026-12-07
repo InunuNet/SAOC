@@ -340,9 +340,23 @@ threw," both rendered as a success-shaped body. Fixed by `reconcile-response-acc
   (`lib/receipt-record.ts`, capped at 2 s, never throws, only from the call that settled the
   order): `orders/{id}.receiptEmail = { status: 'sent' | 'failed', lastAttemptAt, lastErrorType }`
   (error type name only). A failed receipt is therefore visible as `receiptEmail.status ==
-  'failed'`; for now it is resent manually. An automatic retry and an admin resend are future
-  work (a retry was built and withdrawn before launch as too much concurrent state on the payment
-  path).
+  'failed'`. An automatic retry was built and withdrawn before launch as too much concurrent
+  state on the payment path.
+- **Receipt send cap.** The buyer receipt send is bounded by `RECEIPT_SEND_CAP_MS` (8 s,
+  `lib/tickets-notification.ts`). A send that outlives it counts as failed (`receiptEmail`
+  `lastErrorType: 'ReceiptSendTimeout'`), and the handler goes on to record it and send the admin
+  notice, which carries the marker. The send is not aborted or retried, so a late success may
+  still deliver; resending after a timeout can therefore email the buyer twice.
+- **Failed receipt signal and resend.** When the receipt send failed, the admin ticket-sale notice
+  for that order carries the subject prefix `[Receipt not confirmed] ` (after any test-mode prefix) and
+  one line near the top: "The buyer's confirmation email could not be confirmed as sent. Check with the
+  buyer before resending with scripts/ops/resend-receipt.mts." The wording is deliberate: a send that
+  timed out may still deliver late. A sent receipt leaves the notice unchanged. To resend:
+  `pnpm exec tsx scripts/ops/resend-receipt.mts --ref <bookingRef>` is a dry run (order reference,
+  buyer address masked as `b***@domain`, `receiptEmail` status, ticket count; sends nothing). Add
+  `--apply` to send through the same `sendConfirmationEmail` the payment handler uses, then record
+  the outcome with `recordReceiptOutcome`. It refuses unless the order is `paid`, and refuses any order not positively flagged real (`issuedInTestMode: false`, no sandbox amount), so test orders and older unflagged orders are never resent. When `receiptEmail.status` is already `sent`, the dry run says "already sent; add --force to send again" and `--apply` refuses unless `--force` is also given. Exit codes: 0 ok,
+  1 send failed, 2 usage or not found, 3 order not paid, 4 receipt already recorded as sent. `<bookingRef>` is any ticket of the order.
 
 ## Sources
 

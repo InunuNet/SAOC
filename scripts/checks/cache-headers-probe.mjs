@@ -1,7 +1,8 @@
 // m3-f3-sanity-volume F3a: read-only Cache-Control probe for both hosts.
 //   --selftest              offline: classifier against the golden's selftest vectors
 //   --spawn                 local `next start` (launched, Sanity stubbed), both hosts via Host header
-//   --live --mode walled|launched [--payments testing|live]
+//   --live --mode walled|launched --payments testing|live
+//                           (--payments is required: the shell says nothing about the deployment)
 //                           GET beta.saoc.co.za and nos.saoc.co.za (Basic Auth from env)
 // GET only. Exit 0 pass, 1 mismatch, 2 setup error, 77 skip (live credentials absent).
 import { readFileSync } from 'node:fs';
@@ -25,10 +26,10 @@ const LIVE_TIMEOUT_MS = 30000;
 const EXIT_MISMATCH = 1;
 const EXIT_SETUP = 2;
 const EXIT_SKIP = 77;
-const TEST_MODE_PATH = resolve(REPO_ROOT, 'lib/ticketing-test-mode.ts');
 const TEST_TITLE_PREFIX = '[Testing only, not live]';
 const PAYMENTS_MODES = ['testing', 'live'];
-const PAYMENTS_CONSTANT = /TICKETING_PAYMENTS_LIVE\s*=\s*(true|false)/g;
+const LIVE_PAYMENTS_FLAG = 'LIVE_PAYMENTS_ENABLED';
+const LIVE_PAYMENTS_ON = 'true';
 
 const expectations = JSON.parse(readFileSync(EXPECTATIONS_PATH, 'utf8'));
 
@@ -52,18 +53,15 @@ function plannedRoutes(mode) {
   ];
 }
 
-// The payments mode is read from the same constant that renders the "[Testing only]" title prefix,
-// so the title check can never disagree with the build. Zero or several matches is a setup error.
-function readPaymentsMode(source = readFileSync(TEST_MODE_PATH, 'utf8')) {
-  const matches = [...source.matchAll(PAYMENTS_CONSTANT)];
-  if (matches.length !== 1) {
-    throw new Error(`expected exactly one TICKETING_PAYMENTS_LIVE constant, found ${matches.length}`);
-  }
-  return matches[0][1] === 'true' ? 'live' : 'testing';
+// The payments mode is read from the same flag the app reads (lib/deploy-env.ts paymentModeFor):
+// only the exact value 'true' of LIVE_PAYMENTS_ENABLED is live; anything else, or unset, is 'testing'
+// (the title check is skipped), so the title check can never be stricter than the deployment.
+function readPaymentsMode(flag = process.env[LIVE_PAYMENTS_FLAG]) {
+  return flag === LIVE_PAYMENTS_ON ? 'live' : 'testing';
 }
 
-// 'skip' while payments are in testing mode (the prefix is deliberately on); in live mode the
-// title must exist and must not carry the prefix. A missing title never passes.
+// The test title prefix no longer exists anywhere in the source. 'skip' while payments are in
+// testing mode (frozen golden vectors); in live mode the title must exist and must not carry it. A missing title never passes.
 function titleVerdict(payments, html) {
   if (payments === 'testing') return 'skip';
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
@@ -191,22 +189,18 @@ async function selftestPackVectors() {
     const verdict = anchorVerdict(vector.anchor, vector.html);
     failed += logVector(verdict === vector.expect, `anchor #${vector.anchor} -> ${verdict} (expected ${vector.expect})`);
   }
-  const constant = (value) => `const TICKETING_PAYMENTS_LIVE = ${value};`;
   const modeVectors = [
-    [constant('false'), 'testing'],
-    [constant('true'), 'live'],
-    ['export const OTHER = 1;', 'throws'],
-    [`${constant('true')}\n${constant('false')}`, 'throws'],
+    [undefined, 'testing'],
+    ['false', 'testing'],
+    ['TRUE', 'testing'],
+    ['1', 'testing'],
+    ['true', 'live'],
   ];
-  for (const [source, expect] of modeVectors) {
-    let got;
-    try {
-      got = readPaymentsMode(source);
-    } catch {
-      got = 'throws';
-    }
-    failed += logVector(got === expect, `payments-mode ${expect}`);
+  for (const [flag, expect] of modeVectors) {
+    failed += logVector(readPaymentsMode(flag) === expect, `payments-mode ${String(flag)} -> ${expect}`);
   }
+  // The real reader on the real process environment (no argument): it must answer a known mode.
+  failed += logVector(PAYMENTS_MODES.includes(readPaymentsMode()), 'payments-mode from the real environment is a known mode');
   return failed;
 }
 
@@ -268,14 +262,14 @@ try {
       console.error('--live needs --mode walled|launched');
       process.exit(EXIT_SETUP);
     }
-    const override = args.includes('--payments') ? args[args.indexOf('--payments') + 1] : null;
-    if (override !== null && !PAYMENTS_MODES.includes(override)) {
-      console.error('--payments needs testing|live');
+    const payments = args.includes('--payments') ? args[args.indexOf('--payments') + 1] : null;
+    if (!PAYMENTS_MODES.includes(payments)) {
+      console.error('--live needs --payments testing|live');
       process.exit(EXIT_SETUP);
     }
-    process.exit(await liveMode(mode, override ?? readPaymentsMode()));
+    process.exit(await liveMode(mode, payments));
   }
-  console.error('usage: cache-headers-probe.mjs --selftest | --spawn | --live --mode walled|launched [--payments testing|live]');
+  console.error('usage: cache-headers-probe.mjs --selftest | --spawn | --live --mode walled|launched --payments testing|live');
   process.exit(EXIT_SETUP);
 } catch (error) {
   console.error('cache-headers-probe failed:', error instanceof Error ? error.message : error);

@@ -1,7 +1,8 @@
-import { SHOW_OFFICE_PHONE, resolveShowQuestionsEmail } from '@/lib/show-contact';
-import { nosOrigin } from '@/lib/site-hosts';
+import { resolveShowQuestionsEmail } from '@/lib/show-contact';
+import type { DeployEnv } from '@/lib/deploy-env';
+import { mailOriginsFor } from '@/lib/mail-origins';
 import { getConfirmedOrderForDisplay } from '@/lib/orders';
-import { formatShowDayShort, showDayStub } from '@/lib/show-day-format';
+import { showDayStub } from '@/lib/show-day-format';
 import { formatShowDateRange, formatVenueAddress } from '@/lib/show-identity';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import {
@@ -10,7 +11,7 @@ import {
   ticketTypeScheduleTraitsQuery,
 } from '@/sanity/queries';
 import { TICKET_PRODUCTS, productIdForSlug } from '@/lib/data/ticket-presentation';
-import { resolveTicketSchedule } from '@/lib/ticket-pdf-schedule';
+import { openingHoursForDay, resolveTicketSchedule, scheduleSlug } from '@/lib/ticket-pdf-schedule';
 import type {
   TicketPdfPosition,
   TicketPdfSchedule,
@@ -28,8 +29,11 @@ import type { ConfirmationBlock, ShowVenue, ShowVisitorInfo } from '@/types';
  */
 
 const ORGANISER = 'South African Orchid Council';
-// Printed on the ticket without a scheme: the NOS host, where the show is published.
-const SHOW_URL = nosOrigin().replace(/^https?:\/\//, '');
+// Printed on the ticket without a scheme: the NOS host of the order's environment (split F5),
+// so a beta ticket never advertises the live host and a live ticket never the beta host.
+function showUrlFor(env: DeployEnv): string {
+  return mailOriginsFor(env).nos.replace(/^https?:\/\//, '');
+}
 
 interface NationalShowVenueDoc {
   showDate?: string | null;
@@ -37,20 +41,21 @@ interface NationalShowVenueDoc {
   venue?: ShowVenue | null;
 }
 
-const EMPTY_VISIT: TicketPdfVisit = {
-  pendingLabel: null,
-  venueName: null,
-  venueAddress: null,
-  venueParking: null,
-  showDates: null,
-  showUrl: SHOW_URL,
-  emergency: [],
-  onSiteContact: null,
-  organiser: ORGANISER,
-  showOffice: null,
-  questionsEmail: null,
-  openingTimes: null,
-};
+function emptyVisit(env: DeployEnv): TicketPdfVisit {
+  return {
+    pendingLabel: null,
+    venueName: null,
+    venueAddress: null,
+    venueParking: null,
+    showDates: null,
+    showUrl: showUrlFor(env),
+    emergency: [],
+    onSiteContact: null,
+    organiser: ORGANISER,
+    questionsEmail: null,
+    openingTimes: null,
+  };
+}
 
 function clean(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -59,7 +64,8 @@ function clean(value: string | null | undefined): string | null {
 
 export function buildTicketPdfVisit(
   show: NationalShowVenueDoc | null,
-  info: ShowVisitorInfo | null
+  info: ShowVisitorInfo | null,
+  env: DeployEnv
 ): TicketPdfVisit {
   const status = info?.confirmations ?? {};
   const confirmed = (block: ConfirmationBlock) => status[block] === 'confirmed';
@@ -72,7 +78,7 @@ export function buildTicketPdfVisit(
     : null;
 
   return {
-    ...EMPTY_VISIT,
+    ...emptyVisit(env),
     pendingLabel: clean(info?.pendingLabel),
     venueName: confirmed('venue') ? clean(show?.venue?.name) : null,
     venueAddress: confirmed('venue') ? formatVenueAddress(show?.venue) : null,
@@ -85,13 +91,12 @@ export function buildTicketPdfVisit(
           return number && label ? [{ number, label }] : [];
         })
       : [],
-    showOffice: SHOW_OFFICE_PHONE,
     questionsEmail: resolveShowQuestionsEmail(),
     openingTimes,
   };
 }
 
-export async function loadTicketPdfVisit(): Promise<TicketPdfVisit> {
+export async function loadTicketPdfVisit(env: DeployEnv): Promise<TicketPdfVisit> {
   try {
     const [show, info] = await Promise.all([
       sanityFetch<NationalShowVenueDoc>({
@@ -100,14 +105,13 @@ export async function loadTicketPdfVisit(): Promise<TicketPdfVisit> {
       }),
       sanityFetch<ShowVisitorInfo>({ query: showVisitorInfoQuery, tags: ['showVisitorInfo', 'sanity'] }),
     ]);
-    return buildTicketPdfVisit(show, info);
+    return buildTicketPdfVisit(show, info, env);
   } catch (error) {
     console.error('[ticket-pdf] visit info load failed — rendering with pills', {
       errorType: error instanceof Error ? error.name : typeof error,
     });
     return {
-      ...EMPTY_VISIT,
-      showOffice: SHOW_OFFICE_PHONE,
+      ...emptyVisit(env),
       questionsEmail: resolveShowQuestionsEmail(),
     };
   }
@@ -162,7 +166,7 @@ export function buildPositionSchedule(
 ): TicketPdfSchedule | null {
   const resolved = resolveTicketSchedule(type, chosenDay ?? null);
   if (resolved.kind === 'product') {
-    const productId = productIdForSlug(type.slug);
+    const productId = productIdForSlug(scheduleSlug(type.slug));
     const product = productId ? TICKET_PRODUCTS[productId] : null;
     return {
       eyebrow: null,
@@ -173,8 +177,7 @@ export function buildPositionSchedule(
   }
   if (resolved.kind === 'chosen-day' && chosenDay) {
     const stub = showDayStub(chosenDay);
-    const label = formatShowDayShort(chosenDay);
-    const time = visit.openingTimes?.find((entry) => entry.label === label)?.value ?? null;
+    const time = openingHoursForDay(visit.openingTimes, chosenDay);
     return {
       eyebrow: stub?.caption ?? null,
       numeral: stub?.numeral ?? null,
@@ -205,7 +208,7 @@ export function toPdfPositions(
   });
 }
 
-const FALLBACK_TICKET_TITLE = 'Ticket';
+export const FALLBACK_TICKET_TITLE = 'Ticket';
 
 /**
  * The title a buyer reads for a stored ticket type: the Sanity name, else the presentation
@@ -219,6 +222,31 @@ export function resolveTicketTypeTitle(
   if (named) return named;
   const productId = productIdForSlug(stored);
   return productId ? TICKET_PRODUCTS[productId].name : FALLBACK_TICKET_TITLE;
+}
+
+/**
+ * Confirmation and recovery pages: the resolver's title per stored ticket type, so the page reads
+ * the same name as the PDF and the email. A type the resolver cannot name (unknown or retired) is
+ * left out, so the page keeps rendering the stored value for it. A failed lookup yields {}.
+ */
+export async function loadConfirmedTicketTitles(
+  positions: ReadonlyArray<{ ticketType: string }>,
+  deps: { loadTraits?: () => Promise<ReadonlyMap<string, TicketTypeTraits>> } = {}
+): Promise<Record<string, string>> {
+  const titles: Record<string, string> = {};
+  try {
+    const traits = await (deps.loadTraits ?? loadTicketTypeTraits)();
+    for (const { ticketType } of positions) {
+      const title = resolveTicketTypeTitle(ticketType, traits);
+      if (title !== FALLBACK_TICKET_TITLE) titles[ticketType] = title;
+    }
+  } catch (error) {
+    console.error('[tickets] ticket title lookup failed — showing stored ticket type', {
+      errorType: error instanceof Error ? error.name : typeof error,
+    });
+    return {};
+  }
+  return titles;
 }
 
 /** Email path: the ITN outcome carries no chosenDay, so read it back from the paid order. */

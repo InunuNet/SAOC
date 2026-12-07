@@ -1,5 +1,4 @@
 import { isDemoTicketTypeDoc } from '@/lib/demo-ticket-type';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
 import { qaFixturesAllowed } from '@/lib/ticket-on-sale';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import { ticketTypeBySlugQuery } from '@/sanity/queries';
@@ -31,10 +30,10 @@ export interface SanityTicketType {
 // A demo / QA-fixture product is for local QA only: on any production build (which includes the
 // beta wall) or once payments are live it is a 404, exactly like a slug that does not exist.
 // Read per request, never at module load.
-export function isHiddenDemoProduct(ticketType: SanityTicketType): boolean {
+export function isHiddenDemoProduct(ticketType: SanityTicketType, paymentsLive: boolean): boolean {
   return (
     isDemoTicketTypeDoc(ticketType) &&
-    !qaFixturesAllowed(process.env, !isTicketingTestMode())
+    !qaFixturesAllowed(process.env, paymentsLive)
   );
 }
 

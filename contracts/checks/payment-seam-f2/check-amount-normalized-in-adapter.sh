@@ -26,17 +26,24 @@
 # Run as: bash contracts/checks/payment-seam-f2/check-amount-normalized-in-adapter.sh
 set -uo pipefail
 
+# REPAIRED (live-beta-split F4): the route is a thin pass-through and the comparison lives in the shared
+# handler (lib/tickets-notification.ts). The no-local-parser property now covers the route, the Ozow
+# route and the handler; the must-read-grossAmountCents property is asserted on the handler.
 ITN="app/api/tickets/itn/route.ts"
+OZOW_ITN="app/api/tickets/ozow-itn/route.ts"
+HANDLER="lib/tickets-notification.ts"
 ADAPTER="lib/payments/payfast.ts"
 status=0
 
-if [ ! -f "$ITN" ]; then
-  echo "FAIL A15: $ITN does not exist."
-  exit 1
-fi
+for f in "$ITN" "$OZOW_ITN" "$HANDLER"; do
+  if [ ! -f "$f" ]; then
+    echo "FAIL A15: $f does not exist."
+    exit 1
+  fi
+done
 
 # --- 1. No local amount-string parser in the route.
-parser_hits=$(grep -nEi 'AmountToCents|ParseAmount' "$ITN" || true)
+parser_hits=$(grep -nEi 'AmountToCents|ParseAmount' "$ITN" "$OZOW_ITN" "$HANDLER" || true)
 if [ -n "$parser_hits" ]; then
   echo "FAIL A15: $ITN defines or names its own amount-string-to-cents parser. That parsing is a"
   echo "          gateway wire-format translation and belongs in the adapter (lib/payments/payfast.ts),"
@@ -48,7 +55,7 @@ fi
 # A bare decimal-parsing regex literal (the shape parseAmountToCents used) is the same defect even
 # if it isn't given a AmountToCents/ParseAmount name — a regex over \d{1,2} fraction digits is
 # itself PayFast-shaped wire-format knowledge.
-regex_hits=$(grep -nE '\\d\{1,2\}' "$ITN" || true)
+regex_hits=$(grep -nE '\\d\{1,2\}' "$ITN" "$OZOW_ITN" "$HANDLER" || true)
 if [ -n "$regex_hits" ]; then
   echo "FAIL A15: $ITN contains a fraction-digit-counting regex — the wire-format assumption this"
   echo "          assertion exists to keep out of route code, however it is named:"
@@ -57,8 +64,8 @@ if [ -n "$regex_hits" ]; then
 fi
 
 # --- 2. The route must actually read grossAmountCents off the notification.
-if ! grep -qE 'grossAmountCents' "$ITN"; then
-  echo "FAIL A15: $ITN never reads notification.grossAmountCents. Either the seventh interface"
+if ! grep -qE 'notification\.grossAmountCents' "$HANDLER"; then
+  echo "FAIL A15: $HANDLER never reads notification.grossAmountCents. Either the seventh interface"
   echo "          field was never wired up, or the route is still comparing something else."
   status=1
 fi

@@ -60,7 +60,7 @@ if (compRaw) {
   expect(/missingSlots\.map/.test(comp) && !/missingSlots\.filter/.test(comp), 'fields must be mapped from the SEEDED missingSlots (not filtered by live progress) so they stay mounted and keep their own Uploaded feedback.');
   expect(!/assetSlot="logo"|'logo'|"logo"/.test(comp), 'live component offers the 3 product photos only.');
   expect(!/businessName|contactEmail|contactPersonName|contactPhone/.test(comp), 'live component must not read or render vendor PII.');
-  expect(/All 3 required product photos have been uploaded\./.test(compRaw.replace(/\s+/g, ' ')), 'live component must show the existing completion sentence once complete.');
+  expect(/All 3 product photos have been uploaded\./.test(compRaw.replace(/\s+/g, ' ')), 'live component must show the existing completion sentence once complete.');
   expect(/(complete|allUploaded)\s*\?/.test(comp) || /(complete|allUploaded)\s*&&/.test(comp), 'completion sentence must be conditional on live progress.');
   expect(/\{\s*\w+\.uploadedCount\s*\}\s*of 3 product photos uploaded\./.test(compRaw.replace(/\s+/g, ' ')), 'the N of 3 line must render the LIVE progress.uploadedCount.');
   expect(!/fetch\(|firebase|\.collection\(/.test(comp), 'live component must not fetch or touch Firestore itself.');
@@ -78,7 +78,8 @@ if (routeRaw) {
   const route = strip(routeRaw);
   const iSession = route.indexOf('getAdminSession()');
   const iCap = route.indexOf("hasCapability(");
-  const iRead = route.search(/\.get\(\)/);
+  // vendor-upload-hardening: the read is now tx.get inside runTransaction.
+  const iRead = route.search(/\.get\(\)|runTransaction\(/);
   expect(iSession >= 0 && iRead >= 0 && iSession < iRead, 'getAdminSession() must run before any Firestore read.');
   expect(iCap >= 0 && iCap < iRead, 'hasCapability() must run before any Firestore read.');
   expect(/'review-vendor-applications'/.test(route), "route must reuse the existing 'review-vendor-applications' capability.");
@@ -88,9 +89,19 @@ if (routeRaw) {
   expect(/photoUrl/.test(route), 'route must return `photoUrl`.');
   expect(/VENDOR_STAND_PAYMENT_TOKEN_SECRET/.test(route), 'route must use VENDOR_STAND_PAYMENT_TOKEN_SECRET (no new secret).');
   expect(/'rejected'/.test(route), 'route must refuse rejected submissions.');
-  expect(/productPhoto1Path/.test(route) && /productPhoto3Path/.test(route), 'route must refuse when all 3 product photos are already present.');
+  // The owned-photo count moved into decidePhotoLinkRotation (lib/vendor-photo-link-eligibility.ts).
+  const eligibility = strip(read('lib/vendor-photo-link-eligibility.ts') ?? '');
+  expect(
+    /decidePhotoLinkRotation\(/.test(route) && /productPhoto1Path/.test(eligibility) && /productPhoto3Path/.test(eligibility),
+    'route must refuse when all 3 product photos are already present (nothing left to upload).',
+  );
   expect(!/sendEmail|@\/lib\/email|sendVendor|deliverConfirmationEmailAfterCommit/.test(route), 'route returns the link to the admin and sends no email (decision: no new email template).');
-  expect(!/\.(set|update|add|delete)\(/.test(route), 'route must not write to Firestore (no state is stored for the link).');
+  // vendor-upload-hardening ADR-2: the only write is the generation bump inside a transaction.
+  const writes = route.match(/\.(set|update|add|delete)\(/g) ?? [];
+  expect(
+    /runTransaction\(/.test(route) && writes.length === 1 && /tx\.update\(\s*ref\s*,\s*\{\s*\[PHOTO_LINK_GENERATION_FIELD\]/.test(route),
+    "the route's only write is tx.update of photoLinkGeneration inside runTransaction.",
+  );
 }
 
 // --- 3. Admin UI ------------------------------------------------------------------------------
@@ -101,12 +112,13 @@ if (tableRaw) {
   const table = strip(tableRaw);
   expect(/resend-photo-link/.test(table), 'VendorReviewTable must call /resend-photo-link.');
   expect(/VendorPhotoLinkControl/.test(table), 'VendorReviewTable must render VendorPhotoLinkControl.');
-  // The admin redesign (commit 7877fffc) replaced the `!uploadsComplete` local with this inline
-  // condition; same rule: offered only while fewer than the required photos are uploaded, and
-  // never for a rejected submission.
+  // The control is offered only by the shared decision (lib/vendor-photo-link-eligibility.ts):
+  // fewer than the maximum 3 photos AND a submission the upload endpoint still stores files for.
+  // The behaviour itself is proven per status x count in
+  // contracts/checks/vendor-photos-optional/check-upload-lock-agreement.test.mjs.
   expect(
-    /showPhotoLink\s*=\s*uploadedProductPhotoCount\s*<\s*REQUIRED_PRODUCT_PHOTO_COUNT\s*&&\s*row\.status\s*!==\s*'rejected'/.test(table),
-    'the control must be offered only while photos are incomplete (uploaded count < REQUIRED_PRODUCT_PHOTO_COUNT) and the submission is not rejected.',
+    /showPhotoLink\s*=\s*decidePhotoLink\(\{\s*status:\s*row\.status,\s*uploadedProductPhotoCount,?\s*\}\)\.ok/.test(table),
+    'the control must be offered only through decidePhotoLink (photo count and upload lock).',
   );
   expect(/\{showPhotoLink\s*&&\s*\(\s*<VendorPhotoLinkControl/.test(table), 'VendorPhotoLinkControl must render only behind showPhotoLink.');
 }

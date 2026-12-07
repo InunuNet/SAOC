@@ -110,3 +110,28 @@ const providersById = { payfast: payfastProvider, ozow: ozowProvider };
 export function resolveProvider(id) {
   return Object.prototype.hasOwnProperty.call(providersById, id) ? providersById[id] : null;
 }
+
+// live-beta-split F4: the notification handlers read the claimed reference first and verify keyed
+// by the ORDER's stamp. The fixture bodies are JSON, so the peek parses JSON; the stamp rule is the
+// production one (false = live, true or missing = sandbox, anything else refused before any key).
+export function peekNotificationReference(id, rawBody) {
+  if (!Object.prototype.hasOwnProperty.call(providersById, id)) return null;
+  try {
+    const value = JSON.parse(rawBody).reference;
+    return typeof value === 'string' && value !== '' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyNotificationForOrder(id, request, orderIssuedInTestMode) {
+  if (orderIssuedInTestMode !== false && orderIssuedInTestMode !== true && orderIssuedInTestMode !== undefined) {
+    return { verified: false, reason: 'unknown-order-mode', reference: null, mode: null };
+  }
+  const mode = orderIssuedInTestMode === false ? 'live' : 'sandbox';
+  const provider = resolveProvider(id);
+  if (provider === null) return { verified: false, reason: 'not-configured', reference: null, mode: null };
+  const result = await provider.verifyNotification(request);
+  if (!result.verified) return { verified: false, reason: result.reason, reference: result.reference, mode };
+  return { verified: true, mode, provider, notification: result.notification };
+}

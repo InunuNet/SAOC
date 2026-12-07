@@ -34,9 +34,6 @@ assertions:
     - id: F16-A4
       description: AMENDED by F17 scope E - render-level fixtures - rows model for sibling pairs, early-bird window open, passed with and without a regular price, lone early SKU; sales-open markup has one action per row and the dual prices; sales-CLOSED markup has no price, no ticket link, no action, no early-bird date but still lists the products; TicketTypeCard renders no photograph in either mode (no CMS access)
       command: node --import tsx/esm contracts/checks/launch-weekend/f16/check-d-render.mts
-    - id: F16-A5
-      description: Test-mode strip is admin-only - absent for public and forged-session visitors on six ticket routes even when the status API says enabled (DOM and raw HTML), viewerIsVerifiedAdmin true only for ok:true and false for every refusal reason and a throw, getAdminSession is the only auth path, hub and form render the banner only behind the flag, banner box has no w-screen or translate or fixed or absolute or sticky, vendor form untouched
-      command: node --import tsx/esm contracts/checks/launch-weekend/f16/check-e-testmode.mts
     - id: F16-A6
       description: Typographic ticket cards - no next/image or orchid photo map in TicketTypeCard, lib/tickets-orchid-image.ts deleted, ticketCardPhotos.exempt is false, and on /national-show/conferences, /workshops and /tickets/<slug> the cards carry no image, name is Fraunces 400 22px (NOS routes), price figure at least 34px, description 16px, first card at most 340px tall
       command: node --import tsx/esm contracts/checks/launch-weekend/f16/check-f-cards.mjs
@@ -54,7 +51,7 @@ assertions:
       command: NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3620 node --import tsx/esm contracts/checks/nos-own-brand-chrome/f3/check-f3-imagery.mjs && NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3620 node --import tsx/esm contracts/checks/nos-own-brand-chrome/f3/check-f3-tickets.mjs && NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3620 node --import tsx/esm contracts/checks/nos-own-brand-chrome/f3/check-f3-rhythm.mjs
     - id: F16-A11
       description: F3 static guards (banner driven by the status API, banner inside the purchase form behind the sales gate)
-      command: node contracts/checks/nos-own-brand-chrome/f3/check-f3-static.mjs ozow-banner && node contracts/checks/nos-own-brand-chrome/f3/check-f3-static.mjs sales-gate
+      command: node contracts/checks/nos-own-brand-chrome/f3/check-f3-static.mjs sales-gate
     - id: F16-A12
       description: Lint passes
       command: pnpm lint

@@ -44,6 +44,31 @@
       "file": "content/show-pages/_name-allowlist.json",
       "contains": "\"National Show\"",
       "reason": "The list of event-name spellings the show-page name check tolerates; a matcher, never displayed."
+    },
+    {
+      "file": "lib/plant-entry-copy.ts",
+      "contains": "SAOC NATIONAL SHOW PLANT SUBMISSION FORM",
+      "reason": "Lee-Ann's plant entry form title, verbatim (goldens/leeann-form-source.md line 20). Her wording is never rewritten."
+    },
+    {
+      "file": "lib/plant-entry-copy.ts",
+      "contains": "submitted for display at the SAOC National Show remain entirely",
+      "reason": "Lee-Ann's liability terms, verbatim (leeann-form-source.md line 37)."
+    },
+    {
+      "file": "lib/plant-entry-copy.ts",
+      "contains": "agree to abide by the SAOC National Show rules and judging regulations",
+      "reason": "Lee-Ann's declaration, verbatim (leeann-form-source.md line 50)."
+    },
+    {
+      "file": "lib/plant-entry-copy.ts",
+      "contains": "nationalShowJudging: 'National Show Judging'",
+      "reason": "Lee-Ann's per-plant field label, verbatim (leeann-form-source.md line 78; her 'Nation' typo corrected per the form source notes)."
+    },
+    {
+      "file": "components/admin/table/columns.ts",
+      "contains": "label: 'National Show Judging'",
+      "reason": "Register column heading reusing Lee-Ann's field label (leeann-form-source.md line 78)."
     }
   ]
 }

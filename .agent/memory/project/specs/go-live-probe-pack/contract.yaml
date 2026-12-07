@@ -30,8 +30,11 @@ assertions:
       description: every golden mutant is killed by the selftest
       command: node .agent/memory/project/specs/go-live-probe-pack/goldens/run-mutants.mjs .agent/memory/project/specs/go-live-probe-pack/goldens/mutants.json .agent/memory/project/specs/go-live-probe-pack/mutant-patches.json
     - id: A5
-      description: payments mode is read from the source constant, never defaulted
-      command: grep -q "TICKETING_PAYMENTS_LIVE" scripts/checks/cache-headers-probe.mjs
+      description: payments mode comes from the flag the app reads
+      command: 'grep -q "LIVE_PAYMENTS_ENABLED" scripts/checks/cache-headers-probe.mjs'
+    - id: A5b
+      description: a live-site run never defaults the payments mode
+      command: 'sh -c ''node scripts/checks/cache-headers-probe.mjs --live --mode launched >/dev/null 2>&1; test $? -eq 2'''
     - id: A6
       description: admin routes are in the expectations table with unauthenticated statuses
       command: grep -q "/api/admin/whoami" .agent/memory/project/specs/backlog-wave-1028/m3-f3-sanity-volume/goldens/cache-header-expectations.json

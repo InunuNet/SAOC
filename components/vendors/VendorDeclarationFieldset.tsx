@@ -2,6 +2,7 @@ import type {
   VendorRegisterFieldChangeHandler,
   VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import { sastDisplayDate } from '@/lib/sast-date';
 import { VendorCheckboxField } from './VendorCheckboxField';
 import { VendorFormField } from './VendorFormField';
 import { VendorTermsFieldset } from './VendorTermsFieldset';
@@ -93,7 +94,7 @@ export function VendorDeclarationFieldset({
               Today&apos;s date
             </dt>
             <dd className="font-sans text-[14px] text-ink">
-              {new Date().toLocaleDateString('en-ZA')}
+              {sastDisplayDate(new Date())}
             </dd>
           </div>
         </dl>

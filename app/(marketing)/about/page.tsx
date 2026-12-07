@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
+import { AsideCard, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { RouteHero } from '@/components/ui/RouteHero';
 import { CTASection } from '@/components/ui/CTASection';
@@ -13,6 +14,11 @@ import { boardMembers as staticBoard } from '@/lib/data/board';
 import type { HeroFact } from '@/lib/hero-facts';
 import { buildPageMetadata } from '@/lib/seo';
 import { SiteLink } from '@/components/ui/SiteLink';
+import { MentionText } from '@/components/mentions/MentionText';
+
+// Lee-Ann's wording for the four founding societies (1968), kept verbatim.
+const FOUNDING_SOCIETIES =
+  'Cape Orchid Society, Natal Orchid Society, Transvaal Orchid Society and Orchid Society of the Northern Transvaal';
 
 // F1 cms-loop: bound CDN staleness to 60s (no programmatic purge API exists for
 // Firebase App Hosting — see docs/f1-cdn-purge-api-findings.md) so a Sanity publish
@@ -103,17 +109,21 @@ export default async function AboutPage() {
 
       <DocumentLayout
         aside={
-          <p className="font-sans text-[16px] leading-[1.55] text-ink/80">
-            SAOC focuses on orchids in cultivation. For wild orchid identification, habitat, and
-            conservation, visit our partner organisation{' '}
-            <SiteLink own="saoc"
-              href="https://wildorchids.co.za"
-              className="inline-link"
-            >
-              Wild Orchids of Southern Africa (WOSA)
-            </SiteLink>
-            .
-          </p>
+          <AsideCard heading="Wild Orchids of Southern Africa (WOSA)">
+            <AsideProse>
+              <p>
+                SAOC focuses on orchids in cultivation. For wild orchid identification, habitat, and
+                conservation, visit our partner organisation{' '}
+                <SiteLink own="saoc"
+                  href="https://wildorchids.co.za"
+                  className="inline-link"
+                >
+                  Wild Orchids of Southern Africa (WOSA)
+                </SiteLink>
+                .
+              </p>
+            </AsideProse>
+          </AsideCard>
         }
       >
       <section className="doc-section">
@@ -139,8 +149,7 @@ export default async function AboutPage() {
             The origins of the SAOC can be traced to <strong>28 July 1968</strong>, when
             representatives of the{' '}
             <strong>
-              Cape Orchid Society, Natal Orchid Society, Transvaal Orchid Society and Orchid
-              Society of the Northern Transvaal
+              <MentionText own="saoc">{FOUNDING_SOCIETIES}</MentionText>
             </strong>{' '}
             met in Bloemfontein. Recognising the need for cooperation and common standards, the
             societies agreed to establish a national council to promote and coordinate the

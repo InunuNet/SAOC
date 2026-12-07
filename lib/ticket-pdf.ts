@@ -3,22 +3,20 @@ import path from 'node:path';
 
 import fontkit from '@pdf-lib/fontkit';
 import {
+  concatTransformationMatrix,
+  popGraphicsState,
+  pushGraphicsState,
   PDFDocument,
   PDFFont,
   PDFImage,
   PDFPage,
-  degrees,
   rgb,
   setCharacterSpacing,
   type Color,
 } from 'pdf-lib';
 import { create as createQr } from 'qrcode';
 
-import {
-  TICKETING_TEST_BANNER_HEADLINE,
-  TICKETING_TEST_BANNER_SUBLINE,
-  isTicketingTestMode,
-} from '@/lib/ticketing-test-mode';
+import { resolveVenueLines } from '@/lib/show-contact';
 
 /**
  * ticket-pdf (F1) — the NOS A4 ticket, one page per position, drawn at explicit coordinates.
@@ -66,7 +64,6 @@ export interface TicketPdfVisit {
   emergency: TicketPdfEmergencyContact[];
   onSiteContact: string | null;
   organiser: string | null;
-  showOffice: string | null;
   questionsEmail: string | null;
   openingTimes?: TicketPdfTime[] | null;
 }
@@ -104,20 +101,6 @@ const WHITE = hex('#ffffff');
 const BLACK = hex('#000000');
 const BAND_TEXT = GOLD_200; // text on the royal header band
 
-// ---- committee-testing treatment ----
-const TEST_AMBER = hex('#F2C230');
-const TEST_INK = hex('#14110A');
-const TEST_BAND_HEIGHT = 7.7;
-const TEST_BAND_TEXT_SIZE = 12;
-const TEST_BAND_TEXT_Y = 34.9;
-const TEST_BAND_SEPARATOR = '  ·  ';
-const WATERMARK_MAX_FONT_SIZE = 64;
-const WATERMARK_ANGLE_DEGREES = 45;
-// The diagonal starts in the info block and ends in the stub, left of the perforation, so it never reaches the QR tile or its caption.
-const WATERMARK_START_X = 16;
-const WATERMARK_START_Y = 220;
-const WATERMARK_RUN_MM = 88; // horizontal extent of the text run, ends left of the perforation
-
 // ---- copy that already exists elsewhere on the site (allowed-strings.txt) ----
 const DEFAULT_PENDING_LABEL = 'To be confirmed';
 const DEFAULT_TIMES_HEADING = 'Opening times';
@@ -129,8 +112,17 @@ const FOOTER_LINE = 'South African Orchid Council — saoc.co.za';
 const MARGIN_X = 13.9;
 const RIGHT_X = 196;
 const CONTENT_WIDTH = RIGHT_X - MARGIN_X;
-const HEADER_HEIGHT = 29.8;
-const HEADER_LOGO_WIDTH = 70.3;
+// The 150mm lockup prints the "WESTERN CAPE · 2027" line at about 9.5pt; the band grows to fit it.
+const HEADER_HEIGHT = 44;
+const HEADER_LOGO_WIDTH = 150;
+// The taller band pushes the card and the three info columns down; the footnote and footer keep
+// their place (the empty gap above the footnote absorbs the shift).
+const CONTENT_SHIFT_MM = 10;
+// Header right block (ADR-1, the PR 341 values): large enough to read beside the 150mm lockup.
+const HEADER_ADMIT_Y = 20;
+const HEADER_ADMIT_SIZE = 10;
+const HEADER_TICKET_Y = 26.5;
+const HEADER_TICKET_SIZE = 12;
 const CARD_TOP = 40;
 const CARD_BOTTOM = 143.9;
 const CARD_RADIUS = 3.7;
@@ -186,6 +178,13 @@ const STUB_DATE_SIZE = 10.5;
 const STUB_DATE_PITCH = 4.8;
 const STUB_DATE_MAX_LINES = 3;
 const STUB_TIME_GAP = 5.6;
+const TITLE_MAX_SIZE = 29;
+const TITLE_MIN_SIZE = 12.25; // stays above the 12pt attendee name
+const TITLE_STEP = 0.25;
+const TITLE_BASELINE = 63.5; // the approved title baseline; the olive rule and everything under keep their place
+const TITLE_LEADING = 1.15; // handoff .h3 line-height
+const TITLE_TOP_NO_EYEBROW = CARD_TOP + 9; // card top plus the stub padding (layout-spec)
+const TITLE_TOP_WITH_EYEBROW = 50.4 + 1.5; // eyebrow baseline plus 1.5mm
 const ORCHID_OPACITY = 0.18;
 const ORCHID_SIZE_MM = 34;
 const ORCHID_TOP_MM = 107;
@@ -203,7 +202,6 @@ interface Logos {
 }
 
 interface Ctx {
-  testMode: boolean;
   page: PDFPage;
   fonts: Fonts;
   logos: Logos;
@@ -425,18 +423,18 @@ function drawHeader(ctx: Ctx, index: number, total: number): void {
   });
   drawText(ctx, 'ADMIT ONE', {
     x: RIGHT_X,
-    y: 11.5,
+    y: HEADER_ADMIT_Y,
     font: ctx.fonts.bold,
-    size: 7.5,
+    size: HEADER_ADMIT_SIZE,
     color: BAND_TEXT,
     tracking: BAND_TRACKING,
     align: 'right',
   });
   drawText(ctx, `Ticket ${index + 1} of ${total}`, {
     x: RIGHT_X,
-    y: 17.3,
+    y: HEADER_TICKET_Y,
     font: ctx.fonts.body,
-    size: 8.5,
+    size: HEADER_TICKET_SIZE,
     color: BAND_TEXT,
     align: 'right',
   });
@@ -571,20 +569,92 @@ function drawStubOrchid(ctx: Ctx): void {
   });
 }
 
+// ---- ticket-type title (ADR-4) ----
+
+interface TitleFit {
+  size: number;
+  lines: string[];
+  /** Baselines in layout mm, first line first. */
+  baselines: number[];
+}
+
+/**
+ * Break units: words, except that a parenthesised group stays whole, so a title never breaks
+ * inside "(Early Bird)" and never leaves "Pass)" alone on line two.
+ */
+function titleUnits(text: string): string[] {
+  const units: string[] = [];
+  let open = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (open) {
+      open = `${open} ${word}`;
+      if (word.includes(')')) {
+        units.push(open);
+        open = '';
+      }
+    } else if (word.startsWith('(') && !word.includes(')')) {
+      open = word;
+    } else {
+      units.push(word);
+    }
+  }
+  if (open) units.push(open);
+  return units;
+}
+
+/** Balanced two-line break (CSS text-wrap: balance): the break whose longer line is shortest. */
+function balancedTwoLines(text: string, font: PDFFont, size: number): string[] | null {
+  const units = titleUnits(text);
+  let best: string[] | null = null;
+  let bestWidth = Infinity;
+  for (let cut = 1; cut < units.length; cut++) {
+    const lines = [units.slice(0, cut).join(' '), units.slice(cut).join(' ')];
+    const widest = Math.max(...lines.map((line) => font.widthOfTextAtSize(line, size)));
+    if (widest < bestWidth) {
+      best = lines;
+      bestWidth = widest;
+    }
+  }
+  return best;
+}
+
+/**
+ * Largest size from TITLE_MAX_SIZE down at which the title fits one line, or two balanced lines
+ * whose first ascender stays below the stub padding (or the eyebrow). The last baseline never
+ * moves. Nothing fitting two lines down to TITLE_MIN_SIZE falls back to the single-line shrink,
+ * so no title is ever smaller than it was.
+ */
+function fitTitle(text: string, font: PDFFont, roomMm: number, hasEyebrow: boolean): TitleFit {
+  const top = hasEyebrow ? TITLE_TOP_WITH_EYEBROW : TITLE_TOP_NO_EYEBROW;
+  const fitsWidth = (line: string, size: number) => font.widthOfTextAtSize(line, size) <= mm(roomMm);
+  for (let size = TITLE_MAX_SIZE; size >= TITLE_MIN_SIZE; size -= TITLE_STEP) {
+    if (fitsWidth(text, size)) return { size, lines: [text], baselines: [TITLE_BASELINE] };
+    const lines = balancedTwoLines(text, font, size);
+    if (lines && lines.every((line) => fitsWidth(line, size))) {
+      const first = TITLE_BASELINE - (size * TITLE_LEADING) / PT_PER_MM;
+      const ascent = font.heightAtSize(size, { descender: false }) / PT_PER_MM;
+      if (first - ascent >= top) return { size, lines, baselines: [first, TITLE_BASELINE] };
+    }
+  }
+  let size = TITLE_MAX_SIZE;
+  while (size > 5 && !fitsWidth(text, size)) size -= TITLE_STEP;
+  return { size, lines: [text], baselines: [TITLE_BASELINE] };
+}
+
+function drawTitle(ctx: Ctx, text: string, x: number, room: number, hasEyebrow: boolean): void {
+  const fit = fitTitle(text, ctx.fonts.display, room, hasEyebrow);
+  fit.lines.forEach((line, i) =>
+    drawText(ctx, line, { x, y: fit.baselines[i], font: ctx.fonts.display, size: fit.size, color: ROYAL })
+  );
+}
+
 function drawStub(ctx: Ctx, position: TicketPdfPosition): void {
   const { fonts } = ctx;
   const x = STUB_TEXT_X;
   const room = 100 - x;
   drawStubOrchid(ctx);
   if (position.schedule?.eyebrow) caps(ctx, position.schedule.eyebrow, x, 50.4, MUTED, 7.5);
-  drawText(ctx, position.ticketType, {
-    x,
-    y: 63.5,
-    font: fonts.display,
-    size: 29,
-    color: ROYAL,
-    maxWidth: room,
-  });
+  drawTitle(ctx, position.ticketType, x, room, Boolean(position.schedule?.eyebrow));
   fillRect(ctx, x, 71.6, room, 0.5, OLIVE);
   drawSchedule(ctx, position.schedule, x);
   caps(ctx, 'Attendee', x, 110.4, MUTED);
@@ -677,12 +747,12 @@ function rowOrPill(ctx: Ctx, value: string | null, x: number, y: number, maxWidt
 function drawVenueColumn(ctx: Ctx, visit: TicketPdfVisit): void {
   const x = MARGIN_X;
   heading(ctx, 'The venue', x, VISIT_HEADING_Y);
-  if (visit.venueName) {
-    drawText(ctx, visit.venueName, { x, y: 163 + VISIT_OFFSET, font: ctx.fonts.bold, size: 9, color: ROYAL, maxWidth: 62 });
-  } else {
-    drawPill(ctx, x, 159.8 + VISIT_OFFSET, 62);
-  }
-  const y = rowOrPill(ctx, visit.venueAddress, x, 168 + VISIT_OFFSET, 62);
+  const venue = resolveVenueLines(visit.venueName, visit.venueAddress);
+  drawText(ctx, venue.name, { x, y: 163 + VISIT_OFFSET, font: ctx.fonts.bold, size: 9, color: ROYAL, maxWidth: 62 });
+  const addressY = 168 + VISIT_OFFSET;
+  const y = venue.address
+    ? drawWrapped(ctx, venue.address, { x, y: addressY, maxWidth: 62, maxLines: 3, lineHeight: 4.6 }, 9) + 5
+    : addressY;
   caps(ctx, 'Parking and entrance', x, y + 1, MUTED, MIN_SMALL_CAPS_SIZE);
   rowOrPill(ctx, visit.venueParking, x, y + 5.5, 62);
 }
@@ -765,12 +835,13 @@ function drawEmergencyFootnote(ctx: Ctx, visit: TicketPdfVisit): void {
 function drawFooter(
   ctx: Ctx,
   input: TicketPdfInput,
+  position: TicketPdfPosition,
   index: number
 ): void {
   const { fonts, logos, pendingLabel } = ctx;
   const { visit } = input;
   const page = `Page ${index + 1} of ${input.positions.length}`;
-  drawText(ctx, INSTRUCTION, { x: MARGIN_X, y: CARD_BOTTOM + INSTRUCTION_GAP, font: fonts.body, size: 9, color: INK, maxWidth: CONTENT_WIDTH });
+  drawText(ctx, INSTRUCTION, { x: MARGIN_X, y: CARD_BOTTOM + INSTRUCTION_GAP + CONTENT_SHIFT_MM, font: fonts.body, size: 9, color: INK, maxWidth: CONTENT_WIDTH });
   fillRect(ctx, MARGIN_X, FOOTER_RULE_Y, CONTENT_WIDTH, 0.1, RULE);
 
   const { width, height } = logos.vertical;
@@ -787,53 +858,14 @@ function drawFooter(
     drawText(ctx, value, { x: at, y, font: fonts.body, size: FOOTNOTE_SIZE, color: MUTED });
   text(FOOTER_LINE, x, FOOTER_TEXT_Y);
   text(FOOTER_REG, x, FOOTER_TEXT_Y + FOOTER_LINE_PITCH);
-  const lead = text('Show office', x, y3);
-  if (visit.showOffice) {
-    text(visit.showOffice, x + lead + 1.5, y3);
-  } else {
-    drawPill(ctx, x + lead + 2, y3 - 3.2, RIGHT_X - x - lead - 2);
-  }
-  text(
-    `Questions: ${visit.questionsEmail ?? pendingLabel} · Quote your booking reference.`,
-    x,
-    y3 + FOOTER_LINE_PITCH
-  );
-  drawText(ctx, input.orderReference ? `Order ${input.orderReference} · ${page}` : page, {
+  text(`Questions: ${visit.questionsEmail ?? pendingLabel} · Quote your booking reference.`, x, y3);
+  drawText(ctx, `Order ${position.bookingRef} · ${page}`, {
     x: RIGHT_X,
     y: FOOTER_TEXT_Y,
     font: fonts.body,
     size: FOOTNOTE_SIZE,
     color: MUTED,
     align: 'right',
-  });
-}
-
-// Committee testing: amber band under the header carrying the headline and the sub-line.
-function drawTestBand(ctx: Ctx): void {
-  fillRect(ctx, 0, HEADER_HEIGHT, A4_WIDTH_MM, TEST_BAND_HEIGHT, TEST_AMBER);
-  drawText(ctx, `${TICKETING_TEST_BANNER_HEADLINE}${TEST_BAND_SEPARATOR}${TICKETING_TEST_BANNER_SUBLINE}`, {
-    x: A4_WIDTH_MM / 2,
-    y: TEST_BAND_TEXT_Y,
-    font: ctx.fonts.bold,
-    size: TEST_BAND_TEXT_SIZE,
-    color: TEST_INK,
-    align: 'center',
-  });
-}
-
-// Committee testing: the headline drawn once, diagonally from the stub up toward the QR, ending
-// below and left of the QR box so the QR is never crossed, after the content.
-function drawTestWatermark(ctx: Ctx): void {
-  const unitWidth = ctx.fonts.bold.widthOfTextAtSize(TICKETING_TEST_BANNER_HEADLINE, 1);
-  const fitted = Math.floor((mm(WATERMARK_RUN_MM) * Math.SQRT2) / unitWidth);
-  ctx.page.drawText(TICKETING_TEST_BANNER_HEADLINE, {
-    x: mm(WATERMARK_START_X),
-    y: PAGE_HEIGHT - mm(WATERMARK_START_Y),
-    font: ctx.fonts.bold,
-    size: Math.min(WATERMARK_MAX_FONT_SIZE, fitted),
-    color: TEST_INK,
-    opacity: 0.3,
-    rotate: degrees(WATERMARK_ANGLE_DEGREES),
   });
 }
 
@@ -845,14 +877,14 @@ function drawPage(
 ): void {
   fillRect(ctx, 0, 0, A4_WIDTH_MM, A4_HEIGHT_MM, GOLD_100);
   drawHeader(ctx, index, input.positions.length);
-  if (ctx.testMode) drawTestBand(ctx);
+  ctx.page.pushOperators(pushGraphicsState(), concatTransformationMatrix(1, 0, 0, 1, 0, -mm(CONTENT_SHIFT_MM)));
   drawCard(ctx, position);
   drawVenueColumn(ctx, input.visit);
   drawTimesColumn(ctx, position, input.visit);
   drawDatesColumn(ctx, input.visit);
+  ctx.page.pushOperators(popGraphicsState());
   drawEmergencyFootnote(ctx, input.visit);
-  drawFooter(ctx, input, index);
-  if (ctx.testMode) drawTestWatermark(ctx);
+  drawFooter(ctx, input, position, index);
 }
 
 async function loadAssets(pdf: PDFDocument): Promise<{ fonts: Fonts; logos: Logos }> {
@@ -878,10 +910,7 @@ async function loadAssets(pdf: PDFDocument): Promise<{ fonts: Fonts; logos: Logo
   };
 }
 
-export async function buildTicketPdf(
-  input: TicketPdfInput,
-  options: { testMode?: boolean } = {}
-): Promise<Uint8Array> {
+export async function buildTicketPdf(input: TicketPdfInput): Promise<Uint8Array> {
   if (input.positions.length === 0) {
     throw new Error('buildTicketPdf: at least one position is required');
   }
@@ -889,7 +918,6 @@ export async function buildTicketPdf(
   pdf.registerFontkit(fontkit);
   const { fonts, logos } = await loadAssets(pdf);
   const ctx = {
-    testMode: options.testMode ?? isTicketingTestMode(),
     fonts,
     logos,
     pendingLabel: input.visit.pendingLabel?.trim() || DEFAULT_PENDING_LABEL,

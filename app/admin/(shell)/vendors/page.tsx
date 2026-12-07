@@ -1,12 +1,15 @@
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { formRecordVisibleIn, paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import { serializeVendorSubmission } from '@/lib/firestore-serialization';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { VendorReviewTable } from '@/components/admin/VendorReviewTable';
 import type { VendorSubmission, VendorStandOrderStatus } from '@/types/index';
+import { requireAdminPage } from '@/lib/admin-page-guard';
 
 /**
  * /admin/vendors — vendor application review listing (mission vendor-registration F6).
@@ -24,9 +27,11 @@ import type { VendorSubmission, VendorStandOrderStatus } from '@/types/index';
 export const dynamic = 'force-dynamic';
 
 export default async function VendorsAdminPage() {
+  await requireAdminPage('review-vendor-applications');
+  const { env } = await requestHostContext();
   const [submissions, standPaymentStatusById] = await Promise.all([
-    fetchVendorSubmissions(),
-    fetchStandPaymentStatusById(),
+    fetchVendorSubmissions(env),
+    fetchStandPaymentStatusById(env),
   ]);
 
   return (
@@ -38,14 +43,16 @@ export default async function VendorsAdminPage() {
 }
 
 // Newest first, ordered by Firestore; the table never re-sorts.
-async function fetchVendorSubmissions(): Promise<VendorSubmission[]> {
+async function fetchVendorSubmissions(env: DeployEnv): Promise<VendorSubmission[]> {
   const db = getFirestore(initAdmin());
   const snapshot = await db
     .collection(VENDOR_SUBMISSIONS_COLLECTION)
     .orderBy('submittedAt', 'desc')
     .get();
 
-  return snapshot.docs.map((doc) => serializeVendorSubmission(doc.id, doc.data()));
+  return snapshot.docs
+    .filter((doc) => formRecordVisibleIn(env, doc.data().deployEnv))
+    .map((doc) => serializeVendorSubmission(doc.id, doc.data()));
 }
 
 /**
@@ -55,12 +62,16 @@ async function fetchVendorSubmissions(): Promise<VendorSubmission[]> {
  * page never writes to vendorStandOrders; only lib/vendor-stand-payment-notification.ts (F31's
  * settlement handler) may set its `status` to 'paid'.
  */
-async function fetchStandPaymentStatusById(): Promise<Record<string, VendorStandOrderStatus>> {
+async function fetchStandPaymentStatusById(
+  env: DeployEnv,
+): Promise<Record<string, VendorStandOrderStatus>> {
   const db = getFirestore(initAdmin());
   const snapshot = await db.collection(VENDOR_STAND_ORDERS_COLLECTION).get();
 
   const statusById: Record<string, VendorStandOrderStatus> = {};
   for (const doc of snapshot.docs) {
+    // DR3: a stand order of the other environment is hidden, so the row reads "not started".
+    if (!paymentRecordVisibleIn(env, doc.data().issuedInTestMode)) continue;
     statusById[doc.id] = doc.data().status as VendorStandOrderStatus;
   }
   return statusById;

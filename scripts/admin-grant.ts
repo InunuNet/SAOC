@@ -24,9 +24,9 @@
  * lib/admin-auth.ts's hasCapability()). Validated by lib/admin-grant-validation.ts's
  * validateGrantArgs() — this script's real validation path, not a re-implementation.
  *
- * Run with: pnpm exec tsx scripts/admin-grant.ts <email> [--existing]
- *       or: pnpm exec tsx scripts/admin-grant.ts <email> --role <role> [--role <role>...] \
+ * Run with: pnpm exec tsx scripts/admin-grant.ts <email> --role <role> [--role <role>...] \
  *             --show <showId> [--existing]
+ * A grant without --role is refused (audit F2: a role-less token passes every capability gate).
  *
  * Required env (from .env.local):
  *   FIREBASE_ADMIN_PROJECT_ID
@@ -252,28 +252,25 @@ async function main(): Promise<void> {
   const { email, existing: allowExisting, roles, show } = parseArgs(process.argv.slice(2));
   if (!email) {
     console.log(
-      'Usage: pnpm exec tsx scripts/admin-grant.ts <email> [--existing]\n' +
-        '   or: pnpm exec tsx scripts/admin-grant.ts <email> --role <role> [--role <role>...] ' +
-        '--show <showId> [--existing]',
+      'Usage: pnpm exec tsx scripts/admin-grant.ts <email> --role <role> [--role <role>...] ' +
+        '--show <showId> [--existing]  (--role and --show are required)',
     );
     process.exitCode = 1;
     return;
   }
 
-  let roleGrant: RoleGrant | undefined;
-  const requestingRoleGrant = roles.length > 0 || show !== undefined;
-  if (requestingRoleGrant) {
-    const validation = validateGrantArgs({ roles, show: show ?? '' });
-    if (!validation.ok) {
-      console.error(`REFUSED — ${validation.reason}`);
-      process.exitCode = 1;
-      return;
-    }
-    // validateGrantArgs refuses an empty show (show ?? ''), so ok:true here guarantees `show`
-    // was actually provided — TypeScript can't narrow that through the function call, hence
-    // the assertion.
-    roleGrant = { roles, show: show as string };
+  // Audit F2: a role-less grant leaves the token without a `roles` claim, and the legacy
+  // no-roles fallback then passes every capability gate. Every grant must name a role.
+  const validation = validateGrantArgs({ roles, show: show ?? '' });
+  if (!validation.ok) {
+    console.error(`REFUSED — ${validation.reason}`);
+    process.exitCode = 1;
+    return;
   }
+  // validateGrantArgs refuses an empty show (show ?? ''), so ok:true here guarantees `show`
+  // was actually provided — TypeScript can't narrow that through the function call, hence
+  // the assertion.
+  const roleGrant: RoleGrant = { roles, show: show as string };
 
   const auth = getAuth(initAdminApp());
 

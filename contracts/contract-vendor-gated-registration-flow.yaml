@@ -251,7 +251,7 @@ features:
       component after F16-F19 land -- see golden "Deprecate-in-place, never delete" for the
       full removed-field ledger and why the admin review UI (app/admin/vendors/page.tsx) must
       keep rendering these gracefully if present on a pre-M2 document. New validation added for
-      the new F14 fields: bio 150-200 word count enforced server-side (word-count, not
+      the new F14 fields: bio 20-100 word count enforced server-side (word-count, not
       character-count -- see golden "Word count, not character count"); boothSize is one of the
       3 closed values when present; electricalEquipmentRows/gasEquipmentRows entries validated
       per-row (quantity/cylinderCount positive integers, string fields maxLength-checked); the
@@ -298,7 +298,7 @@ features:
   - id: F18
     name: >-
       UI + upload plumbing: VendorMarketingFieldset.tsx -- bio textarea gets a live word-count
-      indicator and client-side 150-200 word validation (mirrors the existing maxLength client
+      indicator and client-side 20-100 word validation (mirrors the existing maxLength client
       pattern). New logo upload (single file) and exactly-3 product-photo upload widgets, reusing
       F7's public-upload pattern exactly: new lib/vendor-marketing-upload.ts
       (planMarketingAssetUpload(), MIME allowlist restricted to image types --

@@ -49,6 +49,9 @@ export function fixtureTickets(now: Date): TicketRow[] {
       attendeeEmail: `${first}.${last}.${i}@example.org`.toLowerCase().replace(/\s/g, ''),
       ticketType: TICKET_TYPES[i % TICKET_TYPES.length],
       status: TICKET_STATUSES[i % TICKET_STATUSES.length],
+      displayState: TICKET_STATUSES[i % TICKET_STATUSES.length],
+      displayLabel: TICKET_STATUSES[i % TICKET_STATUSES.length],
+      displayReason: null,
       purchasedAt: new Date(now.getTime() - i * 5 * HOUR_MS).toISOString(),
     };
   });

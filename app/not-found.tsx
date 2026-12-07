@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 
 import { SkipLink, Header, Footer } from '@/components/chrome';
 import { NotFoundSection, saocNotFoundMetadata } from '@/components/site-chrome/SaocNotFound';
-import { withholdPlaceholderProse } from '@/lib/data/show-pages';
 
 export const metadata: Metadata = saocNotFoundMetadata;
 
@@ -24,9 +23,10 @@ export default function NotFound() {
       <SkipLink />
       <Header />
       <main id="main-content" tabIndex={-1}>
+        <span hidden aria-hidden="true" data-analytics-not-found />
         <NotFoundSection />
       </main>
-      <Footer showCopyGap={!withholdPlaceholderProse()} />
+      <Footer />
     </>
   );
 }

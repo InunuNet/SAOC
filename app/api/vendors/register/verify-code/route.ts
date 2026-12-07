@@ -1,4 +1,6 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleIn } from '@/lib/deploy-env';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { cookies } from 'next/headers';
@@ -129,6 +131,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
+  const { env } = hostContextOfHeaders(request.headers);
   initAdmin();
   const db = getFirestore();
   const now = new Date();
@@ -152,10 +155,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           .where('status', '==', 'approved')
           .get();
         generationsById.clear();
-        for (const doc of snapshot.docs) {
+        // Only applications of this request's environment are candidates, so a code typed on
+        // beta can neither match nor count a failed attempt against a live application.
+        const visible = snapshot.docs.filter((doc) => formRecordVisibleIn(env, doc.data().deployEnv));
+        for (const doc of visible) {
           generationsById.set(doc.id, readGeneration(doc.data()));
         }
-        return snapshot.docs.map(toCandidate);
+        return visible.map(toCandidate);
       },
       // Lock check, code comparison and failed-attempt count all run inside one transaction on
       // the candidates' own documents, so parallel guesses cannot all be compared against the

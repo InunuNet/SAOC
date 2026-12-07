@@ -1,8 +1,8 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorStandPaymentReady from '@/emails/VendorStandPaymentReady';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 
 /**
  * M3 (vendor-gated-registration-flow, F28) -- sender for the stand-payment-link email. Mints
@@ -16,6 +16,8 @@ import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
  */
 
 export interface VendorStandPaymentNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   businessName: string;
   contactPersonName: string;
   contactEmail: string;
@@ -36,11 +38,11 @@ export async function sendVendorStandPaymentNoticeEmail(
   input: VendorStandPaymentNoticeInput,
   deps: SendVendorStandPaymentNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const mailer = deps.mailer ?? mailerFor(input.env);
 
   await mailer.send({
     to: input.contactEmail,
-    subject: withTestSubjectPrefix('Pay for your National Orchid Show stand'),
+    subject: 'Pay for your National Orchid Show stand',
     react: React.createElement(VendorStandPaymentReady, {
       businessName: input.businessName,
       contactPersonName: input.contactPersonName,

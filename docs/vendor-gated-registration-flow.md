@@ -636,7 +636,7 @@ M2 (features F13-F21, gated and passed) corrects the full registration form agai
 - `signatureFullName?: string` (free-text field, not Position or Business Name, which are read-only from existing fields)
 
 **Bio Constraints (F15)** — existing `bio` field gains word-count validation:
-- `bio?: string` now must be 150–200 words (counted as whitespace-separated runs, not characters) if supplied; omitting is still valid
+- `bio?: string` now must be 20–100 words (counted as whitespace-separated runs, not characters) if supplied; omitting is still valid
 
 ### Deprecated-in-Place Fields (Still Present, Not Rendered)
 
@@ -677,15 +677,16 @@ Full ledger: `contracts/golden/vendor-gated-registration-flow-m2/removed-field-l
 
 **New route:**
 
-- `POST /api/vendors/[id]/marketing-asset` — Public, unauthenticated, rate-limited (5 uploads per day per IP). Accepts one slot per request (`slot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3'`); a second upload to the same slot overwrites the first without refusal or versioning.
+- `POST /api/vendors/[id]/marketing-asset` — Public, rate-limited, and requires the vendor's photo link token as the body field `resumeToken` (403 without a valid one for this id; see [vendor-flow-fixes.md](vendor-flow-fixes.md#upload-apis-require-the-photo-link)), rate-limited (5 uploads per day per IP). Accepts one slot per request (`slot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3'`); a second upload to the same slot replaces the first (the latest upload wins) without refusal.
 
 **Upload specification:**
 
 - MIME types allowed: `image/jpeg`, `image/png`, `image/webp` (images only; no PDF unlike F7's proof-of-payment)
 - Max size: 5 MB per file (engineering limit, not Council-approved; same disclaimer as F7)
 - Extension derived from validated `mimeType` only, **never from user-supplied filename** (same spoofed-extension defense as F7)
-- Storage path: `vendor-marketing/{submissionId}/{slot}.{ext}` (deterministic; always recomputed and oversaved on retry)
-- Response: Always HTTP 202 `{ accepted: true }` whether submission exists or not (non-enumerable existence; only side effects differ)
+- Storage path: `vendor-marketing/{submissionId}/{slot}.{ext}` (the planned name; each upload is stored as a write-once revision of it and the path field points at the latest)
+- Response: HTTP 202 `{ accepted: true }` whether the id exists or not (non-enumerable existence; only side effects differ). A caller holding a valid photo link on a submission that was decided or whose link was superseded mid-upload gets 409 instead.
+- Revisions: each upload is stored as a write-once object `<slot>.<revision>.<ext>`; the path field is swapped to it in a Firestore transaction that re-confirms the submission is undecided and on the link's generation, and a refused upload deletes its own object (vendor-upload-hardening, see [vendor-flow-fixes.md](vendor-flow-fixes.md#write-once-upload-revisions-vendor-upload-hardening)).
 
 **Why uploads happen after submission:** Submission documents do not exist until after `POST /api/vendors/register` completes. Uploads target an already-submitted ID, so three discrete POST calls are necessary: register, then logo, then product photos (or any subset).
 
@@ -708,7 +709,7 @@ The full registration form now renders:
 - **VendorContactFieldset** — Online presence fields (5 new social handles) added alongside existing website field; VendorEmergencyContactFieldset folded in (no separate section heading).
 - **VendorCategoryFieldset** — Food certification checklist (6 items, gated to food retailers only).
 - **VendorBoothFieldset** — Radio group for booth size (3 fixed options); tables/chairs inputs kept with rate-TBD disclosure; electrical repeating-row editor; gas repeating-row editor (food retailers only); 7 discrete vehicle-registration text inputs.
-- **VendorMarketingFieldset** — Bio textarea with live word-count indicator (150–200 word validation); logo + 3 product-photo upload controls; marketing-permission radio group (2 options).
+- **VendorMarketingFieldset** — Bio textarea with live word-count indicator (20–100 word validation); logo + 3 product-photo upload controls; marketing-permission radio group (2 options).
 - **New signature block** — Displays existing fields read-only (contactPosition, businessName) + new `signatureFullName` input + read-only `submittedAt` display + 6-point declaration list (verbatim from source) + full 14-clause T&Cs block (verbatim, including 90-day clause) + declaration checkbox.
 
 ---
@@ -734,13 +735,14 @@ The 3 product photos are uploaded after the registration code is spent, so a ven
 uploading them had no route back. `vendor-flow-fixes` adds a signed, single-purpose photo-resume link
 at `/national-show/vendors/photos?token=…`. It is sent in the registration-received email and can be
 re-issued by an admin. It authorises that page only, for one submission id, and it does not reopen the
-single-use registration code. The upload API is unchanged.
+single-use registration code. An admin resend bumps `photoLinkGeneration` and so revokes every earlier
+link (vendor-upload-hardening).
 
 - Token: `lib/vendor-photo-resume-token.ts`. It is HMAC-signed with `VENDOR_STAND_PAYMENT_TOKEN_SECRET`
   under the domain prefix `vendor-photo-resume:v1:`, valid for 30 days, and not single-use.
 - Page: `app/(marketing)/national-show/vendors/photos/page.tsx`, resolved by `lib/vendor-photo-resume-gate.ts`.
 - Admin re-issue: `POST /api/admin/vendors/[id]/resend-photo-link`, gated by `review-vendor-applications`.
-  It returns a fresh `photoUrl`, sends no email and writes nothing.
+  It returns a fresh `photoUrl`, sends no email and writes only the `photoLinkGeneration` bump, in a transaction.
 - Live count on the page: `lib/vendor-photo-resume-progress.ts` and `components/vendors/VendorPhotoResumeUploads.tsx`.
 
 `/register` also shows "All 3 required product photos have been uploaded. Your registration is complete."

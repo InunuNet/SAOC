@@ -10,6 +10,13 @@ const SAST_TIME_ZONE = 'Africa/Johannesburg';
 const SAST_UTC_OFFSET = '+02:00';
 const SAST_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', { timeZone: SAST_TIME_ZONE });
 
+const SAST_DISPLAY_FORMAT = new Intl.DateTimeFormat('en-ZA', { timeZone: SAST_TIME_ZONE });
+
+/** The South African calendar date at `now`, in the en-ZA display form, identical on server and browser. */
+export function sastDisplayDate(now: Date): string {
+  return SAST_DISPLAY_FORMAT.format(now);
+}
+
 /** The calendar date (YYYY-MM-DD) in South Africa at `now`. */
 export function sastDate(now: Date): string {
   return SAST_DATE_FORMAT.format(now);

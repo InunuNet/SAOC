@@ -6,6 +6,7 @@ import { NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { ConfirmedTicketList } from '@/components/tickets/ConfirmedTicketList';
 import { getConfirmedOrderByOrderId, getOrderRecoveryRecord } from '@/lib/orders';
+import { loadConfirmedTicketTitles } from '@/lib/ticket-pdf-data';
 import { resolveRecoveryAccess } from '@/lib/recovery-access';
 
 // The emailed recovery link carries a bearer token and the page reads live Firestore: never
@@ -44,12 +45,18 @@ export default async function RecoverTicketsPage({
     notFound();
   }
 
+  const ticketTitles = await loadConfirmedTicketTitles(confirmed.positions);
+
   return (
     <>
       <NosHero route="/tickets/confirmation" title="Tickets" priority />
       <NosSection>
         <div className="mx-auto max-w-[600px] text-center">
-          <ConfirmedTicketList confirmedOrder={confirmed} downloadTicketButtonLabel="Download ticket" />
+          <ConfirmedTicketList
+            confirmedOrder={confirmed}
+            downloadTicketButtonLabel="Download ticket"
+            ticketTitles={ticketTitles}
+          />
         </div>
       </NosSection>
     </>

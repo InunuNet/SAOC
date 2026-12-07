@@ -35,7 +35,7 @@ import {
 import { ORDERS_COLLECTION } from '@/lib/orders';
 import { resolveProvider } from '@/lib/payments';
 import type { PaymentProvider, ProviderReadiness } from '@/lib/payments';
-import { resolveActiveGateway } from '@/lib/payments/active-gateway';
+import { resolveGatewayForMode } from '@/lib/payments/active-gateway';
 import {
   isOzowSandboxTestModeEnabled,
   resolveExpectedGatewayAmount,
@@ -51,14 +51,25 @@ import {
   ticketTypesByPoolQuery,
   ticketsPageQuery,
 } from '@/sanity/queries';
-import { getSoldCountsByTicketType, getSoldCountsByTicketTypeAndDay } from '@/lib/data/tickets';
+import {
+  DEAD_HOLD_VERDICTS,
+  getSoldCountsByTicketType,
+  getSoldCountsByTicketTypeAndDay,
+  stillHoldsSeat,
+} from '@/lib/data/tickets';
 import {
   DAY_VISITOR_DAY_CAP_POOL_KEY,
   DAY_VISITOR_SHAPED_SLUGS,
 } from '@/lib/provisional-figures';
 import { resolveActiveShow } from '@/lib/show-resolution';
-import { nosUrl } from '@/lib/site-hosts';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import {
+  type DeployEnv,
+  issuedInTestModeFor,
+  orderModeMatches,
+  originsFor,
+  sandboxAmountOverrideAllowed,
+} from '@/lib/deploy-env';
+import { currentPaymentMode, requestHostContext } from '@/lib/request-deploy-env';
 import {
   isTicketOnSale,
   qaFixturesAllowed,
@@ -70,7 +81,22 @@ import {
   SPEAKERS_PARTNER_COOKIE_NAME,
   SPEAKERS_PARTNER_FIXED_QUANTITY,
 } from '@/lib/speakers-partner';
-import { MAX_LINE_ITEMS, NATIONAL_SHOW_ID, RESERVATION_TTL_MINUTES } from '@/lib/tickets-constants';
+import {
+  BUYER_HOLD_SCAN_MAX_PAGES,
+  BUYER_HOLD_SCAN_PAGE,
+  HELD_SEAT_CAP_PER_ACTOR,
+  MAX_LINE_ITEMS,
+  NATIONAL_SHOW_ID,
+  RESERVATION_TTL_MINUTES,
+} from '@/lib/tickets-constants';
+import {
+  HOLD_EMAIL_FIELD,
+  HOLD_IP_FIELD,
+  hashHoldBuyerEmail,
+  hashHoldIpKey,
+  isOverHeldSeatCap,
+  normaliseHoldEmail,
+} from '@/lib/held-seat-cap';
 
 // Re-exported (not just imported) so contracts/checks/ticketing-multi-line-item-cart/
 // check-parse-line-items-cap.mjs, which imports MAX_LINE_ITEMS from this route module,
@@ -409,6 +435,8 @@ type ReservationOutcome =
       expectedGatewayAmount: number | null;
     }
   | { kind: 'over-capacity'; ticketTypes: string[] }
+  // Held-seat cap (audit F1): this actor already holds too many unpaid seats.
+  | { kind: 'held-seat-cap' }
   | { kind: 'key-payload-mismatch' }
   | { kind: 'key-not-payable'; reason: 'status' | 'expired' }
   // F2 Codex GPT-5.5 review (2026-08-22): a replay whose request providerId disagrees with
@@ -429,6 +457,9 @@ interface ReservationInput {
   termsVersion: string;
   refundPolicyVersion: string;
   recoveryTokenSecret: string;
+  /** Held-seat cap (audit F1) — the limiter's IP key for this request (null when unresolved).
+   *  Hashed before it is stored; never written raw. */
+  holdIpKey: string | null;
   /** F2 (ozow-payment-provider) — the resolved providerId, threaded onto the order's own
    *  `gateway` field. Never re-derived, never defaulted — see checkout-reservation.ts's
    *  BuildMultiReservationDocsInput.gateway. */
@@ -437,9 +468,10 @@ interface ReservationInput {
    *  sandbox-test-mode flag read that also feeds resolveOzowInitiateAmount below. See
    *  README §3b. */
   expectedGatewayAmount: number | null;
-  /** SEC-06 (F4) — the same adminSettings/ozowSandboxTestMode read, handed to the builders so an
-   *  R0.01 order is stamped as a test ticket. No second Firestore read. */
-  ozowSandboxTestMode: boolean;
+  /** live-beta-split F4 -- issuedInTestModeFor(payment mode), stamped on the order and positions. */
+  issuedInTestMode: boolean;
+  /** live-beta-split F4 -- the request environment: the capacity count covers its own seats only. */
+  env: DeployEnv;
   /** F4 (conference-workshop-tickets, M2) — the TRUE per-day cap check's own
    *  requested/pool/capacity maps, built pre-transaction from live Sanity reads exactly
    *  like capacityByType/poolConfigByType above. Empty objects when the cart has no
@@ -495,6 +527,9 @@ const CHECKOUT_RATE_LIMIT_WINDOW_MS = 10 * 60_000;
 
 const checkoutAttempts = createAttemptStore(CHECKOUT_RATE_LIMIT_WINDOW_MS);
 
+/** Shared by the rate limiter and the held-seat cap: one body for both 429 refusals. */
+const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many attempts. Please try again later.';
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const ip = rateLimitKeyFromHeaders(request.headers);
   const limit = consumeRateLimit(
@@ -505,7 +540,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   );
   if (!limit.allowed) {
     return NextResponse.json(
-      { error: 'Too many attempts. Please try again later.' },
+      { error: TOO_MANY_ATTEMPTS_MESSAGE },
       { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
     );
   }
@@ -599,7 +634,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // Firestore doc, never trusted from the client — validated BEFORE the client/CMS guard
   // below, same positioning the old client-supplied providerId validation occupied. See
   // contracts/golden/gateway-picker-admin-only-f1/README.md §3-4.
-  const activeGateway = await resolveActiveGateway();
+  // live-beta-split F4: the payment mode comes from the request's environment and the launch
+  // flag, never from a stored setting or the notify host. 'off' (live with the flag unset, or an
+  // unknown host) refuses with the existing body before any read, reservation or write, and
+  // never falls back to sandbox.
+  const { env } = await requestHostContext();
+  const paymentMode = currentPaymentMode(env);
+  if (paymentMode === 'off') {
+    console.error('[tickets/checkout] Payments are off for this environment.', { env });
+    return NextResponse.json(
+      { error: 'Payment gateway is not configured. Please try again later.' },
+      { status: 500 }
+    );
+  }
+  // The origins this order's gateway URLs and mail links use (originsFor never sees 'unknown':
+  // paymentMode 'off' returned above). 'local' is a sandbox environment and shares beta's origins.
+  const orderOrigins = originsFor(paymentMode === 'live' ? 'live' : 'beta');
+
+  const activeGateway = await resolveGatewayForMode(paymentMode);
   if (!activeGateway) {
     console.error('[tickets/checkout] No active payment gateway is configured.');
     return NextResponse.json(
@@ -608,7 +660,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
   const providerId = activeGateway;
-  const paymentProvider = resolveProvider(providerId) as PaymentProvider;
+  const paymentProvider = resolveProvider(providerId, paymentMode) as PaymentProvider;
 
   if (!client) {
     console.error('[tickets/checkout] Sanity client is not configured (missing project id).');
@@ -713,7 +765,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       salesOpen: true,
       soldOut: false,
       now: new Date(),
-      qaFixturesAllowed: qaFixturesAllowed(process.env, !isTicketingTestMode()),
+      qaFixturesAllowed: qaFixturesAllowed(process.env, paymentMode !== 'sandbox'),
     });
     if (onSale.reason === 'demo') {
       return NextResponse.json({ error: `Unknown ticketType: ${slug}` }, { status: 400 });
@@ -1052,7 +1104,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // below). A second, independent read of the flag here would let the order's stored
   // expectation and what we actually send the gateway disagree if the flag changed between
   // the two reads.
-  const ozowSandboxTestModeEnabled = await isOzowSandboxTestModeEnabled();
+  // live-beta-split F4: the R0.01 override exists in sandbox only. On live the stored flag is not
+  // even read, so a stored `true` can never reach a live order.
+  const ozowSandboxTestModeEnabled =
+    sandboxAmountOverrideAllowed(paymentMode) && (await isOzowSandboxTestModeEnabled());
 
   let outcome: ReservationOutcome;
   try {
@@ -1076,9 +1131,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       termsVersion: CURRENT_TERMS_VERSIONS.termsVersion,
       refundPolicyVersion: CURRENT_TERMS_VERSIONS.refundPolicyVersion,
       recoveryTokenSecret,
+      holdIpKey: ip,
       gateway: providerId,
       expectedGatewayAmount: resolveExpectedGatewayAmount(providerId, ozowSandboxTestModeEnabled),
-      ozowSandboxTestMode: ozowSandboxTestModeEnabled,
+      issuedInTestMode: issuedInTestModeFor(paymentMode),
+      env,
       dayCapRequestedQtyByType,
       dayCapPoolConfigByType,
       dayCapCapacityByType,
@@ -1089,6 +1146,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       { error: 'Failed to reserve ticket. Please try again.' },
       { status: 500 }
     );
+  }
+
+  if (outcome.kind === 'held-seat-cap') {
+    console.error('[tickets/checkout] held-seat cap reached for this actor');
+    return NextResponse.json({ error: TOO_MANY_ATTEMPTS_MESSAGE }, { status: 429 });
   }
 
   if (outcome.kind === 'over-capacity') {
@@ -1114,6 +1176,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           outcome.reason === 'expired'
             ? 'This reservation expired. Please start again.'
             : 'This ticket has already been paid for.',
+        // Machine-readable, never shown: tells the client this key is finished, so the next press
+        // starts a fresh order instead of replaying the same refusal.
+        ...(outcome.reason === 'expired' ? { reservationExpired: true } : {}),
       },
       { status: 409 }
     );
@@ -1145,9 +1210,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     reference,
     amountFormatted: initiateAmountFormatted,
     itemName: TICKET_ITEM_LABEL,
-    returnUrl: nosUrl(`/tickets/confirmation?ref=${reference}`),
-    cancelUrl: nosUrl(`/tickets/cancelled?ref=${reference}`),
-    notifyUrl: nosUrl(NOTIFY_PATH_BY_PROVIDER_ID[providerId]),
+    returnUrl: `${orderOrigins.nos}/tickets/confirmation?ref=${reference}`,
+    cancelUrl: `${orderOrigins.nos}/tickets/cancelled?ref=${reference}`,
+    notifyUrl: `${orderOrigins.nos}${NOTIFY_PATH_BY_PROVIDER_ID[providerId]}`,
   });
 
   // The gateway credential guard again, and this is DEFENCE IN DEPTH rather than redundancy:
@@ -1218,7 +1283,7 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
 
   return db.runTransaction(
     async (transaction): Promise<ReservationOutcome> => {
-      const soldCounts = await getSoldCountsByTicketType(input.showId, transaction);
+      const soldCounts = await getSoldCountsByTicketType(input.showId, transaction, input.env);
 
       // ticketing-multi-line-item-cart (F2): `.limit(1)` removed. Once one idempotency key
       // can produce N positions, `.limit(1)` here would silently see only one of them — see
@@ -1269,6 +1334,13 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         if (orderExpiresAt instanceof Timestamp && orderExpiresAt.toMillis() <= Date.now()) {
           return { kind: 'key-not-payable', reason: 'expired' };
         }
+        // A cancelled / failed / abandoned verdict has already released this seat for resale
+        // (lib/data/tickets.ts stillHoldsSeat), so a replay must not re-sign a payment for it: the
+        // buyer starts afresh and goes through capacity, exactly as for an expired hold.
+        const orderVerdict = orderData['gatewayReportedStatus'];
+        if (typeof orderVerdict === 'string' && DEAD_HOLD_VERDICTS.has(orderVerdict)) {
+          return { kind: 'key-not-payable', reason: 'expired' };
+        }
 
         // Rule 3 (Codex GPT-5.5 review, 2026-08-22): the ORIGINAL stored order.gateway wins,
         // never the new request's providerId. Without this, a retry that resubmits with a
@@ -1280,6 +1352,14 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         const storedGateway = orderData['gateway'] as string | undefined;
         if (!replayGatewayMatches(storedGateway, input.gateway)) {
           return { kind: 'key-provider-mismatch' };
+        }
+
+        // live-beta-split F4: an order is only ever handed off in the mode it was created in. A
+        // key first used in the other environment (or carrying a malformed stamp) is refused with
+        // the existing key-mismatch refusal, which echoes no reference. Wording gap: no sentence
+        // of its own exists for this case (spec F4, "Stamp issuedInTestMode").
+        if (!orderModeMatches(orderData['issuedInTestMode'], input.issuedInTestMode ? 'sandbox' : 'live')) {
+          return { kind: 'key-payload-mismatch' };
         }
 
         return {
@@ -1307,7 +1387,8 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         const soldCountsByTypeAndDay = await getSoldCountsByTicketTypeAndDay(
           input.showId,
           new Set(DAY_VISITOR_SHAPED_SLUGS),
-          transaction
+          transaction,
+          input.env
         );
 
         // Legacy carve-out (team-lead/QA, post-F4): early-bird's requiresDaySelection
@@ -1367,6 +1448,54 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         return { kind: 'over-capacity', ticketTypes: capacityResult.ticketTypes };
       }
 
+      // Held-seat cap (audit F1 stop-gap): refuse before any write when this checkout would
+      // take the limiter key's IP, or the buyer email, above HELD_SEAT_CAP_PER_ACTOR unpaid
+      // seats. Reads only. Each query asks Firestore for unexpired `reserved` holds of ONE actor
+      // (composite indexes in firestore.indexes.json) and stops at cap + 1, so expired holds are
+      // never read and the read volume is bounded per checkout. Paid orders never match.
+      const holdIpHash = hashHoldIpKey(input.recoveryTokenSecret, input.holdIpKey);
+      const holdBuyerEmailHash = hashHoldBuyerEmail(
+        input.recoveryTokenSecret,
+        normaliseHoldEmail(input.lineItems[0].attendeeEmail)
+      );
+      const requestedSeats = input.lineItems.length;
+      // A hold whose gateway verdict is cancelled / failed / abandoned no longer counts (same rule
+      // as the seat count, stillHoldsSeat), so the results are filtered in memory: no new index.
+      // Dead holds can crowd a fixed-size window, so the scan pages through the results counting
+      // only live holds. It stops once the live count passes the cap, and fails closed as a full cap
+      // only if BUYER_HOLD_SCAN_MAX_PAGES full pages were read with more still to come.
+      const activeHoldsOf = async (field: string, value: string) => {
+        const base = tickets
+          .where('status', '==', RESERVED_STATUS)
+          .where(field, '==', value)
+          .where('expiresAt', '>', Timestamp.now());
+        let live = 0;
+        let cursor: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+        for (let page = 0; page < BUYER_HOLD_SCAN_MAX_PAGES; page += 1) {
+          const limited = base.limit(BUYER_HOLD_SCAN_PAGE);
+          const snapshot: FirebaseFirestore.QuerySnapshot = await transaction.get(
+            cursor ? limited.startAfter(cursor) : limited
+          );
+          live += snapshot.docs.filter((doc) => stillHoldsSeat(doc.data())).length;
+          if (live > HELD_SEAT_CAP_PER_ACTOR) return { size: live };
+          if (snapshot.docs.length < BUYER_HOLD_SCAN_PAGE) return { size: live };
+          cursor = snapshot.docs[snapshot.docs.length - 1];
+        }
+        // Every page was full: fail closed only if a document really exists beyond the ceiling.
+        if (!cursor) return { size: live };
+        const beyond = await transaction.get(base.limit(1).startAfter(cursor));
+        return { size: beyond.empty ? live : HELD_SEAT_CAP_PER_ACTOR + 1 };
+      };
+      const overCap = await isOverHeldSeatCap(
+        {
+          ip: holdIpHash ? () => activeHoldsOf(HOLD_IP_FIELD, holdIpHash) : null,
+          email: () => activeHoldsOf(HOLD_EMAIL_FIELD, holdBuyerEmailHash),
+        },
+        requestedSeats,
+        console.warn
+      );
+      if (overCap) return { kind: 'held-seat-cap' };
+
       // Every line item mints its own, independent bookingRef (own door code) — the
       // document id is derived from it, so a collision fails the create instead of
       // silently issuing a duplicate door code. The order-level reference is the FIRST
@@ -1405,7 +1534,7 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         reference,
         showId: input.showId,
         lineItems: lineItemPlans,
-        ozowSandboxTestMode: input.ozowSandboxTestMode,
+        issuedInTestMode: input.issuedInTestMode,
         idempotencyKey: input.idempotencyKey,
         expiresAt,
         recoveryToken: minted.token,
@@ -1418,6 +1547,8 @@ async function reserveTicket(input: ReservationInput): Promise<ReservationOutcom
         },
         gateway: input.gateway,
         expectedGatewayAmount: input.expectedGatewayAmount,
+        holdIpHash,
+        holdBuyerEmailHash,
       });
 
       writeMultiReservationPair(transaction, { orderRef, positionRefs }, docs);

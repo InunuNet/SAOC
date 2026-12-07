@@ -9,7 +9,12 @@ import {
 } from '@/lib/ozow';
 import { BOOKING_REF_PREFIX } from '@/lib/booking-ref';
 import { clientIpFromHeaders } from '@/lib/client-ip';
-import { OZOW_SANDBOX_MODE } from '@/lib/payments/sandbox-mode';
+import {
+  ozowIsTestField,
+  ozowKeyNames,
+  ozowNoticeIsTestMatches,
+} from '@/lib/deploy-env';
+import type { GatewayMode } from '@/lib/deploy-env';
 import { constantTimeStringEqual } from '@/lib/recovery-token';
 import { OZOW_FIELD_MAX_LENGTH, findFieldLengthViolations } from './gateway-field-limits';
 import {
@@ -92,10 +97,11 @@ function hasConflictingCasings(row: Record<string, unknown>): boolean {
 const STATUS_CANCELLED = 'Cancelled';
 const STATUS_ERROR = 'Error';
 
-/** Adapter-owned constants — sandbox-only throughout this mission, not caller input. */
+/** Adapter-owned constants, not caller input. IsTest comes from the provider's mode. */
 const OZOW_COUNTRY_CODE = 'ZA';
 const OZOW_CURRENCY_CODE = 'ZAR';
-const OZOW_IS_TEST = String(OZOW_SANDBOX_MODE);
+/** A provider built without a mode is the sandbox one: the safe side, never live. */
+const DEFAULT_OZOW_MODE: GatewayMode = 'sandbox';
 
 /**
  * The environment keys each operation needs, per operation and NOT globally. Ozow reuses
@@ -114,30 +120,24 @@ const OZOW_IS_TEST = String(OZOW_SANDBOX_MODE);
  * itself never reads it, is what makes readiness() answer the question callers actually ask —
  * "can a purchase started right now complete?" — not just "can the hand-off form be built?".
  */
-const INITIATE_REQUIRED_KEYS: readonly string[] = [
-  'OZOW_SANDBOX_SITE_CODE',
-  'OZOW_SANDBOX_PRIVATE_KEY',
-  'OZOW_SANDBOX_API_KEY',
-];
-const VERIFY_NOTIFICATION_REQUIRED_KEYS: readonly string[] = ['OZOW_SANDBOX_PRIVATE_KEY'];
-
-/**
- * Fail closed on an operation this adapter does not recognise. Unreachable at the type level, but
- * a value crossing a module boundary at runtime is not type-checked — this returns a requirement
- * no environment can ever satisfy, so an unrecognised operation is always NOT ready.
- */
-function requiredKeysFor(operation: ProviderOperation): readonly string[] {
+function requiredKeysFor(mode: GatewayMode, operation: ProviderOperation): readonly string[] {
+  const names = ozowKeyNames(mode);
   switch (operation) {
     case 'initiate':
-      return INITIATE_REQUIRED_KEYS;
+      return [names.siteCode, names.privateKey, names.apiKey];
     case 'verify-notification':
-      return VERIFY_NOTIFICATION_REQUIRED_KEYS;
+      return [names.privateKey];
     default:
+      // Fail closed on an operation this adapter does not recognise: a requirement no
+      // environment can satisfy.
       return [`unsupported operation: ${String(operation)}`];
   }
 }
 
 export interface OzowProviderDeps {
+  /** Which gateway this provider talks to. Decides the key NAMES it reads, the IsTest it sends
+   *  and the IsTest it accepts. Defaults to 'sandbox'; live is always asked for explicitly. */
+  readonly mode?: GatewayMode;
   /** Defaults to process.env. Resolved PER CALL, never captured at module load — Firebase App
    *  Hosting supplies these variables with RUNTIME availability only, so a snapshotting factory
    *  would refuse every real purchase in production while passing every offline test. */
@@ -244,6 +244,8 @@ function deriveOzowBankReference(reference: string): string {
 }
 
 export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
+  const mode: GatewayMode = deps?.mode ?? DEFAULT_OZOW_MODE;
+  const keyNames = ozowKeyNames(mode);
   // Every accessor below is called PER REQUEST, not at construction — see OzowProviderDeps.env.
   const readEnv = (): Record<string, string | undefined> => deps?.env ?? secretsEnv();
   const readFetch = (): typeof fetch => deps?.fetch ?? globalThis.fetch;
@@ -255,7 +257,7 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
       // SYNCHRONOUS and OFFLINE by contract — see PaymentProvider's own doc comment. Config is
       // read HERE, per call, never captured at construction.
       const env = readEnv();
-      const missing = requiredKeysFor(operation).filter((key) => !env[key]);
+      const missing = requiredKeysFor(mode, operation).filter((key) => !env[key]);
       if (missing.length > 0) {
         return { ready: false, reason: 'not-configured', missing };
       }
@@ -264,15 +266,15 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
 
     async initiate(input: InitiateInput): Promise<InitiateResult> {
       const env = readEnv();
-      const siteCode = env.OZOW_SANDBOX_SITE_CODE;
-      const privateKey = env.OZOW_SANDBOX_PRIVATE_KEY;
+      const siteCode = env[keyNames.siteCode];
+      const privateKey = env[keyNames.privateKey];
 
       // Fail closed by RETURN VALUE, never by throwing, and the refusal carries nothing a caller
       // could mistake for a postable form. Empty string counts as missing, same as unset.
       if (!siteCode || !privateKey) {
-        console.error(
-          '[payments/ozow] Missing OZOW_SANDBOX_SITE_CODE or OZOW_SANDBOX_PRIVATE_KEY.'
-        );
+        console.error('[payments/ozow] Missing the site code or private key for this mode.', {
+          mode,
+        });
         return { ok: false, reason: 'not-configured' };
       }
 
@@ -300,7 +302,7 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
         ErrorUrl: input.cancelUrl,
         SuccessUrl: input.returnUrl,
         NotifyUrl: input.notifyUrl,
-        IsTest: OZOW_IS_TEST,
+        IsTest: ozowIsTestField(mode),
       };
       // Ozow silently rejects over-length fields with a bare request-error. Fail loudly here
       // instead, naming lengths only (never values, which can carry URLs and references).
@@ -327,9 +329,11 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
 
       // 1. The private key MUST be present, BEFORE any digest is computed — never compute a
       // digest against `undefined`.
-      const privateKey = readEnv().OZOW_SANDBOX_PRIVATE_KEY;
+      const privateKey = readEnv()[keyNames.privateKey];
       if (!privateKey) {
-        console.error('[payments/ozow] Missing OZOW_SANDBOX_PRIVATE_KEY — rejecting.');
+        console.error('[payments/ozow] Missing the private key for this mode — rejecting.', {
+          mode,
+        });
         return { verified: false, reason: 'not-configured', reference };
       }
 
@@ -341,6 +345,12 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
       }
       if (!constantTimeStringEqual(generateOzowHash(fields, OZOW_NOTIFY_FIELD_ORDER, privateKey), receivedHash)) {
         return { verified: false, reason: 'signature-mismatch', reference };
+      }
+
+      // 2b. The notice's own IsTest must equal this mode (a sandbox-signed notice that claims
+      // IsTest=false, or the reverse, is never accepted).
+      if (!ozowNoticeIsTestMatches(mode, fields.IsTest)) {
+        return { verified: false, reason: 'mode-mismatch', reference };
       }
 
       // 3. Reference — checked AFTER the signature, so a forged body cannot change the reason.
@@ -373,12 +383,12 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
       // response (README §2), so anything that doesn't exactly match expectation fails closed —
       // never a false confirmed:true.
       const env = readEnv();
-      const siteCode = env.OZOW_SANDBOX_SITE_CODE;
-      const apiKey = env.OZOW_SANDBOX_API_KEY;
+      const siteCode = env[keyNames.siteCode];
+      const apiKey = env[keyNames.apiKey];
       if (!siteCode || !apiKey) {
-        console.error(
-          '[payments/ozow] Missing OZOW_SANDBOX_SITE_CODE or OZOW_SANDBOX_API_KEY — rejecting.'
-        );
+        console.error('[payments/ozow] Missing the site code or API key for this mode — rejecting.', {
+          mode,
+        });
         return { confirmed: false, reason: 'not-configured' };
       }
 
@@ -389,7 +399,7 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
       // field with .NET bool casing ("True"), so it is compared to "true" case-insensitively — but
       // still against the already-hash-verified `raw.IsTest` field with no truthy-string shortcut
       // ("1"/"yes" never count). Real transactions send byte-identical requests to before.
-      const isTest = notification.raw.IsTest?.toLowerCase() === 'true';
+      const isTest = ozowIsTestField(mode) === 'true';
       const url = `${OZOW_TRANSACTION_STATUS_URL}?siteCode=${encodeURIComponent(siteCode)}&transactionReference=${encodeURIComponent(notification.reference)}${isTest ? '&IsTest=true' : ''}`;
 
       let response: Response;
@@ -560,6 +570,3 @@ export function createOzowProvider(deps?: OzowProviderDeps): PaymentProvider {
     },
   };
 }
-
-/** The default instance. Construction captures nothing — config is read per call. */
-export const ozowProvider: PaymentProvider = createOzowProvider();

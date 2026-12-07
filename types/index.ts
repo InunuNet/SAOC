@@ -261,9 +261,18 @@ export interface Order {
   /** Delivery record of the buyer's receipt email, written after settlement
    *  (lib/receipt-record.ts). Absent on orders that predate it. */
   receiptEmail?: {
-    status: 'sent' | 'failed';
+    /** 'timed_out' is comp-only: the send outlived its cap and may still have delivered. */
+    status: 'sent' | 'failed' | 'timed_out';
     lastAttemptAt: Timestamp;
     lastErrorType: string | null;
+  };
+  /** Set when a validly signed notification's IsTest disagreed with the order's mode and was
+   *  refused; the order stays unsettled (lib/payment-mode-mismatch.ts). */
+  paymentModeMismatch?: {
+    at: Timestamp;
+    mode: 'sandbox' | 'live';
+    provider: string;
+    isTest: string;
   };
 }
 
@@ -633,6 +642,8 @@ export type VendorMarketingPermission = 'full' | 'listing-only';
 
 export interface VendorSubmission {
   id: string;
+  /** Photo-link generation (vendor-upload-hardening); absent = 0. Bumped by an admin resend. */
+  photoLinkGeneration?: number;
 
   // Section 1 — business & contact details (fields 1-10).
   businessName: string;
@@ -832,6 +843,9 @@ export interface VendorSubmission {
   // structurally excluded from VendorSubmissionDraft, not merely optional.
   status: VendorSubmissionStatus;
   submittedAt: Date;
+  // round2 BUG 9 -- the vendorApplications id whose verified registration session wrote this
+  // submission. Absent on documents that predate it.
+  applicationId?: string;
 
   // F6 (vendor-registration) — review-workflow fields, additive-only. Set by
   // lib/vendor-review.ts's decideVendorStatusTransition() patch, applied via
@@ -858,6 +872,16 @@ export interface VendorSubmission {
   listingPublishedAt?: Date | null;
   listingPublishedBy?: string | null;
   listingDocumentId?: string | null;
+  listingSyncedAt?: Date | null;
+  /** When the listing's logo state was last written; a failed logo refresh leaves it as stored. */
+  listingLogoSyncedAt?: Date | null;
+  listingPaid?: boolean | null;
+  listingHasBio?: boolean | null;
+  listingHasLogo?: boolean | null;
+  listingLogoWidthPx?: number | null;
+  listingLogoHeightPx?: number | null;
+  /** live-beta-split stamp; only 'live' is a live record (lib/deploy-env.ts envOfFormRecord). */
+  deployEnv?: string | null;
 }
 
 // ---------------------------------------------------------------------------

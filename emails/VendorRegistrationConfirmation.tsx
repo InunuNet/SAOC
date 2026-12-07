@@ -24,13 +24,7 @@ export default function VendorRegistrationConfirmation({
       </ShellText>
       <ShellText>Our team will review your registration and be in touch.</ShellText>
       {photoUploadUrl && (
-        <>
-          <ShellText>
-            Your registration is not complete until you have uploaded all 3 required product
-            photos. You can do this at any time using the link below.
-          </ShellText>
-          <ShellButton href={photoUploadUrl}>Upload your product photos</ShellButton>
-        </>
+        <ShellButton href={photoUploadUrl}>Upload your product photos</ShellButton>
       )}
       <ShellText size="small">
         Any phytosanitary/import permit, CITES permit, or food-handling certificate numbers

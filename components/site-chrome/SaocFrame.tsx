@@ -11,7 +11,6 @@ import { SkipLink, Header, Footer } from '@/components/chrome';
 import { AdminPill } from '@/components/admin/AdminPill';
 import { RouteFocus } from '@/components/site-chrome/RouteFocus';
 import { SaocFontPreload } from '@/components/site-chrome/SaocFontPreload';
-import { withholdPlaceholderProse } from '@/lib/data/show-pages';
 import { showPastShowsRoute } from '@/lib/data/past-shows-public';
 import { saocOrigin } from '@/lib/site-hosts';
 import { buildOrganizationJsonLd } from '@/lib/site-metadata';
@@ -32,7 +31,7 @@ export async function SaocFrame({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <RouteFocus />
-      <Footer showCopyGap={!withholdPlaceholderProse()} />
+      <Footer />
       <AdminPill />
     </>
   );

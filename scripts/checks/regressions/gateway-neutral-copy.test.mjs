@@ -29,8 +29,7 @@ const SCAN_TARGETS = [
   'lib/ticket-email-copy.ts',
 ];
 
-// A literal that is a module specifier or an app URL path is not rendered text. The test-mode
-// banner polls '/api/tickets/ozow-sandbox-test-mode'; that is the only justified hit.
+// A literal that is a module specifier or an app URL path is not rendered text.
 const isPathLike = (text) => /^(\/|\.{1,2}\/|@\/)/.test(text) && !/\s/.test(text);
 
 export function listSources(target, base = ROOT) {
@@ -83,13 +82,6 @@ test('no people-facing string names the payment gateway', () => {
     }
   }
   assert.deepEqual(failures, [], `gateway name in people-facing text:\n${failures.join('\n')}`);
-});
-
-test('the public test-mode banner text is gateway-neutral', () => {
-  const shared = readFileSync(path.join(ROOT, 'lib/ozow-sandbox-test-mode-shared.ts'), 'utf8');
-  const match = /OZOW_SANDBOX_TEST_MODE_BANNER_TEXT =\s*'([^']+)'/.exec(shared);
-  assert.ok(match, 'banner text constant not found');
-  assert.doesNotMatch(match[1], GATEWAY_WORDS);
 });
 
 test('the detector flags JSX text, string and template literals but not identifiers or comments', () => {

@@ -93,22 +93,24 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  try {
-    await sendReconciliationAlert(needingAlert);
-  } catch (error) {
-    // Never mark-alerted without a successful send — the next scheduled run will retry.
-    console.error('[admin/reconcile-orders] sendReconciliationAlert failed — not marking alerted', {
-      error,
-      orderIds: needingAlert.map((order) => order.orderId),
+  const alertResult = await sendReconciliationAlert(needingAlert);
+  if (alertResult.failedEnvs.length > 0) {
+    // Never mark an order alerted without a successful send for its environment: the next
+    // scheduled run retries it. Orders whose environment DID send are still marked below, so
+    // they are not alerted twice.
+    console.error('[admin/reconcile-orders] sendReconciliationAlert failed for an environment', {
+      failedEnvs: alertResult.failedEnvs,
     });
-    return NextResponse.json({ error: 'Alert email failed to send' }, { status: 502 });
   }
 
-  const alertedOrderIds = needingAlert.map((order) => order.orderId);
-  const { alertedNow, alertBookkeepingFailed } = await markOrdersAlertedForResponse(
-    alertedOrderIds,
-    now
-  );
+  const alertedOrderIds = alertResult.sentOrderIds;
+  const { alertedNow, alertBookkeepingFailed } =
+    alertedOrderIds.length > 0
+      ? await markOrdersAlertedForResponse(alertedOrderIds, now)
+      : { alertedNow: [], alertBookkeepingFailed: [] };
+  if (alertResult.failedEnvs.length > 0) {
+    return NextResponse.json({ error: 'Alert email failed to send' }, { status: 502 });
+  }
   // The email already sent successfully — a bookkeeping-write failure here means the next run
   // may re-alert these orders on the next run. Not fatal: a duplicate alert
   // email is far preferable to a silently-dropped one. Deliberately NOT re-logged here: the

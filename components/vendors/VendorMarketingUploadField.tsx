@@ -11,6 +11,8 @@ import { CircleAlert } from 'lucide-react';
 // submission id exists to upload against.
 interface VendorMarketingUploadFieldProps {
   submissionId: string;
+  /** The vendor's photo link token; the upload API refuses a request without it. */
+  resumeToken: string;
   assetSlot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3';
   label: string;
   onUploaded?: () => void;
@@ -35,6 +37,7 @@ function readFileAsBase64(file: File): Promise<string> {
 
 export function VendorMarketingUploadField({
   submissionId,
+  resumeToken,
   assetSlot,
   label,
   onUploaded,
@@ -67,6 +70,7 @@ export function VendorMarketingUploadField({
           mimeType: file.type,
           sizeBytes: file.size,
           fileBase64,
+          resumeToken,
         }),
       });
       if (res.ok) {
