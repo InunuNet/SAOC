@@ -44,7 +44,8 @@ export function modeLine(mode: DoorState['mode']): string {
 
 /**
  * The one problem the strip states, most severe first: sign-in needed with scans queued, storage
- * failure, offline off or grant expired, list not ready, list out of date, clock, not persistent, F8 not ready.
+ * failure, offline off or grant expired, list not ready, clock, list incomplete, list out of date, not
+ * persistent, worker or page not ready.
  * Null when nothing is wrong. `uidUnconfirmed` (the server has not confirmed this account) shows
  * the list-not-ready line (B15).
  */
@@ -62,14 +63,17 @@ export function doorProblemLine(
   if (state.storageFailure !== null) return DOOR_COPY.storageFailure;
   if (state.offlineOff || state.signInNeeded) return DOOR_COPY.offlineOff;
   if (!state.listReady || uidUnconfirmed) return DOOR_COPY.listNotReady;
+  // A wrong clock makes readiness report the list as not current (readiness.ts), so it is named
+  // before "out of date": the clock is the root cause.
+  if (state.clockWarning) return DOOR_COPY.clockWrong;
+  // A matching list that is still downloading is not ready; it is not "out of date" either.
+  if (!readiness.listComplete) return DOOR_COPY.listNotReady;
   // Online there is signal, so "get signal soon" would contradict the mode line: the list is simply
   // not ready yet.
   if (!readiness.listCurrent) {
     return state.mode === 'online' ? DOOR_COPY.listNotReady : DOOR_COPY.listStale;
   }
-  if (state.clockWarning) return DOOR_COPY.clockWrong;
   if (state.notPersistent) return DOOR_COPY.notPersistent;
-  const phoneReady = readiness.workerActive && readiness.shellComplete && readiness.listComplete;
-  if (!phoneReady) return DOOR_COPY.listNotReady;
+  if (!(readiness.workerActive && readiness.shellComplete)) return DOOR_COPY.listNotReady;
   return null;
 }

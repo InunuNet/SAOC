@@ -12,7 +12,20 @@ import { DOOR_COPY, doorProblemLine } from '@/components/admin/doorStrings';
 import { REFUSALS } from '@/lib/checkin';
 import type { DoorState } from '@/lib/door-offline/controller';
 import type { OfflineScanResult } from '@/lib/door-offline/offline-scan';
-import { NOT_READY, type DoorReadiness } from '@/lib/door-offline/readiness';
+import { NOT_READY, evaluateDoorReadiness, type DoorReadiness } from '@/lib/door-offline/readiness';
+import {
+  FakeTimers,
+  HOUR,
+  T0,
+  UID,
+  controllerFor,
+  fakeFetch,
+  json,
+  manifest,
+  seeded,
+  settle,
+} from '@/lib/door-offline/scanner-test-kit';
+import type { StoredListMeta } from '@/lib/door-offline/store';
 
 const HEALTHY: DoorState = {
   mode: 'online',
@@ -158,19 +171,68 @@ test('one scan reads in the singular, queue and sign-in lines', () => {
   );
 });
 
-test('list out of date line sits after list-not-ready and before the clock', () => {
-  const stale = { ...READY, listCurrent: false };
-  const offline: DoorState = { ...HEALTHY, mode: 'offline' };
-  assert.equal(doorProblemLine(offline, stale, false), DOOR_COPY.listStale);
+const DAYS_OFF_MS = 72 * HOUR;
+
+/**
+ * The state and readiness the door page really holds: a stored list, the real controller and
+ * readiness.ts. `server` is 'down' (every request fails, so the phone is offline) or 'clock-off'
+ * (the server answers with a time days away from the phone clock).
+ */
+async function realDoor(
+  listOver: Partial<StoredListMeta>,
+  server: 'down' | 'clock-off',
+): Promise<{ state: DoorState; readiness: DoorReadiness }> {
+  const store = await seeded([], T0, listOver);
+  const timers = new FakeTimers();
+  const { fetchImpl } = fakeFetch((url) => {
+    if (server === 'down') throw new TypeError('network');
+    return url.includes('manifest') ? json(manifest(T0 + DAYS_OFF_MS)) : json({ success: true });
+  });
+  const controller = controllerFor(store, timers, fetchImpl);
+  await controller.start();
+  await settle();
+  controller.stop();
+  const state = controller.getState();
+  const { meta } = await store.readState();
+  const readiness = evaluateDoorReadiness({
+    shell: { workerActive: true, shellComplete: true, missing: [] },
+    meta,
+    sessionUid: UID,
+    state,
+    queued: state.queued,
+    nowMs: timers.now,
+  });
+  return { state, readiness };
+}
+
+const stripText = ({ state, readiness }: { state: DoorState; readiness: DoorReadiness }): string =>
+  text(html(state, readiness));
+
+test('a complete list on a wrong clock shows the clock line, not "out of date"', async () => {
+  const door = await realDoor({}, 'clock-off');
+  assert.equal(door.state.clockWarning, true);
+  assert.equal(door.readiness.listComplete, true);
+  assert.equal(door.readiness.listCurrent, false);
+  assert.match(stripText(door), new RegExp(esc(DOOR_COPY.clockWrong)));
+  assert.doesNotMatch(stripText(door), /out of date/);
+});
+
+test('offline, an incomplete download shows list-not-ready, not "out of date"', async () => {
+  const door = await realDoor({ complete: false, pending: 1 }, 'down');
+  assert.equal(door.state.mode, 'offline');
+  assert.equal(door.state.listReady, true);
+  assert.equal(door.readiness.listComplete, false);
+  assert.match(stripText(door), new RegExp(esc(DOOR_COPY.listNotReady)));
+  assert.doesNotMatch(stripText(door), /out of date/);
+});
+
+test('offline, a complete list from another day shows the out-of-date line', async () => {
+  const door = await realDoor({ listDay: '2027-09-22' }, 'down');
+  assert.equal(door.state.mode, 'offline');
+  assert.equal(door.readiness.listComplete, true);
+  assert.equal(door.readiness.listCurrent, false);
   assert.equal(DOOR_COPY.listStale, 'Ticket list is out of date. Get signal soon.');
-  assert.equal(
-    doorProblemLine({ ...offline, clockWarning: true }, stale, false),
-    DOOR_COPY.listStale,
-  );
-  assert.equal(
-    doorProblemLine({ ...offline, listReady: false }, stale, false),
-    DOOR_COPY.listNotReady,
-  );
+  assert.match(stripText(door), new RegExp(esc(DOOR_COPY.listStale)));
 });
 
 test('online, a list that is not current shows list-not-ready, never "get signal soon"', () => {
