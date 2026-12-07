@@ -65,6 +65,11 @@ export async function POST(
   // every earlier link for this vendor stops working the moment this one is issued.
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);
+  // Environment guard first: a record this host does not own is answered 404 before any write.
+  const existing = await ref.get();
+  if (!existing.exists || !formRecordVisibleToRequest(request, existing.data())) {
+    return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
+  }
   const outcome = await db.runTransaction(async (tx) => {
     const snapshot = await tx.get(ref);
     if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) return null;
