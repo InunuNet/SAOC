@@ -22,9 +22,11 @@ this page quotes it. The remaining open gaps are listed at the end.
 - Online, a scan goes to the server first (5 second limit) and the answer is the same as it
   always was. One exception: a ticket this same phone has already queued as admitted for today is
   answered "Already checked in" on the phone at once, without asking the server.
-- If the server does not answer in time, answers with an error, or answers with a page that is not
-  the door (a Wi-Fi login page), the phone switches to offline and decides from its own list. A
-  scan done offline shows a dashed border, the day and the ticket type, never a name.
+- If the server does not answer in time, the network fails, it answers 5xx or `infra-error`, or it
+  answers with a page that is not a check-in answer (a Wi-Fi login page), the phone decides from
+  its own list. A 429 or another 4xx without a decision stays online and decides nothing. A scan
+  done offline shows the ticket type and the show day, never a name, and the status strip gets a
+  dashed border. A dashed border on the result card itself means a test ticket, not offline.
 - Offline, the phone checks every 20 seconds whether the server is back. Online it asks for
   changes every 2 minutes (30 an hour, half the 60-an-hour limit, so ten phones stay well inside
   the free daily database reads).
@@ -59,7 +61,8 @@ An offline list may decide for at most 12 hours after the last sync, never past 
 SAST after that sync, and never past the end (midnight SAST) of the list's own day: a list for one
 day does not decide for the next. After that every offline scan is refused with "Offline time is up. Get signal and sign in again." until the phone signs in online and
 syncs. The list stays on the phone. It is removed only by a 401 or 403 from the server, by signing out,
-and by opening the login page (which also tells every other open door tab to stop).
+by opening the login page (which also tells every other open door tab to stop), and at page start
+when the signed-out marker is set or the list belongs to another account.
 
 ## The queue of unsent scans
 
@@ -234,10 +237,13 @@ kill, with no network. No dependency, no env var, no header change.
 - One scheduler, one pending timer. A failed pull waits 20 s once (with a list), then 120 s, doubling
   up to 120 s with a list and 30 minutes without one (60 deltas and 6 full lists an hour). A 429
   from the upload or the list always waits its `Retry-After`, given as seconds or as an HTTP date.
-- A batch the server rejects as a whole (400, 413) is halved until the bad event stands alone. The
-  good events are acknowledged and removed; the bad one stays on the phone, counts as unsent and
-  is not re-sent every round. One upload round makes at most 8 requests; the halved batch size is
-  kept for the next round. Nothing leaves the queue without an acknowledgement.
+- After a batch the server rejects as a whole (400, 413) the round sends the oldest events one at
+  a time, then doubles the batch size on every answered request (up to 200); a rejection above
+  size 1 returns the size to 1. An event rejected on its own stays on the phone, counts as unsent
+  and is skipped for the rest of this page session only (memory); a reload tries it again. The
+  good events are acknowledged and removed. One upload round makes at most 8 requests, and the
+  next round starts at 200 again after a wait of at least 2 minutes. Nothing leaves the queue
+  without an acknowledgement.
 - A scan decided offline marks the entry as admitted inside one store transaction that re-reads
   the current entry. A void a sync wrote in the meantime always wins.
 - Stored list records are validated on read; a record that fails is treated as no list (the phone
@@ -249,5 +255,6 @@ Each is marked `G<n>` in the code. G1 and G2 and G3: `components/admin/DoorStatu
 G4 (readiness, F8: `components/admin/DoorStatusStrip.tsx`, `lib/door-offline/readiness.ts`), G5, G9 and the clock, storage and persistence warnings: exposed only as `data-door-*`
 attributes on the strip. G6: `components/admin/DoorResultBanner.tsx` and
 `components/admin/doorOfflineResult.ts`. G7, G12, G13: `components/admin/doorOfflineResult.ts`.
-G8: `components/admin/useAdminSignOut.ts`, not built. G10 (a "work offline" switch) and G11 (the
+G8 (a warning before signing out with scans still queued): `components/admin/useAdminSignOut.ts`,
+not built; the sign-out wipe itself is built. G10 (a "work offline" switch) and G11 (the
 void action, F6) are not part of F7.
