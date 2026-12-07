@@ -60,6 +60,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-equipment`}
               type="text"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               value={row.equipment}
               onChange={(e) => updateRow(index, { equipment: e.target.value })}
@@ -75,6 +76,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-quantity`}
               type="number"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               min={1}
               step={1}
@@ -91,6 +93,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-wattage`}
               type="text"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               value={row.wattage}
               onChange={(e) => updateRow(index, { wattage: e.target.value })}
@@ -110,6 +113,7 @@ export function VendorElectricalEquipmentTable({
             <input
               id={`vendor-register-electricalEquipmentEntries-${index}-runningTimePerDay`}
               type="text"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               value={row.runningTimePerDay}
               onChange={(e) => updateRow(index, { runningTimePerDay: e.target.value })}

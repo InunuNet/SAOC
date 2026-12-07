@@ -13,7 +13,10 @@ import {
 } from '@/lib/vendor-register-response';
 import { LeadEvent } from '@/components/analytics/FunnelEvents';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
-import { placeVendorRegisterErrors } from '@/lib/vendor-register-field-errors';
+import {
+  placeVendorRegisterErrors,
+  withoutEditedFields,
+} from '@/lib/vendor-register-field-errors';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorContactFieldset } from './VendorContactFieldset';
@@ -38,6 +41,7 @@ type Status = 'idle' | 'submitting' | 'success' | 'error';
 const subscribeNever = () => () => {};
 
 const NO_FIELD_ERRORS: ReadonlyMap<string, string> = new Map();
+const NO_EDITED_KEYS: ReadonlySet<string> = new Set();
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
@@ -59,14 +63,24 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
   // submit can never fall through to a native form submission.
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
 
-  // The marks on the fields are a pure function of the error list the summary shows: a field is
-  // marked if and only if the summary currently lists its error.
+  // Fields edited since the current error list arrived. Tied to that list, so every new submit
+  // result starts with nothing edited.
+  const [edited, setEdited] = useState<{
+    for: VendorRegisterResponseDescription | null;
+    keys: ReadonlySet<string>;
+  }>({ for: null, keys: NO_EDITED_KEYS });
+
+  // A field is marked while the current error list reports it and the vendor has not edited it
+  // since; the summary keeps listing the error until the next submit.
   const fieldErrors = useMemo(
     () =>
       descriptor?.kind === 'validation-error'
-        ? placeVendorRegisterErrors(descriptor.fieldErrors).placed
+        ? withoutEditedFields(
+            placeVendorRegisterErrors(descriptor.fieldErrors).placed,
+            edited.for === descriptor ? edited.keys : NO_EDITED_KEYS,
+          )
         : NO_FIELD_ERRORS,
-    [descriptor],
+    [descriptor, edited],
   );
 
   // The form runs to 30+ fields -- long enough that a banner rendered above the fieldsets is
@@ -85,6 +99,11 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
 
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
     setState((prev) => ({ ...prev, [key]: value }));
+    setEdited((prev) => {
+      const keys = new Set(prev.for === descriptor ? prev.keys : NO_EDITED_KEYS);
+      keys.add(key);
+      return { for: descriptor, keys };
+    });
   };
 
   async function handleSubmit(e: React.FormEvent) {

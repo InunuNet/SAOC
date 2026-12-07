@@ -54,6 +54,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-equipmentType`}
               type="text"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               value={row.equipmentType}
               onChange={(e) => updateRow(index, { equipmentType: e.target.value })}
@@ -69,6 +70,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-gasType`}
               type="text"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               value={row.gasType}
               onChange={(e) => updateRow(index, { gasType: e.target.value })}
@@ -85,6 +87,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-cylinderSize`}
               type="text"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               value={row.cylinderSize}
               onChange={(e) => updateRow(index, { cylinderSize: e.target.value })}
@@ -101,6 +104,7 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
             <input
               id={`vendor-register-gasEquipmentEntries-${index}-cylinderCount`}
               type="number"
+              aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
               min={1}
               step={1}

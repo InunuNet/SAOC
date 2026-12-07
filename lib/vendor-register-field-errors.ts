@@ -56,6 +56,19 @@ export function vendorRegisterErrorTarget(key: string): VendorRegisterErrorTarge
 }
 
 /**
+ * The marks left once the vendor has edited some fields since the error list arrived: an edited
+ * field (or table, whose rows edit under the table's key) loses its message, aria-invalid and red
+ * border at once. The next submit brings a fresh list, which starts with nothing edited.
+ */
+export function withoutEditedFields(
+  placed: ReadonlyMap<string, string>,
+  edited: ReadonlySet<string>,
+): ReadonlyMap<string, string> {
+  if (edited.size === 0) return placed;
+  return new Map([...placed].filter(([key]) => !edited.has(key)));
+}
+
+/**
  * Splits raw validator messages into the sentence shown at each place on the form (keyed by
  * field key or table id) and the raw messages that name no place. Each sentence is exactly what
  * the error summary prints for that message (humaniseFieldError), so a field never disagrees

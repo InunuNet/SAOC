@@ -10,6 +10,7 @@ import { VendorCategoryFieldset } from '../components/vendors/VendorCategoryFiel
 import { VendorContactFieldset } from '../components/vendors/VendorContactFieldset';
 import { VendorDeclarationFieldset } from '../components/vendors/VendorDeclarationFieldset';
 import { VendorElectricalEquipmentTable } from '../components/vendors/VendorElectricalEquipmentTable';
+import { VendorGasEquipmentTable } from '../components/vendors/VendorGasEquipmentTable';
 import { VendorFieldErrorsContext } from '../components/vendors/VendorFieldErrorsContext';
 import { VendorMarketingFieldset } from '../components/vendors/VendorMarketingFieldset';
 import { VendorPaymentFieldset } from '../components/vendors/VendorPaymentFieldset';
@@ -21,6 +22,7 @@ import {
   placeVendorRegisterErrors,
   rawErrorKey,
   vendorRegisterErrorTarget,
+  withoutEditedFields,
 } from './vendor-register-field-errors';
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 
@@ -210,6 +212,41 @@ test('a table with an error marks the group and its inputs, and without one mark
   assert.doesNotMatch(clean, /aria-invalid|aria-describedby|-error"/);
 });
 
+// Wherever an input is described by an error it is also aria-invalid, and neither without one.
+function inputTags(html: string): string[] {
+  return html.match(/<input\b[^>]*>/g) ?? [];
+}
+
+test('table inputs carry aria-invalid together with aria-describedby', () => {
+  const tables = [
+    ['electricalEquipmentEntries', VendorElectricalEquipmentTable, { equipment: '', quantity: '', wattage: '', runningTimePerDay: '' }],
+    ['gasEquipmentEntries', VendorGasEquipmentTable, { equipmentType: '', gasType: '', cylinderSize: '', cylinderCount: '' }],
+  ] as const;
+  for (const [key, table, row] of tables) {
+    const render = (errors: Map<string, string>) =>
+      renderToStaticMarkup(
+        createElement(
+          VendorFieldErrorsContext.Provider,
+          { value: errors },
+          createElement(table as typeof VendorElectricalEquipmentTable, {
+            value: [row as never],
+            onChange: () => {},
+            disabled: false,
+          }),
+        ),
+      );
+    const marked = inputTags(render(new Map([[key, 'Required.']])));
+    assert.equal(marked.length, 4, key);
+    for (const tag of marked) {
+      assert.match(tag, /aria-invalid="true"/, key);
+      assert.match(tag, new RegExp(`aria-describedby="vendor-register-${key}-error"`), key);
+    }
+    for (const tag of inputTags(render(new Map()))) {
+      assert.doesNotMatch(tag, /aria-invalid|aria-describedby/, key);
+    }
+  }
+});
+
 // The marks are a pure function of the summary's error list (G17 round 2).
 const SUMMARY_LIST = [
   'wattage is required and must be a non-empty string',
@@ -225,14 +262,18 @@ test('two table errors in the summary give one table line carrying both', () => 
   assert.match(line, /Running time per day is required\./);
 });
 
-test('an edit that leaves the summary list unchanged leaves the marks unchanged', () => {
-  assert.deepEqual(
-    [...placeVendorRegisterErrors(SUMMARY_LIST).placed],
-    [...placeVendorRegisterErrors([...SUMMARY_LIST]).placed],
-  );
+test('an edited field drops out of the marks; the others stay', () => {
+  const { placed } = placeVendorRegisterErrors([
+    'businessName is required and must be a non-empty string',
+    ...SUMMARY_LIST,
+  ]);
+  assert.deepEqual([...withoutEditedFields(placed, new Set()).keys()], [...placed.keys()]);
+  const afterName = withoutEditedFields(placed, new Set(['businessName']));
+  assert.deepEqual([...afterName.keys()], ['electricalEquipmentEntries']);
+  const afterTable = withoutEditedFields(placed, new Set(['electricalEquipmentEntries']));
+  assert.deepEqual([...afterTable.keys()], ['businessName']);
   const form = source('../components/vendors/VendorRegisterForm.tsx');
-  assert.doesNotMatch(form, /setFieldErrors|\.delete\(/);
-  assert.match(form, /useMemo\(/);
+  assert.match(form, /withoutEditedFields\(/);
   assert.match(form, /placeVendorRegisterErrors\(descriptor\.fieldErrors\)/);
 });
 
