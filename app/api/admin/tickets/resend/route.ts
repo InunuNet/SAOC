@@ -5,6 +5,7 @@ import { invalidAdminBodyResponse, readAdminJsonObject } from '@/lib/admin-json-
 import { strictCapabilityAllowed } from '@/lib/admin-page-guard';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
+import { builtInErrorLabel } from '@/lib/safe-log';
 import { parseResendRequest, runResend } from '@/lib/ticket-resend';
 import { resendStoreDeps } from '@/lib/ticket-resend-store';
 
@@ -49,7 +50,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {
-    console.error('[admin/tickets/resend] Resend failed:', error instanceof Error ? error.name : 'unknown');
+    console.error('[admin/tickets/resend] Resend failed:', builtInErrorLabel(error));
     return NextResponse.json({ code: 'resend-failed' }, { status: 500 });
   }
 }

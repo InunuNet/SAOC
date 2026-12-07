@@ -7,7 +7,7 @@ export const RESEND_ENDPOINT = '/api/admin/tickets/resend';
 const STATUS_OK = 200;
 
 /** Codes the route answers for a refusal the control words itself; any other code is a generic failure. */
-export type ResendRefusalCode = 'cooldown' | 'limit-reached' | 'confirm-needed';
+export type ResendRefusalCode = 'cooldown' | 'limit-reached' | 'confirm-needed' | 'order-changed';
 
 export type ResendRequestOutcome =
   | { kind: 'sent' }
@@ -20,7 +20,12 @@ export type ResendFetcher = (
   init: { method: 'POST'; headers: Record<string, string>; body: string },
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
-const WORDED_REFUSALS: ReadonlySet<string> = new Set(['cooldown', 'limit-reached', 'confirm-needed']);
+const WORDED_REFUSALS: ReadonlySet<string> = new Set([
+  'cooldown',
+  'limit-reached',
+  'confirm-needed',
+  'order-changed',
+]);
 
 async function readBody(response: { json: () => Promise<unknown> }): Promise<{ code?: unknown; outcome?: unknown }> {
   try {
@@ -31,10 +36,10 @@ async function readBody(response: { json: () => Promise<unknown> }): Promise<{ c
   }
 }
 
-/** Posts one resend. Only the booking reference, the key and the confirm flag ever leave the client. */
+/** Posts one resend. Only the booking reference, the key, the confirm flag and the opaque fingerprint of what the admin saw ever leave the client. */
 export async function requestResend(
   fetcher: ResendFetcher,
-  input: { bookingRef: string; idempotencyKey: string; confirmSent: boolean },
+  input: { bookingRef: string; idempotencyKey: string; confirmSent: boolean; expectedFingerprint: string },
 ): Promise<ResendRequestOutcome> {
   try {
     const response = await fetcher(RESEND_ENDPOINT, {
@@ -43,6 +48,7 @@ export async function requestResend(
       body: JSON.stringify({
         bookingRef: input.bookingRef,
         idempotencyKey: input.idempotencyKey,
+        expectedFingerprint: input.expectedFingerprint,
         ...(input.confirmSent ? { confirmSent: true } : {}),
       }),
     });

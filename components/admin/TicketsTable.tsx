@@ -10,7 +10,7 @@ import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
 import { TICKET_COLUMNS } from './table/columns';
 import { TableToolbar, type FilterOption } from './table/TableToolbar';
-import { TicketResendControl, type ReceiptStatus } from './TicketResendControl';
+import { TicketResendControl, type ReceiptStatus, type ResendPreview } from './TicketResendControl';
 import { TicketVoidControl, VOIDED_LABEL } from './TicketVoidControl';
 
 /** Serialisable view of a ticket: Firestore Timestamps never cross into this client module. */
@@ -35,6 +35,8 @@ export interface TicketRow {
   paymentModeMismatch?: string | null;
   /** The order's `receiptEmail.status` (written by lib/receipt-record.ts), or null when none is recorded. */
   receiptStatus?: ReceiptStatus;
+  /** The buyer address, confirmed-ticket count and fingerprint the resend confirm step shows; null when it cannot resend. */
+  resendPreview?: ResendPreview | null;
 }
 
 /** Serialisable view of a ticket's registration map. Shown in this drawer and the CSV only. */
@@ -147,12 +149,18 @@ export function TicketsTable({ tickets, canVoid = false, canResend = false }: Ti
   function drawerFooter(row: TicketRow | null): React.ReactNode {
     if (!row) return undefined;
     const showVoid = canVoid && !row.voidedAt && VOIDABLE_STATUSES.has(row.status);
-    const showResend = canResend && !row.voidedAt && RESENDABLE_STATUSES.has(row.status);
+    const preview = row.resendPreview ?? null;
+    const showResend = canResend && preview !== null && !row.voidedAt && RESENDABLE_STATUSES.has(row.status);
     if (!showVoid && !showResend) return undefined;
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col items-start gap-3">
         {showResend ? (
-          <TicketResendControl key={`resend-${row.id}`} bookingRef={row.bookingRef} receiptStatus={row.receiptStatus ?? null} />
+          <TicketResendControl
+            key={`resend-${row.id}`}
+            bookingRef={row.bookingRef}
+            receiptStatus={row.receiptStatus ?? null}
+            preview={preview}
+          />
         ) : null}
         {showVoid ? <TicketVoidControl key={row.id} bookingRef={row.bookingRef} /> : null}
       </div>

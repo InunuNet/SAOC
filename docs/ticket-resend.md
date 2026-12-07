@@ -12,8 +12,11 @@ with `strictCapabilityAllowed` (no legacy no-roles fallback).
 
 ## Request
 
-`POST /api/admin/tickets/resend` takes exactly `{ bookingRef, idempotencyKey, confirmSent? }`.
-Any other key, a recipient included, is a 400. `bookingRef` is any ticket of the order.
+`POST /api/admin/tickets/resend` takes exactly
+`{ bookingRef, idempotencyKey, confirmSent?, expectedFingerprint? }`. Any other key, a recipient
+included, is a 400. `expectedFingerprint` is the opaque `resendFingerprint` (sha256 of the buyer
+address and the confirmed booking references) that the page read when the admin opened the drawer;
+the confirm step shows that address and ticket count. `bookingRef` is any ticket of the order.
 Answers carry codes only, never an address or an error message.
 
 ## Rules, in order
@@ -39,9 +42,15 @@ so a retry after a lost answer cannot send twice. The key is stored only as
 
 ## Claim and outcome
 
-A Firestore transaction re-reads the order, re-decides on the fresh facts and writes the audit
-document plus `orders/{id}.resendMeta { claimCount, lastClaimAtMs }`. A lost race answers 429
-`cooldown`. The send is capped at 20 seconds; a capped send is recorded `timed-out` because it
+A Firestore transaction re-reads the order and its confirmed tickets, re-decides on that fresh
+read (`judgeClaim`) and writes the audit document plus
+`orders/{id}.resendMeta { claimCount, lastClaimAtMs }`. The email is built from that read: the
+address, tickets and count come from inside the transaction, never from the earlier load. When
+`expectedFingerprint` differs from the fresh one (the address or confirmed tickets changed after
+the admin looked), nothing is sent and the answer is 409 `order-changed`; the control tells the
+admin to reload. Without a fingerprint (the staff script) the fresh read is used as is. A lost
+race answers 429 `cooldown`. An unexpected route error logs only a built-in error type or
+`unknown` (`builtInErrorLabel`). The send is capped at 20 seconds; a capped send is recorded `timed-out` because it
 may still have delivered. The outcome is written to the audit document and to the order's
 `receiptEmail` (the status the drawer shows). Resend never writes order status, amount or gateway
 and imports no payment module.
@@ -62,3 +71,15 @@ not use the cooldown or the cap, which need the audit trail the route writes.
 
 The labels in `components/admin/TicketResendControl.tsx` match `goldens/f12/resend-labels.json`,
 which Brad approved as proposed. They live in one block of constants at the top of the control.
+
+## Control behaviour
+
+- Opening the confirm step moves focus to Cancel, so a double Enter cannot send (WCAG 2.4.3).
+  Closing it returns focus to the opener.
+- The confirm line reads "Sends this order's confirmation email, with all {n} tickets, to
+  {address}." with "ticket" when n is 1. The address is masked (`b***@example.org`) and the count
+  comes from the page's read, which the server re-checks through the fingerprint.
+- An always-mounted `role="status"` region announces sent, timed-out, cooldown, limit and error
+  (WCAG 4.1.3). The failure notice also carries `role="alert"`.
+- Cooldown and limit-reached collapse back to the idle row with the notice above it; the opener is
+  hidden after limit-reached. The generic error keeps Resend and Cancel.

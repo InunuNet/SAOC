@@ -13,12 +13,15 @@ import {
   CONFIRMED_TICKET_STATUSES,
   COMP_GATEWAY,
   classifyOrderRealness,
-  decideResend,
+  judgeClaim,
+  resendFingerprint,
   resendKeyHash,
   selectEmailFields,
+  type ClaimVerdict,
   type ConfirmationSendInput,
   type ResendAuditOutcome,
   type ResendClaimInput,
+  type FreshOrderRead,
   type ResendDeps,
   type ResendFacts,
   type ResendFinishInput,
@@ -56,13 +59,9 @@ function factsOf(data: OrderData, ticketCount: number): ResendFacts {
   };
 }
 
-async function loadPositions(
-  db: FirebaseFirestore.Firestore,
-  orderId: string
-): Promise<ResendPosition[]> {
-  const tickets = await db.collection(TICKETS_COLLECTION).where('orderId', '==', orderId).get();
+function positionsOf(docs: FirebaseFirestore.QueryDocumentSnapshot[]): ResendPosition[] {
   const positions: ResendPosition[] = [];
-  for (const doc of tickets.docs) {
+  for (const doc of docs) {
     const t = doc.data();
     if (!CONFIRMED_TICKET_STATUSES.has(t['status'])) continue;
     positions.push({
@@ -75,15 +74,12 @@ async function loadPositions(
   return positions;
 }
 
-async function loadOrder(bookingRef: string): ReturnType<ResendDeps['loadOrder']> {
-  const db = getFirestore(initAdmin());
-  const ticket = await db.collection(TICKETS_COLLECTION).doc(bookingRef).get();
-  const orderId = ticket.exists ? (ticket.data()?.['orderId'] as string | undefined) : undefined;
-  if (!orderId) return null;
-  const orderSnap = await db.collection(ORDERS_COLLECTION).doc(orderId).get();
-  if (!orderSnap.exists) return null;
-  const data = orderSnap.data() ?? {};
-  const positions = await loadPositions(db, orderId);
+function ticketsOfOrder(db: FirebaseFirestore.Firestore, orderId: string) {
+  return db.collection(TICKETS_COLLECTION).where('orderId', '==', orderId);
+}
+
+/** The order, facts, fingerprint and email input built from one read of the order and its tickets. */
+function freshOf(orderId: string, data: OrderData, positions: ResendPosition[]): FreshOrderRead {
   const order: ResendOrder = {
     orderId,
     complimentary: data['gateway'] === COMP_GATEWAY,
@@ -95,7 +91,23 @@ async function loadOrder(bookingRef: string): ReturnType<ResendDeps['loadOrder']
     positions,
   };
   const fields = selectEmailFields(order, { comp: buildCompEmailFields, paid: buildOrderEmailFields });
-  return { orderId, facts: factsOf(data, positions.length), sendInput: buildSendInput(order, fields) };
+  return {
+    facts: factsOf(data, positions.length),
+    fingerprint: resendFingerprint(order.buyerEmail, positions.map((p) => p.bookingRef)),
+    sendInput: buildSendInput(order, fields),
+  };
+}
+
+async function loadOrder(bookingRef: string): ReturnType<ResendDeps['loadOrder']> {
+  const db = getFirestore(initAdmin());
+  const ticket = await db.collection(TICKETS_COLLECTION).doc(bookingRef).get();
+  const orderId = ticket.exists ? (ticket.data()?.['orderId'] as string | undefined) : undefined;
+  if (!orderId) return null;
+  const orderSnap = await db.collection(ORDERS_COLLECTION).doc(orderId).get();
+  if (!orderSnap.exists) return null;
+  const tickets = await ticketsOfOrder(db, orderId).get();
+  const fresh = freshOf(orderId, orderSnap.data() ?? {}, positionsOf(tickets.docs));
+  return { orderId, facts: fresh.facts, sendInput: fresh.sendInput };
 }
 
 async function findReplay(input: { orderId: string; key: string }): Promise<ResendAuditOutcome | null> {
@@ -105,23 +117,26 @@ async function findReplay(input: { orderId: string; key: string }): Promise<Rese
   return (snap.data()?.['outcome'] as ResendAuditOutcome | undefined) ?? null; // written by buildResendAuditDoc
 }
 
-/** Re-reads the order inside the transaction and re-decides on the fresh facts; a lost race is `lost`. */
-async function claim(input: ResendClaimInput): Promise<{ kind: 'claimed' | 'lost' }> {
+/**
+ * Re-reads the order and its confirmed tickets inside the transaction and judges on that read: the
+ * claim returns the address, tickets and count the email is built from. A differing fingerprint
+ * (the admin confirmed another address or ticket set) is `changed`; a lost race is `lost`.
+ */
+async function claim(input: ResendClaimInput): Promise<ClaimVerdict> {
   const db = getFirestore(initAdmin());
   const orderRef = db.collection(ORDERS_COLLECTION).doc(input.orderId);
   const auditRef = resendsRef(db, input.orderId).doc(resendKeyHash(input.orderId, input.key));
   return db.runTransaction(async (tx) => {
-    const [order, existing] = await Promise.all([tx.get(orderRef), tx.get(auditRef)]);
+    const [order, existing, tickets] = await Promise.all([
+      tx.get(orderRef),
+      tx.get(auditRef),
+      tx.get(ticketsOfOrder(db, input.orderId)),
+    ]);
     if (!order.exists || existing.exists) return { kind: 'lost' as const };
-    const decision = decideResend({
-      facts: factsOf(order.data() ?? {}, input.ticketCount),
-      env: input.env,
-      nowMs: input.nowMs,
-      confirmSent: input.confirmSent,
-      replay: null,
-    });
-    if (decision.kind !== 'send') return { kind: 'lost' as const };
-    const meta = (order.data()?.['resendMeta'] as { claimCount?: number } | undefined) ?? {};
+    const data = order.data() ?? {};
+    const verdict = judgeClaim(freshOf(input.orderId, data, positionsOf(tickets.docs)), input);
+    if (verdict.kind !== 'claimed') return verdict;
+    const meta = (data['resendMeta'] as { claimCount?: number } | undefined) ?? {};
     tx.set(
       auditRef,
       buildResendAuditDoc({
@@ -129,8 +144,8 @@ async function claim(input: ResendClaimInput): Promise<{ kind: 'claimed' | 'lost
         actor: input.actor,
         env: input.env,
         nowMs: input.nowMs,
-        recipientMasked: input.recipientMasked,
-        ticketCount: input.ticketCount,
+        recipientMasked: verdict.recipientMasked,
+        ticketCount: verdict.ticketCount,
         confirmedResend: input.confirmSent,
         outcome: 'claimed',
       })
@@ -138,7 +153,7 @@ async function claim(input: ResendClaimInput): Promise<{ kind: 'claimed' | 'lost
     tx.update(orderRef, {
       resendMeta: { claimCount: (meta.claimCount ?? 0) + 1, lastClaimAtMs: input.nowMs },
     });
-    return { kind: 'claimed' as const };
+    return verdict;
   });
 }
 

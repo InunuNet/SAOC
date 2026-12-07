@@ -22,6 +22,7 @@ const RESEND_NOT_RECORDED_LABEL = 'Email not recorded';
 const RESEND_ALREADY_SENT_TEXT = 'This email was already sent. Send it again?';
 const RESEND_COOLDOWN_TEXT = 'Wait a few minutes before sending again.';
 const RESEND_LIMIT_TEXT = 'This order has reached its resend limit.';
+const RESEND_CHANGED_TEXT = 'This order has changed. Reload the page and try again.';
 const CANCEL_LABEL = NEWSLETTER_COPY.adminConfirmCancel;
 const FAILURE_TEXT = NEWSLETTER_COPY.genericError;
 
@@ -40,11 +41,27 @@ const PILLS: Record<'sent' | 'failed' | 'timed_out' | 'none', { tone: string; la
 const REFUSAL_TEXT: Record<Exclude<ResendRefusalCode, 'confirm-needed'>, string> = {
   cooldown: RESEND_COOLDOWN_TEXT,
   'limit-reached': RESEND_LIMIT_TEXT,
+  'order-changed': RESEND_CHANGED_TEXT,
 };
+
+/** What the confirm step shows and the claim re-checks: read on the server, never typed by the admin. */
+export interface ResendPreview {
+  /** The stored buyer address the mail goes to (display only). */
+  recipient: string;
+  ticketCount: number;
+  /** Opaque (lib/ticket-resend.ts resendFingerprint); sent back so a changed order is refused. */
+  fingerprint: string;
+}
 
 interface TicketResendControlProps {
   bookingRef: string;
   receiptStatus: ReceiptStatus;
+  preview: ResendPreview;
+}
+
+function confirmText(preview: ResendPreview): string {
+  const noun = preview.ticketCount === 1 ? 'ticket' : 'tickets';
+  return `Sends this order's confirmation email, with all ${preview.ticketCount} ${noun}, to ${preview.recipient}.`;
 }
 
 /**
@@ -52,22 +69,33 @@ interface TicketResendControlProps {
  * buyer address stored on the order: nothing here can name a recipient. The route enforces the
  * `resend-ticket-email` capability, the environment rule, the cooldown and the cap again.
  */
-export function TicketResendControl({ bookingRef, receiptStatus }: TicketResendControlProps) {
+export function TicketResendControl({ bookingRef, receiptStatus, preview }: TicketResendControlProps) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [alreadySent, setAlreadySent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Shown above the idle row after a refusal collapses the confirm step.
+  const [notice, setNotice] = useState('');
+  const [limitReached, setLimitReached] = useState(false);
+  // Always mounted, so a screen reader announces each outcome (WCAG 4.1.3).
+  const [announcement, setAnnouncement] = useState('');
   const [latest, setLatest] = useState<ReceiptStatus>(null);
   const runSingle = useRef(createSingleFlight()).current;
   const openerRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   // One key per open of the confirm step: a click after a lost answer reuses it, so it cannot send twice.
   const idempotencyKey = useRef<string | null>(null);
 
-  // Cancel unmounts the confirm step, so focus goes back to the control that opened it.
+  // Focus lands on Cancel when the confirm step opens, so Enter pressed twice cannot send (WCAG 2.4.3).
+  // Closing it returns focus to the control that opened it.
   useEffect(() => {
-    if (!confirming && returnFocus.current) {
+    if (confirming) {
+      cancelRef.current?.focus();
+      return;
+    }
+    if (returnFocus.current) {
       returnFocus.current = false;
       openerRef.current?.focus();
     }
@@ -75,6 +103,8 @@ export function TicketResendControl({ bookingRef, receiptStatus }: TicketResendC
 
   function open() {
     idempotencyKey.current = crypto.randomUUID();
+    setNotice('');
+    setAnnouncement('');
     setConfirming(true);
   }
 
@@ -93,7 +123,12 @@ export function TicketResendControl({ bookingRef, receiptStatus }: TicketResendC
       setBusy(true);
       setError('');
       try {
-        return await requestResend(fetch, { bookingRef, idempotencyKey: key, confirmSent: alreadySent });
+        return await requestResend(fetch, {
+          bookingRef,
+          idempotencyKey: key,
+          confirmSent: alreadySent,
+          expectedFingerprint: preview.fingerprint,
+        });
       } finally {
         setBusy(false);
       }
@@ -104,54 +139,67 @@ export function TicketResendControl({ bookingRef, receiptStatus }: TicketResendC
         setAlreadySent(true);
         return;
       }
-      setError(REFUSAL_TEXT[outcome.code]);
+      // A refusal collapses back to the idle row with the notice above it.
+      const text = REFUSAL_TEXT[outcome.code];
+      close();
+      setNotice(text);
+      setAnnouncement(text);
+      if (outcome.code === 'limit-reached') setLimitReached(true);
       router.refresh();
       return;
     }
     if (outcome.kind === 'failed') {
       setLatest(null); // the refreshed order shows what was really recorded
       setError(FAILURE_TEXT);
+      setAnnouncement(FAILURE_TEXT);
       router.refresh();
       return;
     }
     setLatest(outcome.kind === 'sent' ? 'sent' : 'timed_out');
+    setAnnouncement(outcome.kind === 'sent' ? RESEND_SENT_LABEL : RESEND_TIMED_OUT_LABEL);
     close();
     router.refresh();
   }
 
   const shown = PILLS[latest ?? receiptStatus ?? 'none'];
 
-  if (!confirming) {
-    return (
-      <div className="flex flex-wrap items-center gap-3">
-        <StatusPill status={shown.tone} label={shown.label} />
-        <button ref={openerRef} type="button" onClick={open} className={BUTTON_SECONDARY}>
-          {RESEND_OPEN_LABEL}
-        </button>
-      </div>
-    );
-  }
-
+  // One root for both steps, so the live region stays mounted while the step changes.
   return (
     <div className="flex w-full flex-col gap-3">
-      {error === '' ? null : (
-        <p role="alert" className={NOTICE_CLASS}>
-          {error}
-        </p>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      {confirming ? (
+        <>
+          <p className={NOTICE_CLASS}>{confirmText(preview)}</p>
+          {error === '' ? null : (
+            <p role="alert" className={NOTICE_CLASS}>
+              {error}
+            </p>
+          )}
+          {alreadySent ? <p className={NOTICE_CLASS}>{RESEND_ALREADY_SENT_TEXT}</p> : null}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => void submit()} disabled={busy} aria-busy={busy} className={BUTTON_PRIMARY}>
+              {RESEND_SUBMIT_LABEL}
+            </button>
+            <button ref={cancelRef} type="button" onClick={close} disabled={busy} className={BUTTON_SECONDARY}>
+              {CANCEL_LABEL}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {notice === '' ? null : <p className={NOTICE_CLASS}>{notice}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusPill status={shown.tone} label={shown.label} />
+            {limitReached ? null : (
+              <button ref={openerRef} type="button" onClick={open} className={BUTTON_SECONDARY}>
+                {RESEND_OPEN_LABEL}
+              </button>
+            )}
+          </div>
+        </>
       )}
-      {alreadySent ? (
-        <p role="alert" className={NOTICE_CLASS}>
-          {RESEND_ALREADY_SENT_TEXT}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void submit()} disabled={busy} aria-busy={busy} className={BUTTON_PRIMARY}>
-          {RESEND_SUBMIT_LABEL}
-        </button>
-        <button type="button" onClick={close} disabled={busy} className={BUTTON_SECONDARY}>
-          {CANCEL_LABEL}
-        </button>
-      </div>
     </div>
   );
 }

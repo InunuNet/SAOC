@@ -32,6 +32,20 @@ export function safeErrorType(error: unknown): string {
   }
 }
 
+/**
+ * The error's name when it is one of the built-in types above, otherwise 'unknown': a custom name
+ * (an address, a token) is never echoed. Unlike safeErrorType, a non-built-in Error is 'unknown'.
+ */
+export function builtInErrorLabel(error: unknown): string {
+  try {
+    if (!(error instanceof Error)) return UNKNOWN_ERROR_TYPE;
+    const name: unknown = error.name;
+    return typeof name === 'string' && SAFE_ERROR_NAMES.has(name) ? name : UNKNOWN_ERROR_TYPE;
+  } catch {
+    return UNKNOWN_ERROR_TYPE;
+  }
+}
+
 export function logFailureSafely(message: string, error: unknown): void {
   try {
     console.error(message, { errorType: safeErrorType(error) });

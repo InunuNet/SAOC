@@ -20,7 +20,13 @@ export const RESEND_SEND_CAP_MS = 20_000;
 
 const MS_PER_SECOND = 1000;
 const KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
-const REQUEST_KEYS: ReadonlySet<string> = new Set(['bookingRef', 'idempotencyKey', 'confirmSent']);
+const REQUEST_KEYS: ReadonlySet<string> = new Set([
+  'bookingRef',
+  'idempotencyKey',
+  'confirmSent',
+  'expectedFingerprint',
+]);
+const FINGERPRINT_PATTERN = /^[a-f0-9]{64}$/;
 const PAID_STATUS = 'paid';
 const KEY_HASH_SEPARATOR = ':';
 /** The Ozow sandbox amount; an order carrying it is a test order. */
@@ -42,22 +48,38 @@ export interface ResendRequest {
   bookingRef: string;
   idempotencyKey: string;
   confirmSent: boolean;
+  /** What the admin saw (resendFingerprint); present only when the caller supplied it. */
+  expectedFingerprint?: string;
 }
 
 export type ParsedResendRequest = { ok: true; request: ResendRequest } | { ok: false };
 
-/** Exactly {bookingRef, idempotencyKey, confirmSent?}; any other key (a recipient included) is refused. */
+/**
+ * Exactly {bookingRef, idempotencyKey, confirmSent?, expectedFingerprint?}; any other key (a
+ * recipient included) is refused.
+ */
 export function parseResendRequest(body: unknown): ParsedResendRequest {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return { ok: false };
   const record = body as Record<string, unknown>; // a parsed JSON object, narrowed above
   if (Object.keys(record).some((key) => !REQUEST_KEYS.has(key))) return { ok: false };
-  const { bookingRef, idempotencyKey, confirmSent } = record;
+  const { bookingRef, idempotencyKey, confirmSent, expectedFingerprint } = record;
   if (typeof bookingRef !== 'string' || bookingRef.trim() === '') return { ok: false };
   if (typeof idempotencyKey !== 'string' || !KEY_PATTERN.test(idempotencyKey)) return { ok: false };
   if (confirmSent !== undefined && typeof confirmSent !== 'boolean') return { ok: false };
+  if (
+    expectedFingerprint !== undefined &&
+    (typeof expectedFingerprint !== 'string' || !FINGERPRINT_PATTERN.test(expectedFingerprint))
+  ) {
+    return { ok: false };
+  }
   return {
     ok: true,
-    request: { bookingRef: bookingRef.trim(), idempotencyKey, confirmSent: confirmSent === true },
+    request: {
+      bookingRef: bookingRef.trim(),
+      idempotencyKey,
+      confirmSent: confirmSent === true,
+      ...(expectedFingerprint === undefined ? {} : { expectedFingerprint }),
+    },
   };
 }
 
@@ -92,7 +114,8 @@ export type ResendRefusalCode =
   | 'no-tickets'
   | 'limit-reached'
   | 'cooldown'
-  | 'confirm-needed';
+  | 'confirm-needed'
+  | 'order-changed';
 
 export type ResendDecision =
   | { kind: 'send' }
@@ -150,6 +173,18 @@ export function maskEmail(email: string): string {
   const at = email.lastIndexOf('@');
   if (at < 1) return '***';
   return `${email[0]}***${email.slice(at)}`;
+}
+
+/**
+ * What the admin saw when opening the confirm step: the buyer address and the confirmed tickets.
+ * The claim re-reads both and refuses when they differ, so the mail never goes to an address or
+ * ticket set the admin did not confirm.
+ */
+export function resendFingerprint(buyerEmail: string, bookingRefs: readonly string[]): string {
+  const refs = [...bookingRefs].sort().join(',');
+  return createHash('sha256')
+    .update(`${buyerEmail.trim().toLowerCase()}\n${refs}`)
+    .digest('hex');
 }
 
 /** Audit document id for one claim: the key is never used as an id. */
@@ -283,6 +318,7 @@ export interface ResendRunInput {
   bookingRef: string;
   idempotencyKey: string;
   confirmSent: boolean;
+  expectedFingerprint?: string;
   env: DeployEnv;
   nowMs: number;
   actor: ResendActor;
@@ -295,8 +331,48 @@ export interface ResendClaimInput {
   env: DeployEnv;
   nowMs: number;
   confirmSent: boolean;
-  ticketCount: number;
-  recipientMasked: string;
+  /** Absent for a caller with no drawer (the staff script): the fresh read is used unchecked. */
+  expectedFingerprint?: string;
+}
+
+/** The order as the claim transaction read it: the snapshot the email is built from. */
+export interface FreshOrderRead {
+  facts: ResendFacts;
+  fingerprint: string;
+  sendInput: ConfirmationSendInput;
+}
+
+export type ClaimVerdict =
+  | { kind: 'claimed'; ticketCount: number; recipientMasked: string; sendInput: ConfirmationSendInput }
+  | { kind: 'lost' }
+  | { kind: 'changed' };
+
+/**
+ * Judges a claim on the facts read inside the transaction. A fingerprint that differs from the
+ * one the admin confirmed is `changed` (nothing is sent); otherwise the rules are re-run on the
+ * fresh facts, and a claim carries the fresh recipient, ticket count and send input.
+ */
+export function judgeClaim(
+  fresh: FreshOrderRead,
+  input: Pick<ResendClaimInput, 'env' | 'nowMs' | 'confirmSent' | 'expectedFingerprint'>
+): ClaimVerdict {
+  if (input.expectedFingerprint !== undefined && input.expectedFingerprint !== fresh.fingerprint) {
+    return { kind: 'changed' };
+  }
+  const decision = decideResend({
+    facts: fresh.facts,
+    env: input.env,
+    nowMs: input.nowMs,
+    confirmSent: input.confirmSent,
+    replay: null,
+  });
+  if (decision.kind !== 'send') return { kind: 'lost' };
+  return {
+    kind: 'claimed',
+    ticketCount: fresh.facts.ticketCount,
+    recipientMasked: maskEmail(fresh.facts.buyerEmail),
+    sendInput: fresh.sendInput,
+  };
 }
 
 export interface ResendFinishInput {
@@ -315,7 +391,7 @@ export interface ResendDeps {
   /** The stored outcome of an earlier claim with this key on this order, or null. */
   findReplay(input: { orderId: string; key: string }): Promise<ResendAuditOutcome | null>;
   /** Atomically re-decides on fresh facts and writes the audit document and the order's meta. */
-  claim(input: ResendClaimInput): Promise<{ kind: 'claimed' | 'lost' }>;
+  claim(input: ResendClaimInput): Promise<ClaimVerdict>;
   send(input: ConfirmationSendInput, env: DeployEnv): Promise<void>;
   finish(input: ResendFinishInput): Promise<void>;
 }
@@ -389,15 +465,20 @@ export async function runResend(
     env: input.env,
     nowMs: input.nowMs,
     confirmSent: input.confirmSent,
-    ticketCount: facts.ticketCount,
-    recipientMasked: maskEmail(facts.buyerEmail),
+    ...(input.expectedFingerprint === undefined ? {} : { expectedFingerprint: input.expectedFingerprint }),
   });
   if (claim.kind === 'lost') {
     return { status: STATUS_TOO_MANY, body: { code: 'cooldown' } };
   }
+  if (claim.kind === 'changed') {
+    return { status: STATUS_CONFLICT, body: { code: 'order-changed' } };
+  }
 
+  // The claim's own read is the snapshot the email is built from, never the pre-claim load; the
+  // fallback serves a stub claim that read nothing.
+  const outgoing = claim.sendInput ?? sendInput;
   const settled = await sendWithCap(
-    () => deps.send(sendInput, input.env),
+    () => deps.send(outgoing, input.env),
     opts.capMs ?? RESEND_SEND_CAP_MS
   );
   await deps.finish({
