@@ -1189,7 +1189,8 @@ h3.font-serif {
   text-decoration-thickness: 2px;
   text-underline-offset: 6px;
 }
-[data-doc-index-link]:focus-visible {
+[data-doc-index-link]:focus-visible,
+.aside-card [data-doc-index-link]:focus-visible {
   outline-offset: 0;
 }
 [data-doc-index-link][aria-current='location'] {
