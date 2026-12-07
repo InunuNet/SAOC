@@ -5,6 +5,7 @@ import { SubmitEventPageBody } from '@/components/events/SubmitEventPageBody';
 import { RouteHero } from '@/components/ui/RouteHero';
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { getAdminSession } from '@/lib/admin-auth';
+import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { buildPageMetadata } from '@/lib/seo';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import { societyListQuery } from '@/sanity/queries';
@@ -42,7 +43,8 @@ function LoginPrompt() {
 export default async function SubmitEventPage() {
   const session = await getAdminSession();
 
-  if (!session.ok) {
+  // Same capability as POST /api/events/submit, so the form is never shown to someone it refuses.
+  if (!session.ok || !(await adminHasCapability(session.decodedToken, 'view-admin-dashboard'))) {
     return (
       <>
         <LoginPrompt />
