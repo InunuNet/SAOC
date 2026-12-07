@@ -1,10 +1,15 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 
-import { Button } from '@/components/nos/Button';
 import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { formatRand } from '@/components/nos/cheapest-admission';
+import {
+  AsideCard,
+  AsideCta,
+  AsideFacts,
+  AsideGroup,
+  AsideSubline,
+} from '@/components/ui/AsideCard';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { buildPageMetadata } from '@/lib/seo';
@@ -146,34 +151,25 @@ export default async function WhatToExpectPage() {
           </div>
         </section>
 
-        <aside data-we-card="" className="ds-card nos-we-card">
-          <p className="nos-we-label">{DATES_HEADING}</p>
-          <p className="nos-we-dates">{DATES_LINE}</p>
-          <h3>Opening hours</h3>
-          <dl data-we-hours="">
-            {HOURS.map((line) => {
-              const [label, ...value] = line.split(HOURS_SEPARATOR);
-              return (
-                <div key={line}>
-                  <dt>{label}</dt>
-                  <dd>{value.join(HOURS_SEPARATOR)}</dd>
-                </div>
-              );
-            })}
-          </dl>
-          <h3>Admission</h3>
-          <dl data-we-admission="">
-            {admission.map((row) => (
-              <div key={row.id} data-ticket-id={row.id}>
-                <dt>{row.name}</dt>
-                <dd>{row.price}</dd>
-              </div>
-            ))}
-          </dl>
-          <Button as={Link} href="/tickets" className="nos-we-cta">
-            {ADMISSION_LINK_LABEL} <span aria-hidden="true">&rarr;</span>
-          </Button>
-        </aside>
+        <AsideCard heading={DATES_HEADING} className="nos-we-card" data-we-card="">
+          <AsideSubline>{DATES_LINE}</AsideSubline>
+          <AsideGroup heading="Opening hours">
+            <AsideFacts
+              data-we-hours=""
+              rows={HOURS.map((line) => {
+                const [label, ...value] = line.split(HOURS_SEPARATOR);
+                return { label, value: value.join(HOURS_SEPARATOR) };
+              })}
+            />
+          </AsideGroup>
+          <AsideGroup heading="Admission">
+            <AsideFacts
+              data-we-admission=""
+              rows={admission.map((row) => ({ id: row.id, label: row.name, value: row.price }))}
+            />
+          </AsideGroup>
+          <AsideCta site="nos" href="/tickets" label={ADMISSION_LINK_LABEL} />
+        </AsideCard>
       </div>
       <NosShowIndex current="/national-show/what-to-expect" />
     </>
