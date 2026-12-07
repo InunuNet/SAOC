@@ -56,7 +56,14 @@ for (const on of [true, false]) {
   const [sel, other] = on ? [onBtn, offBtn] : [offBtn, onBtn];
   expect(`on=${on}: ${sel.label} (current state) disabled`, sel.disabled);
   expect(`on=${on}: ${other.label} enabled`, !other.disabled);
+  expect(
+    `on=${on}: ${sel.label} overrides the disabled fade`,
+    sel.cls.includes('disabled:opacity-100') && sel.cls.includes('disabled:cursor-default'),
+  );
   const saving = buttons(on, true);
+  const savingSel = on ? saving[0] : saving[1];
+  expect(`on=${on}: ${savingSel.label} keeps the muted look while saving`,
+    !savingSel.cls.includes('disabled:opacity-100'));
   expect(`on=${on}: both disabled while saving`, saving.every((b) => b.disabled));
 }
 
