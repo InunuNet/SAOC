@@ -152,6 +152,6 @@ This page is a procedure, not a design. The code and its tests are the source of
   builds only) and `lib/door-offline/door-shell.ts`, with the tests in
   `contracts/checks/door-service-worker/door-sw.test.mjs`.
 - Server routes: `/api/admin/door/manifest` (GET: downloads the ticket list the phone keeps;
-  `sync.ts:10`), `/api/admin/door/offline-batch` (uploads scans admitted offline; `sync.ts:11`)
+  `sync.ts:10`), `/api/admin/door/offline-batch` (uploads every scan decided offline (admissions and refusals); `sync.ts:11`)
   and `/api/admin/checkin` (the online scan and manual entry, decided by the server). All three
   need a signed-in admin session with the `scan-checkin` capability.
