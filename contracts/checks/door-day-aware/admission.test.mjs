@@ -71,7 +71,7 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       if (!/\.tsx?$/.test(target)) target += '.ts';
       return load(target);
     };
-    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, process: { env: { K_SERVICE: 'hosted-harness' } }, console: { ...console, error: () => {} }, Date: relative === 'app/api/admin/checkin/route.ts' ? Date : class extends Date { constructor(...args) { if (!args.length) throw Error('Inject the clock'); super(...args); } static now() { throw Error('Inject the clock'); } static [Symbol.hasInstance](value) { return value instanceof Date; } } }, { filename: relative, timeout: 5000 });
+    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, process: { env: { K_SERVICE: 'hosted-harness' } }, console: { ...console, error: () => {} }, Date: relative === 'app/api/admin/checkin/route.ts' || relative === 'lib/admin-capability-gate.ts' ? Date : class extends Date { constructor(...args) { if (!args.length) throw Error('Inject the clock'); super(...args); } static now() { throw Error('Inject the clock'); } static [Symbol.hasInstance](value) { return value instanceof Date; } } }, { filename: relative, timeout: 5000 });
     if (relative === 'lib/checkin-test-ticket-guard.ts') {
       const decide = loadedModule.exports.decideTestTicketAdmission;
       loadedModule.exports.decideTestTicketAdmission = (input) => { events.push({ kind: 'guard', input }); return decide(input); };
