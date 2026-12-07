@@ -39,6 +39,7 @@ export default async function NosMediaKitPage() {
         route={ROUTE}
         title="Media Kit"
         lede="National Orchid Show 2027 logos and emblem for press and media partners."
+        priority
       />
       <NosSection>
         <KitSection

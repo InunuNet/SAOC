@@ -140,6 +140,7 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
                     tablet={studio.pictures.tablet}
                     phone={studio.pictures.phone}
                     priority={i === 0}
+                    deferred={i !== 0}
                   />
                 ) : (
                   <HeroPicture

@@ -30,6 +30,7 @@ export function TicketMini({ productId, vm, name: nameProp }: TicketMiniProps) {
         caption={product.caption}
         admit={TICKET_COPY.admit}
         soldOut={vm.state === 'soldOut'}
+        photoPriority="high"
       />
       <span className="nk-perf" aria-hidden="true" />
       <div className="nk-main">

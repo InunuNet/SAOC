@@ -26,11 +26,16 @@ export interface StudioHeroPictureProps {
   phone: StudioPictureSize;
   /** The page's LCP image: high fetch priority, eager, preloaded for each size. */
   priority?: boolean;
+  /** A picture the page shows later (a carousel slide after the first): fetched at low priority. */
+  deferred?: boolean;
 }
 
 const FALLBACK_WIDTH = 1200;
 const TABLET_MEDIA = '(min-width: 768px) and (max-width: 1023px)';
 const PHONE_MEDIA = '(max-width: 767px)';
+// The desktop <source> keeps no media (it is the picture's default), but its preload must match only where
+// that source is the one chosen, or every phone and tablet also downloads the desktop file.
+const DESKTOP_PRELOAD_MEDIA = '(min-width: 1024px)';
 
 function setsOf(size: StudioPictureSize): { avif: string; webp: string } {
   const avif = heroVariantSrcSet(size.src, 'avif');
@@ -41,7 +46,7 @@ function setsOf(size: StudioPictureSize): { avif: string; webp: string } {
   return { avif, webp };
 }
 
-export function StudioHeroPicture({ desktop, tablet, phone, priority = false }: StudioHeroPictureProps) {
+export function StudioHeroPicture({ desktop, tablet, phone, priority = false, deferred = false }: StudioHeroPictureProps) {
   const rows = [
     { size: phone, media: PHONE_MEDIA },
     { size: tablet, media: TABLET_MEDIA },
@@ -56,7 +61,7 @@ export function StudioHeroPicture({ desktop, tablet, phone, priority = false }: 
         imageSizes: row.size.sizes,
         type: 'image/avif',
         fetchPriority: 'high',
-        media: row.media,
+        media: row.media ?? DESKTOP_PRELOAD_MEDIA,
       });
     }
   }
@@ -76,7 +81,7 @@ export function StudioHeroPicture({ desktop, tablet, phone, priority = false }: 
         aria-hidden="true"
         decoding="async"
         loading={priority ? 'eager' : 'lazy'}
-        fetchPriority={priority ? 'high' : undefined}
+        fetchPriority={priority ? 'high' : deferred ? 'low' : undefined}
         className="hs-img"
       />
     </picture>

@@ -238,6 +238,7 @@ export default async function TicketOrderPage({ searchParams }: Props) {
         title="Tickets"
         lede={orderHeroLede(lines)}
         crumbs={<TicketBuyCrumbs />}
+        priority
       />
       <div data-nos-wrap data-ticket-body className="pb-12 pt-10 md:pt-16">
         <div className="lg:max-w-4xl">

@@ -44,3 +44,7 @@ and rerun `node scripts/generate-image-variants.mjs`.
 `contracts/checks/audit-fixes-2026-10-25/check-hero-bytes.mts budget|viewports`, `bloom-crops.mts write|check`,
 `contracts/checks/launch-weekend/f5/check-f-config.mjs` (pins the allowed widths above 2048) and
 `scripts/checks/hero-render-check.mjs` (naturalWidth at 2056@2 in a real browser).
+
+## Fetch order (page-speed-images)
+
+A `priority` `StudioHeroPicture` preloads all three rows, and each preload carries the media of the source it mirrors. The desktop row uses `(min-width: 1024px)`, so a phone or tablet downloads only its own file. Carousel slides after the first on the home hero pass `deferred` and fetch at `fetchpriority="low"`; they stay lazy and in the DOM. The Disa emblem `<img>`s are `fetchpriority="low"`, the hero fan ticket photos are `high`, and every page-level `NosHero` passes `priority`. None of this changes a pixel or a file.

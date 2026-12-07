@@ -50,6 +50,8 @@ interface TicketStubProps {
   admit: string;
   soldOut: boolean;
   photo?: boolean;
+  /** The hero fan's tickets: the tickets page's LCP image, fetched first. */
+  photoPriority?: 'high';
 }
 
 /** The decorative stub: photograph or field colour, the numeral, and the emblem band. */
@@ -60,6 +62,7 @@ export function TicketStub({
   admit,
   soldOut,
   photo = true,
+  photoPriority,
 }: TicketStubProps) {
   const style: FieldStyle = { '--nk-field': `var(${product.fieldVar})` };
   const showPhoto = photo && product.photo !== null;
@@ -73,6 +76,7 @@ export function TicketStub({
             fill
             sizes={STUB_PHOTO_SIZES}
             loading="eager"
+            fetchPriority={photoPriority}
             style={{ objectFit: 'cover', objectPosition: product.focus }}
           />
         ) : null}
@@ -88,6 +92,7 @@ export function TicketStub({
           width={EMBLEM_WIDTH_PX}
           height={EMBLEM_HEIGHT_PX}
           loading="eager"
+          fetchPriority="low"
           unoptimized
         />
         <span className="nk-admit">{admit}</span>
