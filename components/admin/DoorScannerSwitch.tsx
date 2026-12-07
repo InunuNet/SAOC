@@ -26,7 +26,7 @@ export function DoorScannerSwitch({
       <button
         type="button"
         aria-pressed={on}
-        disabled={saving}
+        disabled={saving || on}
         onClick={() => onChange(true)}
         className={optionClass(on)}
       >
@@ -35,10 +35,8 @@ export function DoorScannerSwitch({
       <button
         type="button"
         aria-pressed={!on}
-        disabled={saving}
-        onClick={() => {
-          if (on) onChange(false);
-        }}
+        disabled={saving || !on}
+        onClick={() => onChange(false)}
         className={optionClass(!on)}
       >
         {offLabel}

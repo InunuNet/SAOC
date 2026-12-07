@@ -10,11 +10,18 @@ import { DoorScannerSwitch } from '../../components/admin/DoorScannerSwitch';
 const SELECTED_CLASS = 'bg-primary';
 const OUTLINE_CLASS = 'border-accent';
 
-function buttons(on: boolean): { label: string; pressed: string; cls: string }[] {
+interface ButtonInfo {
+  label: string;
+  pressed: string;
+  cls: string;
+  disabled: boolean;
+}
+
+function buttons(on: boolean, saving = false): ButtonInfo[] {
   const html = renderToStaticMarkup(
     React.createElement(DoorScannerSwitch, {
       on,
-      saving: false,
+      saving,
       onLabel: 'On',
       offLabel: 'Off',
       onChange: () => undefined,
@@ -24,6 +31,7 @@ function buttons(on: boolean): { label: string; pressed: string; cls: string }[]
     label: m[2],
     pressed: /aria-pressed="(true|false)"/.exec(m[1])?.[1] ?? 'missing',
     cls: /class="([^"]*)"/.exec(m[1])?.[1] ?? '',
+    disabled: /\bdisabled(=|\s|$)/.test(m[1]),
   }));
 }
 
@@ -41,6 +49,15 @@ for (const on of [true, false]) {
   expect(`on=${on}: ${sel.label} selected style`, sel.cls.includes(SELECTED_CLASS));
   expect(`on=${on}: ${other.label} outline style`, other.cls.includes(OUTLINE_CLASS));
   expect(`on=${on}: ${other.label} not selected style`, !other.cls.includes(SELECTED_CLASS));
+}
+
+for (const on of [true, false]) {
+  const [onBtn, offBtn] = buttons(on);
+  const [sel, other] = on ? [onBtn, offBtn] : [offBtn, onBtn];
+  expect(`on=${on}: ${sel.label} (current state) disabled`, sel.disabled);
+  expect(`on=${on}: ${other.label} enabled`, !other.disabled);
+  const saving = buttons(on, true);
+  expect(`on=${on}: both disabled while saving`, saving.every((b) => b.disabled));
 }
 
 process.exit(failures === 0 ? 0 : 1);
