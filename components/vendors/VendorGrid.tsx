@@ -1,7 +1,7 @@
 import Image from 'next/image';
 import type { SanityImageSource } from '@sanity/image-url';
 
-import { urlFor } from '@/sanity/lib/image';
+import { vendorLogoImage } from './vendor-logo';
 import { ArrowIcon } from '@/components/ui/ArrowIcon';
 import { SiteLink } from '@/components/ui/SiteLink';
 
@@ -40,13 +40,7 @@ export function VendorGrid({ nurseries }: VendorGridProps) {
       {nurseries.map((nursery) => (
         <div key={nursery._id} className="border border-rule bg-parchment p-6 flex flex-col">
           {nursery.logo ? (
-            <Image
-              src={urlFor(nursery.logo).width(200).url()}
-              alt={`${nursery.name} logo`}
-              width={200}
-              height={100}
-              className="h-16 w-auto object-contain"
-            />
+            <Image {...vendorLogoImage(nursery.logo, nursery.name)} className="h-16 w-auto object-contain" />
           ) : null}
           <h3 className="font-serif font-normal text-[20px] leading-snug text-ink mt-4">
             {nursery.name}

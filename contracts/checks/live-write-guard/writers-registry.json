@@ -1,6 +1,12 @@
 {
  "schema": "saoc.writer-registry/v1",
  "scripts": {
+  ".agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts": {
+   "class": "FAKE",
+   "match": "function fakeSanity\\(",
+   "note": "in-memory Sanity client and logo reader; Firestore and firebase-admin are the payments-qa-harness FakeStore stubs; POST calls run the route handlers in-process",
+   "target": "in-memory fakes only"
+  },
   ".agent/memory/project/specs/nos-order-recovery/goldens/run_mutations.py": {
    "class": "STATIC_FP",
    "match": "def mutate\\(text: str, mode: str",

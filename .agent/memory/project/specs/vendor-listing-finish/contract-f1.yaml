@@ -1,0 +1,87 @@
+schema: athanor.contract/v1
+slug: vendor-listing-finish
+goal: A National Show vendor appears on /national-show/vendors only once approved and paid, published automatically when the stand payment settles (or by the admin button, which refuses an unpaid vendor with a message), carrying the registration bio and the uploaded logo copied into Sanity and served at 2x, with admin warnings for a missing bio or logo before and after publishing.
+created_at: '2026-12-07'
+autonomy: high
+
+# Design record, every decision with its file:line cite and rejected alternative:
+#   goldens/adr-vendor-listing-finish.md
+# Reference implementation (goldens/reference/**) passes every check below; it was proven against a
+# detached origin/main worktree; 51 deliberate mutations were each caught by their check, and the docs
+# check was seen to fail on a tree without docs/vendor-listing.md.
+# Edits to EXISTING files are specified in goldens/reference-diff.md (the reference patch).
+# Payment webhook blast radius: lib/vendor-stand-payment-notification.ts only (the shared handler
+# behind /api/vendors/stand-payment/ozow-itn and /payfast-itn); the two route files are untouched.
+# Superseded F30 checks (launch-weekend contract-f30 A1, A3, A4) pin approved-only, create-only,
+# no-patch behaviour and must be amended in the same PR; see the ADR "Superseded checks" section.
+
+features:
+  - id: F1
+    name: paid vendor listing (approved + paymentReceived + live record), auto-publish after the stand payment commits, logo copied to Sanity and served at 2x, manual Refresh listing, admin status lines, public queries filtered on listingPaid
+    status: pending
+
+goldens:
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/adr-vendor-listing-finish.md
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference-diff.md
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/gate-vectors.json
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/status-vectors.json
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/refusal-messages.json
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/sanity-fixtures.json
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/vendor-grid-baseline.json
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing.ts
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing-status.ts
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing-sync.ts
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing-sanity.ts
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/lib/vendor-listing-logo-source.ts
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/components/vendors/vendor-logo.ts
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/app/api/admin/vendors/[id]/publish-listing/route.ts
+  - .agent/memory/project/specs/vendor-listing-finish/goldens/reference/docs/vendor-listing.md
+
+assertions:
+  phase: 4
+  checks:
+    - id: A1
+      description: listingRefusal and the eligible, candidate and paid predicates match every gate vector (paid is paymentReceived exactly true, only a deployEnv live record is listable, approval required) and the basis constant is no longer approved-only
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check gate
+    - id: A2
+      description: publishVendorListing refuses unpaid, test, unapproved and unconsented vendors with no Sanity call, uploads the stored logo bytes before one create carrying the asset reference and listingPaid true, publishes without a logo plus a logo-not-copied warning on any copy failure, only sets listingPaid on an existing document or draft, and returns an audit patch with no undefined value
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check publish
+    - id: A3
+      description: refreshVendorListing refuses a test record, a missing listing and an open Studio draft without writing, patches only pipeline-owned fields, unsets blank ones, sets listingPaid from the current payment, keeps the existing logo when the copy fails and removes it only when the vendor has none
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check refresh
+    - id: A4
+      description: listingStatusLines gives the golden codes, texts and warning flags for every status vector, comparing Date, ISO, epoch and Firestore Timestamp times alike
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check status
+    - id: A5
+      description: the server-rendered full registration page shows every status line the vectors expect, so the admin sees a missing bio or logo before publishing and what the listing lacks after
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check admin
+    - id: A6
+      description: evaluated with groq-js over the fixture dataset, the vendors, South African and international queries return paid pipeline documents and every Studio document, and never an unpaid or legacy pipeline document
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check query
+    - id: A7
+      description: vendorLogoImage through next/image getImageProps and the repo image loader yields a 2x Sanity candidate at least twice the unchanged 128 by 64 box in width and height with fit max, alt from the vendor name and no sizes
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check logo
+    - id: A8
+      description: the live paid stand notification syncs the listing exactly once after the settlement commits; replays, sandbox orders and cancelled notices never sync; a throwing, rejecting or hung sync leaves the order paid, the emails sent and the gateway acknowledged with 200
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check webhook
+    - id: A9
+      description: the admin publish-listing route answers an unpaid vendor 409 with the golden not-paid message and writes nothing, refuses a beta record and an open draft, creates with the logo and a clean audit patch when paid, refreshes in refresh mode and rejects an unknown mode with 400
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check route
+    - id: A10
+      description: the review drawer renders listingStatusLines for the row, gates its controls on isVendorListingCandidate not the paid predicate, sends mode in the publish fetch, offers Refresh listing, and surfaces the route message and the logo-not-copied warning
+      command: '{python} .agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py --check table'
+    - id: A11
+      description: no use client module imports the sync, Sanity adapter, Storage reader or firebase-admin, the listing and status modules stay pure, the public logo upload path never reaches the listing, and only the shared notification handler holds the hook
+      command: '{python} .agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py --check boundary'
+    - id: A12
+      description: no new visual design or copy on the vendor card (class tokens within the baseline, no inline style, unchanged logo class, logo props from vendorLogoImage), bio limits stay 20 to 100 words, and no scheduled or repeating job
+      command: '{python} .agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py --check scope'
+    - id: A13
+      description: vendorNursery declares listingPaid as a read-only boolean and VendorSubmission declares the listing audit fields and deployEnv
+      command: '{python} .agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py --check schema'
+    - id: A14
+      description: docs/vendor-listing.md covers the paid gate, the automatic publish and its isolation, Refresh listing, test records, the public filter, the 2x logo, the warnings and Studio drafts, and README or CLAUDE links it
+      command: '{python} .agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py --check docs'
+    - id: A15
+      description: the existing stand-payment notification suites (mode isolation and order-environment send sites) still pass with the listing hook in place
+      command: pnpm exec tsx --test lib/live-beta-split/payments-qa-stand-itn.test.ts lib/live-beta-split/send-site-order-env.test.ts
