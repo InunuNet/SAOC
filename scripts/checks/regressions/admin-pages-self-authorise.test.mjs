@@ -201,16 +201,22 @@ test('guard: an admin who cannot scan, or is denied the door itself, gets a 404'
 test('guard: a no-roles admin is DENIED vendors and payments (strict, as their layouts are)', async () => {
   const { requireAdminPage } = loadGuard({ token: NO_ROLES });
   for (const capability of ['review-vendor-applications', 'manage-payment-settings']) {
-    // Legacy fallback grants scan-checkin, so the denial lands on the door, never on the page.
-    await assert.rejects(requireAdminPage(capability), /REDIRECT:\/admin\/door$/, capability);
+    // No legacy fallback: a no-roles admin cannot scan either, so there is no door to redirect to
+    // and the denial is a 404 on the page itself.
+    await assert.rejects(requireAdminPage(capability), /NOT_FOUND/, capability);
   }
 });
 
-test('guard: a no-roles admin keeps the legacy-fallback pages the data routes already grant', async () => {
+test('guard: a no-roles admin is denied every capability page, the door and dashboard included', async () => {
   const { requireAdminPage } = loadGuard({ token: NO_ROLES });
   for (const capability of ['scan-checkin', 'search-buyers', 'export-buyer-data', 'view-admin-dashboard']) {
-    await requireAdminPage(capability);
+    await assert.rejects(requireAdminPage(capability), /NOT_FOUND/, capability);
   }
+});
+
+test('guard: a no-roles admin still passes a session-only page that names no capability', async () => {
+  const { requireAdminPage } = loadGuard({ token: NO_ROLES });
+  assert.equal((await requireAdminPage()).decodedToken, NO_ROLES);
 });
 
 test('guard: owner passes every capability, and a session-only page needs no capability', async () => {
@@ -221,10 +227,10 @@ test('guard: owner passes every capability, and a session-only page needs no cap
   assert.equal((await loadGuard({ token: DOOR_STAFF }).requireAdminPage()).decodedToken, DOOR_STAFF);
 });
 
-test('newsletter: a no-roles admin is admitted but the unsubscribe control is hidden', async () => {
+test('newsletter: a no-roles admin is denied the page, and the unsubscribe control is strict', async () => {
   const guard = loadGuard({ token: NO_ROLES });
-  const session = await guard.requireAdminPage('export-buyer-data');
-  assert.equal(await guard.strictCapabilityAllowed(session.decodedToken, 'export-buyer-data'), false);
+  await assert.rejects(guard.requireAdminPage('export-buyer-data'), /NOT_FOUND/);
+  assert.equal(await guard.strictCapabilityAllowed(NO_ROLES, 'export-buyer-data'), false);
   const owner = loadGuard({ token: OWNER });
   assert.equal(await owner.strictCapabilityAllowed(OWNER, 'export-buyer-data'), true);
   const page = readFileSync(path.join(SHELL, 'newsletter', 'page.tsx'), 'utf8');
