@@ -74,7 +74,9 @@ home-screen app on real phones.
 ## Clock
 
 The phone adds the distance to the server clock measured at each sync. It saves the latest time
-it has seen (`lastSeenMs`) at every round and every scan. An offline scan whose time is more than
+it has seen (`lastSeenMs`) in two places only: when a list pull succeeds (the saved time becomes the
+server's own time) and when an offline admission is recorded (the later of the saved time and the
+scan's time). A refused scan, a failed round and a round that changes nothing save nothing. An offline scan whose time is more than
 five minutes behind that saved time is not decided: the phone shows the clock warning and says it
 cannot decide, so setting the clock back cannot reopen a finished day or an expired grant. The
 five minutes are a tolerance for small clock corrections, not a promise that time never moves back
@@ -129,12 +131,15 @@ kill, with no network. No dependency, no env var, no header change.
   any other admin page.
 - **The network wins when it answers.** The stored page is served only when the request itself
   fails (offline, 3 s timeout) or the answer is a gateway error or a page that is not the door
-  page (a Wi-Fi sign-in screen). A redirect to the login page, or a 401 or 403, purges the stored
-  page (below) and the answer goes to the browser. Another redirect goes to the browser untouched.
-  When the network answers with a gateway error or a page that is not the door page, the worker
-  can answer with the stored page instead. A late answer is never dropped: if the stored page was served at the 3 s mark and the network
-  then answers 401, 403 or a redirect to the login page (judged by where the redirect points,
-  before the target's own status), the purge still runs; a late door page refreshes the store.
+  page (a Wi-Fi sign-in screen). A redirect to the login page, or a 401 or 403, that
+  answers within 3 s purges the stored page (below) and the answer goes to the browser. A redirect
+  to anywhere else is not the door page: with a stored page the worker answers with it, and the
+  page's own auth check then routes the visitor; with no stored page the browser gets the failure.
+  The same holds when any answer, including a redirect to login, comes after the 3 s mark: the
+  stored page is served at once, the late answer is never dropped, and a late 401, 403 or redirect
+  to the login page still purges (judged by where the redirect points, before the target's own
+  status); a late door page refreshes the store. The worker also answers with the stored page on a
+  gateway error or a page that is not the door page.
 - **Only the marked page is stored.** The signed-in door page carries `data-door-page="signed-in"`
   (`components/admin/DoorScannerClient.tsx`). A response is stored only when it is status 200, not
   redirected, at exactly `/admin/door`, HTML, cookie-free and carries that marker. A login page,
@@ -161,9 +166,12 @@ kill, with no network. No dependency, no env var, no header change.
   removes it. To remove it deliberately, ship a `/door-sw.js` whose activate handler calls
   `self.registration.unregister()` and deletes every `door-shell-*` cache (described, not built).
 - **Never stored or replayed.** Anything under `/api/`, any non-GET, Range requests, RSC requests,
-  `/_next/image`, other origins, redirects, error pages, JSON, and anything that carries a cookie.
-  For these the worker does not answer at all; the browser makes the request as if no worker
-  existed. Proven by a table of requests in `contracts/checks/door-service-worker/`.
+  `/_next/image`, other origins, and anything that carries a cookie. For these the worker does not
+  answer at all; the browser makes the request as if no worker existed. Proven by a table of
+  requests in `contracts/checks/door-service-worker/`. Separately, redirects, error pages and JSON
+  are never put in the store; but a door navigation (`/admin/door`) the server would redirect can
+  still be answered with the stored shell (see "The network wins" above), and the page's own auth
+  check decides where it goes.
 - **Stored.** The door page HTML and the static files it names, in one cache named
   `door-shell-v1-<hash of the file list>`, so every deployment gets its own name. The manifest is
   written last; a cache without it is treated as half-built and never served. One failed file

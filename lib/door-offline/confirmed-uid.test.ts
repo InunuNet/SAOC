@@ -137,7 +137,7 @@ test('wiring: the hook uses the persisted store; sign-in and sign-out clear it',
   assert.match(read('components/admin/useSessionUid.ts'), /from '@\/lib\/door-offline\/confirmed-uid'/);
   assert.doesNotMatch(read('components/admin/useSessionUid.ts'), /sessionStorage/);
   assert.match(read('components/admin/useAdminSignOut.ts'), /writeConfirmedUid\(null\)/);
-  assert.match(read('app/admin/login/page.tsx'), /useEffect\(\(\) => \{\s*writeConfirmedUid\(null\);\s*void purgeDoorShell\(/);
+  assert.match(read('app/admin/login/page.tsx'), /useEffect\(\(\) => \{\s*writeConfirmedUid\(null\);[\s\S]*?void purgeDoorShell\(/);
   assert.match(read('lib/door-offline/sign-out.ts'), /stopAllDoorControllers\(\);\s*writeConfirmedUid\(null\)/);
   assert.match(read('app/admin/login/page.tsx'), /async function mintSession[^{]*\{\s*writeConfirmedUid\(null\)/);
 });

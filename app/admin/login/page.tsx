@@ -12,8 +12,10 @@ import {
   type AuthProvider,
 } from 'firebase/auth';
 
+import { wipeDoorListBestEffort } from '@/components/admin/useAdminSignOut';
 import { writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
 import { purgeDoorShell } from '@/lib/door-offline/door-shell';
+import { announceSignedOut } from '@/lib/door-offline/session-broadcast';
 import { getFirebaseApp } from '@/lib/firebase';
 import {
   GENERIC_SIGN_IN_ERROR,
@@ -119,9 +121,12 @@ export default function AdminLoginPage() {
   const resetInFlight = useRef(false);
   // Reaching the login page, by sign-out or by an expired session redirected on the server (also
   // through a client navigation, which the worker never sees), ends the previous account's door
-  // session: its confirmed uid is forgotten and the stored door page is purged.
+  // session: its confirmed uid is forgotten, the stored ticket list and door page are purged, and
+  // the other open door tabs are told to stop.
   useEffect(() => {
     writeConfirmedUid(null);
+    announceSignedOut(); // every other open door tab stops its offline controller
+    void wipeDoorListBestEffort(); // the stored ticket list leaves the phone; the queue stays
     void purgeDoorShell(typeof caches === 'undefined' ? undefined : caches, Date.now()).catch(
       () => undefined, // no Cache API or storage refused: the worker's next build or prune removes it
     );
