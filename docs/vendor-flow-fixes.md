@@ -197,7 +197,65 @@ photo-resume link gives a single-purpose URL that does not reopen the registrati
 - The loader is only called with the verified token's own id. The resolved state is a closed shape and
   carries no PII or storage path.
 - The page renders no registration form and no logo. The upload fields are `VendorPhotoResumeUploads`.
-  The upload API is unchanged.
+  The page passes its verified `?token=` to each field, which sends it as `resumeToken` (see
+  [Upload APIs require the photo link](#upload-apis-require-the-photo-link)).
+- A slot counts as uploaded only when its path is the vendor's own object,
+  `vendor-marketing/<id>/product-photo-N.<jpg|png|webp>` (`ownedProductPhotoPath()` in
+  `lib/vendor-product-photos.ts`). A slot holding any other path is offered for upload.
+
+### Upload APIs require the photo link
+
+`POST /api/vendors/[id]/marketing-asset` and `POST /api/vendors/[id]/proof-of-payment` take the
+photo-resume token in the JSON body field `resumeToken`. `lib/vendor-upload-gate.ts`
+(`authoriseVendorUpload`) checks it after the rate limit, body cap and bucket check, and before any
+Firestore or Storage access:
+
+- A missing, malformed, tampered, expired, wrong-secret, other-vendor or stand-payment token, or an
+  unset `VENDOR_STAND_PAYMENT_TOKEN_SECRET`, gets one identical 403 carrying the photo page's
+  invalid-link sentence. The submission is never read for these.
+- A valid token for the URL id on a missing submission gets the same 403.
+- A token whose generation is not the submission's current `photoLinkGeneration` (see
+  [Photo link generation](#photo-link-generation-vendor-upload-hardening)) gets the same 403, checked
+  before the decided 409 so a revoked link learns nothing about the decision.
+- A valid, current token on an approved or rejected submission gets 409, "This submission is no longer accepting
+  uploads."
+- Any other status continues to the existing handler unchanged.
+
+`POST /api/vendors/register` adds `resumeToken` (a fresh 30-day photo-resume token for the new id) to its
+201 through `withRegistrationUploadToken()`, because the registration session is spent by then. The
+success screen (`VendorRegisterSuccess`) sends it with each upload. A forwarded link works until it
+expires, the submission is decided, or an admin resends the link (which revokes every earlier link, see
+below). Tokens are never logged.
+`resend-photo-link` counts photos with `countOwnedProductPhotoPaths(id, ...)`.
+
+### Photo link generation (vendor-upload-hardening)
+
+`vendorSubmissions.photoLinkGeneration` is absent on every record written before this change and on new
+registrations, and reads as 0 (`lib/vendor-photo-link-generation.ts`). A token carries the generation it
+was minted for in the optional signed field `g`. A generation-0 token omits `g`, so it is shaped exactly
+as before (keys `e,n,u`) and every link already emailed keeps working.
+
+- `resend-photo-link` checks the secret first (an unset secret must never revoke the old link without
+  issuing a new one, 503), then, in ONE transaction, reads the submission, applies the existing refusals
+  (rejected 409, decided 409 `submission-decided`, full 409, counting owned photos only through
+  `decidePhotoLinkRotation(id, ...)`) and writes `{ photoLinkGeneration: stored + 1 }`. The new link is
+  minted for that generation, so every earlier link (registration email, success screen, earlier
+  resends) is refused with the same 403 as any dead link. The newest link works for its full 30 days.
+- A decision (approved or rejected) already ended every link: terminal statuses, gate 409, photo page
+  shows the dead-link state.
+
+### Write-once upload revisions (vendor-upload-hardening)
+
+Both upload routes write through `vendorUploadSink()` (`lib/vendor-upload-io.ts`, ordering in
+`lib/vendor-upload-promote.ts`). Each upload creates a new object `<slot>.<32 hex>.<ext>` in the
+vendor's own folder (create-only, never replacing an object). The submission's path field is the
+pointer: it moves to the new object, with the timestamp, only inside one Firestore transaction that
+re-reads the submission and confirms it still exists, is visible to the request, is not decided, and is
+still on the token's generation. A refused upload gets 409 "This submission is no longer accepting
+uploads." and its own object is deleted. After a commit, the object the pointer used to name is deleted
+when it is the same vendor's object for the same slot. Cleanup is best effort and never changes the
+answer. `ownedLogoPath` and `ownedProductPhotoPath` accept the revision shape. An unknown id is still
+answered 202 with no Storage call.
 
 ### Where the link is sent
 
@@ -211,7 +269,9 @@ photo-resume link gives a single-purpose URL that does not reopen the registrati
     capability, with no new capability;
   - returns 404 for a missing submission, 409 for a rejected submission or one that already has all 3
     photos, and 503 when the secret is unset;
-  - always mints a fresh link and returns `{ success, photoUrl }`. It sends no email and writes nothing.
+  - always mints a fresh link and returns `{ success, photoUrl }`. It sends no email; its only write is
+    the `photoLinkGeneration` bump below.
+  - (vendor-upload-hardening) the write is now one transaction that bumps `photoLinkGeneration`; see below.
 - **Admin control.** `components/admin/VendorPhotoLinkControl.tsx` is mounted in `VendorReviewTable`. The
   button is shown only when `!uploadsComplete` and the row is not rejected. It is a copy button; the
   admin passes the link to the vendor by hand.

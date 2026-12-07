@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 
+import { TICKET_ITEM_ID } from '@/components/analytics/FunnelEvents';
+import { useAnalytics } from '@/components/analytics/useAnalytics';
 import { formatRand } from '@/components/nos/cheapest-admission';
 import {
   attendeeRowKey,
@@ -28,6 +30,7 @@ import { DayCount, DayCountNote, hasDayCountLine } from '@/components/tickets/ke
 import { isDayClosed } from '@/components/tickets/keepsake/days';
 import type { KeepsakeDay } from '@/components/tickets/keepsake/types';
 import type { CheckoutLineItemInput } from '@/app/api/tickets/checkout/route';
+import { GA_PAYMENT_TYPE } from '@/lib/analytics/sanitise';
 import { CART_MAX_LINE_ITEMS, MAX_TICKETS_PER_BOOKING } from '@/lib/cart';
 import { TERMS_NOT_ACCEPTED_ERROR } from '@/lib/checkout-terms';
 import { registrationAttendee, type RegistrationPerson } from '@/lib/registration';
@@ -271,6 +274,26 @@ export function TicketPurchaseForm({
   useEffect(() => {
     if (serverMessage !== null) focusSummary(summaryRef.current);
   }, [serverMessage]);
+
+  const analytics = useAnalytics();
+  const handedToGateway = cart.redirect !== null;
+  useEffect(() => {
+    if (!handedToGateway) return;
+    const lines = ticketTypes
+      .filter((type) => (cart.quantities[type.slug] ?? 0) > 0)
+      .map((type) => ({
+        // The closed item id, never the editor-made slug.
+        item_id: TICKET_ITEM_ID,
+        quantity: cart.quantities[type.slug] ?? 0,
+        price: type.price,
+      }));
+    if (lines.length === 0) return;
+    const checkout = { currency: 'ZAR', value: cart.estimatedTotal, items: lines };
+    analytics.track('begin_checkout', checkout);
+    analytics.track('add_payment_info', { ...checkout, payment_type: GA_PAYMENT_TYPE });
+    // Fires once, when the order is handed to the payment gateway; later edits cannot reach it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handedToGateway]);
 
   if (cart.redirect) {
     return (

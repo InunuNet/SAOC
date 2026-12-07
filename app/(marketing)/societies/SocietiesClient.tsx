@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { Search } from 'lucide-react';
 
-import { SocietiesGrid } from '@/components/societies';
+import { SocietiesGrid } from '@/components/societies/SocietiesGrid';
 import type { SanitySociety } from '@/components/societies';
 import {
   allSocietiesHaveProvince,

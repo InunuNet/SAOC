@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
 
-import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
 import type { Metadata } from 'next';
 
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
@@ -135,7 +134,6 @@ export default async function EventDetailPage({
 
   return (
     <>
-      <AnalyticsMarker kind="allow" />
       <JsonLd
         data={eventJsonLd({
           name: event.title,

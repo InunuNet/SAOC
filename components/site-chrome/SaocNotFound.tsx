@@ -26,7 +26,7 @@ export const saocNotFoundMetadata: Metadata = {
 export function NotFoundSection() {
   return (
     <>
-      <AnalyticsMarker kind="block" />
+      <AnalyticsMarker kind="not-found" />
       <PublicErrorHero
         site="saoc"
         heading={PUBLIC_NOT_FOUND_COPY.heading}

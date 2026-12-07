@@ -9,7 +9,7 @@ import { loadShowFacts } from '@/lib/data/show-facts';
 import { nosPath } from '@/lib/nos-paths';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 
 // AB-G1 (NOS Design, comms.md 2026-10-25): Lee-Ann's About text (Drive: National Show / About, v1.2),
 // published as she wrote it (straight quotes and hyphens included). Do not paraphrase or tighten this
@@ -109,15 +109,15 @@ export default async function NationalShowAboutPage() {
       >
         <div className="doc-prose nos-ab-main">
           <p className="doc-standfirst">
-            <SaocText>{STANDFIRST}</SaocText>
+            <MentionText own="nos">{STANDFIRST}</MentionText>
           </p>
           {BODY.map((paragraph) => (
             <p key={paragraph}>
-              <SaocText>{paragraph}</SaocText>
+              <MentionText own="nos">{paragraph}</MentionText>
             </p>
           ))}
           <p className="nos-ab-closing">
-            <SaocText>{CLOSING}</SaocText>
+            <MentionText own="nos">{CLOSING}</MentionText>
           </p>
         </div>
       </DocumentLayout>

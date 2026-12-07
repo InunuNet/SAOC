@@ -160,11 +160,12 @@ if (cmd === 'render') {
   }
 } else if (cmd === 'schedule') {
   const { resolveTicketSchedule } = await import('../../../lib/ticket-pdf-schedule.ts');
+  const { SCHEDULE_SLUG_ALIASES } = await import('../../../lib/ticket-pdf-schedule.ts');
   const { TICKET_PRODUCTS, productIdForSlug } = await import('../../../lib/data/ticket-presentation.ts');
   type R = { kind: string; dateText: string | null; metaText: string | null };
   const run = (slug: string, rds: boolean | null, day: string | null) => resolveTicketSchedule({ slug, requiresDaySelection: rds } as never, day) as R;
   for (const slug of ['vip', 'sunset-cocktails-single', 'weekend-pass', 'weekend-pass-early-bird']) {
-    const id = productIdForSlug(slug);
+    const id = productIdForSlug(SCHEDULE_SLUG_ALIASES[slug] ?? slug);
     const p = id ? TICKET_PRODUCTS[id] : null;
     const r = run(slug, false, null);
     if (!p || r.kind !== 'product' || r.dateText !== p.when || r.metaText !== p.meta) fail(`${slug}: want the product's own when/meta ("${p?.when}" / "${p?.meta}"), got ${JSON.stringify(r)}`);

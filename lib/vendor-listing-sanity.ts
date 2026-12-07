@@ -12,7 +12,12 @@ export class SanityNotConfiguredError extends Error {
   }
 }
 
-/** Server-only Sanity write client, narrowed to the two methods the listing publish may use. */
+/**
+ * Server-only Sanity write client, narrowed to the four methods the listing may use: read a
+ * document, create once, one set/unset patch, and upload an image asset.
+ *
+ * REFERENCE GOLDEN.
+ */
 export function createListingSanityClient(): ListingSanityClient {
   const token = getSecret('SANITY_API_TOKEN');
   if (!token) throw new SanityNotConfiguredError();
@@ -20,5 +25,7 @@ export function createListingSanityClient(): ListingSanityClient {
   return {
     getDocument: (id) => client.getDocument<{ _id: string }>(id),
     createIfNotExists: (doc) => client.createIfNotExists(doc as { _id: string; _type: string }),
+    patch: (id, set, unset) => client.patch(id).set(set).unset([...unset]).commit(),
+    uploadImage: (data, options) => client.assets.upload('image', data, options),
   };
 }

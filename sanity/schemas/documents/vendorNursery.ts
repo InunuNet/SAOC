@@ -15,6 +15,13 @@ export const vendorNursery = defineType({
     defineField({ name: 'plantsBrought', title: 'Plants Brought', type: 'text' }),
     defineField({ name: 'website', title: 'Website', type: 'url' }),
     defineField({
+      name: 'listingPaid',
+      title: 'Paid (set by vendor review)',
+      type: 'boolean',
+      readOnly: true,
+      description: 'Set by the admin vendor review when the vendor has paid. A listing made from a vendor registration shows on the site only while this is on.',
+    }),
+    defineField({
       name: 'socialMedia',
       title: 'Social Media',
       type: 'array',

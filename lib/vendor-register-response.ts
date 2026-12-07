@@ -8,7 +8,7 @@ const MS_PER_HOUR = 60 * MS_PER_MINUTE;
  * copy the submitter reads -- see contracts/golden/vendor-form-ui/README.md.
  */
 export type VendorRegisterResponseDescription =
-  | { kind: 'success'; id: string; message: string }
+  | { kind: 'success'; id: string; message: string; resumeToken?: string }
   | { kind: 'validation-error'; message: string; fieldErrors: string[] }
   | { kind: 'rate-limited'; message: string; retryAfterMs: number; retryAfterLabel: string }
   | { kind: 'error'; message: string };
@@ -216,11 +216,13 @@ export function describeVendorRegistrationResponse(
   body: unknown,
 ): VendorRegisterResponseDescription {
   if (status === 201 && isSuccessBody(body)) {
-    return {
+    const description: VendorRegisterResponseDescription = {
       kind: 'success',
       id: body.id,
       message: 'Your vendor registration has been received.',
     };
+    const resumeToken = (body as { resumeToken?: unknown }).resumeToken;
+    return typeof resumeToken === 'string' ? { ...description, resumeToken } : description;
   }
 
   if (status === 400 && isValidationErrorBody(body)) {

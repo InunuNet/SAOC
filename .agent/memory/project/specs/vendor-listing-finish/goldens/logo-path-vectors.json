@@ -1,0 +1,29 @@
+{
+  "_doc": "ownedLogoPath(submissionId, logoPath) in lib/vendor-listing.ts -> the path when it is exactly vendor-marketing/<submissionId>/logo.<jpg|png|webp>, else null. The same rule gates readVendorLogoFromStorage (lib/vendor-listing-logo-source.ts) before Storage is touched. Added for PR #365 cross-model review finding 1 (cross-vendor logo).",
+  "vectors": [
+    { "vid": "V365-P01", "name": "own png", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/logo.png", "owned": true },
+    { "vid": "V365-P02", "name": "own jpg", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/logo.jpg", "owned": true },
+    { "vid": "V365-P03", "name": "own webp, id with hyphen and underscore", "submissionId": "a_B-9", "logoPath": "vendor-marketing/a_B-9/logo.webp", "owned": true },
+    { "vid": "V365-P04", "name": "another vendor's directory", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorB/logo.png", "owned": false },
+    { "vid": "V365-P05", "name": "id is a prefix of the directory", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorAB/logo.png", "owned": false },
+    { "vid": "V365-P06", "name": "directory is a prefix of the id", "submissionId": "vendorAB", "logoPath": "vendor-marketing/vendorA/logo.png", "owned": false },
+    { "vid": "V365-P07", "name": "case differs", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendora/logo.png", "owned": false },
+    { "vid": "V365-P08", "name": "dot-dot traversal into another vendor", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/../vendorB/logo.png", "owned": false },
+    { "vid": "V365-P09", "name": "encoded slashes", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA%2F..%2FvendorB/logo.png", "owned": false },
+    { "vid": "V365-P10", "name": "fully encoded path", "submissionId": "vendorA", "logoPath": "vendor-marketing%2FvendorA%2Flogo.png", "owned": false },
+    { "vid": "V365-P11", "name": "extra segment before the file", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/sub/logo.png", "owned": false },
+    { "vid": "V365-P12", "name": "extra segment after the file", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/logo.png/x", "owned": false },
+    { "vid": "V365-P13", "name": "doubled slash", "submissionId": "vendorA", "logoPath": "vendor-marketing//vendorA/logo.png", "owned": false },
+    { "vid": "V365-P14", "name": "leading slash", "submissionId": "vendorA", "logoPath": "/vendor-marketing/vendorA/logo.png", "owned": false },
+    { "vid": "V365-P15", "name": "backslashes", "submissionId": "vendorA", "logoPath": "vendor-marketing\\vendorA\\logo.png", "owned": false },
+    { "vid": "V365-P16", "name": "surrounding whitespace", "submissionId": "vendorA", "logoPath": " vendor-marketing/vendorA/logo.png", "owned": false },
+    { "vid": "V365-P17", "name": "uppercase extension", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/logo.PNG", "owned": false },
+    { "vid": "V365-P18", "name": "disallowed extension", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/logo.gif", "owned": false },
+    { "vid": "V365-P19", "name": "a product photo, not the logo", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/product-photo-1.png", "owned": false },
+    { "vid": "V365-P20", "name": "another prefix", "submissionId": "vendorA", "logoPath": "vendor-proofs/vendorA/logo.png", "owned": false },
+    { "vid": "V365-P21", "name": "unsafe id with traversal", "submissionId": "../vendorB", "logoPath": "vendor-marketing/../vendorB/logo.png", "owned": false },
+    { "vid": "V365-P22", "name": "empty id", "submissionId": "", "logoPath": "vendor-marketing//logo.png", "owned": false },
+    { "vid": "V365-P23", "name": "NUL byte", "submissionId": "vendorA", "logoPath": "vendor-marketing/vendorA/logo.png\u0000", "owned": false },
+    { "vid": "V365-P24", "name": "not a string", "submissionId": "vendorA", "logoPath": null, "owned": false }
+  ]
+}

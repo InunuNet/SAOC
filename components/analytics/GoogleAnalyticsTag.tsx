@@ -1,16 +1,12 @@
 import Script from 'next/script';
 
-import { gtagInlineScript, gtagLoaderSrc } from '@/lib/analytics';
+import { GA_MEASUREMENT_ID } from '@/lib/analytics';
 
-// The gtag loader and its config. Rendered only after GoogleAnalytics has passed the host and
-// path gate; it holds no gate of its own.
+const GTAG_LOADER_SRC = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
+
+// The gtag.js loader only. Rendered by GoogleAnalytics on a live host, after the collect guard is
+// installed; the config commands are queued by bootstrapGtag(). afterInteractive: the loader never
+// blocks first paint or the door shell.
 export function GoogleAnalyticsTag() {
-  return (
-    <>
-      <Script id="ga4-loader" src={gtagLoaderSrc()} strategy="afterInteractive" />
-      <Script id="ga4-config" strategy="afterInteractive">
-        {gtagInlineScript()}
-      </Script>
-    </>
-  );
+  return <Script id="ga4-loader" src={GTAG_LOADER_SRC} strategy="afterInteractive" />;
 }

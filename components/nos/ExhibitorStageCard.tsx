@@ -6,7 +6,7 @@
 
 import type { ReactNode } from 'react';
 
-import { SaocText } from './SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 
 export interface NosExhibitorStageCardProps {
   stage: string;
@@ -27,7 +27,7 @@ export function ExhibitorStageCard({
       <p className="nos-stage-label">{`Stage ${stage}`}</p>
       <div>
         <h3 className="nos-stage-title">{title}</h3>
-        <p className="nos-stage-text"><SaocText>{description}</SaocText></p>
+        <p className="nos-stage-text"><MentionText own="nos">{description}</MentionText></p>
         {confirmation}
       </div>
     </>

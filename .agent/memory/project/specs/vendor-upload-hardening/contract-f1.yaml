@@ -1,0 +1,106 @@
+schema: athanor.contract/v1
+slug: vendor-upload-hardening
+goal: Every public vendor upload creates a write-once revision object and the submission's path field is swapped to it only inside the transaction that re-confirms the submission is undecided and on the uploader's photo-link generation, so nothing a pointer names changes after a commit, and an admin resend rotates that generation so every earlier photo link stops working while the newest link keeps working for its full 30 days.
+created_at: '2026-12-07'
+autonomy: high
+
+features:
+  - id: F1
+    name: write-once revision objects with a transactional pointer swap for both upload routes (ADR-1 v2, replaces the staged post-commit move), photo-link generation rotated by resend-photo-link, owned-photo count stays inside the rotation decision
+    status: pending
+
+goldens:
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-promote.test.mjs
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-photo-link-lifetime.test.mjs
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-hardening-routes.test.mjs
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/gitignore-unignore.txt
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-promote.ts
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-io.ts
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-link-generation.ts
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-resume-token.ts
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-gate.ts
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-resume-gate.ts
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-link-eligibility.ts
+  - .agent/memory/project/specs/vendor-upload-hardening/goldens/reference/r2-from-e23d3a3c6.diff
+
+assertions:
+  phase: 4
+  checks:
+    - id: A1
+      description: write-once vectors V1-V16 pass against the real handlers and lib/vendor-upload-promote.ts (revision path shape, same-slot delete gate, ownership of revisions, create then commit then best-effort cleanup, a decision or resend after the commit changes nothing the pointer names, two uploads end on the last commit's object bytes and timestamp, cleanup failures never change the answer, a throwing transaction deletes nothing)
+      command: node --test scripts/checks/regressions/vendor-upload-promote.test.mjs
+    - id: A2
+      description: link lifetime vectors L1-L8 pass (generation-0 tokens keep keys e,n,u, g is signed and validated, the upload gate and the photo page refuse a superseded link exactly like no link, resend refuses locked and full, only the newest link works and for its full 30 days, a decision ends every link)
+      command: node --test scripts/checks/regressions/vendor-photo-link-lifetime.test.mjs
+    - id: A3
+      description: the REAL marketing-asset, proof-of-payment and resend-photo-link routes pass R1-R14 against an in-memory Firestore with transactions and an in-memory bucket, including the four Codex r1 findings on e23d3a3c6 (R11 nothing changes after a decision or resend commits, R12 last commit wins bytes and timestamp, R13 Storage failing after the commit never leaves a dangling pointer, R14 a refused upload with a failing cleanup still answers 409)
+      command: node --test scripts/checks/regressions/vendor-upload-hardening-routes.test.mjs
+    - id: A4
+      description: the ported write-once test is the golden, unmodified
+      command: cmp .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-promote.test.mjs scripts/checks/regressions/vendor-upload-promote.test.mjs
+    - id: A5
+      description: the ported link lifetime test is the golden, unmodified
+      command: cmp .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-photo-link-lifetime.test.mjs scripts/checks/regressions/vendor-photo-link-lifetime.test.mjs
+    - id: A6
+      description: the ported route test is the golden, unmodified
+      command: cmp .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-hardening-routes.test.mjs scripts/checks/regressions/vendor-upload-hardening-routes.test.mjs
+    - id: A7
+      description: regression, the existing upload status-lock suite still proves decided submissions are never overwritten and undecided ones still upload
+      command: node --test scripts/checks/regressions/vendor-upload-status-lock.test.mjs
+    - id: A8
+      description: regression, the token-gate vectors G1-G14 still hold with the generation check added
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check gate
+    - id: A9
+      description: regression, the marketing-asset route still refuses every bad token before Firestore
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check route-marketing
+    - id: A10
+      description: regression, the proof-of-payment route still refuses every bad token before Firestore
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check route-proof
+    - id: A11
+      description: regression, the register 201 still hands the success screen a verifiable generation-0 photo token
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check register
+    - id: A12
+      description: regression, owned product photo counting P1-P9 still holds with revision objects accepted
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check photos-owned
+    - id: A13
+      description: regression, upload wiring holds (W-resend accepts decidePhotoLinkRotation with the path id)
+      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check wiring
+    - id: A14
+      description: regression, the photo-resume token keeps its scope, expiry, tamper and domain-separation proofs (generation-0 payload keys exactly e,n,u)
+      command: npx tsx contracts/checks/vendor-photo-resume/check-token-and-link.mjs
+    - id: A15
+      description: regression, the photo-resume page state matrix (17 cases) is unchanged for records without a generation
+      command: npx tsx contracts/checks/vendor-photo-resume/check-resume-gate.mjs
+    - id: A16
+      description: regression, the marketing upload handler stays existence-blind and rate-limit-first
+      command: npx tsx contracts/checks/vendor-gated-registration-flow-m2/check-marketing-upload-handler-existence-blind.mjs
+    - id: A17
+      description: regression, the proof-of-payment handler stays existence-blind
+      command: npx tsx contracts/checks/vendor-f7-payment-path/check-nonenumerable-existence.mjs
+    - id: A18
+      description: regression, a second proof-of-payment upload is never refused and the latest one wins (the plan path stays deterministic; the route stores it as a revision)
+      command: npx tsx contracts/checks/vendor-f7-payment-path/check-overwrite-semantics.mjs
+    - id: A19
+      description: regression, the proof-of-payment route still delegates to the real handler
+      command: npx tsx contracts/checks/vendor-f7-payment-path/check-public-proof-of-payment-route-wiring.mjs
+    - id: A20
+      description: regression (#365), the listing logo ownership vectors V365-P01..P24 still hold with revision logos accepted
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check logo
+    - id: A21
+      description: regression (#365), a foreign logo path is still never copied to the public listing
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check ownership
+    - id: A22
+      description: regression (#365), listing publish still copies only the vendor's own logo
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check publish
+    - id: A23
+      description: regression (#365), the admin listing status lines still flag a missing or foreign logo
+      command: npx tsx .agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts --check status
+    - id: A24
+      description: the project typechecks with uploadFile returning the stored path and updateSubmission taking the path field
+      command: pnpm exec tsc --noEmit
+    - id: A25
+      description: no contract runs a live write; both route-level tests stay registered in the writers registry as FAKE
+      command: python3 contracts/checks/live-write-guard/verify_no_ungated_writers.py
+    - id: A26
+      description: every check and golden file of this slug (not the spec prose) is un-ignored so CI and QA checkouts have them
+      command: python3 .agent/memory/project/specs/vendor-upload-hardening/checks/check_unignored.py

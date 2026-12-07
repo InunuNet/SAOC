@@ -1,0 +1,26 @@
+{
+  "_doc": "P3: a product-photo slot counts only when its path is THIS vendor's own canonical object, exactly vendor-marketing/<submissionId>/product-photo-<N>.<jpg|png|webp> for slot N (what lib/vendor-marketing-upload.ts plans), compared as whole strings. countOwnedProductPhotoPaths(submissionId, [p1, p2, p3]) in lib/vendor-product-photos.ts. Same rule shape as ownedLogoPath on PR #365.",
+  "id": "AbCdEfGhIjKlMnOpQrSt",
+  "otherId": "ZyXwVuTsRqPoNmLkJiHg",
+  "count": [
+    { "id": "P1", "paths": ["vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-1.png", "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-2.jpg", "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-3.webp"], "expect": 3 },
+    { "id": "P2", "paths": ["vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-1.jpg", null, ""], "expect": 1 },
+    { "id": "P3", "paths": ["vendor-marketing/ZyXwVuTsRqPoNmLkJiHg/product-photo-1.png", "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-2.png", "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-3.png"], "expect": 2, "why": "slot 1 is another vendor's object" },
+    { "id": "P4", "paths": ["vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-2.png", null, null], "expect": 0, "why": "slot 2's object stored in slot 1's field" },
+    { "id": "P5", "paths": ["vendor-marketing/AbCdEfGhIjKlMnOpQrSt/logo.png", null, null], "expect": 0, "why": "the logo is not a product photo" },
+    { "id": "P6", "paths": ["vendor-marketing/AbCdEfGhIjKlMnOpQrSt/../ZyXwVuTsRqPoNmLkJiHg/product-photo-1.png", "vendor-marketing//AbCdEfGhIjKlMnOpQrSt/product-photo-2.png", " vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-3.png"], "expect": 0, "why": "traversal, doubled slash, leading space" },
+    { "id": "P7", "paths": ["vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-1.PNG", "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-2.gif", "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-3.png.exe"], "expect": 0, "why": "case change, disallowed extension, extra suffix" },
+    { "id": "P8", "paths": [42, {"path": "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-2.png"}, true], "expect": 0 },
+    { "id": "P9", "submissionId": "../x", "paths": ["vendor-marketing/../x/product-photo-1.png", null, null], "expect": 0, "why": "unsafe submission id never matches" }
+  ],
+  "resumeGate": {
+    "_doc": "resolveVendorPhotoResumeState with a valid photo-resume token for id and a pending submission: a slot holding a foreign path is MISSING (so the vendor can upload into it), never counted as uploaded.",
+    "submission": {
+      "status": "pending",
+      "productPhoto1Path": "vendor-marketing/ZyXwVuTsRqPoNmLkJiHg/product-photo-1.png",
+      "productPhoto2Path": "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-2.png",
+      "productPhoto3Path": "vendor-marketing/AbCdEfGhIjKlMnOpQrSt/product-photo-3.jpg"
+    },
+    "expect": { "kind": "upload", "vendorSubmissionId": "AbCdEfGhIjKlMnOpQrSt", "missingSlots": ["product-photo-1"], "uploadedCount": 2 }
+  }
+}
