@@ -1,11 +1,41 @@
-// Rewrites or drops every hit to a GA collect endpoint, including gtag.js automatic hits. See docs/analytics.md.
-import { ALLOWED_EVENTS, AUTOMATIC_EVENTS, EVENT_SCHEMA, isPublicSlug, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
+// Rebuilds or drops every hit to a GA collect endpoint, including gtag.js automatic hits. See docs/analytics.md.
+// The guard REBUILDS every collect hit from a closed allowlist of keys. It never edits the incoming hit, so a key
+// nobody thought of cannot pass: it is not copied.
+import { ALLOWED_EVENTS, EVENT_SCHEMA, STAFF_EVENTS, isPublicSlug, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
 
 export const OWN_ORIGINS: readonly string[] = ['https://saoc.co.za', 'https://www.saoc.co.za', 'https://nos.saoc.co.za'];
 
 const COLLECT_PATH = /\/(?:[gjr]\/)?collect\/?$/;
 const SAFE_EP = /^[A-Za-z0-9._:/ -]{0,100}$/;
-const RESIDUAL = [/[^\s@]+@[^\s@]+/, /[a-z]{3,5}-\d{4}-[a-z0-9]{4,8}/i, /[?&](?:ref|token|code|email|name|phone)=/i, /tkn_/i];
+
+// Closed set of plain keys GA4 needs, each with a strict format. A key outside this table, outside the rebuilt keys
+// (dl dr dt en), outside ep.* and epn.* and outside pr<n> is DELETED. A key in the table whose value fails its
+// format, or that appears more than once, DROPS the whole hit: it is no longer a hit this site produced.
+const PLAIN_KEYS: Readonly<Record<string, RegExp>> = {
+  v: /^2$/,
+  tid: /^G-[A-Z0-9]{6,12}$/,
+  gtm: /^[0-9a-z]{2,20}$/,
+  // GA's own client id shape: a 5 to 10 digit random part, a dot, a 10 digit unix time. A bare number (a phone
+  // number) or any word does not match.
+  cid: /^\d{5,10}\.\d{10}$/,
+  sid: /^\d{10}$/,
+  sct: /^\d{1,3}$/,
+  seg: /^[01]$/,
+  _p: /^\d{1,16}$/,
+  _s: /^\d{1,4}$/,
+  _et: /^\d{1,7}$/,
+  _fv: /^[01]$/,
+  _nsi: /^[01]$/,
+  _ss: /^[01]$/,
+  _ee: /^[01]$/,
+  ul: /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/,
+  sr: /^\d{3,5}x\d{3,5}$/,
+  gcd: /^[0-9A-Za-z]{4,40}$/,
+  npa: /^[01]$/,
+  dma: /^[01]$/,
+  tag_exp: /^[0-9a-z~.]{1,120}$/,
+  cu: /^[A-Z]{3}$/,
+};
 
 export function isCollectUrl(raw: string): boolean {
   let u: URL;
@@ -44,13 +74,16 @@ function itemOk(v: string): boolean {
   return rest.every((t) => /^qt\d{1,2}$/.test(t) || /^pr\d+(\.\d+)?$/.test(t));
 }
 
-function scrubLine(p: URLSearchParams, fallback: { title: string | null; staff: boolean }): { p: URLSearchParams; title: string | null; staff: boolean } | null {
-  const en = p.get('en');
-  if (en === null || !ALLOWED_EVENTS.includes(en)) return null;
+function scrubLine(input: URLSearchParams, fallback: { title: string | null; staff: boolean }): { p: URLSearchParams; title: string | null; staff: boolean } | null {
+  if (input.getAll('en').length !== 1) return null;
+  const en = input.get('en') ?? '';
+  if (!ALLOWED_EVENTS.includes(en)) return null;
   let title = fallback.title;
   let staff = fallback.staff;
-  const dl = p.get('dl');
-  if (dl !== null) {
+  const dl = input.get('dl');
+  let location: string | null = null;
+  if (input.has('dl')) {
+    if (input.getAll('dl').length !== 1 || dl === null) return null;
     let u: URL;
     try {
       u = new URL(dl);
@@ -59,36 +92,41 @@ function scrubLine(p: URLSearchParams, fallback: { title: string | null; staff: 
     }
     if (!OWN_ORIGINS.includes(u.origin)) return null;
     const page = sanitisePageLocation(u.origin, u.pathname);
-    p.set('dl', page.location);
+    location = page.location;
     title = page.title;
     staff = page.staff;
   }
-  const dr = p.get('dr');
-  if (dr !== null) p.set('dr', sanitiseReferrer(dr, OWN_ORIGINS));
-  if (p.has('dt')) {
-    if (title) p.set('dt', title);
-    else p.delete('dt');
-  }
-  // Staff surfaces (admin, door, studio, api): automatic events only, never a custom one.
-  if (staff && !AUTOMATIC_EVENTS.includes(en)) return null;
+  // Staff surfaces (admin, door, studio, api): page_view only. Automatic events such as session_start,
+  // first_visit and user_engagement are dropped too, so the rule has no list to keep in step.
+  if (staff && !STAFF_EVENTS.includes(en)) return null;
   const names = allowedParamNames(en);
-  // Every occurrence of every key is checked. A key sent twice must pass twice, never only on its first value.
-  if (p.getAll('en').length !== 1) return null;
-  for (const key of [...new Set(p.keys())]) {
-    const values = p.getAll(key);
-    if (key === 'uid' || key.startsWith('up.') || key.startsWith('upn.')) {
-      p.delete(key);
+  const out = new URLSearchParams();
+  for (const key of [...new Set(input.keys())]) {
+    const values = input.getAll(key);
+    if (key === 'dl') {
+      out.append('dl', location ?? '');
+    } else if (key === 'dr') {
+      if (values.length !== 1) return null;
+      out.append('dr', sanitiseReferrer(values[0], OWN_ORIGINS));
+    } else if (key === 'dt') {
+      if (title) out.append('dt', title);
+    } else if (key === 'en') {
+      out.append('en', en);
+    } else if (Object.hasOwn(PLAIN_KEYS, key)) {
+      if (values.length !== 1 || !PLAIN_KEYS[key].test(values[0])) return null;
+      out.append(key, values[0]);
     } else if (key.startsWith('ep.') || key.startsWith('epn.')) {
       const name = key.slice(key.indexOf('.') + 1);
-      if (!names.includes(name)) p.delete(key);
-      else if (!values.every((v) => paramOk(en, name, v, key.startsWith('epn.')))) return null;
+      if (!names.includes(name)) continue;
+      if (values.length !== 1 || !paramOk(en, name, values[0], key.startsWith('epn.'))) return null;
+      out.append(key, values[0]);
     } else if (/^pr\d+$/.test(key)) {
-      if (!values.every(itemOk)) return null;
-    } else if (!['dl', 'dr', 'dt', 'en'].includes(key)) {
-      if (values.some((value) => RESIDUAL.some((re) => re.test(value)))) return null;
+      if (values.length !== 1 || !itemOk(values[0])) return null;
+      out.append(key, values[0]);
     }
+    // Anything else (uid, user_id, up.*, upn.*, ref, id, foo, a future key) is not copied.
   }
-  return { p, title, staff };
+  return { p: out, title, staff };
 }
 
 export function scrubCollect(rawUrl: string, body: string | null): { url: string; body: string | null } | null {
@@ -105,6 +143,7 @@ function scrubCollectUnsafe(rawUrl: string, body: string | null): { url: string;
   const head = scrubLine(new URLSearchParams(u.search), { title: null, staff: false });
   if (!head) return null;
   u.search = head.p.toString();
+  u.hash = '';
   if (body === null || body === '') return { url: u.toString(), body };
   const kept: string[] = [];
   for (const line of body.split('\n')) {
@@ -157,6 +196,7 @@ export function installCollectGuard(t: GuardTarget): void {
     const open = xhr.open as Fn;
     const send = xhr.send as Fn;
     const setHeader = xhr.setRequestHeader as Fn | undefined;
+    const abort = xhr.abort as Fn | undefined;
     const pending = new WeakMap<object, { args: unknown[]; headers: unknown[][] }>();
     xhr.open = function (this: object, ...args: unknown[]): unknown {
       // A new open() always replaces the previous one, so a pending collect request never outlives it.
@@ -167,6 +207,13 @@ export function installCollectGuard(t: GuardTarget): void {
       pending.set(this, { args, headers: [] });
       return undefined;
     };
+    if (abort) {
+      // abort() cancels the held request, so a later send() on the same object has nothing to send.
+      xhr.abort = function (this: object, ...args: unknown[]): unknown {
+        pending.delete(this);
+        return (abort as unknown as (...a: unknown[]) => unknown).apply(this, args);
+      };
+    }
     if (setHeader) {
       xhr.setRequestHeader = function (this: object, ...args: unknown[]): unknown {
         const p = pending.get(this);
@@ -193,7 +240,7 @@ export function installCollectGuard(t: GuardTarget): void {
       }
     };
   }
-  const img = t.HTMLImageElement?.prototype;
+  const img = t.HTMLImageElement?.prototype as Record<string, unknown> | undefined;
   if (img) {
     const d = Object.getOwnPropertyDescriptor(img, 'src');
     if (d?.set && d.get) {
@@ -207,6 +254,15 @@ export function installCollectGuard(t: GuardTarget): void {
           if (s !== null) set.call(this, s.url);
         },
       });
+    }
+    // img.setAttribute('src', url) reaches the same network request as the src setter, so it gets the same rule.
+    const setAttribute = img.setAttribute as ((...a: unknown[]) => unknown) | undefined;
+    if (typeof setAttribute === 'function') {
+      img.setAttribute = function (this: object, name: unknown, value: unknown): unknown {
+        if (String(name).toLowerCase() !== 'src' || !isCollectUrl(String(value))) return setAttribute.call(this, name, value);
+        const s = scrubCollect(String(value), null);
+        return s === null ? undefined : setAttribute.call(this, name, s.url);
+      };
     }
   }
 }

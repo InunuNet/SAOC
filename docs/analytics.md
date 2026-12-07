@@ -30,19 +30,26 @@ origin; an own-origin referrer goes through the route table.
 
 ## Collect guard
 
-`lib/analytics/collect-guard.ts` wraps `navigator.sendBeacon`, `fetch`, `XMLHttpRequest` and the image
-`src` setter. For a hit to a GA or Tag Manager collect endpoint it keeps only allowlist events, rewrites
-`dl`, `dr` and `dt` from the route table, deletes `uid` and user properties, deletes event parameters outside
-the schema, and drops a line that still looks like an email, a booking reference or a token. This covers
-enhanced measurement events that gtag produces on its own. A request that is not a collect hit passes through
-unchanged. The guard fails closed: if gtag.js changes shape, data is lost, not privacy.
+`lib/analytics/collect-guard.ts` wraps `navigator.sendBeacon`, `fetch`, `XMLHttpRequest`, the image `src`
+setter and `img.setAttribute('src', ...)`. A hit to a GA or Tag Manager collect endpoint is rebuilt from a
+closed allowlist, never filtered: only listed keys are copied into a new hit. This covers enhanced measurement
+events that gtag produces on its own. A request that is not a collect hit passes through unchanged. The guard
+fails closed: if gtag.js changes shape, data is lost, not privacy.
 
-Each kept event parameter must pass the same rule the client schema applies, not only a character set:
-`engagement_time_msec` is digits only, and `link_origin` must be exactly what the outbound rule produces (an
-origin with no path, or the `mailto:` or `tel:` scheme). Every occurrence of every key is checked, in the URL
-and in each line of a batched body, so a key sent twice must pass twice; a line with more than one `en` is
-dropped. On `XMLHttpRequest`, a later `open()` to any other URL clears a pending collect request, so a reused
-object sends the unrelated request with its own URL, headers and body.
+- Plain keys (`v`, `tid`, `gtm`, `cid`, `sid`, `sct`, `seg`, `ul`, `sr` and the other GA4 transport keys) each
+  have a strict format. `cid` must look like a GA client id (`digits.digits`), so a phone number or a word in
+  it drops the line.
+- `dl`, `dr` and `dt` are rebuilt from the route table, `en` must be on the event allowlist, `ep.*` and
+  `epn.*` must be in the event's schema and pass its rule (`engagement_time_msec` digits only, `link_origin`
+  exactly what the outbound rule produces: an origin with no path, or `mailto:` or `tel:`), and `pr<n>` must
+  be a public item slug with optional quantity and price.
+- An unknown key (`uid`, `user_id`, `up.*`, `upn.*`, a query key, a future gtag key) is never copied.
+- A listed key with a bad format, or sent more than once, drops the whole line. A batched body is checked line
+  by line, and a non-string body is dropped.
+- On `XMLHttpRequest`, a later `open()` to any other URL, or `abort()`, clears a pending collect request, so a
+  reused object sends the unrelated request with its own URL, headers and body, and an aborted one sends
+  nothing. `setAttributeNode`, `setAttributeNS` and `innerHTML` image paths are not intercepted; gtag.js does not
+  use them.
 
 ## Events (closed schema)
 
@@ -62,12 +69,22 @@ quantities, rand amounts, a form id or an origin, never an identifier.
 Purchase fires only when `purchaseAllowed({paid, realness, testMode})` is true: paid exactly true,
 realness exactly `'real'`, test mode exactly false. On the confirmation page the order's own environment
 decides: a live order is real, anything else is test, and a test order also renders
-`data-analytics-test`, which silences the checkout events. A purchase is sent once per browser session.
+`data-analytics-test`, which silences the checkout events.
+
+A purchase is sent once per order per browser session. The confirmation page makes the dedupe key on the
+server with `purchaseDedupeKey(orderId)` (`lib/analytics/purchase-key.ts`): the first 16 hex characters of a
+sha256 over the order's internal Firestore id, never the booking reference. It reaches `PurchaseEvent` as the
+`dedupeKey` prop and is never sent to GA. `lib/analytics/purchase.ts` keeps the last 20 keys in sessionStorage
+(`saoc-ga-purchase-sent`): a reload of a reported order sends nothing, two different orders with the same total
+and items both send, and a missing or malformed key sends no purchase at all. Blocked storage costs at most one
+repeat event.
 
 ## Staff routes
 
-Admin, studio, door, admin-fixtures and api routes are staff routes. They send `page_view` and automatic
-events only. The client suppresses `track` and `outbound` there and the guard drops any custom event. Staff
+Admin, studio, door, admin-fixtures and api routes are staff routes. They send `page_view` only
+(`STAFF_EVENTS`): the guard also drops `session_start`, `first_visit` and `user_engagement` there, so session
+counts do not start on a staff page. The client suppresses `track` and `outbound` there and the guard drops
+any custom event. Staff
 code (`app/admin`, `app/studio`, `app/admin-fixtures`, `components/admin|door|studio`) never calls `track`,
 `outbound` or `useAnalytics`. The studio collapses to `/studio`: the embedded Sanity Studio carries document
 ids in its own history, so only the route shell is sent.

@@ -3,12 +3,11 @@
 import { useEffect } from 'react';
 
 import { useAnalytics } from '@/components/analytics/useAnalytics';
+import { purchaseAlreadySent, rememberPurchase, type KeyStore } from '@/lib/analytics/purchase';
 import { purchaseAllowed } from '@/lib/analytics/sanitise';
 
 // Ticket funnel events fired on page load. Each takes only what the closed event schema accepts:
 // public ticket slugs, quantities and prices in rand. Never a booking reference, a name or an address.
-
-const PURCHASE_SENT_KEY = 'saoc-ga-purchase-sent';
 
 export interface FunnelItem {
   slug: string;
@@ -54,37 +53,31 @@ export interface PurchaseFacts {
   testMode: boolean;
 }
 
-function alreadySent(marker: string): boolean {
+// sessionStorage, or null when the browser blocks it (reading the property itself can throw).
+function sessionStore(): KeyStore | null {
   try {
-    return window.sessionStorage.getItem(PURCHASE_SENT_KEY) === marker;
+    return window.sessionStorage;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function rememberSent(marker: string): void {
-  try {
-    window.sessionStorage.setItem(PURCHASE_SENT_KEY, marker);
-  } catch {
-    // Storage blocked: the worst case is a repeat purchase event on a reload.
-  }
-}
-
-// One purchase event per paid real order per browser session. The dedupe marker is a fingerprint of
-// the amounts and slugs, so the booking reference itself never reaches storage keys or events.
-export function PurchaseEvent({ facts }: { facts: PurchaseFacts }) {
+// One purchase event per paid real order per browser session. dedupeKey is the server-made per-order
+// key (lib/analytics/purchase-key.ts): it is kept in sessionStorage and never sent to GA. A missing
+// key means no purchase event.
+export function PurchaseEvent({ facts, dedupeKey }: { facts: PurchaseFacts; dedupeKey: string }) {
   const analytics = useAnalytics();
   useEffect(() => {
     if (!purchaseAllowed(facts)) return;
-    const marker = JSON.stringify([facts.total, facts.items]);
-    if (alreadySent(marker)) return;
+    const store = sessionStore();
+    if (purchaseAlreadySent(store, dedupeKey)) return;
     const sent = analytics.track('purchase', {
       currency: 'ZAR',
       value: facts.total,
       items: toItems(facts.items),
     });
-    if (sent) rememberSent(marker);
-  }, [analytics, facts]);
+    if (sent) rememberPurchase(store, dedupeKey);
+  }, [analytics, facts, dedupeKey]);
   return null;
 }
 

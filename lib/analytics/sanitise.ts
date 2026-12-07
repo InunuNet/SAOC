@@ -212,6 +212,8 @@ export const EVENT_SCHEMA: Readonly<Record<string, Readonly<Record<string, Rule>
 
 export const AUTOMATIC_EVENTS: readonly string[] = ['page_view', 'session_start', 'first_visit', 'user_engagement'];
 export const ALLOWED_EVENTS: readonly string[] = [...AUTOMATIC_EVENTS, ...Object.keys(EVENT_SCHEMA)];
+// Staff surfaces (admin, door, studio, api) emit page_view and nothing else, not even GA's own automatic events.
+export const STAFF_EVENTS: readonly string[] = ['page_view'];
 
 export function buildEvent(name: string, params: unknown): { name: string; params: Record<string, unknown> } | null {
   if (!Object.hasOwn(EVENT_SCHEMA, name)) return null;

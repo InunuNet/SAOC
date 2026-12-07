@@ -10,6 +10,7 @@ import { ConfirmationPoller } from '@/components/tickets/ConfirmationPoller';
 import { ConfirmedTicketList } from '@/components/tickets/ConfirmedTicketList';
 import { client } from '@/sanity/lib/client';
 import { ticketsPageQuery } from '@/sanity/queries';
+import { purchaseDedupeKey } from '@/lib/analytics/purchase-key';
 import { normalizeBookingRefParam } from '@/lib/booking-ref';
 import {
   getConfirmedOrderForDisplay as getConfirmedOrderUncached,
@@ -170,6 +171,7 @@ export default async function TicketConfirmationPage({
           realness: isLiveOrder ? 'real' : 'test',
           testMode: !isLiveOrder,
         }}
+        dedupeKey={purchaseDedupeKey(confirmedOrder.orderId)}
       />
       <NosHero
         route="/tickets/confirmation"
