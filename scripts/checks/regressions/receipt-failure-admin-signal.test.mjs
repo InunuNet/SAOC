@@ -139,7 +139,14 @@ test('the payment handler passes the receipt outcome to the admin notice', () =>
 
 // ---- resend script -----------------------------------------------------------------------
 
+// The script shares its decision core with the admin route (lib/ticket-resend.ts); load the real one.
+const ticketResend = loadTs('lib/ticket-resend.ts', {
+  'node:crypto': await import('node:crypto'),
+  '@/lib/safe-log': { safeErrorType: (error) => (error instanceof Error ? error.name : 'unknown') },
+});
+
 const resend = loadTs('scripts/ops/resend-receipt.mts', {
+  '../../lib/ticket-resend.ts': ticketResend,
   'node:fs': {},
   'node:path': path,
   'node:util': { parseArgs: (await import('node:util')).parseArgs },

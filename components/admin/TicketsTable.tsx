@@ -10,6 +10,7 @@ import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
 import { TICKET_COLUMNS } from './table/columns';
 import { TableToolbar, type FilterOption } from './table/TableToolbar';
+import { TicketResendControl, type ReceiptStatus } from './TicketResendControl';
 import { TicketVoidControl, VOIDED_LABEL } from './TicketVoidControl';
 
 /** Serialisable view of a ticket: Firestore Timestamps never cross into this client module. */
@@ -32,6 +33,8 @@ export interface TicketRow {
   registration?: TicketRegistrationView | null;
   /** The order's `paymentModeMismatch` as mode/provider/IsTest, or null (split F4). */
   paymentModeMismatch?: string | null;
+  /** The order's `receiptEmail.status` (written by lib/receipt-record.ts), or null when none is recorded. */
+  receiptStatus?: ReceiptStatus;
 }
 
 /** Serialisable view of a ticket's registration map. Shown in this drawer and the CSV only. */
@@ -86,9 +89,14 @@ interface TicketsTableProps {
   tickets: TicketRow[];
   /** Decided on the server from the admin's `issue-refund` capability; the void route enforces it again. */
   canVoid?: boolean;
+  /** Decided on the server from the admin's `resend-ticket-email` capability; the resend route enforces it again. */
+  canResend?: boolean;
 }
 
-export function TicketsTable({ tickets, canVoid = false }: TicketsTableProps) {
+// Same list as lib/ticket-resend.ts CONFIRMED_TICKET_STATUSES (server-only module); the route decides.
+const RESENDABLE_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
+
+export function TicketsTable({ tickets, canVoid = false, canResend = false }: TicketsTableProps) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(ALL_STATUSES);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -136,6 +144,21 @@ export function TicketsTable({ tickets, canVoid = false }: TicketsTableProps) {
 
   const opened = openId ? (tickets.find((row) => row.id === openId) ?? null) : null;
 
+  function drawerFooter(row: TicketRow | null): React.ReactNode {
+    if (!row) return undefined;
+    const showVoid = canVoid && !row.voidedAt && VOIDABLE_STATUSES.has(row.status);
+    const showResend = canResend && !row.voidedAt && RESENDABLE_STATUSES.has(row.status);
+    if (!showVoid && !showResend) return undefined;
+    return (
+      <div className="flex flex-col gap-3">
+        {showResend ? (
+          <TicketResendControl key={`resend-${row.id}`} bookingRef={row.bookingRef} receiptStatus={row.receiptStatus ?? null} />
+        ) : null}
+        {showVoid ? <TicketVoidControl key={row.id} bookingRef={row.bookingRef} /> : null}
+      </div>
+    );
+  }
+
   return (
     <div>
       <TableToolbar
@@ -176,11 +199,7 @@ export function TicketsTable({ tickets, canVoid = false }: TicketsTableProps) {
         subtitle={opened?.attendeeEmail}
         onClose={() => setOpenId(null)}
         rowId={opened?.id}
-        footer={
-          opened && canVoid && !opened.voidedAt && VOIDABLE_STATUSES.has(opened.status) ? (
-            <TicketVoidControl key={opened.id} bookingRef={opened.bookingRef} />
-          ) : undefined
-        }
+        footer={drawerFooter(opened)}
       >
         {opened ? <TicketDetail row={opened} /> : null}
       </DetailDrawer>

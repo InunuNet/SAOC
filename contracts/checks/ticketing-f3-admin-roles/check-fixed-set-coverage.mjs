@@ -41,6 +41,7 @@ const EXPECTED_CAPABILITIES = [
   'manage-payment-settings',
   'view-plant-entries',
   'manage-checkin-testing',
+  'resend-ticket-email',
 ];
 
 const fixedSet = new Set(CAPABILITIES);
