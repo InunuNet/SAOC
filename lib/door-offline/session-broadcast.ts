@@ -1,7 +1,7 @@
 // Tells every open door tab of this browser that the account is signed out. The login page sends
 // it on mount: a door tab left open by the previous account must stop its offline controller and
 // drop what it holds in memory, not wait for its next request to learn it. BroadcastChannel where
-// the browser has it; otherwise a localStorage write, which other tabs see as a `storage` event.
+// the browser has it, plus a localStorage write that other tabs see as a `storage` event.
 export const DOOR_SESSION_CHANNEL = 'saoc-door-session';
 export const DOOR_SESSION_SIGNAL_KEY = 'saoc-door-session-signal';
 export const SIGNED_OUT_MESSAGE = 'signed-out';
@@ -44,22 +44,25 @@ export function browserSessionBroadcastEnv(): SessionBroadcastEnv {
   };
 }
 
-/** Sends the signed-out signal to the other tabs; never throws. */
+/**
+ * Sends the signed-out signal to the other tabs; never throws. It always does both: a channel
+ * message and the storage write, because a receiving tab may have only one of the two. A tab that
+ * hears both stops twice, which is harmless.
+ */
 export function announceSignedOut(env: SessionBroadcastEnv = browserSessionBroadcastEnv()): void {
   if (env.createChannel !== null) {
     try {
       const channel = env.createChannel(DOOR_SESSION_CHANNEL);
       channel.postMessage(SIGNED_OUT_MESSAGE);
       channel.close();
-      return;
     } catch {
-      // fall through to the storage event
+      // the storage write below still carries the signal
     }
   }
   try {
     env.storage?.setItem(DOOR_SESSION_SIGNAL_KEY, `${SIGNED_OUT_MESSAGE}:${env.nonce()}`);
   } catch {
-    // no channel and no storage: the tab learns at its next request
+    // no storage: only the channel carried it
   }
 }
 

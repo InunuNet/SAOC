@@ -46,7 +46,8 @@ script; an offline phone stops deciding at the end of its grant either way.
 An offline list may decide for at most 12 hours after the last sync, never past the first 02:00
 SAST after that sync, and never past the end (midnight SAST) of the list's own day: a list for one
 day does not decide for the next. After that every offline scan is refused as expired until the phone signs in online and
-syncs. The list stays on the phone; only a 401 or 403 from the server removes it.
+syncs. The list stays on the phone. It is removed only by a 401 or 403 from the server, by signing out,
+and by opening the login page (which also tells every other open door tab to stop).
 
 ## The queue of unsent scans
 
@@ -76,7 +77,8 @@ home-screen app on real phones.
 The phone adds the distance to the server clock measured at each sync. It saves the latest time
 it has seen (`lastSeenMs`) in two places only: when a list pull succeeds (the saved time becomes the
 server's own time) and when an offline admission is recorded (the later of the saved time and the
-scan's time). A refused scan, a failed round and a round that changes nothing save nothing. An offline scan whose time is more than
+scan's time). An empty but successful delta still applies the list's metadata and saves `lastSeenMs`. A refused
+scan and a failed round save nothing. An offline scan whose time is more than
 five minutes behind that saved time is not decided: the phone shows the clock warning and says it
 cannot decide, so setting the clock back cannot reopen a finished day or an expired grant. The
 five minutes are a tolerance for small clock corrections, not a promise that time never moves back

@@ -61,10 +61,10 @@ test('a BroadcastChannel signal reaches the other tab', () => {
     heard += 1;
   }, bus.env(true));
   announceSignedOut(bus.env(true));
-  assert.equal(heard, 1);
+  assert.equal(heard, 2); // the channel message and the storage write both arrive: receivers must be idempotent
   stop();
   announceSignedOut(bus.env(true));
-  assert.equal(heard, 1);
+  assert.equal(heard, 2);
 });
 
 test('without BroadcastChannel the storage event carries the signal', () => {
@@ -74,6 +74,16 @@ test('without BroadcastChannel the storage event carries the signal', () => {
     heard += 1;
   }, bus.env(false));
   announceSignedOut(bus.env(false));
+  assert.equal(heard, 1);
+});
+
+test('a sender with BroadcastChannel still reaches a receiver without it', () => {
+  const bus = makeBus();
+  let heard = 0;
+  listenForSignedOut(() => {
+    heard += 1;
+  }, bus.env(false));
+  announceSignedOut(bus.env(true));
   assert.equal(heard, 1);
 });
 
