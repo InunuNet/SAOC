@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
+
 import { mergePastShows, type ArchiveShow } from '@/lib/data/mergeShows';
 import type { SanityShowProjection } from '@/lib/data/mergeShows';
 import { sanityFetch } from '@/sanity/lib/fetch';
@@ -153,6 +155,7 @@ export default async function ShowYearPage({ params }: { params: Promise<{ year:
 
   return (
     <>
+      <AnalyticsMarker kind="allow" />
       <NosHero
         route={`/national-show/archive/${show.year}`}
         title={`The ${show.year} National Orchid Show`}

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
 import { Button } from '@/components/nos/Button';
 import { NOS_ERROR_ACTION_CLASS, PublicErrorHero } from '@/components/site-chrome/PublicErrorHero';
 import { PUBLIC_NOT_FOUND_COPY } from '@/lib/public-error-copy';
@@ -20,30 +21,33 @@ export const metadata: Metadata = {
 
 export function NosPageNotFound() {
   return (
-    <PublicErrorHero
-      site="nos"
-      heading={PUBLIC_NOT_FOUND_COPY.heading}
-      lede={PUBLIC_NOT_FOUND_COPY.nosLede}
-      status={PUBLIC_NOT_FOUND_COPY.statusCode}
-      actions={
-        <>
-          <Button as={Link} href="/tickets" variant="primary" className={NOS_ERROR_ACTION_CLASS}>
-            Tickets
-          </Button>
-          <Button as={Link} href="/" variant="ghost" className={NOS_ERROR_ACTION_CLASS}>
-            National Orchid Show
-          </Button>
-          <Button
-            as={Link}
-            href="/plan-your-visit"
-            variant="ghost"
-            className={NOS_ERROR_ACTION_CLASS}
-          >
-            Plan your visit
-          </Button>
-        </>
-      }
-    />
+    <>
+      <AnalyticsMarker kind="block" />
+      <PublicErrorHero
+        site="nos"
+        heading={PUBLIC_NOT_FOUND_COPY.heading}
+        lede={PUBLIC_NOT_FOUND_COPY.nosLede}
+        status={PUBLIC_NOT_FOUND_COPY.statusCode}
+        actions={
+          <>
+            <Button as={Link} href="/tickets" variant="primary" className={NOS_ERROR_ACTION_CLASS}>
+              Tickets
+            </Button>
+            <Button as={Link} href="/" variant="ghost" className={NOS_ERROR_ACTION_CLASS}>
+              National Orchid Show
+            </Button>
+            <Button
+              as={Link}
+              href="/plan-your-visit"
+              variant="ghost"
+              className={NOS_ERROR_ACTION_CLASS}
+            >
+              Plan your visit
+            </Button>
+          </>
+        }
+      />
+    </>
   );
 }
 
