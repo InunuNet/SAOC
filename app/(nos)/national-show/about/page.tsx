@@ -1,10 +1,9 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-
 import type { NavLeaf } from '@/components/chrome/nav-config';
 import { NOS_NAV } from '@/components/nos-chrome/nos-nav';
 import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
+import { AsideCard, AsideLinks } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { nosPath } from '@/lib/nos-paths';
@@ -26,9 +25,8 @@ const PAGE_TITLE = 'About the show';
 const THEME = '\u201cFrom Wild Origins to Cultivated Excellence: The Future of Orchids\u201d';
 // Dates and Venue only: S3a turns bright from mid-frame, and a third cell would land on white petal.
 const FACTS_LABELS = ['Dates', 'Venue'] as const;
+const ASIDE_HEADING = 'More on About the show';
 const GATEWAY_IDS = [
-  'what-to-expect',
-  'plan-your-visit',
   'tickets',
   'symposium',
   'wosa-conference',
@@ -101,20 +99,12 @@ export default async function NationalShowAboutPage() {
       />
 
       <DocumentLayout
-        asideBare
         aside={
-          <nav aria-label="Around the show" className="nos-ab-gateway">
-            <ul>
-              {GATEWAY.map((leaf) => (
-                <li key={leaf.id}>
-                  <Link href={nosPath(leaf.href)}>
-                    {leaf.label}
-                    <span aria-hidden="true">&rarr;</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <AsideCard heading={ASIDE_HEADING}>
+            <AsideLinks
+              items={GATEWAY.map((leaf) => ({ label: leaf.label, href: nosPath(leaf.href) }))}
+            />
+          </AsideCard>
         }
       >
         <div className="doc-prose nos-ab-main">

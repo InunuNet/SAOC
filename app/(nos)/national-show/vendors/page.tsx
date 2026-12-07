@@ -5,6 +5,7 @@ import { Button } from '@/components/nos/Button';
 import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
+import { AsideCard, AsideCta, AsideList } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { VendorGrid } from '@/components/vendors';
 import type { SanityVendorNursery } from '@/components/vendors';
@@ -98,23 +99,10 @@ export default async function VendorsPage() {
 
       <DocumentLayout
         aside={
-          <div data-vendors-card="" className="nos-sp-card">
-            <h2 className="nos-sp-card-title">{AVAILABLE_HEADING}</h2>
-            <ul className="nos-sx-cats">
-              {AVAILABLE_ITEMS.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-            <Button<typeof Link>
-              as={Link}
-              href={APPLY_HREF}
-              className="nos-sp-card-cta"
-              data-vendors-apply=""
-            >
-              {APPLY_LABEL}
-              <Arrow />
-            </Button>
-          </div>
+          <AsideCard heading={AVAILABLE_HEADING} data-vendors-card="">
+            <AsideList items={AVAILABLE_ITEMS} />
+            <AsideCta site="nos" href={APPLY_HREF} label={APPLY_LABEL} data-vendors-apply="" desktopOnly />
+          </AsideCard>
         }
       >
         <div className="doc-prose">

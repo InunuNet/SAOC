@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
+import { AsideCard, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { RouteHero } from '@/components/ui/RouteHero';
 import { CTASection } from '@/components/ui/CTASection';
@@ -103,17 +104,21 @@ export default async function AboutPage() {
 
       <DocumentLayout
         aside={
-          <p className="font-sans text-[16px] leading-[1.55] text-ink/80">
-            SAOC focuses on orchids in cultivation. For wild orchid identification, habitat, and
-            conservation, visit our partner organisation{' '}
-            <SiteLink own="saoc"
-              href="https://wildorchids.co.za"
-              className="inline-link"
-            >
-              Wild Orchids of Southern Africa (WOSA)
-            </SiteLink>
-            .
-          </p>
+          <AsideCard heading="Wild Orchids of Southern Africa (WOSA)">
+            <AsideProse>
+              <p>
+                SAOC focuses on orchids in cultivation. For wild orchid identification, habitat, and
+                conservation, visit our partner organisation{' '}
+                <SiteLink own="saoc"
+                  href="https://wildorchids.co.za"
+                  className="inline-link"
+                >
+                  Wild Orchids of Southern Africa (WOSA)
+                </SiteLink>
+                .
+              </p>
+            </AsideProse>
+          </AsideCard>
         }
       >
       <section className="doc-section">
