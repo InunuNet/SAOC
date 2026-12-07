@@ -1,8 +1,8 @@
-import { SHOW_OFFICE_PHONE, resolveShowQuestionsEmail } from '@/lib/show-contact';
+import { resolveShowQuestionsEmail } from '@/lib/show-contact';
 import type { DeployEnv } from '@/lib/deploy-env';
 import { mailOriginsFor } from '@/lib/mail-origins';
 import { getConfirmedOrderForDisplay } from '@/lib/orders';
-import { formatShowDayShort, showDayStub } from '@/lib/show-day-format';
+import { showDayStub } from '@/lib/show-day-format';
 import { formatShowDateRange, formatVenueAddress } from '@/lib/show-identity';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import {
@@ -11,7 +11,7 @@ import {
   ticketTypeScheduleTraitsQuery,
 } from '@/sanity/queries';
 import { TICKET_PRODUCTS, productIdForSlug } from '@/lib/data/ticket-presentation';
-import { resolveTicketSchedule } from '@/lib/ticket-pdf-schedule';
+import { openingHoursForDay, resolveTicketSchedule, scheduleSlug } from '@/lib/ticket-pdf-schedule';
 import type {
   TicketPdfPosition,
   TicketPdfSchedule,
@@ -52,7 +52,6 @@ function emptyVisit(env: DeployEnv): TicketPdfVisit {
     emergency: [],
     onSiteContact: null,
     organiser: ORGANISER,
-    showOffice: null,
     questionsEmail: null,
     openingTimes: null,
   };
@@ -92,7 +91,6 @@ export function buildTicketPdfVisit(
           return number && label ? [{ number, label }] : [];
         })
       : [],
-    showOffice: SHOW_OFFICE_PHONE,
     questionsEmail: resolveShowQuestionsEmail(),
     openingTimes,
   };
@@ -114,7 +112,6 @@ export async function loadTicketPdfVisit(env: DeployEnv): Promise<TicketPdfVisit
     });
     return {
       ...emptyVisit(env),
-      showOffice: SHOW_OFFICE_PHONE,
       questionsEmail: resolveShowQuestionsEmail(),
     };
   }
@@ -169,7 +166,7 @@ export function buildPositionSchedule(
 ): TicketPdfSchedule | null {
   const resolved = resolveTicketSchedule(type, chosenDay ?? null);
   if (resolved.kind === 'product') {
-    const productId = productIdForSlug(type.slug);
+    const productId = productIdForSlug(scheduleSlug(type.slug));
     const product = productId ? TICKET_PRODUCTS[productId] : null;
     return {
       eyebrow: null,
@@ -180,8 +177,7 @@ export function buildPositionSchedule(
   }
   if (resolved.kind === 'chosen-day' && chosenDay) {
     const stub = showDayStub(chosenDay);
-    const label = formatShowDayShort(chosenDay);
-    const time = visit.openingTimes?.find((entry) => entry.label === label)?.value ?? null;
+    const time = openingHoursForDay(visit.openingTimes, chosenDay);
     return {
       eyebrow: stub?.caption ?? null,
       numeral: stub?.numeral ?? null,

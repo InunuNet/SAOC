@@ -1,6 +1,6 @@
 // leeann-content-build F2 (FE): ticket PDF and confirmation email fixes from Lee-Ann's 24 Oct 2026 answers.
 // Usage: pnpm exec tsx contracts/checks/leeann-content/fe.mts <cmd>
-//   products | pdf-dates | show-office | questions-email | email-constant | no-organiser | email-parking | pdf-parking
+//   products | pdf-dates | questions-email | email-constant | no-organiser | email-parking | pdf-parking
 // Exit 0 on pass, 1 on fail (each failure printed), 2 on an unknown command or a missing tool.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,6 @@ import { fail, finish, readText } from './lib.mts';
 const SANDBOX = '.tmp/sandbox/leeann-content';
 const FIXTURE = '.agent/memory/project/specs/ticket-pdf/goldens/fixture-order.json';
 const SHOW_CONTACT = 'lib/show-contact.ts';
-const SHOW_OFFICE = '073 428 4398';
 const PARKING_ANSWER = 'Yes, secure parking is available at the show and the symposium.';
 
 // The resolvers read these; a developer's shell must not leak a reply-to into the comparison.
@@ -89,17 +88,6 @@ if (cmd === 'products') {
   const { position: workshop } = await productionPosition('Workshop', 'workshops', 'SAOC-2027-W0RK8R2N6TBC');
   if (workshop?.schedule !== null) fail(`workshops must stay unconfirmed (the pill), got ${JSON.stringify(workshop?.schedule)}`);
   finish('fe pdf-dates');
-} else if (cmd === 'show-office') {
-  // 19h: the show office line carries her number, from one named constant.
-  const contact = await import('../../../lib/show-contact.ts').catch(() => null);
-  if (!contact) fail(`${SHOW_CONTACT} does not exist`);
-  else if ((contact as { SHOW_OFFICE_PHONE?: string }).SHOW_OFFICE_PHONE !== SHOW_OFFICE) fail(`SHOW_OFFICE_PHONE must be "${SHOW_OFFICE}"`);
-  const { buildTicketPdfVisit } = await import('../../../lib/ticket-pdf-data.ts');
-  const visit = buildTicketPdfVisit(null, null, SHOW_ORIGIN);
-  if (visit.showOffice !== SHOW_OFFICE) fail(`buildTicketPdfVisit().showOffice must be "${SHOW_OFFICE}", got ${JSON.stringify(visit.showOffice)}`);
-  const text = await pdfText('show-office', { ...fixture, positions: [fixture.positions[0]], visit });
-  if (!text.includes(`Show office ${SHOW_OFFICE}`)) fail(`the footer must read "Show office ${SHOW_OFFICE}"`);
-  finish('fe show-office');
 } else if (cmd === 'questions-email') {
   // 19h / Q-D11: the Questions line asks one named constant which address to print. Today's default
   // keeps the current address; flipping the constant to true prints the NOS address, nothing else changes.
@@ -159,6 +147,6 @@ if (cmd === 'products') {
   for (const word of PARKING_ANSWER.split(' ')) if (!text.includes(word.replace(/[.,]$/, ''))) fail(`parking text lost "${word}"`);
   finish('fe pdf-parking');
 } else {
-  console.error('usage: fe.mts products|pdf-dates|show-office|questions-email|email-constant|no-organiser|email-parking|pdf-parking');
+  console.error('usage: fe.mts products|pdf-dates|questions-email|email-constant|no-organiser|email-parking|pdf-parking');
   process.exit(2);
 }
