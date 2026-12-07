@@ -76,6 +76,12 @@ function loadHandler(fakeProvider, verified = true) {
     '@/lib/vendor-payment-admin-notice': { sendVendorPaymentAdminNoticeEmail: async () => undefined },
     '@/lib/vendor-payment-confirmation': { sendVendorPaymentConfirmationEmail: async () => undefined },
     '@/lib/site-hosts': { saocUrl: (p) => `https://saoc.test${p}` },
+    // vendor-listing-finish: the post-commit listing publish. Mirrors the real fail-safe hook:
+    // it always resolves and never throws, and these tests never reach a paid commit anyway.
+    '@/lib/vendor-listing-sync': {
+      runListingSyncAfterCommit: async () => undefined,
+      syncVendorListingAfterPayment: async () => undefined,
+    },
   };
   const loaded = { exports: {} };
   const resolve = (name) => {
