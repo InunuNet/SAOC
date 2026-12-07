@@ -10,8 +10,8 @@ const SAST_TIME = new Intl.DateTimeFormat('en-ZA', {
 });
 
 // The strip states its mode, queue and last sync as text, and the one most severe problem
-// (components/admin/doorStrings.ts, wording B1-B14). It is a polite live region so a change is
-// announced; the border and brass treatment stay a second cue, never the only one. Designer A4:
+// (components/admin/doorStrings.ts, wording B1-B14). Only the problem line is a polite live
+// region so a change in it is announced (the queue count changes too often to read out); the border and brass treatment stay a second cue, never the only one. Designer A4:
 // a missing worker, stored page or complete list takes the attention treatment; a queue of
 // waiting scans is normal offline and is not a warning, so queueEmpty is left out. A list of
 // another day, or offline decisions switched off, is not "current" and takes the same treatment.
@@ -44,8 +44,6 @@ export function DoorStatusStrip({
   const problem = doorProblemLine(state, readiness, uidUnconfirmed);
   return (
     <div
-      role="status"
-      aria-live="polite"
       data-door-mode={state.mode}
       data-door-list-ready={state.listReady}
       data-door-sign-in-needed={state.signInNeeded}
@@ -74,7 +72,9 @@ export function DoorStatusStrip({
           <span>{modeLine(state.mode)}</span>
         </span>
         <span>{queueLine(state.queued)}</span>
-        {problem === null ? null : <span className="break-words font-bold">{problem}</span>}
+        <span role="status" aria-live="polite" className="break-words font-bold">
+          {problem}
+        </span>
       </div>
       {synced === null ? null : <span className="shrink-0">{lastSyncLine(synced)}</span>}
     </div>

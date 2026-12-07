@@ -148,3 +148,46 @@ test('B14: the practice form heading and button', () => {
   assert.match(markup, />Issue practice ticket</);
   assert.doesNotMatch(markup, /Send message|Door scanner/);
 });
+
+test('one scan reads in the singular, queue and sign-in lines', () => {
+  assert.match(html({ ...HEALTHY, queued: 1 }), />1 scan waiting to send</);
+  assert.match(html({ ...HEALTHY, queued: 0 }), />0 scans waiting to send</);
+  assert.equal(
+    doorProblemLine({ ...HEALTHY, signInNeeded: true, queued: 1 }, READY, false),
+    'Sign in again: 1 scan not sent yet',
+  );
+});
+
+test('list out of date line sits after list-not-ready and before the clock', () => {
+  const stale = { ...READY, listCurrent: false };
+  assert.equal(doorProblemLine(HEALTHY, stale, false), DOOR_COPY.listStale);
+  assert.equal(DOOR_COPY.listStale, 'Ticket list is out of date. Get signal soon.');
+  assert.equal(
+    doorProblemLine({ ...HEALTHY, clockWarning: true }, stale, false),
+    DOOR_COPY.listStale,
+  );
+  assert.equal(
+    doorProblemLine({ ...HEALTHY, listReady: false }, stale, false),
+    DOOR_COPY.listNotReady,
+  );
+});
+
+test('only the problem line is the live region; the queue count is not announced', () => {
+  const markup = html({ ...HEALTHY, queued: 3, clockWarning: true });
+  assert.equal(markup.match(/aria-live=/g)?.length, 1);
+  assert.match(markup, /<span role="status" aria-live="polite"[^>]*>Phone clock is wrong/);
+});
+
+test('the practice banner keeps its casing, no uppercase transform', () => {
+  const banner = renderToStaticMarkup(
+    createElement(DoorResultBanner, {
+      result: {
+        success: true,
+        test: true,
+        ticket: { attendeeName: 'A', ticketType: 'day', reference: 'TEST-1' },
+      } as unknown as Parameters<typeof DoorResultBanner>[0]['result'],
+    }),
+  );
+  assert.match(banner, />PRACTICE TICKET: not a real entry</);
+  assert.doesNotMatch(banner, /uppercase[^>]*>PRACTICE/);
+});

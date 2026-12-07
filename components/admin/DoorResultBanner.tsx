@@ -102,7 +102,7 @@ export function DoorResultBanner({ result, typeTitles }: DoorResultBannerProps) 
       {result.success ? (
         <div className="min-w-0">
           {result.test ? (
-            <p className="break-words font-sans text-[14px] font-bold uppercase tracking-[0.04em]">
+            <p className="break-words font-sans text-[14px] font-bold tracking-[0.04em]">
               {DOOR_COPY.practiceAdmit}
             </p>
           ) : null}

@@ -6,7 +6,6 @@ import type { DoorReadiness } from '@/lib/door-offline/readiness';
 export const DOOR_COPY = {
   modeOnline: 'Online',
   modeOffline: "Offline: checking from this phone's list",
-  signInNeeded: 'Sign in again: {n} scans not sent yet',
   storageFailure: "This phone can't save scans. Use another phone.",
   listNotReady: 'Ticket list not ready. Stay online until it downloads.',
   clockWrong: 'Phone clock is wrong. Set date and time to automatic.',
@@ -17,15 +16,21 @@ export const DOOR_COPY = {
   notOnList: "Not on this phone's list. It may be a new ticket: send them to the ticket desk.",
   refunded: 'This ticket was refunded and is no longer valid.',
   practiceAdmit: 'PRACTICE TICKET: not a real entry',
+  listStale: 'Ticket list is out of date. Get signal soon.',
   practiceHeading: 'Practice tickets',
   practiceSubmit: 'Issue practice ticket',
 } as const;
 
-const QUEUE_COPY = '{n} scans waiting to send';
+const SIGN_IN_NEEDED_COPY = 'Sign in again: {n} {scans} not sent yet';
+const QUEUE_COPY = '{n} {scans} waiting to send';
 const LAST_SYNC_COPY = 'Last synced {time}';
 
+function scansNoun(n: number): string {
+  return n === 1 ? 'scan' : 'scans';
+}
+
 export function queueLine(queued: number): string {
-  return QUEUE_COPY.replace('{n}', String(queued));
+  return QUEUE_COPY.replace('{n}', String(queued)).replace('{scans}', scansNoun(queued));
 }
 
 export function lastSyncLine(time: string): string {
@@ -38,7 +43,7 @@ export function modeLine(mode: DoorState['mode']): string {
 
 /**
  * The one problem the strip states, most severe first: sign-in needed with scans queued, storage
- * failure, offline off or grant expired, list not ready, clock, not persistent, F8 not ready.
+ * failure, offline off or grant expired, list not ready, list out of date, clock, not persistent, F8 not ready.
  * Null when nothing is wrong. `uidUnconfirmed` (the server has not confirmed this account) shows
  * the list-not-ready line (B15).
  */
@@ -48,11 +53,15 @@ export function doorProblemLine(
   uidUnconfirmed: boolean,
 ): string | null {
   if (state.signInNeeded && state.queued > 0) {
-    return DOOR_COPY.signInNeeded.replace('{n}', String(state.queued));
+    return SIGN_IN_NEEDED_COPY.replace('{n}', String(state.queued)).replace(
+      '{scans}',
+      scansNoun(state.queued),
+    );
   }
   if (state.storageFailure !== null) return DOOR_COPY.storageFailure;
   if (state.offlineOff || state.signInNeeded) return DOOR_COPY.offlineOff;
   if (!state.listReady || uidUnconfirmed) return DOOR_COPY.listNotReady;
+  if (!readiness.listCurrent) return DOOR_COPY.listStale;
   if (state.clockWarning) return DOOR_COPY.clockWrong;
   if (state.notPersistent) return DOOR_COPY.notPersistent;
   const phoneReady = readiness.workerActive && readiness.shellComplete && readiness.listComplete;
