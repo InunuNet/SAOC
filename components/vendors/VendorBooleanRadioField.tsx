@@ -35,9 +35,9 @@ export function VendorBooleanRadioField({
   onChange,
   disabled,
   required,
-  error,
+  error: errorProp,
 }: VendorBooleanRadioFieldProps) {
-  const error = useVendorFieldError(fieldKey);
+  const error = useVendorFieldError(fieldKey, errorProp);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
 
