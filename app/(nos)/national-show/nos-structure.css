@@ -3140,6 +3140,9 @@ html[data-hub-sticky] {
   color: var(--ink);
   border-bottom-color: var(--rule);
 }
+.nos-theme .aside-card [data-doc-index-link]:focus-visible {
+  outline-offset: 0;
+}
 .nos-theme [data-doc-index-link]:hover {
   text-decoration-color: var(--green-1);
 }
