@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { MentionText } from '@/components/mentions/MentionText';
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { DuotonePicker } from '@/components/media-kit/DuotonePicker';
 import { KitCard } from '@/components/media-kit/KitCard';
@@ -310,7 +311,8 @@ export function MediaKitPageBody() {
                 our annual publication <em>Orchids South Africa</em>
               </span>
             )}
-            {withhold ? REMIT : `. ${REMIT}`}
+            {withhold ? null : '. '}
+            <MentionText own="saoc">{REMIT}</MentionText>
           </p>
           {withhold ? null : (
             <div className="mt-3">

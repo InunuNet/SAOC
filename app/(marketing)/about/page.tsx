@@ -14,6 +14,11 @@ import { boardMembers as staticBoard } from '@/lib/data/board';
 import type { HeroFact } from '@/lib/hero-facts';
 import { buildPageMetadata } from '@/lib/seo';
 import { SiteLink } from '@/components/ui/SiteLink';
+import { MentionText } from '@/components/mentions/MentionText';
+
+// Lee-Ann's wording for the four founding societies (1968), kept verbatim.
+const FOUNDING_SOCIETIES =
+  'Cape Orchid Society, Natal Orchid Society, Transvaal Orchid Society and Orchid Society of the Northern Transvaal';
 
 // F1 cms-loop: bound CDN staleness to 60s (no programmatic purge API exists for
 // Firebase App Hosting — see docs/f1-cdn-purge-api-findings.md) so a Sanity publish
@@ -144,8 +149,7 @@ export default async function AboutPage() {
             The origins of the SAOC can be traced to <strong>28 July 1968</strong>, when
             representatives of the{' '}
             <strong>
-              Cape Orchid Society, Natal Orchid Society, Transvaal Orchid Society and Orchid
-              Society of the Northern Transvaal
+              <MentionText own="saoc">{FOUNDING_SOCIETIES}</MentionText>
             </strong>{' '}
             met in Bloemfontein. Recognising the need for cooperation and common standards, the
             societies agreed to establish a national council to promote and coordinate the

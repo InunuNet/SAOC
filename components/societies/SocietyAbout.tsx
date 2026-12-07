@@ -5,6 +5,8 @@
 // (no site-written stand-in copy).
 // =============================================================
 
+import { MentionText } from '@/components/mentions/MentionText';
+import { societyMentionId } from '@/lib/mention-entities';
 import type { SanitySociety } from './SocietyCard';
 import { ArrowIcon } from '@/components/ui/ArrowIcon';
 import { SiteLink } from '@/components/ui/SiteLink';
@@ -22,7 +24,9 @@ export function SocietyAbout({ society }: SocietyAboutProps) {
       <h2 className="doc-h2">About this society</h2>
       {society.description ? (
         <p className="max-w-3xl font-sans text-[16px] leading-relaxed text-ink/80">
-          {society.description}
+          <MentionText own="saoc" selfId={societyMentionId(society.slug)}>
+            {society.description}
+          </MentionText>
         </p>
       ) : null}
       {hasLinks ? (
