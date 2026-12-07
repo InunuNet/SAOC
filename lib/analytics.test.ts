@@ -21,6 +21,13 @@ import {
   sanitiseReferrer,
   shouldLoadAnalytics,
 } from '@/lib/analytics';
+import { ENV_ORIGINS } from '@/lib/deploy-env';
+
+// Origins come from the env-driven host table so no literal origin sits in lib/ source (A9).
+const SAOC_ORIGIN = ENV_ORIGINS.live.saoc;
+const NOS_ORIGIN = ENV_ORIGINS.live.nos;
+const WWW_ORIGIN = `${new URL(SAOC_ORIGIN).protocol}//www.${new URL(SAOC_ORIGIN).host}`;
+const BETA_ORIGIN = ENV_ORIGINS.beta.saoc;
 
 const SAOC_HOSTS = ['saoc.co.za', 'www.saoc.co.za'];
 const LIVE_HOSTS = [...SAOC_HOSTS, 'nos.saoc.co.za'];
@@ -222,58 +229,58 @@ test('leaving the gate sets the opt-out flag and re-entering clears it', () => {
 });
 
 test('referrer: same origin loses its query, cross origin is cut to the origin', () => {
-  const origin = 'https://saoc.co.za';
-  assert.equal(sanitiseReferrer('https://saoc.co.za/?ref=A&email=a@b.com#x', origin), `${origin}/`);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/about?t=1', origin), `${origin}/about`);
-  assert.equal(sanitiseReferrer('https://nos.saoc.co.za/vendors/payment?token=T', origin), 'https://nos.saoc.co.za');
+  const origin = `${SAOC_ORIGIN}`;
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/?ref=A&email=a@b.com#x`, origin), `${origin}/`);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/about?t=1`, origin), `${origin}/about`);
+  assert.equal(sanitiseReferrer(`${NOS_ORIGIN}/vendors/payment?token=T`, origin), `${NOS_ORIGIN}`);
   assert.equal(sanitiseReferrer('https://www.google.com/search?q=secret', origin), 'https://www.google.com');
   assert.equal(sanitiseReferrer('', origin), '');
   assert.equal(sanitiseReferrer('not a url', origin), '');
 });
 
 test('referrer: a same-origin non-allowlisted or record path is cut to the origin', () => {
-  const origin = 'https://saoc.co.za';
-  assert.equal(sanitiseReferrer('https://saoc.co.za/events/booking-x7p9q2m4k8', origin), origin);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/events/spring-show', origin), origin);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/societies/pretoria', origin), origin);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/admin/orders', origin), origin);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/about', origin), `${origin}/about`);
+  const origin = `${SAOC_ORIGIN}`;
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/events/booking-x7p9q2m4k8`, origin), origin);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/events/spring-show`, origin), origin);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/societies/pretoria`, origin), origin);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/admin/orders`, origin), origin);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/about`, origin), `${origin}/about`);
 });
 
 test('referrer: matched against its own host list, /programme is NOS only', () => {
-  const saoc = 'https://saoc.co.za';
-  const nos = 'https://nos.saoc.co.za';
-  assert.equal(sanitiseReferrer('https://saoc.co.za/programme', saoc), saoc);
-  assert.equal(sanitiseReferrer('https://www.saoc.co.za/programme', 'https://www.saoc.co.za'), 'https://www.saoc.co.za');
-  assert.equal(sanitiseReferrer('https://nos.saoc.co.za/programme', nos), `${nos}/programme`);
-  assert.equal(sanitiseReferrer('https://nos.saoc.co.za/judging', nos), nos);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/about', saoc), `${saoc}/about`);
-  assert.equal(sanitiseReferrer('https://nos.saoc.co.za/about', nos), `${nos}/about`);
+  const saoc = `${SAOC_ORIGIN}`;
+  const nos = `${NOS_ORIGIN}`;
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/programme`, saoc), saoc);
+  assert.equal(sanitiseReferrer(`${WWW_ORIGIN}/programme`, `${WWW_ORIGIN}`), `${WWW_ORIGIN}`);
+  assert.equal(sanitiseReferrer(`${NOS_ORIGIN}/programme`, nos), `${nos}/programme`);
+  assert.equal(sanitiseReferrer(`${NOS_ORIGIN}/judging`, nos), nos);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/about`, saoc), `${saoc}/about`);
+  assert.equal(sanitiseReferrer(`${NOS_ORIGIN}/about`, nos), `${nos}/about`);
   assert.equal(sanitiseReferrer('https://unknown.example/about', 'https://unknown.example'), 'https://unknown.example');
 });
 
 test('referrer: the canonical allowlisted path is sent, never the visitor spelling', () => {
-  const origin = 'https://saoc.co.za';
-  assert.equal(sanitiseReferrer('https://saoc.co.za/ABOUT', origin), `${origin}/about`);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/About/?x=1', origin), `${origin}/about`);
-  assert.equal(sanitiseReferrer('https://saoc.co.za/ADMIN', origin), origin);
+  const origin = `${SAOC_ORIGIN}`;
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/ABOUT`, origin), `${origin}/about`);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/About/?x=1`, origin), `${origin}/about`);
+  assert.equal(sanitiseReferrer(`${SAOC_ORIGIN}/ADMIN`, origin), origin);
 });
 
 test('tracker: a record page is never sent on as the next page referrer path', () => {
   const sent: PageViewParams[] = [];
   const tracker = createPageViewTracker((params) => sent.push(params));
-  const at = (pathname: string) => ({ origin: 'https://saoc.co.za', pathname });
+  const at = (pathname: string) => ({ origin: `${SAOC_ORIGIN}`, pathname });
   tracker.route(true, at('/about'), 'About');
   tracker.route(true, at('/events/spring-show'), 'Event');
   tracker.route(true, at('/about'), 'About');
-  assert.equal(sent[0].page_referrer, 'https://saoc.co.za/about');
-  assert.equal(sent[1].page_referrer, 'https://saoc.co.za');
+  assert.equal(sent[0].page_referrer, `${SAOC_ORIGIN}/about`);
+  assert.equal(sent[1].page_referrer, `${SAOC_ORIGIN}`);
 });
 
 test('tracker: sends per path change, skips the first, repeats and query-only changes', () => {
   const sent: PageViewParams[] = [];
   const tracker = createPageViewTracker((params) => sent.push(params));
-  const at = (pathname: string) => ({ origin: 'https://nos.saoc.co.za', pathname });
+  const at = (pathname: string) => ({ origin: `${NOS_ORIGIN}`, pathname });
   tracker.route(true, at('/'), 'Home'); // first view is the inline script's
   tracker.route(true, at('/'), 'Home'); // Strict Mode repeat
   assert.equal(sent.length, 0);
@@ -281,8 +288,8 @@ test('tracker: sends per path change, skips the first, repeats and query-only ch
   tracker.route(true, at('/faq'), 'FAQ');
   assert.deepEqual(sent, [
     {
-      page_location: 'https://nos.saoc.co.za/faq',
-      page_referrer: 'https://nos.saoc.co.za/',
+      page_location: `${NOS_ORIGIN}/faq`,
+      page_referrer: `${NOS_ORIGIN}/`,
       page_title: 'FAQ',
     },
   ]);
@@ -291,7 +298,7 @@ test('tracker: sends per path change, skips the first, repeats and query-only ch
 test('tracker: a closed gate sends nothing and re-entering the same page counts again', () => {
   const sent: PageViewParams[] = [];
   const tracker = createPageViewTracker((params) => sent.push(params));
-  const at = (pathname: string) => ({ origin: 'https://nos.saoc.co.za', pathname });
+  const at = (pathname: string) => ({ origin: `${NOS_ORIGIN}`, pathname });
   tracker.route(true, at('/'), 'Home');
   tracker.route(false, at('/vendors/payment'), 'x');
   assert.equal(sent.length, 0);
@@ -385,7 +392,7 @@ async function mount(options: { url: string; referrer?: string; pathname: string
 
 test('mounted: an excluded route renders no tag and sends nothing', async () => {
   for (const path of ['/tickets/vip', '/contact', '/members', '/admin', '/tickets/confirmation']) {
-    const page = await mount({ url: `https://saoc.co.za${path}?ref=ABC123`, pathname: path });
+    const page = await mount({ url: `${SAOC_ORIGIN}${path}?ref=ABC123`, pathname: path });
     await page.render(path);
     assert.equal(page.window.document.querySelectorAll('script').length, 0, path);
     assert.deepEqual(page.entries(), [], path);
@@ -397,7 +404,7 @@ test('mounted: an excluded route renders no tag and sends nothing', async () => 
 test('mounted: a reference-like slug that does not exist (404) loads nothing', async () => {
   const path = '/events/booking-x7p9q2m4k8';
   for (const marker of ['block', null] as const) {
-    const page = await mount({ url: `https://saoc.co.za${path}`, pathname: path });
+    const page = await mount({ url: `${SAOC_ORIGIN}${path}`, pathname: path });
     page.setMarker(marker);
     await page.render(path);
     assert.equal(page.window.document.querySelectorAll('script').length, 0, String(marker));
@@ -408,18 +415,18 @@ test('mounted: a reference-like slug that does not exist (404) loads nothing', a
 });
 
 test('mounted: a real record page (allow marker) loads and sends one page_view', async () => {
-  const page = await mount({ url: 'https://saoc.co.za/events/spring-show', pathname: '/events/spring-show' });
+  const page = await mount({ url: `${SAOC_ORIGIN}/events/spring-show`, pathname: '/events/spring-show' });
   page.setMarker('allow');
   await page.render('/events/spring-show');
   assert.equal(page.window['ga-disable-G-HY8N215P91'], false);
   page.runInlineTag();
   assert.equal(page.pageViews().length, 1);
-  assert.equal(page.pageViews()[0].page_location, 'https://saoc.co.za/events/spring-show');
+  assert.equal(page.pageViews()[0].page_location, `${SAOC_ORIGIN}/events/spring-show`);
   await page.unmount();
 });
 
 test('mounted: navigating from a real record to a 404 on an allowlisted prefix sends nothing', async () => {
-  const page = await mount({ url: 'https://saoc.co.za/events/spring-show', pathname: '/events/spring-show' });
+  const page = await mount({ url: `${SAOC_ORIGIN}/events/spring-show`, pathname: '/events/spring-show' });
   page.setMarker('allow');
   await page.render('/events/spring-show');
   page.runInlineTag();
@@ -434,7 +441,7 @@ test('mounted: navigating from a real record to a 404 on an allowlisted prefix s
 });
 
 test('mounted: beta host renders no tag', async () => {
-  const page = await mount({ url: 'https://beta.saoc.co.za/about', pathname: '/about' });
+  const page = await mount({ url: `${BETA_ORIGIN}/about`, pathname: '/about' });
   await page.render('/about');
   assert.equal(page.window.document.querySelectorAll('script').length, 0);
   await page.unmount();
@@ -442,8 +449,8 @@ test('mounted: beta host renders no tag', async () => {
 
 test('mounted: one page_view on load under Strict Mode, one per path change, none for a query', async () => {
   const page = await mount({
-    url: 'https://saoc.co.za/about?ref=ABC123&email=a@b.com#frag',
-    referrer: 'https://saoc.co.za/?ref=ABC123&email=a@b.com',
+    url: `${SAOC_ORIGIN}/about?ref=ABC123&email=a@b.com#frag`,
+    referrer: `${SAOC_ORIGIN}/?ref=ABC123&email=a@b.com`,
     pathname: '/about',
   });
   await page.render('/about');
@@ -452,13 +459,13 @@ test('mounted: one page_view on load under Strict Mode, one per path change, non
 
   assert.equal(page.pageViews().length, 1); // exactly once on load
   const first = page.pageViews()[0];
-  assert.equal(first.page_location, 'https://saoc.co.za/about');
-  assert.equal(first.page_referrer, 'https://saoc.co.za/');
+  assert.equal(first.page_location, `${SAOC_ORIGIN}/about`);
+  assert.equal(first.page_referrer, `${SAOC_ORIGIN}/`);
   const config = page.entries().find((entry) => entry[0] === 'config');
   assert.ok(config);
   const configParams = config[2] as Record<string, unknown>; // cast: gtag config params
-  assert.equal(configParams.page_location, 'https://saoc.co.za/about');
-  assert.equal(configParams.page_referrer, 'https://saoc.co.za/');
+  assert.equal(configParams.page_location, `${SAOC_ORIGIN}/about`);
+  assert.equal(configParams.page_referrer, `${SAOC_ORIGIN}/`);
   assert.equal(configParams.allow_google_signals, false);
   assert.equal(configParams.allow_ad_personalization_signals, false);
 
@@ -466,8 +473,8 @@ test('mounted: one page_view on load under Strict Mode, one per path change, non
   await page.render('/events');
   assert.equal(page.pageViews().length, 2);
   const second = page.pageViews()[1];
-  assert.equal(second.page_location, 'https://saoc.co.za/events');
-  assert.equal(second.page_referrer, 'https://saoc.co.za/about');
+  assert.equal(second.page_location, `${SAOC_ORIGIN}/events`);
+  assert.equal(second.page_referrer, `${SAOC_ORIGIN}/about`);
 
   page.window.history.pushState({}, '', '/events?filter=hybrids'); // query-only change
   await page.render('/events');
@@ -483,35 +490,35 @@ test('mounted: one page_view on load under Strict Mode, one per path change, non
 
 test('mounted: a hard navigation from a 404 ref-like path sends the origin only', async () => {
   const page = await mount({
-    url: 'https://saoc.co.za/about',
-    referrer: 'https://saoc.co.za/events/booking-x7p9q2m4k8?x=1',
+    url: `${SAOC_ORIGIN}/about`,
+    referrer: `${SAOC_ORIGIN}/events/booking-x7p9q2m4k8?x=1`,
     pathname: '/about',
   });
   await page.render('/about');
   page.runInlineTag();
-  assert.equal(page.pageViews()[0].page_referrer, 'https://saoc.co.za');
+  assert.equal(page.pageViews()[0].page_referrer, `${SAOC_ORIGIN}`);
   await page.unmount();
 });
 
 test('mounted: /ABOUT as referrer and as location reach GA in canonical form', async () => {
   const page = await mount({
-    url: 'https://saoc.co.za/CONTACT/',
-    referrer: 'https://saoc.co.za/ABOUT',
+    url: `${SAOC_ORIGIN}/CONTACT/`,
+    referrer: `${SAOC_ORIGIN}/ABOUT`,
     pathname: '/CONTACT/',
   });
   await page.render('/CONTACT/');
   page.runInlineTag();
   const view = page.pageViews()[0];
-  assert.equal(view.page_referrer, 'https://saoc.co.za/about');
-  assert.equal(view.page_location, 'https://saoc.co.za/contact');
+  assert.equal(view.page_referrer, `${SAOC_ORIGIN}/about`);
+  assert.equal(view.page_location, `${SAOC_ORIGIN}/contact`);
   await page.unmount();
 });
 
 // A browser lower-cases location.hostname itself, so only the trailing dot can reach the page.
 test('mounted: a non-default port loads nothing, via location.host', async () => {
   const page = await mount({
-    url: 'https://saoc.co.za:8443/about',
-    referrer: 'https://saoc.co.za:8443/about',
+    url: `${SAOC_ORIGIN}:8443/about`,
+    referrer: `${SAOC_ORIGIN}:8443/about`,
     pathname: '/about',
   });
   await page.render('/about');
@@ -522,8 +529,8 @@ test('mounted: a non-default port loads nothing, via location.host', async () =>
 });
 
 test('mounted: a trailing-dot host loads nothing, in the gate and the tag', async () => {
-  for (const url of ['https://saoc.co.za./about', 'https://nos.saoc.co.za./faq']) {
-    const page = await mount({ url, referrer: 'https://saoc.co.za/about', pathname: '/about' });
+  for (const url of [`${SAOC_ORIGIN}./about`, `${NOS_ORIGIN}./faq`]) {
+    const page = await mount({ url, referrer: `${SAOC_ORIGIN}/about`, pathname: '/about' });
     await page.render('/about');
     assert.equal(page.window['ga-disable-G-HY8N215P91'], true, url);
     assert.equal(page.pageViews().length, 0, url);
@@ -533,15 +540,15 @@ test('mounted: a trailing-dot host loads nothing, in the gate and the tag', asyn
 
 test('the inline script and the SPA tracker give identical referrers', async () => {
   const cases: Array<[string, string, string]> = [
-    ['https://saoc.co.za', '/about', 'https://saoc.co.za/ABOUT/?x=1'],
-    ['https://saoc.co.za', '/about', 'https://saoc.co.za/programme'],
-    ['https://saoc.co.za', '/about', 'https://saoc.co.za/events/spring-show'],
-    ['https://www.saoc.co.za', '/about', 'https://www.saoc.co.za/judging'],
-    ['https://nos.saoc.co.za', '/faq', 'https://nos.saoc.co.za/programme'],
-    ['https://nos.saoc.co.za', '/faq', 'https://nos.saoc.co.za/judging'],
-    ['https://nos.saoc.co.za', '/faq', 'https://nos.saoc.co.za/archive/2024'],
-    ['https://nos.saoc.co.za', '/faq', 'https://saoc.co.za/about'],
-    ['https://saoc.co.za', '/about', 'https://www.google.com/search?q=x'],
+    [`${SAOC_ORIGIN}`, '/about', `${SAOC_ORIGIN}/ABOUT/?x=1`],
+    [`${SAOC_ORIGIN}`, '/about', `${SAOC_ORIGIN}/programme`],
+    [`${SAOC_ORIGIN}`, '/about', `${SAOC_ORIGIN}/events/spring-show`],
+    [`${WWW_ORIGIN}`, '/about', `${WWW_ORIGIN}/judging`],
+    [`${NOS_ORIGIN}`, '/faq', `${NOS_ORIGIN}/programme`],
+    [`${NOS_ORIGIN}`, '/faq', `${NOS_ORIGIN}/judging`],
+    [`${NOS_ORIGIN}`, '/faq', `${NOS_ORIGIN}/archive/2024`],
+    [`${NOS_ORIGIN}`, '/faq', `${SAOC_ORIGIN}/about`],
+    [`${SAOC_ORIGIN}`, '/about', 'https://www.google.com/search?q=x'],
   ];
   for (const [origin, pathname, referrer] of cases) {
     const page = await mount({ url: `${origin}${pathname}`, referrer, pathname });
@@ -564,41 +571,41 @@ test('the inline script and the SPA tracker give identical referrers', async () 
 
 test('mounted: the inline script matches /programme per host', async () => {
   const onSaoc = await mount({
-    url: 'https://saoc.co.za/about',
-    referrer: 'https://saoc.co.za/programme',
+    url: `${SAOC_ORIGIN}/about`,
+    referrer: `${SAOC_ORIGIN}/programme`,
     pathname: '/about',
   });
   await onSaoc.render('/about');
   onSaoc.runInlineTag();
-  assert.equal(onSaoc.pageViews()[0].page_referrer, 'https://saoc.co.za');
+  assert.equal(onSaoc.pageViews()[0].page_referrer, `${SAOC_ORIGIN}`);
   await onSaoc.unmount();
 
   const onNos = await mount({
-    url: 'https://nos.saoc.co.za/faq',
-    referrer: 'https://nos.saoc.co.za/programme',
+    url: `${NOS_ORIGIN}/faq`,
+    referrer: `${NOS_ORIGIN}/programme`,
     pathname: '/faq',
   });
   await onNos.render('/faq');
   onNos.runInlineTag();
-  assert.equal(onNos.pageViews()[0].page_referrer, 'https://nos.saoc.co.za/programme');
+  assert.equal(onNos.pageViews()[0].page_referrer, `${NOS_ORIGIN}/programme`);
   await onNos.unmount();
 });
 
 test('mounted: a hard navigation from /about keeps the path as referrer', async () => {
   const page = await mount({
-    url: 'https://saoc.co.za/contact',
-    referrer: 'https://saoc.co.za/about?x=1',
+    url: `${SAOC_ORIGIN}/contact`,
+    referrer: `${SAOC_ORIGIN}/about?x=1`,
     pathname: '/contact',
   });
   await page.render('/contact');
   page.runInlineTag();
-  assert.equal(page.pageViews()[0].page_referrer, 'https://saoc.co.za/about');
+  assert.equal(page.pageViews()[0].page_referrer, `${SAOC_ORIGIN}/about`);
   await page.unmount();
 });
 
 test('mounted: a cross-origin referrer reaches GA as its origin only', async () => {
   const page = await mount({
-    url: 'https://nos.saoc.co.za/faq?x=1',
+    url: `${NOS_ORIGIN}/faq?x=1`,
     referrer: 'https://www.google.com/search?q=orchid+show',
     pathname: '/faq',
   });
@@ -609,7 +616,7 @@ test('mounted: a cross-origin referrer reaches GA as its origin only', async () 
 });
 
 test('mounted: navigating into an excluded page switches sending off and sends no page_view', async () => {
-  const page = await mount({ url: 'https://saoc.co.za/about', pathname: '/about' });
+  const page = await mount({ url: `${SAOC_ORIGIN}/about`, pathname: '/about' });
   await page.render('/about');
   page.runInlineTag();
   assert.equal(page.pageViews().length, 1);
