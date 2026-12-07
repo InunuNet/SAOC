@@ -44,11 +44,14 @@ closed allowlist, never filtered: only listed keys are copied into a new hit. Th
 events that gtag produces on its own. The guard fails closed: if gtag.js changes shape, data is lost, not
 privacy.
 
-The guard reads the target URL of every call inside a `try`. Anything that is not provably a collect URL
+The guard reads the target URL of every call once, inside a `try`: a string as is, a Request-like object by
+its `url`, anything else coerced with `String()` exactly once. Anything that is not provably a collect URL
 (a normal request, `null`, `undefined`, a Symbol, an object whose getter throws) goes to the native
-`sendBeacon`, `fetch`, `xhr.open`, image `src` setter or `setAttribute` with the original arguments, so it
-returns, throws or rejects exactly as it would without the guard. A collect `fetch` whose `init` cannot be read
-is dropped quietly.
+`sendBeacon`, `fetch`, `xhr.open`, image `src` setter or `setAttribute`, so it returns, throws or rejects
+exactly as it would without the guard. When the guard coerced the target, native gets the coerced string,
+which is what native would have made of it, so a `toString` with side effects still runs once. `setAttribute`
+coerces the attribute name the same way (a String object or any object with `toString`), once, inside the
+`try`. A collect `fetch` whose `init` cannot be read is dropped quietly.
 
 - Every copied key is closed by construction: a constant, a closed enum or a number checked numerically
   against a range, so no free text, slug or long digit run (a phone number, an id) can pass:
@@ -71,7 +74,8 @@ is dropped quietly.
   `gtm`, `gcd`, `tag_exp`, `npa` and `dma` (Tag Manager and consent-mode internals) are not copied: the site
   uses gtag.js with no Consent Mode and no ads. Any other item index (`pr0`, `pr01`, `pr11`) drops the line.
   The client schema uses the same rules (`ITEM_IDS`, `MAX_ITEMS` = 10, `isMoneyNumber`), so a bad event is
-  refused before it is sent.
+  refused before it is sent. `buildEvent` then rounds `value` and each item `price` to cents, so a float
+  artefact such as `0.1 + 0.2` leaves the client as exactly what the guard's money text rule accepts.
 - `dl`, `dr` and `dt` are rebuilt from the route table, `en` must be on the event allowlist, and `ep.*` and
   `epn.*` must be in the event's schema and pass its rule (`link_origin` exactly what the outbound rule
   produces: an origin with no path, or `mailto:` or `tel:`).
@@ -116,15 +120,19 @@ server with `purchaseDedupeKey(orderId)` (`lib/analytics/purchase-key.ts`): the 
 sha256 over the order's internal Firestore id, never the booking reference. It reaches `PurchaseEvent` as the
 `dedupeKey` prop and is never sent to GA. `lib/analytics/purchase.ts` keeps the last 20 keys in sessionStorage
 (`saoc-ga-purchase-sent`): a reload of a reported order sends nothing, two different orders with the same total
-and items both send, and a missing or malformed key sends no purchase at all. Blocked storage costs at most one
-repeat event.
+and items both send, and a missing or malformed key sends no purchase at all. `PurchaseEvent` sends through
+`sendPurchaseOnce`, which records the key only when gtag accepted the event: a rejected or failed send (an
+invalid value, a blocked or throwing gtag) leaves the key unrecorded, so the next load can still report the
+order. Blocked storage costs at most one repeat event.
 
 ## Staff routes
 
 Admin, studio, door, admin-fixtures and api routes are staff routes. They send `page_view` only
 (`STAFF_EVENTS`): the guard also drops `session_start`, `first_visit` and `user_engagement` there, so session
-counts do not start on a staff page. The client suppresses `track` and `outbound` there and the guard drops
-any custom event. Staff
+counts do not start on a staff page. A path is classified on its decoded segments, so `/%61dmin` is still an
+admin path; any `%` in the first segment, or a segment that does not decode, is treated as staff
+(`/admin/[...path]`), because a visitor never types one. The client suppresses `track` and `outbound` there
+and the guard drops any custom event. Staff
 code (`app/admin`, `app/studio`, `app/admin-fixtures`, `components/admin|door|studio`) never calls `track`,
 `outbound` or `useAnalytics`. The studio collapses to `/studio`: the embedded Sanity Studio carries document
 ids in its own history, so only the route shell is sent.

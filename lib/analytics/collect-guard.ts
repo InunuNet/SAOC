@@ -174,23 +174,32 @@ function scrubCollectUnsafe(rawUrl: string, body: string | null): { url: string;
   return { url: u.toString(), body: kept.join('\n') };
 }
 
-// The wrapper never throws or changes behaviour for input it cannot classify: the URL a call targets is read inside a
-// try, and anything that is not provably a collect URL (null, undefined, a Symbol, a throwing getter) is null here, so
-// the caller passes the ORIGINAL arguments to the native function untouched (same return, same throw, same reject).
-function collectUrlOf(v: unknown): string | null {
+type Fn = (...args: never[]) => unknown;
+
+// The wrapper never throws or changes behaviour for input it cannot classify. The target is read ONCE, inside a try:
+// a string as is, a Request-like object by its url, anything else coerced with String() exactly once. `arg` is what to
+// hand the native function when the call is not a collect hit: the coerced string when we coerced (native would coerce
+// the same value to the same string, and a toString with side effects now runs once, as natively), the original
+// otherwise (null, undefined, a Symbol, an object we did not coerce, or any value whose coercion threw).
+interface Target {
+  collect: string | null;
+  arg: unknown;
+}
+function targetOf(v: unknown): Target {
   try {
-    let s: string;
-    if (typeof v === 'string') s = v;
-    else if (v !== null && typeof v === 'object' && typeof (v as { url?: unknown }).url === 'string') s = (v as { url: string }).url;
-    else if (v !== null && v !== undefined && typeof v !== 'symbol') s = String(v);
-    else return null;
-    return isCollectUrl(s) ? s : null;
+    if (typeof v === 'string') return { collect: isCollectUrl(v) ? v : null, arg: v };
+    if (v === null || v === undefined || typeof v === 'symbol') return { collect: null, arg: v };
+    if (typeof v === 'object') {
+      const u = (v as { url?: unknown }).url;
+      if (typeof u === 'string') return { collect: isCollectUrl(u) ? u : null, arg: v };
+    }
+    const s = String(v);
+    return { collect: isCollectUrl(s) ? s : null, arg: s };
   } catch {
-    return null;
+    return { collect: null, arg: v };
   }
 }
 
-type Fn = (...args: never[]) => unknown;
 export interface GuardTarget {
   navigator?: { sendBeacon?: (url: string, data?: unknown) => boolean };
   fetch?: (input: unknown, init?: { body?: unknown }) => Promise<unknown>;
@@ -204,10 +213,10 @@ export function installCollectGuard(t: GuardTarget): void {
   if (nav && typeof nav.sendBeacon === 'function') {
     const orig = nav.sendBeacon.bind(nav);
     nav.sendBeacon = (url: string, data?: unknown): boolean => {
-      const collect = collectUrlOf(url);
-      if (collect === null) return orig(url, data);
+      const target = targetOf(url);
+      if (target.collect === null) return orig(target.arg as string, data);
       if (data !== undefined && data !== null && typeof data !== 'string') return true;
-      const s = scrubCollect(collect, (data as string | undefined) ?? null);
+      const s = scrubCollect(target.collect, (data as string | undefined) ?? null);
       if (s === null) return true;
       try {
         return orig(s.url, s.body ?? undefined);
@@ -219,8 +228,9 @@ export function installCollectGuard(t: GuardTarget): void {
   if (typeof t.fetch === 'function') {
     const orig = t.fetch.bind(t);
     t.fetch = (input: unknown, init?: { body?: unknown }): Promise<unknown> => {
-      const url = collectUrlOf(input);
-      if (url === null) return orig(input, init);
+      const target = targetOf(input);
+      if (target.collect === null) return orig(target.arg, init);
+      const url = target.collect;
       let raw: unknown;
       try {
         raw = init?.body;
@@ -239,14 +249,17 @@ export function installCollectGuard(t: GuardTarget): void {
     const send = xhr.send as Fn;
     const setHeader = xhr.setRequestHeader as Fn | undefined;
     const abort = xhr.abort as Fn | undefined;
-    const pending = new WeakMap<object, { args: unknown[]; headers: unknown[][] }>();
+    const pending = new WeakMap<object, { args: unknown[]; collect: string; headers: unknown[][] }>();
     xhr.open = function (this: object, ...args: unknown[]): unknown {
       // A new open() always replaces the previous one, so a pending collect request never outlives it.
-      if (collectUrlOf(args[1]) === null) {
+      const target = targetOf(args[1]);
+      if (target.collect === null) {
         pending.delete(this);
-        return (open as unknown as (...a: unknown[]) => unknown).apply(this, args);
+        const passed = args.slice();
+        if (passed.length > 1) passed[1] = target.arg;
+        return (open as unknown as (...a: unknown[]) => unknown).apply(this, passed);
       }
-      pending.set(this, { args, headers: [] });
+      pending.set(this, { args, collect: target.collect, headers: [] });
       return undefined;
     };
     if (abort) {
@@ -271,7 +284,7 @@ export function installCollectGuard(t: GuardTarget): void {
       if (!p) return (send as unknown as (...a: unknown[]) => unknown).call(this, body);
       pending.delete(this);
       if (body !== undefined && body !== null && typeof body !== 'string') return undefined;
-      const s = scrubCollect(collectUrlOf(p.args[1]) ?? '', (body as string | undefined) ?? null);
+      const s = scrubCollect(p.collect, (body as string | undefined) ?? null);
       if (s === null) return undefined;
       try {
         (open as unknown as (...a: unknown[]) => unknown).apply(this, [p.args[0], s.url, ...p.args.slice(2)]);
@@ -291,9 +304,9 @@ export function installCollectGuard(t: GuardTarget): void {
         configurable: true,
         get: d.get,
         set(this: object, value: string) {
-          const collect = collectUrlOf(value);
-          if (collect === null) return set.call(this, value);
-          const s = scrubCollect(collect, null);
+          const target = targetOf(value);
+          if (target.collect === null) return set.call(this, target.arg as string);
+          const s = scrubCollect(target.collect, null);
           if (s !== null) set.call(this, s.url);
         },
       });
@@ -302,10 +315,18 @@ export function installCollectGuard(t: GuardTarget): void {
     const setAttribute = img.setAttribute as ((...a: unknown[]) => unknown) | undefined;
     if (typeof setAttribute === 'function') {
       img.setAttribute = function (this: object, name: unknown, value: unknown): unknown {
-        const collect = typeof name === 'string' && name.toLowerCase() === 'src' ? collectUrlOf(value) : null;
-        if (collect === null) return setAttribute.call(this, name, value);
-        const s = scrubCollect(collect, null);
-        return s === null ? undefined : setAttribute.call(this, name, s.url);
+        // The name is coerced the way native does (a String object or any toString object), once, inside a try.
+        let nameStr: string | null = null;
+        try {
+          nameStr = typeof name === 'string' ? name : String(name);
+        } catch {
+          nameStr = null;
+        }
+        if (nameStr === null || nameStr.toLowerCase() !== 'src') return setAttribute.call(this, nameStr ?? name, value);
+        const target = targetOf(value);
+        if (target.collect === null) return setAttribute.call(this, nameStr, target.arg);
+        const s = scrubCollect(target.collect, null);
+        return s === null ? undefined : setAttribute.call(this, nameStr, s.url);
       };
     }
   }

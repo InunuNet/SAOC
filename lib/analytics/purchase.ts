@@ -30,6 +30,20 @@ export function purchaseAlreadySent(store: KeyStore | null, key: string): boolea
   return read(store).includes(key);
 }
 
+// The one place a purchase is sent. track returns true only when gtag took the event, so a rejected or failed event
+// (an invalid value, a blocked gtag) never records the key and the next load can still report the order.
+export function sendPurchaseOnce(store: KeyStore | null, key: string, track: () => boolean): boolean {
+  if (purchaseAlreadySent(store, key)) return false;
+  let ok = false;
+  try {
+    ok = track() === true;
+  } catch {
+    ok = false;
+  }
+  if (ok) rememberPurchase(store, key);
+  return ok;
+}
+
 export function rememberPurchase(store: KeyStore | null, key: string): void {
   if (store === null || typeof key !== 'string' || !KEY_SHAPE.test(key)) return;
   try {

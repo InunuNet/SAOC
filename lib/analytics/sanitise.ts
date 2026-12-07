@@ -64,6 +64,10 @@ const TITLES: Readonly<Record<string, string>> = {
 export const ROUTE_IDS: readonly string[] = Object.keys(TITLES);
 export const STAFF_IDS: readonly string[] = ['admin-home', 'admin-login', 'admin-tickets', 'admin-payments', 'admin-settings', 'admin-newsletter', 'admin-vendors', 'admin-vendor-applications', 'admin-vendor', 'admin-other', 'door', 'studio', 'api', 'admin-fixture'];
 
+function hit(id: string, path: string): RouteHit {
+  return { id, title: TITLES[id], path, staff: STAFF_IDS.includes(id) };
+}
+
 // Every real static content page under (marketing), (nos)/national-show and (shared), with the national-show prefix
 // removed. The tree check (A10) fails if a page.tsx exists that is not listed here, so a new page needs a decision.
 export const CONTENT_PAGES: readonly string[] = [
@@ -72,21 +76,34 @@ export const CONTENT_PAGES: readonly string[] = [
   'plant-entry', 'plant-entry/form', 'programme', 'symposium', 'what-to-expect', 'workshops', 'wosa-conference',
 ];
 
-function hit(id: string, path: string): RouteHit {
-  return { id, title: TITLES[id], path, staff: STAFF_IDS.includes(id) };
-}
-
 // A template this module emitted (the guard re-resolves what the client already templated) maps to itself, so resolveRoute is idempotent.
 const PLACEHOLDER = /^\[(?:slug|\.\.\.path)\]$/;
 const slugOr = (s: string): string => (isPublicSlug(s) || PLACEHOLDER.test(s) ? s : '[slug]');
 
 // Never returns null: every path gets a template, a static title and a staff flag. A dynamic segment that
 // is not a public slug becomes a placeholder; query and hash are cut off before anything else.
+// Segments are classified on their DECODED form, so %61dmin cannot hide a staff path. Fail closed: an encoded character in
+// the first segment, or any segment that does not decode, is a staff path (a visitor never types one, an attacker might).
+function decodeSegments(trimmed: string): string[] | null {
+  const parts = trimmed.split('/').filter(Boolean);
+  const out: string[] = [];
+  for (const [i, seg] of parts.entries()) {
+    if (i === 0 && seg.includes('%')) return null;
+    try {
+      out.push(decodeURIComponent(seg));
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+
 export function resolveRoute(pathname: string): RouteHit {
   const cut = pathname.split(/[?#]/)[0];
   const trimmed = cut.replace(/\/+$/, '') || '/';
-  const lower = trimmed.toLowerCase();
-  const all = lower.split('/').filter(Boolean);
+  const parts = decodeSegments(trimmed);
+  if (parts === null) return hit('admin-other', '/admin/[...path]');
+  const all = parts.map((s) => s.toLowerCase());
   const root = all[0] ?? '';
 
   if (root === '[not-found]') return hit('not-found', '/[not-found]');
@@ -112,7 +129,7 @@ export function resolveRoute(pathname: string): RouteHit {
   // NOS clean paths and /national-show/* are the same families; the prefix is kept in the output.
   const nos = root === 'national-show';
   const prefix = nos ? '/national-show' : '';
-  const rawAll = trimmed.split('/').filter(Boolean);
+  const rawAll = parts;
   const raw = nos ? rawAll.slice(1) : rawAll;
   const segs = nos ? all.slice(1) : all;
   const out = (id: string, tail: string): RouteHit => hit(id, tail === '/' && prefix !== '' ? prefix : `${prefix}${tail}`);
@@ -238,9 +255,9 @@ export const EVENT_SCHEMA: Readonly<Record<string, Readonly<Record<string, Rule>
 };
 
 export const AUTOMATIC_EVENTS: readonly string[] = ['page_view', 'session_start', 'first_visit', 'user_engagement'];
-export const ALLOWED_EVENTS: readonly string[] = [...AUTOMATIC_EVENTS, ...Object.keys(EVENT_SCHEMA)];
 // Staff surfaces (admin, door, studio, api) emit page_view and nothing else, not even GA's own automatic events.
 export const STAFF_EVENTS: readonly string[] = ['page_view'];
+export const ALLOWED_EVENTS: readonly string[] = [...AUTOMATIC_EVENTS, ...Object.keys(EVENT_SCHEMA)];
 
 export function buildEvent(name: string, params: unknown): { name: string; params: Record<string, unknown> } | null {
   if (!Object.hasOwn(EVENT_SCHEMA, name)) return null;
@@ -249,9 +266,15 @@ export function buildEvent(name: string, params: unknown): { name: string; param
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(params)) {
     if (!Object.hasOwn(rules, k) || !rules[k](v)) return null;
-    out[k] = v;
+    out[k] = k === 'value' ? cents(v) : k === 'items' ? (v as Record<string, unknown>[]).map((it) => ({ ...it, ...(typeof it.price === 'number' ? { price: cents(it.price) } : {}) })) : v;
   }
   return { name, params: out };
+}
+
+// Every money value leaves the client as exactly what the guard's text rule accepts: rounded to 2 decimals, so a float
+// artefact (150.00000000000003, 0.1 + 0.2) can never pass here and be dropped in the collect guard.
+function cents(v: unknown): unknown {
+  return typeof v === 'number' ? Math.round(v * 100) / 100 : v;
 }
 
 // A comp ticket is written as a paid order with amount 0 (lib/comp-tickets.ts), so a total that is not a positive

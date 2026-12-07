@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 
 import { useAnalytics } from '@/components/analytics/useAnalytics';
-import { purchaseAlreadySent, rememberPurchase, type KeyStore } from '@/lib/analytics/purchase';
+import { sendPurchaseOnce, type KeyStore } from '@/lib/analytics/purchase';
 import { purchaseAllowed } from '@/lib/analytics/sanitise';
 
 // Ticket funnel events fired on page load. Each takes only what the closed event schema accepts:
@@ -67,19 +67,19 @@ function sessionStore(): KeyStore | null {
 
 // One purchase event per paid real order per browser session. dedupeKey is the server-made per-order
 // key (lib/analytics/purchase-key.ts): it is kept in sessionStorage and never sent to GA. A missing
-// key means no purchase event.
+// key means no purchase event. The key is recorded only when gtag accepted the event, so a failed send
+// can still report the order on the next load.
 export function PurchaseEvent({ facts, dedupeKey }: { facts: PurchaseFacts; dedupeKey: string }) {
   const analytics = useAnalytics();
   useEffect(() => {
     if (!purchaseAllowed(facts)) return;
-    const store = sessionStore();
-    if (purchaseAlreadySent(store, dedupeKey)) return;
-    const sent = analytics.track('purchase', {
-      currency: 'ZAR',
-      value: facts.total,
-      items: toItems(facts.items),
-    });
-    if (sent) rememberPurchase(store, dedupeKey);
+    sendPurchaseOnce(sessionStore(), dedupeKey, () =>
+      analytics.track('purchase', {
+        currency: 'ZAR',
+        value: facts.total,
+        items: toItems(facts.items),
+      })
+    );
   }, [analytics, facts, dedupeKey]);
   return null;
 }
