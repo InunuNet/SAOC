@@ -75,9 +75,10 @@ which Brad approved as proposed. They live in one block of constants at the top 
 ## Control behaviour
 
 - Opening the confirm step moves focus to Cancel, so a double Enter cannot send (WCAG 2.4.3).
-  Closing it returns focus to the opener.
+  Closing it returns focus to the opener, or to the notice when the opener is hidden (limit
+  reached), so focus never drops to the page body.
 - The confirm line reads "Sends this order's confirmation email, with all {n} tickets, to
-  {address}." with "ticket" when n is 1. The address is masked (`b***@example.org`) and the count
+  {address}." For one ticket it reads "with its ticket". The address is masked (`b***@example.org`) and the count
   comes from the page's read, which the server re-checks through the fingerprint.
 - An always-mounted `role="status"` region announces sent, timed-out, cooldown, limit and error
   (WCAG 4.1.3). The failure notice also carries `role="alert"`.

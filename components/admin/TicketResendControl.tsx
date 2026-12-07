@@ -7,7 +7,7 @@ import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
 import { requestResend, type ResendRefusalCode } from '@/lib/ticket-resend-request';
 import { createSingleFlight } from '@/lib/ticket-void-request';
 import { StatusPill } from './StatusPill';
-import { BUTTON_PRIMARY, BUTTON_SECONDARY } from './tokens';
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 
 // Wording (post-golive-fixes-dec5 F12): single plain words from the task's own term, approved by
 // Brad as proposed in goldens/f12/resend-labels.json (relayed by the team lead). Keep them here,
@@ -60,8 +60,10 @@ interface TicketResendControlProps {
 }
 
 function confirmText(preview: ResendPreview): string {
-  const noun = preview.ticketCount === 1 ? 'ticket' : 'tickets';
-  return `Sends this order's confirmation email, with all ${preview.ticketCount} ${noun}, to ${preview.recipient}.`;
+  if (preview.ticketCount === 1) {
+    return `Sends this order's confirmation email, with its ticket, to ${preview.recipient}.`;
+  }
+  return `Sends this order's confirmation email, with all ${preview.ticketCount} tickets, to ${preview.recipient}.`;
 }
 
 /**
@@ -84,6 +86,8 @@ export function TicketResendControl({ bookingRef, receiptStatus, preview }: Tick
   const runSingle = useRef(createSingleFlight()).current;
   const openerRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  // Takes focus when the opener is gone (limit reached), so focus never drops to the body.
+  const noticeRef = useRef<HTMLParagraphElement>(null);
   const returnFocus = useRef(false);
   // One key per open of the confirm step: a click after a lost answer reuses it, so it cannot send twice.
   const idempotencyKey = useRef<string | null>(null);
@@ -97,7 +101,7 @@ export function TicketResendControl({ bookingRef, receiptStatus, preview }: Tick
     }
     if (returnFocus.current) {
       returnFocus.current = false;
-      openerRef.current?.focus();
+      (openerRef.current ?? noticeRef.current)?.focus();
     }
   }, [confirming]);
 
@@ -189,7 +193,11 @@ export function TicketResendControl({ bookingRef, receiptStatus, preview }: Tick
         </>
       ) : (
         <>
-          {notice === '' ? null : <p className={NOTICE_CLASS}>{notice}</p>}
+          {notice === '' ? null : (
+            <p ref={noticeRef} tabIndex={-1} className={`${NOTICE_CLASS} ${FOCUS_RING}`}>
+              {notice}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-3">
             <StatusPill status={shown.tone} label={shown.label} />
             {limitReached ? null : (
