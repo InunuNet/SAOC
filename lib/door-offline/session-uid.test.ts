@@ -15,6 +15,7 @@ function deps(
     fetchFn,
     readStoredMeta: async () => (stored === null ? null : { uid: stored }),
     readConfirmedUid: () => memo,
+    readEpoch: () => 0,
     writeConfirmedUid: (uid) => {
       memo = uid;
     },

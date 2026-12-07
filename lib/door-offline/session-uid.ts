@@ -15,9 +15,12 @@ export interface SessionUidDeps {
   readConfirmedUid: () => string | null;
   /** Remembers the confirmed uid for this browser session; null forgets it. */
   writeConfirmedUid: (uid: string | null) => void;
+  /** Counts the clears of the confirmed uid; an answer that began before one is stale. */
+  readEpoch: () => number;
 }
 
 export async function resolveSessionUid(deps: SessionUidDeps): Promise<string | null> {
+  const epochAtStart = deps.readEpoch();
   let response: Response;
   try {
     response = await deps.fetchFn(DOOR_SESSION_URL, { credentials: 'same-origin', cache: 'no-store' });
@@ -30,6 +33,9 @@ export async function resolveSessionUid(deps: SessionUidDeps): Promise<string | 
     return null;
   }
   const body: unknown = await response.json().catch(() => null);
+  // A sign-in or sign-out ended this account's session while the answer was in flight: the answer
+  // names an account that may no longer be the signed-in one, so it is neither kept nor used.
+  if (deps.readEpoch() !== epochAtStart) return null;
   if (typeof body === 'object' && body !== null && 'uid' in body) {
     const { uid } = body as { uid: unknown }; // 'uid' in body checked above
     if (typeof uid === 'string' && uid !== '') {

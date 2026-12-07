@@ -145,9 +145,13 @@ function isDoorPageHtml(html) {
   return html.includes(DOOR_MARKER);
 }
 
-// An address can sit percent-encoded in an href or a path (`staff%40saoc.co.za`). The page is
-// checked as written and once decoded; decodeURIComponent throws on a malformed `%`, so a text
-// that does not decode as a whole is decoded piece by piece, leaving a bad piece as it is.
+// An address can sit percent-encoded in an href or a path (`staff%40saoc.co.za`), or encoded more
+// than once (`staff%2540saoc.co.za`). The page is checked as written and after each decoding
+// pass, up to MAX_DECODE_PASSES or until the text stops changing. decodeURIComponent throws on a
+// malformed `%`, so a text that does not decode as a whole is decoded run by run, leaving a bad
+// run as it is.
+const MAX_DECODE_PASSES = 3;
+
 function decodePercentSafely(text) {
   try {
     return decodeURIComponent(text);
@@ -163,7 +167,14 @@ function decodePercentSafely(text) {
 }
 
 function carriesStaffIdentity(html) {
-  return EMAIL_PATTERN.test(html) || EMAIL_PATTERN.test(decodePercentSafely(html));
+  let text = html;
+  for (let pass = 0; pass <= MAX_DECODE_PASSES; pass += 1) {
+    if (EMAIL_PATTERN.test(text)) return true;
+    const decoded = decodePercentSafely(text);
+    if (decoded === text) return false;
+    text = decoded;
+  }
+  return false;
 }
 
 function fnv1a(text) {
