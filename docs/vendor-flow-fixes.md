@@ -244,16 +244,18 @@ as before (keys `e,n,u`) and every link already emailed keeps working.
 - A decision (approved or rejected) already ended every link: terminal statuses, gate 409, photo page
   shows the dead-link state.
 
-### Staged upload promote (vendor-upload-hardening)
+### Write-once upload revisions (vendor-upload-hardening)
 
 Both upload routes write through `vendorUploadSink()` (`lib/vendor-upload-io.ts`, ordering in
-`lib/vendor-upload-promote.ts`): the bytes are saved to `<final path>.staging-<32 hex>`, then ONE
-Firestore transaction re-reads the submission and writes the path fields only if it still exists, is
-visible to the request, is not decided, and is still on the token's generation; only then is the staging
-object moved over the real path. A decision or a resend that lands mid-upload gives the link holder
-409 "This submission is no longer accepting uploads." and the staging object is deleted, so the real
-object and the fields are untouched. Failures in save, commit or move also discard the staging object.
-An unknown id is still answered 202 with no Storage call.
+`lib/vendor-upload-promote.ts`). Each upload creates a new object `<slot>.<32 hex>.<ext>` in the
+vendor's own folder (create-only, never replacing an object). The submission's path field is the
+pointer: it moves to the new object, with the timestamp, only inside one Firestore transaction that
+re-reads the submission and confirms it still exists, is visible to the request, is not decided, and is
+still on the token's generation. A refused upload gets 409 "This submission is no longer accepting
+uploads." and its own object is deleted. After a commit, the object the pointer used to name is deleted
+when it is the same vendor's object for the same slot. Cleanup is best effort and never changes the
+answer. `ownedLogoPath` and `ownedProductPhotoPath` accept the revision shape. An unknown id is still
+answered 202 with no Storage call.
 
 ### Where the link is sent
 

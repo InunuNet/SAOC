@@ -32,11 +32,16 @@ const PRODUCT_PHOTO_FILE_EXTENSIONS: readonly string[] = ['jpg', 'png', 'webp'];
 export function ownedProductPhotoPath(submissionId: unknown, slotNumber: number, path: unknown): string | null {
   if (typeof submissionId !== 'string' || !SAFE_SUBMISSION_ID.test(submissionId)) return null;
   if (typeof path !== 'string') return null;
-  for (const extension of PRODUCT_PHOTO_FILE_EXTENSIONS) {
-    if (path === `vendor-marketing/${submissionId}/product-photo-${slotNumber}.${extension}`) return path;
-  }
-  return null;
+  const prefix = `vendor-marketing/${submissionId}/product-photo-${slotNumber}.`;
+  if (!path.startsWith(prefix)) return null;
+  // The legacy name, or a write-once upload revision (vendor-upload-hardening ADR-1 v2).
+  const rest = path.slice(prefix.length);
+  const extension = OWN_REVISION.test(rest) ? rest.slice(33) : rest;
+  return PRODUCT_PHOTO_FILE_EXTENSIONS.includes(extension) ? path : null;
 }
+
+/** `<32 lowercase hex>.` at the start of what follows the slot name; the extension follows it. */
+const OWN_REVISION = /^[0-9a-f]{32}\./;
 
 /** paths[i] is the Path field of slot i + 1. A slot counts only when it holds the vendor's own object. */
 export function countOwnedProductPhotoPaths(submissionId: unknown, paths: readonly unknown[]): number {

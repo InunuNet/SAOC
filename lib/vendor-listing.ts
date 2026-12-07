@@ -87,11 +87,16 @@ const LOGO_FILE_EXTENSIONS: readonly string[] = ['jpg', 'png', 'webp'];
 export function ownedLogoPath(submissionId: unknown, logoPath: unknown): string | null {
   if (typeof submissionId !== 'string' || !SAFE_SUBMISSION_ID.test(submissionId)) return null;
   if (typeof logoPath !== 'string') return null;
-  for (const extension of LOGO_FILE_EXTENSIONS) {
-    if (logoPath === `vendor-marketing/${submissionId}/logo.${extension}`) return logoPath;
-  }
-  return null;
+  const prefix = `vendor-marketing/${submissionId}/logo.`;
+  if (!logoPath.startsWith(prefix)) return null;
+  // The legacy name, or a write-once upload revision (vendor-upload-hardening ADR-1 v2).
+  const rest = logoPath.slice(prefix.length);
+  const extension = OWN_REVISION.test(rest) ? rest.slice(33) : rest;
+  return LOGO_FILE_EXTENSIONS.includes(extension) ? logoPath : null;
 }
+
+/** `<32 lowercase hex>.` at the start of what follows `logo.`; the extension follows it. */
+const OWN_REVISION = /^[0-9a-f]{32}\./;
 
 /** Hyphen, never a dot: a dot in a Sanity _id makes the document non-public. */
 export function listingDocumentId(submissionId: string): string {

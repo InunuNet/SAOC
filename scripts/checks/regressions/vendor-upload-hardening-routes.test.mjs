@@ -1,4 +1,4 @@
-// Golden test vectors (vendor-upload-hardening ADR-1 + ADR-2) at the HTTP boundary: the REAL route
+// Golden test vectors (vendor-upload-hardening ADR-1 v2 + ADR-2) at the HTTP boundary: the REAL route
 // modules (marketing-asset, proof-of-payment, admin resend-photo-link) run in process against an
 // in-memory fake Firestore (with transactions) and fake Storage. firebase-admin, Next and the admin
 // session are stubbed modules, so nothing reaches a network or a live project; every token is minted
@@ -28,7 +28,7 @@ const noop = () => undefined;
 const ID = 'aB3dEfGh1234567890ZZ';
 // The fixture record carries no environment stamp (a legacy beta record), so requests come from the beta host.
 const HOST = 'beta.saoc.co.za';
-// 8 PNG magic bytes + 'fakebody' (16 bytes); OLD is what the real object held before.
+// 8 PNG magic bytes + 'fakebody' (16 bytes); OLD is what the slot's legacy object held before.
 const PNG_BASE64 = 'iVBORw0KGgpmYWtlYm9keQ==';
 const OLD_BYTES = 'b2xkLWJ5dGVz';
 const TEST_SECRET = 'golden-test-photo-resume-secret';
@@ -78,12 +78,14 @@ function makeLoader(stubs) {
 }
 
 /**
- * One vendor submission and one bucket, both in memory. `hooks.afterRead(state, n)` runs after the
- * n-th plain document read, `hooks.onSave(state, path)` when Storage saves an object; both model a
- * decision or a resend landing while an upload is in flight. Transactions read and write `doc`.
+ * One vendor submission and one bucket, both in memory. `events` is the global order of every Storage
+ * and Firestore effect. Hooks model a decision or a resend landing between steps:
+ * `afterRead(state, n)` after the n-th plain read, `onSave(state, path)` while Storage writes an
+ * object, `afterTxCommit(state, n)` right after the n-th transaction commits (may return a promise
+ * that holds that request's post-commit work), `failMove` / `failDelete` make those Storage calls throw.
  */
 function fakeWorld(doc, { objects = {}, hooks = {} } = {}) {
-  const state = { doc: { ...doc }, objects: new Map(Object.entries(objects)), log: [], plainReads: 0, txWrites: [], plainWrites: [] };
+  const state = { doc: { ...doc }, objects: new Map(Object.entries(objects)), events: [], plainReads: 0, txCommits: 0, txWrites: [], plainWrites: [] };
   // A snapshot is the document as it was when read, like Firestore's.
   const snap = () => {
     const copy = state.doc === null ? undefined : { ...state.doc };
@@ -99,6 +101,7 @@ function fakeWorld(doc, { objects = {}, hooks = {} } = {}) {
     },
     update: async (fields) => {
       state.plainWrites.push(fields);
+      state.events.push(['plain-update']);
       Object.assign(state.doc, fields);
     },
   });
@@ -116,25 +119,34 @@ function fakeWorld(doc, { objects = {}, hooks = {} } = {}) {
         state.txWrites.push(fields);
         Object.assign(state.doc, fields);
       }
+      if (pending.length > 0) {
+        state.txCommits += 1;
+        state.events.push(['commit', state.txCommits]);
+        if (hooks.afterTxCommit) await hooks.afterTxCommit(state, state.txCommits);
+      }
       return result;
     },
   };
   const file = (p) => ({
     name: p,
-    save: async (bytes) => {
-      state.log.push(['save', p]);
+    save: async (bytes, opts) => {
+      const createOnly = Boolean(opts && opts.preconditionOpts && opts.preconditionOpts.ifGenerationMatch === 0);
+      state.events.push(['save', p, createOnly]);
       if (hooks.onSave) hooks.onSave(state, p);
+      if (createOnly && state.objects.has(p)) throw new Error(`precondition failed: ${p} exists`);
       state.objects.set(p, Buffer.from(bytes).toString('base64'));
     },
     move: async (dest) => {
       const to = typeof dest === 'string' ? dest : dest.name;
-      state.log.push(['move', p, to]);
+      state.events.push(['move', p, to]);
+      if (hooks.failMove) throw new Error('storage down');
       if (!state.objects.has(p)) throw new Error(`no such object ${p}`);
       state.objects.set(to, state.objects.get(p));
       state.objects.delete(p);
     },
     delete: async (opts) => {
-      state.log.push(['delete', p]);
+      state.events.push(['delete', p]);
+      if (hooks.failDelete) throw new Error('storage down');
       if (!state.objects.has(p) && !(opts && opts.ignoreNotFound)) throw new Error(`no such object ${p}`);
       state.objects.delete(p);
     },
@@ -149,8 +161,8 @@ function fakeWorld(doc, { objects = {}, hooks = {} } = {}) {
     '@/lib/show-window-lookup': { resolveShowWindowLookup: async () => async () => null },
     '@/lib/admin-request-guard': { refuseCrossSiteAdminRequest: () => null },
   };
-  state.stagingLeft = () => [...state.objects.keys()].filter((k) => k.includes('.staging-'));
-  state.savedPaths = () => state.log.filter((e) => e[0] === 'save').map((e) => e[1]);
+  state.pointer = (field) => state.doc[field];
+  state.pointedBytes = (field) => (typeof state.doc[field] === 'string' ? state.objects.get(state.doc[field]) : undefined);
   return { state, load: makeLoader(stubs) };
 }
 
@@ -158,16 +170,24 @@ const ROUTES = {
   'marketing-asset': {
     file: 'app/api/vendors/[id]/marketing-asset/route.ts',
     body: { assetSlot: 'logo', fileName: 'logo.png', mimeType: 'image/png', sizeBytes: 16, fileBase64: PNG_BASE64 },
-    finalPath: `vendor-marketing/${ID}/logo.png`,
+    plannedPath: `vendor-marketing/${ID}/logo.png`,
+    revision: new RegExp(`^vendor-marketing/${ID}/logo\\.[0-9a-f]{32}\\.png$`),
     pathField: 'logoPath',
   },
   'proof-of-payment': {
     file: 'app/api/vendors/[id]/proof-of-payment/route.ts',
     body: { fileName: 'proof.png', mimeType: 'image/png', sizeBytes: 16, fileBase64: PNG_BASE64 },
-    finalPath: `vendor-proofs/${ID}/proof-of-payment.png`,
+    plannedPath: `vendor-proofs/${ID}/proof-of-payment.png`,
+    revision: new RegExp(`^vendor-proofs/${ID}/proof-of-payment\\.[0-9a-f]{32}\\.png$`),
     pathField: 'proofOfPaymentPath',
   },
 };
+
+/** A submission whose slot already holds the legacy object (what every record uploaded before this change has). */
+const holding = (route, status = 'submitted', extra = {}) => [
+  { status, [route.pathField]: route.plannedPath, ...extra },
+  { [route.plannedPath]: OLD_BYTES },
+];
 
 function mintToken(world, generation) {
   const { mintVendorPhotoResumeToken } = world.load('lib/vendor-photo-resume-token.ts');
@@ -186,14 +206,19 @@ function jsonRequest(url, payload) {
   });
 }
 
-async function upload(world, routeName, resumeToken) {
+/** A route that throws is reported as `threw`, so a vector can say a refusal must still be a 409. */
+async function upload(world, routeName, resumeToken, fileBase64 = PNG_BASE64) {
   const route = ROUTES[routeName];
   const { POST: handle } = world.load(route.file);
-  const response = await handle(
-    jsonRequest(`http://localhost/api/vendors/${ID}/${routeName}`, { ...route.body, resumeToken }),
-    { params: Promise.resolve({ id: ID }) },
-  );
-  return { status: response.status, body: await response.json() };
+  try {
+    const response = await handle(
+      jsonRequest(`http://localhost/api/vendors/${ID}/${routeName}`, { ...route.body, fileBase64, resumeToken }),
+      { params: Promise.resolve({ id: ID }) },
+    );
+    return { status: response.status, body: await response.json() };
+  } catch (error) {
+    return { status: 'threw', body: { error: String(error && error.message) } };
+  }
 }
 
 async function resend(world) {
@@ -205,44 +230,52 @@ async function resend(world) {
   return { status: response.status, body: await response.json() };
 }
 
+const noMutationAfter = (state, index, field) =>
+  state.events.slice(index).every(([kind, p, to]) =>
+    kind !== 'plain-update' && kind !== 'commit' && kind !== 'save' && (kind !== 'move' || to !== state.pointer(field)) &&
+    (kind !== 'delete' || p !== state.pointer(field)));
+
 for (const routeName of Object.keys(ROUTES)) {
   const route = ROUTES[routeName];
+  const field = route.pathField;
 
-  test(`${routeName} R1: an undecided upload is staged, committed in a transaction, promoted; nothing left behind`, async () => {
-    const world = fakeWorld({ status: 'submitted' }, { objects: { [route.finalPath]: OLD_BYTES } });
+  test(`${routeName} R1: an upload writes one new revision object create-only and the transaction points the slot at it`, async () => {
+    const [doc, objects] = holding(route);
+    const world = fakeWorld(doc, { objects });
     const result = await upload(world, routeName, mintToken(world));
     assert.deepEqual(result, { status: 202, body: { accepted: true } });
-    assert.equal(world.state.objects.get(route.finalPath), PNG_BASE64, 'the real object holds the new bytes');
-    assert.ok(world.state.savedPaths().every((p) => p.startsWith(`${route.finalPath}.staging-`)), 'bytes are only saved to a staging object');
-    assert.deepEqual(world.state.stagingLeft(), []);
-    assert.equal(world.state.txWrites.length, 1, 'the path fields are written inside a transaction');
+    const pointer = world.state.pointer(field);
+    assert.match(pointer, route.revision, 'the slot points at a revision object');
+    assert.equal(world.state.pointedBytes(field), PNG_BASE64, 'holding the uploaded bytes');
+    const saves = world.state.events.filter((e) => e[0] === 'save');
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0][2], true, 'the save is create-only (ifGenerationMatch 0): it can never replace an object');
+    assert.equal(world.state.events.some((e) => e[0] === 'move'), false, 'no move: nothing is promoted after the commit');
+    assert.equal(world.state.txWrites.length, 1, 'the pointer is written inside a transaction');
     assert.equal(world.state.plainWrites.length, 0, 'never by a plain update');
-    assert.equal(world.state.doc[route.pathField], route.finalPath);
+    assert.deepEqual([...world.state.objects.keys()], [pointer], 'the replaced legacy object is cleaned up');
   });
 
-  test(`${routeName} R2: a decision landing after the gate is answered 409 to the link holder and stores nothing`, async () => {
+  test(`${routeName} R2: a decision landing after the gate is answered 409 to the link holder and changes nothing it names`, async () => {
     for (const decided of ['approved', 'rejected']) {
-      const world = fakeWorld({ status: 'under-review' }, {
-        objects: { [route.finalPath]: OLD_BYTES },
-        hooks: { afterRead: (s, n) => { if (n === 1) s.doc.status = decided; } },
-      });
+      const [doc, objects] = holding(route, 'under-review');
+      const world = fakeWorld(doc, { objects, hooks: { afterRead: (s, n) => { if (n === 1) s.doc.status = decided; } } });
       const result = await upload(world, routeName, mintToken(world));
       assert.deepEqual(result, { status: 409, body: LOCKED_BODY }, decided);
-      assert.equal(world.state.objects.get(route.finalPath), OLD_BYTES, `${decided}: the decided asset is untouched`);
-      assert.deepEqual(world.state.stagingLeft(), [], `${decided}: no orphaned staging object`);
+      assert.equal(world.state.pointer(field), route.plannedPath, `${decided}: pointer untouched`);
+      assert.equal(world.state.pointedBytes(field), OLD_BYTES, `${decided}: the decided asset is untouched`);
+      assert.deepEqual([...world.state.objects.keys()], [route.plannedPath], `${decided}: the refused object is removed`);
       assert.equal(world.state.txWrites.length + world.state.plainWrites.length, 0, `${decided}: no field written`);
     }
   });
 
   test(`${routeName} R3: a decision landing while the bytes are being stored discards them`, async () => {
-    const world = fakeWorld({ status: 'under-review' }, {
-      objects: { [route.finalPath]: OLD_BYTES },
-      hooks: { onSave: (s) => { s.doc.status = 'approved'; } },
-    });
+    const [doc, objects] = holding(route, 'under-review');
+    const world = fakeWorld(doc, { objects, hooks: { onSave: (s) => { s.doc.status = 'approved'; } } });
     const result = await upload(world, routeName, mintToken(world));
     assert.deepEqual(result, { status: 409, body: LOCKED_BODY });
-    assert.equal(world.state.objects.get(route.finalPath), OLD_BYTES);
-    assert.deepEqual(world.state.stagingLeft(), []);
+    assert.equal(world.state.pointedBytes(field), OLD_BYTES);
+    assert.deepEqual([...world.state.objects.keys()], [route.plannedPath]);
     assert.equal(world.state.txWrites.length + world.state.plainWrites.length, 0);
   });
 
@@ -252,27 +285,88 @@ for (const routeName of Object.keys(ROUTES)) {
     const none = await upload(fakeWorld({ status: 'submitted' }), routeName, undefined);
     assert.deepEqual(superseded, { status: 403, body: REFUSED_BODY });
     assert.deepEqual(superseded, none, 'byte-identical to a request with no link');
-    assert.deepEqual(world.state.log, [], 'no Storage call');
-    assert.equal(world.state.txWrites.length + world.state.plainWrites.length, 0);
+    assert.deepEqual(world.state.events, [], 'no Storage or Firestore write');
   });
 
   test(`${routeName} R5: the current link after a resend uploads normally`, async () => {
     const world = fakeWorld({ status: 'submitted', photoLinkGeneration: 2 });
     const result = await upload(world, routeName, mintToken(world, 2));
     assert.deepEqual(result, { status: 202, body: { accepted: true } });
-    assert.equal(world.state.doc[route.pathField], route.finalPath);
+    assert.match(world.state.pointer(field), route.revision);
   });
 
   test(`${routeName} R6: a resend landing mid-upload discards the upload made with the old link`, async () => {
-    const world = fakeWorld({ status: 'submitted' }, {
-      objects: { [route.finalPath]: OLD_BYTES },
-      hooks: { onSave: (s) => { s.doc.photoLinkGeneration = 1; } },
-    });
+    const [doc, objects] = holding(route);
+    const world = fakeWorld(doc, { objects, hooks: { onSave: (s) => { s.doc.photoLinkGeneration = 1; } } });
     const result = await upload(world, routeName, mintToken(world, 0));
     assert.equal(result.status, 409);
-    assert.equal(world.state.objects.get(route.finalPath), OLD_BYTES);
-    assert.deepEqual(world.state.stagingLeft(), []);
-    assert.equal(world.state.doc[route.pathField], undefined);
+    assert.equal(world.state.pointer(field), route.plannedPath);
+    assert.deepEqual([...world.state.objects.keys()], [route.plannedPath]);
+  });
+
+  test(`${routeName} R11 (Codex 1): an approval or a resend committing right after the upload sees exactly what stays`, async () => {
+    for (const late of ['approve', 'resend']) {
+      const [doc, objects] = holding(route, 'under-review');
+      let seen = null;
+      const world = fakeWorld(doc, {
+        objects,
+        hooks: {
+          afterTxCommit: (s) => {
+            if (late === 'approve') s.doc.status = 'approved';
+            else s.doc.photoLinkGeneration = 1;
+            seen = { pointer: s.pointer(field), bytes: s.pointedBytes(field), at: s.events.length };
+          },
+        },
+      });
+      await upload(world, routeName, mintToken(world));
+      assert.ok(seen, `${late}: the upload committed`);
+      assert.equal(world.state.pointer(field), seen.pointer, `${late}: pointer unchanged after the ${late}`);
+      assert.equal(world.state.pointedBytes(field), seen.bytes, `${late}: the bytes the ${late} saw are the bytes that stay`);
+      assert.ok(noMutationAfter(world.state, seen.at, field), `${late}: nothing the pointer names is written after the ${late}: ${JSON.stringify(world.state.events.slice(seen.at))}`);
+    }
+  });
+
+  test(`${routeName} R12 (Codex 2): two uploads to one slot end on the LAST commit's object, bytes and timestamp`, async () => {
+    const OTHER_PNG = 'iVBORw0KGgpvdGhlcmJvZA==';
+    const [doc, objects] = holding(route);
+    let releaseFirst;
+    const firstHeld = new Promise((resolve) => { releaseFirst = resolve; });
+    const world = fakeWorld(doc, { objects, hooks: { afterTxCommit: (s, n) => (n === 1 ? firstHeld : undefined) } });
+    const first = upload(world, routeName, mintToken(world), PNG_BASE64);
+    while (world.state.txCommits < 1) await new Promise((resolve) => setImmediate(resolve));
+    const firstStamp = world.state.txWrites[0];
+    const second = await upload(world, routeName, mintToken(world), OTHER_PNG);
+    releaseFirst();
+    const firstResult = await first;
+    assert.equal(firstResult.status, 202);
+    assert.equal(second.status, 202);
+    const lastWrite = world.state.txWrites[world.state.txWrites.length - 1];
+    assert.notEqual(lastWrite, firstStamp, 'the second upload committed last');
+    assert.equal(world.state.pointedBytes(field), OTHER_PNG, 'the slot holds the last committed upload, not the first');
+    assert.equal(world.state.pointer(field), lastWrite[field], 'the pointer is the last commit');
+    const stampField = Object.keys(lastWrite).find((k) => k !== field);
+    assert.equal(world.state.doc[stampField], lastWrite[stampField], 'and so is the timestamp');
+    assert.deepEqual([...world.state.objects.keys()], [world.state.pointer(field)], 'every superseded object is cleaned up');
+  });
+
+  test(`${routeName} R13 (Codex 3): Storage failing after the commit never leaves the slot pointing at a missing object`, async () => {
+    for (const legacy of [true, false]) {
+      const [doc, objects] = legacy ? holding(route) : [{ status: 'submitted' }, {}];
+      const world = fakeWorld(doc, { objects, hooks: { failMove: true, failDelete: true } });
+      const result = await upload(world, routeName, mintToken(world));
+      const label = legacy ? 'replacing' : 'first upload';
+      assert.deepEqual(result, { status: 202, body: { accepted: true } }, label);
+      assert.equal(world.state.pointedBytes(field), PNG_BASE64, `${label}: the pointer names an object holding the upload`);
+    }
+  });
+
+  test(`${routeName} R14 (Codex 4): a refused upload whose cleanup fails still answers 409 and leaves the slot as it was`, async () => {
+    const [doc, objects] = holding(route, 'under-review');
+    const world = fakeWorld(doc, { objects, hooks: { onSave: (s) => { s.doc.status = 'approved'; }, failDelete: true } });
+    const result = await upload(world, routeName, mintToken(world));
+    assert.deepEqual(result, { status: 409, body: LOCKED_BODY });
+    assert.equal(world.state.pointer(field), route.plannedPath);
+    assert.equal(world.state.pointedBytes(field), OLD_BYTES);
   });
 }
 

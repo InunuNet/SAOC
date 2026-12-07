@@ -39,12 +39,15 @@ export interface ProofOfPaymentHandlerDeps {
   getPriorAttempts(key: string): ProofOfPaymentAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
   submissionExists(id: string): Promise<boolean>;
-  uploadFile(plan: ProofOfPaymentUploadPlan, fileBase64: string, mimeType: string): Promise<void>;
+  /** Stores the file. Returns the object path it was stored under (a write-once revision,
+   *  lib/vendor-upload-promote.ts); void means the planned path itself. */
+  uploadFile(plan: ProofOfPaymentUploadPlan, fileBase64: string, mimeType: string): Promise<string | void>;
   /** false = the submission stopped accepting this upload while it was in flight: nothing was
-   *  written and the uploaded file was already discarded (lib/vendor-upload-promote.ts). */
+   *  written. void/true = written. */
   updateSubmission(
     id: string,
     patch: { proofOfPaymentPath: string; proofOfPaymentUploadedAt: Date },
+    pathField: 'proofOfPaymentPath',
   ): Promise<boolean | void>;
 }
 
@@ -130,13 +133,15 @@ export async function handleProofOfPaymentUpload(
   const exists = await deps.submissionExists(input.submissionId);
 
   if (exists) {
-    // (d) Overwrite semantics: the deterministic path is always recomputed and re-saved --
-    // never refused or versioned for a submission that already has a proof on file.
-    await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType);
-    const applied = await deps.updateSubmission(input.submissionId, {
-      proofOfPaymentPath: plan.plan.storagePath,
-      proofOfPaymentUploadedAt: deps.now,
-    });
+    // (d) Replace semantics: a second proof is never refused; the latest upload wins. The route stores
+    // each upload as a write-once revision and proofOfPaymentPath points at the latest committed one
+    // (vendor-upload-hardening ADR-1 v2).
+    const storedPath = (await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType)) ?? plan.plan.storagePath;
+    const applied = await deps.updateSubmission(
+      input.submissionId,
+      { proofOfPaymentPath: storedPath, proofOfPaymentUploadedAt: deps.now },
+      'proofOfPaymentPath',
+    );
     if (applied === false) return { status: 409, body: { error: VENDOR_UPLOAD_LOCKED_ERROR } };
   }
 

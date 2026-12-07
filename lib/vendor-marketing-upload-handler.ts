@@ -39,11 +39,16 @@ export interface MarketingAssetHandlerDeps {
   getPriorAttempts(key: string): MarketingAssetAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
   submissionExists(id: string): Promise<boolean>;
-  uploadFile(plan: MarketingAssetUploadPlan, fileBase64: string, mimeType: string): Promise<void>;
-  /** Writes the slot's path fields. false = the submission stopped accepting this upload while it
-   *  was in flight (decided, or its photo link superseded): nothing was written and the uploaded
-   *  file was already discarded (lib/vendor-upload-promote.ts). void/true = written. */
-  updateSubmission(id: string, patch: Record<string, string | Date>): Promise<boolean | void>;
+  /** Stores the file. Returns the object path it was stored under (a write-once revision,
+   *  lib/vendor-upload-promote.ts); void means the planned path itself. */
+  uploadFile(plan: MarketingAssetUploadPlan, fileBase64: string, mimeType: string): Promise<string | void>;
+  /** Points the slot at the stored object. false = the submission stopped accepting this upload while
+   *  it was in flight (decided, or its photo link superseded): nothing was written. void/true = written. */
+  updateSubmission(
+    id: string,
+    patch: Record<string, string | Date>,
+    pathField: string,
+  ): Promise<boolean | void>;
 }
 
 export interface MarketingAssetHandlerResult {
@@ -138,13 +143,15 @@ export async function handleMarketingAssetUpload(
   const exists = await deps.submissionExists(input.submissionId);
 
   if (exists) {
-    // (d) Overwrite semantics: the deterministic path is always recomputed and re-saved --
-    // never refused or versioned for a submission that already has an asset in that slot.
-    await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType);
-    const applied = await deps.updateSubmission(input.submissionId, {
-      [fieldNames.pathField]: plan.plan.storagePath,
-      [fieldNames.uploadedAtField]: deps.now,
-    });
+    // (d) Replace semantics: a second upload to a slot is never refused; the latest upload wins.
+    // The route stores each upload as a write-once revision and the slot's path field points at
+    // the latest committed one (vendor-upload-hardening ADR-1 v2).
+    const storedPath = (await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType)) ?? plan.plan.storagePath;
+    const applied = await deps.updateSubmission(
+      input.submissionId,
+      { [fieldNames.pathField]: storedPath, [fieldNames.uploadedAtField]: deps.now },
+      fieldNames.pathField,
+    );
     // Only a caller past the photo-link gate reaches here: tell it the truth, never "accepted".
     if (applied === false) return { status: 409, body: { error: VENDOR_UPLOAD_LOCKED_ERROR } };
   }

@@ -12,6 +12,10 @@
 //   3. The SECOND call's proofOfPaymentUploadedAt is the value from the SECOND call's `now`,
 //      not the first -- the latest upload's timestamp is the one that survives.
 //
+// Note (vendor-upload-hardening ADR-1 v2): the planned path stays deterministic and latest-wins
+// holds through the pointer. The route stores each upload as a write-once revision and
+// proofOfPaymentPath points at the latest committed one; the handler assertions below are unchanged.
+//
 // DEFEATING MUTATION: refusing a second upload for an id that already has
 // proofOfPaymentPath set; or writing the second upload to a distinct, versioned path instead
 // of overwriting the same one.
