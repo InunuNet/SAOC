@@ -2,6 +2,7 @@
 // queue does not. Order matters: stop every controller first (so no pull can refill the list),
 // then set the one signed-out marker (a pull already in flight then writes nothing), then wipe.
 // The database itself is never deleted: the queue, marks, key parameters and device id stay.
+import { writeConfirmedUid } from './confirmed-uid';
 import { stopAllDoorControllers } from './controller';
 import type { DoorLocalStore } from './store';
 
@@ -31,6 +32,7 @@ async function wipeWithRetry(store: DoorLocalStore): Promise<boolean> {
  */
 export async function wipeDoorPhoneOnSignOut(deps: SignOutDeps): Promise<SignOutWipe> {
   stopAllDoorControllers();
+  writeConfirmedUid(null); // the signed-out phone confirms no account
   try {
     await deps.store.setSignedOut();
   } catch {

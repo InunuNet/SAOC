@@ -7,6 +7,8 @@ import { DoorResultBanner, type CheckInResult } from '@/components/admin/DoorRes
 import { DoorStatusStrip } from '@/components/admin/DoorStatusStrip';
 import { bannerResultFor } from '@/components/admin/doorOfflineResult';
 import { useDoorOffline } from '@/components/admin/useDoorOffline';
+import { useDoorReadiness } from '@/components/admin/useDoorReadiness';
+import { useSessionUid } from '@/components/admin/useSessionUid';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from '@/components/admin/tokens';
 import {
@@ -65,11 +67,19 @@ interface DoorScannerClientProps {
   initialCheckedInCount: number | null;
   /** The signed-in staff uid; without it the page stays online-only (fixture pages). */
   sessionUid?: string;
+  /** Fetch the uid online (or from the stored list) instead of receiving it in the page. */
+  hydrateSessionUid?: boolean;
 }
 
-export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorScannerClientProps) {
+export function DoorScannerClient({
+  initialCheckedInCount,
+  sessionUid: givenUid,
+  hydrateSessionUid = false,
+}: DoorScannerClientProps) {
   const hydrated = useHydrated();
+  const sessionUid = useSessionUid(givenUid, hydrateSessionUid) ?? undefined;
   const offline = useDoorOffline(sessionUid ?? null);
+  const readiness = useDoorReadiness(sessionUid ?? null, offline.state);
   const offlineScanRef = useRef(offline.scan);
   useEffect(() => {
     offlineScanRef.current = offline.scan;
@@ -298,7 +308,8 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
 
   return (
     <PageShell>
-      <div className="mx-auto w-full max-w-[480px] lg:mx-0">
+      {/* data-door-page is the marker public/door-sw.js requires before it stores this page. */}
+      <div data-door-page="signed-in" className="mx-auto w-full max-w-[480px] lg:mx-0">
         <PageHeader
           title="Door scanner"
           subtitle={checkedInCount === null ? undefined : `Checked in: ${checkedInCount}`}
@@ -336,7 +347,10 @@ export function DoorScannerClient({ initialCheckedInCount, sessionUid }: DoorSca
           </button>
         )}
 
-        {sessionUid !== undefined && <DoorStatusStrip state={offline.state} />}
+        {/* A hydrating page with no confirmed uid shows the not-ready strip, never a blank. */}
+        {(sessionUid !== undefined || hydrateSessionUid) && (
+          <DoorStatusStrip state={offline.state} readiness={readiness} />
+        )}
 
         <div className="mt-4 min-h-[72px]">
           {result && <DoorResultBanner result={result} typeTitles={offline.state.typeTitles} />}
