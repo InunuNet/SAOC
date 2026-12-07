@@ -74,12 +74,15 @@ function itemOk(v: string): boolean {
   return rest.every((t) => /^qt\d{1,2}$/.test(t) || /^pr\d+(\.\d+)?$/.test(t));
 }
 
-function scrubLine(input: URLSearchParams, fallback: { title: string | null; staff: boolean }): { p: URLSearchParams; title: string | null; staff: boolean } | null {
+// fallback is null for the head line (the URL query): that line MUST carry its own dl, so a hit whose page cannot be
+// classified is dropped (fail closed). A body line without dl inherits the head's page.
+function scrubLine(input: URLSearchParams, fallback: { title: string | null; staff: boolean } | null): { p: URLSearchParams; title: string | null; staff: boolean } | null {
   if (input.getAll('en').length !== 1) return null;
   const en = input.get('en') ?? '';
   if (!ALLOWED_EVENTS.includes(en)) return null;
-  let title = fallback.title;
-  let staff = fallback.staff;
+  let title = fallback ? fallback.title : null;
+  let staff = fallback ? fallback.staff : false;
+  if (!fallback && !input.has('dl')) return null;
   const dl = input.get('dl');
   let location: string | null = null;
   if (input.has('dl')) {
@@ -140,7 +143,7 @@ export function scrubCollect(rawUrl: string, body: string | null): { url: string
 
 function scrubCollectUnsafe(rawUrl: string, body: string | null): { url: string; body: string | null } | null {
   const u = new URL(rawUrl);
-  const head = scrubLine(new URLSearchParams(u.search), { title: null, staff: false });
+  const head = scrubLine(new URLSearchParams(u.search), null);
   if (!head) return null;
   u.search = head.p.toString();
   u.hash = '';

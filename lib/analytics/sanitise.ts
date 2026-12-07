@@ -227,6 +227,10 @@ export function buildEvent(name: string, params: unknown): { name: string; param
   return { name, params: out };
 }
 
-export function purchaseAllowed(facts: { paid?: unknown; realness?: unknown; testMode?: unknown }): boolean {
-  return facts.paid === true && facts.realness === 'real' && facts.testMode === false;
+// A comp ticket is written as a paid order with amount 0 (lib/comp-tickets.ts), so a total that is not a positive
+// finite number is never a purchase.
+export function purchaseAllowed(facts: { paid?: unknown; realness?: unknown; testMode?: unknown; total?: unknown }): boolean {
+  const total = facts.total;
+  const positive = typeof total === 'number' && Number.isFinite(total) && total > 0;
+  return facts.paid === true && facts.realness === 'real' && facts.testMode === false && positive;
 }
