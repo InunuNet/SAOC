@@ -69,7 +69,7 @@ export const STAFF_IDS: readonly string[] = ['admin-home', 'admin-login', 'admin
 export const CONTENT_PAGES: readonly string[] = [
   'about', 'judging', 'memorandum-of-incorporation', 'photo-credits', 'sponsors', 'privacy', 'refunds', 'terms', 'unsubscribe',
   'dev-error-preview', 'dev-error-preview/404', 'archive', 'conferences', 'faq', 'international-guests', 'plan-your-visit',
-  'plant-entry', 'plant-entry/form', 'programme', 'symposium', 'what-to-expect', 'workshops', 'wosa-conference', 'award-entries',
+  'plant-entry', 'plant-entry/form', 'programme', 'symposium', 'what-to-expect', 'workshops', 'wosa-conference',
 ];
 
 function hit(id: string, path: string): RouteHit {
