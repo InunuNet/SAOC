@@ -20,10 +20,13 @@ There is no excluded path list.
 
 ## Route table and templating
 
-`lib/analytics/sanitise.ts` `resolveRoute(pathname)` never returns null. Query and hash are dropped, a
-segment that is not a public slug (booking reference shape, long digit run, long hex string) becomes
-`[slug]`, and the title is a static string per route. A content page is reported by its path only if it is
-in the closed `CONTENT_PAGES` list (or is a `/archive/<year>` page); the SAOC and NOS catch-alls always render
+`lib/analytics/sanitise.ts` `resolveRoute(pathname)` never returns null. Query and hash are dropped, and
+the title is a static string per route. Dynamic pages report their template, never the typed slug: GA sees
+`/tickets/[slug]`, `/events/[slug]` and `/societies/[slug]` whatever the visitor typed, so a name typed into
+one of those URLs never leaves the browser. An archive page reports its year only when it is `20NN`;
+anything else is `/archive/[year]`. Which ticket, event or society was viewed is not in GA's page reports; the
+ticket funnel events carry the public ticket slug instead. A content page is reported by its path only if it is
+in the closed `CONTENT_PAGES` list (or is an archive page); the SAOC and NOS catch-alls always render
 a 404, so any other unmatched path is reported as `/[not-found]`, with no `/national-show` prefix. A typed
 404 path is whatever the visitor typed (a name, a reference), so it never leaves the browser in the collect
 `dl`, the client page_view or a same-origin referrer. A new content page must be added to `CONTENT_PAGES`;

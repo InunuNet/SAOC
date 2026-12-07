@@ -125,7 +125,7 @@ export function resolveRoute(pathname: string): RouteHit {
       if (s1 === 'confirmation') return out('ticket-confirmation', '/tickets/confirmation');
       if (s1 === 'cancelled') return out('ticket-cancelled', '/tickets/cancelled');
       if (s1 === 'recover') return out('ticket-recover', '/tickets/recover');
-      return out('ticket-type', `/tickets/${slugOr(raw[1])}`);
+      return out('ticket-type', '/tickets/[slug]');
     }
     return out('ticket-flow', '/tickets/[slug]/[...rest]');
   }
@@ -138,9 +138,9 @@ export function resolveRoute(pathname: string): RouteHit {
   }
   if (s0 === 'vsp') return segs.length === 1 ? out('vendor-payment-status', '/vsp') : out('vsp-other', '/vsp/[...slug]');
   if (s0 === 'events' && segs.length === 1) return out('events', '/events');
-  if (s0 === 'events' && segs.length === 2) return s1 === 'submit' ? out('event-submit', '/events/submit') : out('event-page', `/events/${slugOr(raw[1])}`);
+  if (s0 === 'events' && segs.length === 2) return s1 === 'submit' ? out('event-submit', '/events/submit') : out('event-page', '/events/[slug]');
   if (s0 === 'societies' && segs.length === 1) return out('societies', '/societies');
-  if (s0 === 'societies' && segs.length === 2) return out('society-page', `/societies/${slugOr(raw[1])}`);
+  if (s0 === 'societies' && segs.length === 2) return out('society-page', '/societies/[slug]');
   if (s0 === 'contact' && segs.length === 1) return out('contact', '/contact');
   if (s0 === 'members' && segs.length === 1) return out('members', '/members');
   if (s0 === 'media-kit' && segs.length === 1) return out('media-kit', '/media-kit');
@@ -150,7 +150,7 @@ export function resolveRoute(pathname: string): RouteHit {
   // browser: it becomes the not-found template, with no prefix, in every surface (collect hits, page_view, referrer).
   const key = segs.join('/');
   if (CONTENT_PAGES.includes(key)) return out('content-page', `/${raw.map(slugOr).join('/')}`);
-  if (s0 === 'archive' && segs.length === 2) return out('content-page', `/archive/${slugOr(raw[1])}`);
+  if (s0 === 'archive' && segs.length === 2) return out('content-page', /^20\d{2}$/.test(s1) ? `/archive/${s1}` : '/archive/[year]');
   return hit('not-found', '/[not-found]');
 }
 
