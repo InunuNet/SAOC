@@ -78,7 +78,11 @@ test('robots: live is disallow-all until the exact flag, then allows and lists i
   await withEnv({ SITE_PUBLIC_LAUNCH: 'true' }, async () => {
     const saoc = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'saoc.co.za' });
     assert.equal(saoc.sitemap, `https://${SITE_HOST_LIVE}/sitemap.xml`);
-    assert.deepEqual(rulesOf(saoc)[0], { userAgent: '*', allow: '/' });
+    assert.deepEqual(rulesOf(saoc)[0], {
+      userAgent: '*',
+      allow: '/',
+      disallow: ['/admin', '/api', '/studio', '/og'],
+    });
     const nos = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'nos.saoc.co.za' });
     assert.equal(nos.sitemap, `https://${SITE_HOST_NOS}/sitemap.xml`);
     // Launch on live does not open beta.

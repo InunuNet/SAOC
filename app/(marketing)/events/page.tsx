@@ -78,21 +78,19 @@ export default async function EventsPage() {
       <Breadcrumb items={[{ label: 'Events' }]} />
 
       {/* One Event node per real event, so search engines read what the page lists. */}
-      {events.map((event) => (
-        <JsonLd
-          key={event._id}
-          data={eventJsonLd({
-            name: event.title,
-            startDate: event.date,
-            endDate: event.endDate,
-            location: event.location,
-            venue: event.venue,
-            description: event.description,
-            organizer: event.hostSociety?.name,
-            url: eventUrl(event),
-          })}
-        />
-      ))}
+      {events.map((event) => {
+        const data = eventJsonLd({
+          name: event.title,
+          startDate: event.date,
+          endDate: event.endDate,
+          location: event.location,
+          venue: event.venue,
+          description: event.description,
+          organizer: event.hostSociety?.name,
+          url: eventUrl(event),
+        });
+        return data ? <JsonLd key={event._id} data={data} /> : null;
+      })}
 
       <ShowBand
         show={show}

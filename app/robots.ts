@@ -21,6 +21,9 @@ const AI_BOTS = [
   'Google-Extended',
 ] as const;
 
+// Non-public surfaces: admin, API, Studio and the OG image route are never crawl targets.
+const PRIVATE_PATHS = ['/admin', '/api', '/studio', '/og'];
+
 export default async function robots(): Promise<MetadataRoute.Robots> {
   const context = await requestHostContext();
   const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);
@@ -40,10 +43,12 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       {
         userAgent: '*',
         allow: '/',
+        disallow: PRIVATE_PATHS,
       },
       ...AI_BOTS.map((userAgent) => ({
         userAgent,
         allow: '/',
+        disallow: PRIVATE_PATHS,
       })),
       {
         // Bytespider ignores robots directives and violates site TOS — disallow.
