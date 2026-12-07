@@ -5,8 +5,8 @@ door page does on a phone that loses its connection, and what the staff do about
 `.agent/memory/project/specs/offline-door-checkin/spec.md` (B2, B5, B8, B10). Code:
 `lib/door-offline/` and `components/admin/DoorScannerClient.tsx`.
 
-Door wording is plain staff copy. No new sentence was written for this feature; the open wording
-and visual gaps (G1 to G13) are listed at the end for the designer and the owner.
+Door wording B1 to B15 was approved on 2026-12-06 and lives in `components/admin/doorStrings.ts`;
+this page quotes it. The remaining open gaps are listed at the end.
 
 ## Before the doors open
 
@@ -30,9 +30,15 @@ and visual gaps (G1 to G13) are listed at the end for the designer and the owner
   the free daily database reads).
 - A ticket admitted offline is refused on a second scan on the same phone straight away. Another
   phone learns of it only after it syncs.
-- When the phone cannot know (no list, the list is not complete, a different account's list, the
-  grant has expired, the phone clock was changed) it says "This phone can't check tickets right now.
-  Use another phone." and does not admit and does not refuse. Check the ticket by hand or online.
+- When the grant has run out (see "The grant") the phone refuses the scan with the device card
+  "Offline time is up. Get signal and sign in again." Get signal and sign in again; the ticket
+  itself was not judged.
+- When the phone cannot know (no list, a different account's list, offline checking switched off
+  for the day, a list of another day that has not yet expired, an unusable ticket code, the phone
+  clock was changed) it says "This phone can't check tickets right now. Use another phone." and
+  does not admit and does not refuse. Check the ticket by hand or online. A ticket that is not on
+  a complete list reads "Not on this phone's list. It may be a new ticket: send them to the ticket
+  desk." A refunded ticket reads "This ticket was refunded and is no longer valid."
 
 ## What the phone keeps
 
@@ -45,15 +51,15 @@ script; an offline phone stops deciding at the end of its grant either way.
 
 An offline list may decide for at most 12 hours after the last sync, never past the first 02:00
 SAST after that sync, and never past the end (midnight SAST) of the list's own day: a list for one
-day does not decide for the next. After that every offline scan is refused as expired until the phone signs in online and
+day does not decide for the next. After that every offline scan is refused with "Offline time is up. Get signal and sign in again." until the phone signs in online and
 syncs. The list stays on the phone. It is removed only by a 401 or 403 from the server, by signing out,
 and by opening the login page (which also tells every other open door tab to stop).
 
 ## The queue of unsent scans
 
 - Every offline decision is written to the phone before the screen says "Checked in". If the
-  write fails (full storage, browser cleared it) the scan fails visibly with "Check-in failed.
-  Please try again." and nothing was admitted.
+  write fails (full storage, browser cleared it) the device card says "Not saved. This
+  visitor is not checked in. Use another phone." and nothing was admitted.
 - Scans leave the phone in batches of 200, oldest first, and a scan is deleted only after the
   server names its event id in its answer. A dropped connection never loses a scan.
 - Signing out removes the ticket list but NOT the queue. The queue is sent after the next
