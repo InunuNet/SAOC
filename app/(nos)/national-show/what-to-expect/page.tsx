@@ -14,7 +14,7 @@ import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
-import { SaocText } from '@/components/nos/SaocText';
+import { MentionText } from '@/components/mentions/MentionText';
 
 // Lee-Ann's What to Expect (Drive: National Show / What to expect, v1.0), published as she wrote it
 // (typos included: docs/rules/no-invention.md). Her struck lines (the build's own held-back
@@ -124,7 +124,7 @@ export default async function WhatToExpectPage() {
               <h2 className="doc-h2">{block.title}</h2>
               {block.paragraphs.map((paragraph) => (
                 <p key={paragraph}>
-                  <SaocText>{paragraph}</SaocText>
+                  <MentionText own="nos">{paragraph}</MentionText>
                 </p>
               ))}
             </section>
@@ -144,7 +144,7 @@ export default async function WhatToExpectPage() {
                 </p>
               ) : (
                 <p key={paragraph}>
-                  <SaocText>{paragraph}</SaocText>
+                  <MentionText own="nos">{paragraph}</MentionText>
                 </p>
               ),
             )}
