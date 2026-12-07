@@ -99,6 +99,9 @@ jobs:
       - name: Door contract suites (day-aware, reject-test-tickets)
         run: pnpm exec tsx --test --experimental-test-module-mocks contracts/checks/door-day-aware/*.test.mjs contracts/checks/door-reject-test-tickets/*.test.mjs
 
+      - name: Ticket resend suites (roles, comp delivery, staff script)
+        run: pnpm exec tsx --test lib/admin-role-window.test.ts lib/comp-tickets-deliver.test.ts lib/ticket-resend.test.ts lib/ticket-resend-store.test.ts && pnpm exec node --test scripts/checks/regressions/receipt-failure-admin-signal.test.mjs
+
       # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
       # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
       # contracts/checks/{public-endpoint-hardening 7, ticket-path-hardening 8, settlement-flags 2,

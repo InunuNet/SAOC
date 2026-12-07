@@ -228,6 +228,7 @@ const MANAGER_CAPS: Capability[] = [
   'issue-comp',
   'issue-refund',
   'lookup-booking-ref',
+  'resend-ticket-email',
   'review-vendor-applications',
   'scan-checkin',
   'search-buyers',
