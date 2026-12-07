@@ -1,5 +1,5 @@
 // F30-A4 - static wiring the offline behavioural checks cannot see: admin gate, no Sanity mutation other than
-// createIfNotExists, secrets, the single eligibility predicate, schema/query/type wiring, unchanged public page.
+// createIfNotExists and the listing patch (amended by vendor-listing-finish), secrets, the single eligibility predicate, schema/query/type wiring, unchanged public page.
 // Run from the repo root: node contracts/checks/launch-weekend/f30/check-d-static.mjs
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -38,8 +38,13 @@ must('route checks review-vendor-applications', route.includes("'review-vendor-a
 must('route returns 401 and 403', route.includes('401') && route.includes('403'));
 must('route auth precedes the Firestore read', route.indexOf('getAdminSession(') !== -1 && route.indexOf('getAdminSession(') < route.indexOf('getFirestore('));
 
-// No mutation but createIfNotExists
-for (const [f, body] of [[LIB, lib], [ADAPTER, adapter], [ROUTE, route]]) {
+// vendor-listing-finish: the route itself never mutates Sanity (it calls the lib), and the lib and the
+// adapter use only createIfNotExists and the one set/unset patch; no replace, delete, mutate or transaction.
+for (const [f, body] of [[LIB, lib], [ADAPTER, adapter]]) {
+  must(`${f} has no createOrReplace/createOrUpdate/delete/mutate/transaction`, !/\.(createOrReplace|createOrUpdate|delete|mutate|transaction)\s*\(/.test(body));
+}
+must('lib patches only through the injected client (deps.sanity.patch)', /deps\.sanity\.patch\(/.test(lib));
+for (const [f, body] of [[ROUTE, route]]) {
   must(`${f} has no createOrReplace/createOrUpdate/patch/delete/mutate/transaction`, !/\.(createOrReplace|createOrUpdate|patch|delete|mutate|transaction)\s*\(/.test(body));
 }
 must('lib uses createIfNotExists', lib.includes('createIfNotExists'));
@@ -56,7 +61,7 @@ must('adapter is not a client module', !/['"]use client['"]/.test(adapter));
 
 // Audit write: update (not set), coalesced
 must('audit uses ref.update', /ref\.update\(/.test(route));
-must('audit coalesces listingPublishedBy to null', /listingPublishedBy:[^,}]*\?\?\s*null/.test(route));
+must('audit coalesces listingPublishedBy to null (buildListingAuditPatch)', /listingPublishedBy\s*=[^;]*\?\?\s*null/.test(lib));
 const types = read('types/index.ts');
 for (const f of ['listingPublishedAt', 'listingPublishedBy', 'listingDocumentId']) must(`VendorSubmission declares ${f}`, types.includes(f));
 

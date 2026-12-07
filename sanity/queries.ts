@@ -548,8 +548,11 @@ export const showExhibitorStepsQuery = defineQuery(`
 // the schema declares but the query drops renders as nothing, the project's recurring
 // false-green class (see showExhibitorInfoQuery's comment above). Ordered by name: nurseries
 // have no curated show order, so alphabetical is the deterministic, non-arbitrary default.
+// listingPaid filter: a pipeline document (_id vendorNursery-<submissionId>, made from a vendor
+// registration) shows only while listingPaid is true; a nursery an editor creates in the Studio
+// always shows. See docs/vendor-listing.md.
 export const vendorNurseriesQuery = defineQuery(`
-  *[_type == "vendorNursery"] | order(name asc){
+  *[_type == "vendorNursery" && (!string::startsWith(_id, "vendorNursery-") || listingPaid == true)] | order(name asc){
     _id,
     name,
     logo,
@@ -571,7 +574,7 @@ export const vendorNurseriesQuery = defineQuery(`
 // Filtered to South Africa: a nursery with no country set matches neither this query nor the
 // international one below — an unset field is not silently assumed to be either.
 export const southAfricanNurseriesQuery = defineQuery(`
-  *[_type == "vendorNursery" && country == "South Africa"] | order(name asc){
+  *[_type == "vendorNursery" && (!string::startsWith(_id, "vendorNursery-") || listingPaid == true) && country == "South Africa"] | order(name asc){
     _id,
     name,
     logo,
@@ -587,7 +590,7 @@ export const southAfricanNurseriesQuery = defineQuery(`
 
 // F14 — /national-show/international-guests. The mirror filter of the query above.
 export const internationalNurseriesQuery = defineQuery(`
-  *[_type == "vendorNursery" && defined(country) && country != "South Africa"] | order(name asc){
+  *[_type == "vendorNursery" && (!string::startsWith(_id, "vendorNursery-") || listingPaid == true) && defined(country) && country != "South Africa"] | order(name asc){
     _id,
     name,
     logo,
