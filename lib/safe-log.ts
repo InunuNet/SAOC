@@ -46,6 +46,15 @@ export function builtInErrorLabel(error: unknown): string {
   }
 }
 
+/** Like logFailureSafely, but logs builtInErrorLabel: anything that is not a built-in Error is 'unknown'. */
+export function logFailureLabelled(message: string, error: unknown): void {
+  try {
+    console.error(message, { errorType: builtInErrorLabel(error) });
+  } catch {
+    // Logging must never break the caller.
+  }
+}
+
 export function logFailureSafely(message: string, error: unknown): void {
   try {
     console.error(message, { errorType: safeErrorType(error) });

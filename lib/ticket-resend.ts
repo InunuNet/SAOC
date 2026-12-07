@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { DeployEnv } from '@/lib/deploy-env';
-import { safeErrorType } from '@/lib/safe-log';
+import { builtInErrorLabel } from '@/lib/safe-log';
 
 /**
  * Resend a ticket order's original confirmation email (post-golive-fixes-dec5 F12). One decision
@@ -428,7 +428,7 @@ async function sendWithCap(send: () => Promise<void>, capMs: number): Promise<Se
     const first = await Promise.race([sending, capped]);
     return first === 'cap' ? { outcome: 'timed-out' } : { outcome: 'sent' };
   } catch (error) {
-    return { outcome: 'failed', errorType: safeErrorType(error) };
+    return { outcome: 'failed', errorType: builtInErrorLabel(error) };
   } finally {
     clearTimeout(timer);
   }

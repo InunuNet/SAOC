@@ -5,7 +5,7 @@ import { recordCompReceiptTimedOut } from '@/lib/comp-receipt-record';
 import { sendConfirmationEmail } from '@/lib/confirmation-email';
 import type { DeployEnv } from '@/lib/deploy-env';
 import { recordReceiptOutcome } from '@/lib/receipt-record';
-import { logFailureSafely } from '@/lib/safe-log';
+import { logFailureLabelled } from '@/lib/safe-log';
 import { buildCompEmailFields, buildOrderEmailFields } from '@/lib/ticket-order-fields';
 import {
   buildResendAuditDoc,
@@ -122,8 +122,10 @@ async function findReplay(input: { orderId: string; key: string }): Promise<Rese
  * claim returns the address, tickets and count the email is built from. A differing fingerprint
  * (the admin confirmed another address or ticket set) is `changed`; a lost race is `lost`.
  */
-async function claim(input: ResendClaimInput): Promise<ClaimVerdict> {
-  const db = getFirestore(initAdmin());
+export async function claimWithDb(
+  db: FirebaseFirestore.Firestore,
+  input: ResendClaimInput
+): Promise<ClaimVerdict> {
   const orderRef = db.collection(ORDERS_COLLECTION).doc(input.orderId);
   const auditRef = resendsRef(db, input.orderId).doc(resendKeyHash(input.orderId, input.key));
   return db.runTransaction(async (tx) => {
@@ -157,16 +159,27 @@ async function claim(input: ResendClaimInput): Promise<ClaimVerdict> {
   });
 }
 
-/** Best effort: records the outcome on the audit document and on the order's receiptEmail. */
-async function finish(input: ResendFinishInput): Promise<void> {
-  const db = getFirestore(initAdmin());
+function claim(input: ResendClaimInput): Promise<ClaimVerdict> {
+  return claimWithDb(getFirestore(initAdmin()), input);
+}
+
+/** Best effort: writes the outcome on the audit document; a failure logs a built-in label only. */
+export async function recordAuditOutcome(
+  db: FirebaseFirestore.Firestore,
+  input: ResendFinishInput
+): Promise<void> {
   try {
     await resendsRef(db, input.orderId)
       .doc(resendKeyHash(input.orderId, input.key))
       .update({ outcome: input.outcome, errorType: input.errorType });
   } catch (error) {
-    logFailureSafely('[ticket-resend] could not record the resend outcome', error);
+    logFailureLabelled('[ticket-resend] could not record the resend outcome', error);
   }
+}
+
+/** Best effort: records the outcome on the audit document and on the order's receiptEmail. */
+async function finish(input: ResendFinishInput): Promise<void> {
+  await recordAuditOutcome(getFirestore(initAdmin()), input);
   const now = Timestamp.now();
   if (input.outcome === 'timed-out') {
     await recordCompReceiptTimedOut(input.orderId, now);
