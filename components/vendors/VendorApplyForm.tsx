@@ -3,6 +3,8 @@
 import { useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 
+import { LeadEvent } from '@/components/analytics/FunnelEvents';
+
 import { Button } from '@/components/nos/Button';
 import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
@@ -180,6 +182,7 @@ export function VendorApplyForm() {
   if (status === 'success') {
     return (
       <div role="status" className="space-y-3 border border-rule bg-parchment p-8">
+        <LeadEvent form="vendor_apply" />
         <h3 className="font-serif font-normal text-[22px] text-ink">Thank you</h3>
         <p className="font-sans text-[15px] leading-relaxed text-ink/80">
           Your vendor application has been received. The committee will review it and, if

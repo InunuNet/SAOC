@@ -1,0 +1,18 @@
+{
+  "_doc": "No-invention baseline for components/vendors/VendorGrid.tsx, taken from origin/main 45cc6c6c0 on 2026-12-07. Every class token the grid uses after the change must be in allowedClassTokens (the union of the tokens it used before), it carries no inline style, and its only visible text literals stay these two. The logo keeps its exact class string.",
+  "logoClassName": "h-16 w-auto object-contain",
+  "allowedTextLiterals": ["Visit website", "Social"],
+  "classNames": [
+    "border border-rule bg-parchment p-6 flex flex-col",
+    "border border-rule px-2 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-ink/70",
+    "font-sans text-[13px] text-ink underline underline-offset-2 outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]",
+    "font-serif font-normal text-[20px] leading-snug text-ink mt-4",
+    "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6",
+    "h-16 w-auto object-contain",
+    "mt-1 font-mono text-[11px] uppercase tracking-[0.18em] text-muted",
+    "mt-2 flex flex-wrap gap-3",
+    "mt-2 font-sans text-[length:var(--fs-body,1rem)] leading-[1.55] text-ink/70",
+    "mt-3 flex flex-wrap gap-2",
+    "mt-auto pt-3 inline-block font-sans text-[13px] text-ink underline underline-offset-2 outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
+  ]
+}

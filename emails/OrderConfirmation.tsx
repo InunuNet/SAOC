@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 
 import { Img } from '@react-email/components';
 
+import { resolveVenueLines } from '@/lib/show-contact';
+
 import EmailShell, {
   ShellCard,
   ShellDetailRow,
@@ -71,20 +73,19 @@ const DEFAULT_PENDING_LABEL = 'To be confirmed';
 function VisitDetails({ visit }: { visit: OrderConfirmationVisit | null | undefined }) {
   const pill = <ShellPill>{visit?.pendingLabel ?? DEFAULT_PENDING_LABEL}</ShellPill>;
   const times = visit?.openingTimes ?? [];
+  const venue = resolveVenueLines(visit?.venueName, visit?.venueAddress);
 
   return (
     <>
       <ShellSubheading>Your visit</ShellSubheading>
       <ShellDetailRow label="The venue">
-        {visit?.venueName || visit?.venueAddress ? (
+        <strong>{venue.name}</strong>
+        {venue.address ? (
           <>
-            {visit.venueName ? <strong>{visit.venueName}</strong> : null}
-            {visit.venueName && visit.venueAddress ? <br /> : null}
-            {visit.venueAddress}
+            <br />
+            {venue.address}
           </>
-        ) : (
-          pill
-        )}
+        ) : null}
       </ShellDetailRow>
       <ShellDetailRow label="Parking">{visit?.parking ?? pill}</ShellDetailRow>
       <ShellDetailRow label="Show dates">{visit?.showDates ?? pill}</ShellDetailRow>

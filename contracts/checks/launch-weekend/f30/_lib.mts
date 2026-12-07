@@ -32,12 +32,25 @@ export function hasUndefinedOwnProp(value: unknown): boolean {
   return Object.values(value as Record<string, unknown>).some(hasUndefinedOwnProp);
 }
 
-/** In-memory stand-in for the Sanity write client. Any method other than getDocument and
- *  createIfNotExists throws, so createOrReplace, patch, delete and friends fail the check. */
+/** In-memory stand-in for the Sanity write client (the listing's four-method client:
+ *  getDocument, createIfNotExists, patch, uploadImage). Any other method throws, so
+ *  createOrReplace, delete and friends fail the check. */
 export function fakeSanity(seed: Record<string, Record<string, unknown>> = {}) {
   const store = new Map<string, Record<string, unknown>>(Object.entries(seed).map(([k, v]) => [k, structuredClone(v)]));
   const calls: string[] = [];
   const impl = {
+    patch: async (id: string, set: Record<string, unknown>, unset: readonly string[]) => {
+      calls.push(`patch:${id}`);
+      const d = store.get(id);
+      if (!d) throw new Error(`patch of a missing document: ${id}`);
+      for (const [k, v] of Object.entries(set)) d[k] = structuredClone(v);
+      for (const k of unset) delete d[k];
+      return d;
+    },
+    uploadImage: async () => {
+      calls.push('uploadImage');
+      return { _id: 'image-fake-256x128-png', metadata: { dimensions: { width: 256, height: 128 } } };
+    },
     getDocument: async (id: string) => {
       calls.push(`getDocument:${id}`);
       const d = store.get(id);
@@ -57,6 +70,6 @@ export function fakeSanity(seed: Record<string, Record<string, unknown>> = {}) {
       throw new Error(`forbidden Sanity method used: ${prop}`);
     },
   });
-  const writes = () => calls.filter((c) => c.startsWith('createIfNotExists'));
+  const writes = () => calls.filter((c) => c.startsWith('createIfNotExists') || c.startsWith('patch:'));
   return { sanity, store, calls, writes };
 }

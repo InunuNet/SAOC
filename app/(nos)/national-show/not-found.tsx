@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 export function NosPageNotFound() {
   return (
     <>
-      <AnalyticsMarker kind="block" />
+      <AnalyticsMarker kind="not-found" />
       <PublicErrorHero
         site="nos"
         heading={PUBLIC_NOT_FOUND_COPY.heading}

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { TicketListView } from '@/components/analytics/FunnelEvents';
 import { Button } from '@/components/nos/Button';
 import { Card } from '@/components/nos/Card';
 import { NosSection } from '@/components/nos/NosSection';
@@ -131,6 +132,7 @@ export default async function NationalShowTicketsPage() {
 
   return (
     <>
+      <TicketListView list="tickets" />
       <TicketsMasthead
         facts={buildShowFacts(show)}
         countdownDate={show?.countdownDate ?? null}

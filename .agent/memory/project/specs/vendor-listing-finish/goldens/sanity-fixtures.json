@@ -1,0 +1,18 @@
+{
+  "_doc": "In-memory dataset for groq-js. Pipeline documents have _id vendorNursery-<submissionId>; Studio documents have any other id. expected lists the _id values each query returns, in order (name asc).",
+  "documents": [
+    { "_id": "vendorNursery-paid1", "_type": "vendorNursery", "name": "Alpha Orchids", "country": "South Africa", "listingPaid": true },
+    { "_id": "vendorNursery-unpaid1", "_type": "vendorNursery", "name": "Bravo Orchids", "country": "South Africa", "listingPaid": false },
+    { "_id": "vendorNursery-legacy1", "_type": "vendorNursery", "name": "Charlie Orchids", "country": "South Africa" },
+    { "_id": "vendorNursery-paid2", "_type": "vendorNursery", "name": "Delta Orchids", "country": "Ecuador", "listingPaid": true },
+    { "_id": "vendorNursery-unpaid2", "_type": "vendorNursery", "name": "Echo Orchids", "country": "Ecuador" },
+    { "_id": "3f1c9a2e-5b7d-4e1a-9c8b-studio000001", "_type": "vendorNursery", "name": "Foxtrot Nursery", "country": "South Africa" },
+    { "_id": "3f1c9a2e-5b7d-4e1a-9c8b-studio000002", "_type": "vendorNursery", "name": "Golf Growers", "country": "Thailand", "listingPaid": false },
+    { "_id": "sponsor-1", "_type": "sponsor", "name": "Hotel Sponsor", "listingPaid": true }
+  ],
+  "expected": {
+    "vendorNurseriesQuery": ["vendorNursery-paid1", "vendorNursery-paid2", "3f1c9a2e-5b7d-4e1a-9c8b-studio000001", "3f1c9a2e-5b7d-4e1a-9c8b-studio000002"],
+    "southAfricanNurseriesQuery": ["vendorNursery-paid1", "3f1c9a2e-5b7d-4e1a-9c8b-studio000001"],
+    "internationalNurseriesQuery": ["vendorNursery-paid2", "3f1c9a2e-5b7d-4e1a-9c8b-studio000002"]
+  }
+}
