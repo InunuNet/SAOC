@@ -44,7 +44,7 @@ const optionId = (index: number) => `search-overlay-option-${index}`;
 
 // The active option reuses the existing hover style (bg-bone) through aria-selected.
 const OPTION_CLASS =
-  'flex items-center justify-between px-3 py-2 rounded-sm hover:bg-bone aria-selected:bg-bone text-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]';
+  'flex items-center justify-between px-3 py-2 rounded-sm scroll-my-2 aria-selected:bg-bone aria-selected:outline-2 aria-selected:outline-solid aria-selected:outline-primary aria-selected:outline-offset-[3px] text-ink focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]';
 
 const SUGGESTIONS: ReadonlyArray<{ label: string; href: string; crossSite?: boolean }> = [
   { label: 'About SAOC', href: '/about' },
@@ -223,6 +223,7 @@ export function SearchOverlay({ open, onClose, showPastShows }: SearchOverlayPro
                         id={optionId(index)}
                         role="option"
                         aria-selected={index === activeIndex}
+                        onMouseMove={() => setActiveIndex(index)}
                         onClick={onClose}
                         data-variant="corner"
                         className={OPTION_CLASS}
@@ -262,6 +263,7 @@ export function SearchOverlay({ open, onClose, showPastShows }: SearchOverlayPro
                       id={optionId(index)}
                       role="option"
                       aria-selected={index === activeIndex}
+                      onMouseMove={() => setActiveIndex(index)}
                       onClick={onClose}
                       data-variant="corner"
                       className={OPTION_CLASS}
@@ -293,6 +295,7 @@ export function SearchOverlay({ open, onClose, showPastShows }: SearchOverlayPro
                       id={optionId(index)}
                       role="option"
                       aria-selected={index === activeIndex}
+                      onMouseMove={() => setActiveIndex(index)}
                       onClick={onClose}
                       data-variant="corner"
                       className={OPTION_CLASS}

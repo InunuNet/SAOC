@@ -64,6 +64,19 @@ assert.equal(input.getAttribute('aria-activedescendant'), options()[count - 1].i
 await press('ArrowDown');
 assert.equal(input.getAttribute('aria-activedescendant'), options()[0].id, 'wraps down');
 
+await act(async () => {
+  options()[2].dispatchEvent(new dom.window.MouseEvent('mousemove', { bubbles: true }));
+});
+assert.equal(options()[2].getAttribute('aria-selected'), 'true', 'mouse move activates the row');
+await press('ArrowDown');
+const selected = options().filter((o) => o.getAttribute('aria-selected') === 'true');
+assert.equal(selected.length, 1, 'exactly one active row after mouse then key');
+assert.equal(selected[0].id, options()[3].id);
+await press('ArrowUp');
+await press('ArrowUp');
+await press('ArrowUp');
+assert.equal(options()[0].getAttribute('aria-selected'), 'true');
+
 let clicked = '';
 options()[0].addEventListener('click', (e) => {
   e.preventDefault();
