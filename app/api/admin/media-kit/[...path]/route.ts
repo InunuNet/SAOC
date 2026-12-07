@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 
 import { getAdminSession } from '@/lib/admin-auth';
+import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { mediaKitContentType, resolveMediaKitFileOnDisk } from '@/lib/media-kit-file';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store, max-age=0' };
@@ -20,6 +21,10 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
   if (!session.ok) {
     return refuse(session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403);
   }
+
+  // Read-only, but still no-roles must mean no access. There is no media-kit capability, so it
+  // uses view-admin-dashboard (manager and owner), the same decision as the /media-kit pages.
+  if (!(await adminHasCapability(session.decodedToken, 'view-admin-dashboard'))) return refuse(403);
 
   const { path: segments } = await context.params;
   const file = await resolveMediaKitFileOnDisk(segments);

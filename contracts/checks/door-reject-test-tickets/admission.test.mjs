@@ -28,6 +28,8 @@ function loader({ testMode = true, hostEnv = null, db, session = { ok: true, dec
     '@/sanity/queries': { ticketTypeScheduleTraitsQuery: 'fixture schedule traits' },
     '@/lib/show-window-lookup': {
       resolveShowWindowLookupStrict: async () => () => showWindow,
+      // The capability gate now resolves the window for every admin; the same fixed window.
+      resolveShowWindowLookup: async () => () => showWindow,
       computeShowDays: (window) => {
         assert.equal(window, showWindow);
         return [today];
@@ -51,7 +53,7 @@ function loader({ testMode = true, hostEnv = null, db, session = { ok: true, dec
     '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw Error('door-test path is outside this harness'); } },
     '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => 'created' },
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/deploy-env.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/show-days.ts', 'lib/show-day-format.ts', 'lib/booking-ref-normalize.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/deploy-env.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'components/admin/doorStrings.ts', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/show-days.ts', 'lib/show-day-format.ts', 'lib/booking-ref-normalize.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 
 import { BUTTON_PRIMARY, CARD_CLASS, FOCUS_RING } from '@/components/admin/tokens';
+import { DOOR_COPY } from '@/components/admin/doorStrings';
 import { FormErrorAlert } from '@/components/ui/FormErrorAlert';
 import { TICKET_COPY } from '@/lib/data/ticket-presentation';
 
@@ -13,13 +14,13 @@ const ENDPOINT = '/api/admin/checkin-testing/tickets';
 // Please try again." (the testing switch). No caption, no confirmation, no success sentence, no
 // "add another recipient" control (it has no shipped label): one recipient per submission here,
 // though the route accepts up to 30.
-const CONTROL_LABEL = 'Door scanner';
+const CONTROL_LABEL = DOOR_COPY.practiceHeading;
 const NAME_LABEL = 'Name';
 const EMAIL_LABEL = 'Email';
 const TYPE_LABEL = 'Ticket type';
 // The date field reuses the public checkout's shipped day label (designer F6).
 const DAY_LABEL = TICKET_COPY.chooseDay;
-const SUBMIT_LABEL = 'Send message';
+const SUBMIT_LABEL = DOOR_COPY.practiceSubmit;
 const SAVE_FAILED = 'Failed to save. Please try again.';
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Please try again later.';
 const TOO_MANY_STATUS = 429;

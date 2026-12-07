@@ -1,3 +1,4 @@
+import { DOOR_COPY } from '@/components/admin/doorStrings';
 import type { CheckInResult } from '@/components/admin/DoorResultBanner';
 import type { ScanOutcome } from '@/lib/door-offline/controller';
 import type { OfflineScanResult } from '@/lib/door-offline/offline-scan';
@@ -13,21 +14,17 @@ const SHIPPED = {
   notShowDay: 'The show is not open today.',
   wrongDay: 'This ticket has no valid selected day. Please contact the ticket desk.',
   network: 'Network error — try again',
-  failed: 'Check-in failed. Please try again.',
 } as const;
 
 const REFUSAL_TEXT: Record<Extract<OfflineScanResult, { kind: 'refused' }>['code'], string> = {
-  // G7: "not on this phone" has no wording; the online "Ticket not found" is the nearest.
-  'not-on-device': SHIPPED.notFound,
-  // G13: the void refusal online today is "not been paid for"; offline says the same.
-  void: SHIPPED.unpaid,
+  'not-on-device': DOOR_COPY.notOnList, // B11
+  void: DOOR_COPY.refunded, // B12
   test_ticket: SHIPPED.testTicket,
   unpaid: SHIPPED.unpaid,
   'already-checked-in': SHIPPED.alreadyCheckedIn,
   not_show_day: SHIPPED.notShowDay,
   wrong_day: SHIPPED.wrongDay,
-  // G7: "offline grant expired" has no wording; G12: "Network error — try again" until one exists.
-  'offline-expired': SHIPPED.network,
+  'offline-expired': DOOR_COPY.offlineTimeUp, // B9
 };
 
 function offlineBanner(result: OfflineScanResult): CheckInResult {
@@ -48,11 +45,11 @@ function offlineBanner(result: OfflineScanResult): CheckInResult {
         ? { success: false, error: REFUSAL_TEXT[result.code], offline: true, device: true }
         : { success: false, error: REFUSAL_TEXT[result.code], offline: true };
     case 'cannot-decide':
-      // G7/G12: the phone cannot know, so it says what it said before offline mode existed.
-      return { success: false, error: SHIPPED.network, offline: true, device: true };
+      // G7/G12: the phone cannot know; it says so and sends the visitor to another phone.
+      return { success: false, error: DOOR_COPY.cannotCheck, offline: true, device: true };
     case 'storage-failed':
-      // Spec B10: a failed local write is never an admission; shown with the shipped failure text.
-      return { success: false, error: SHIPPED.failed, offline: true, device: true };
+      // A failed local write is never an admission (B10).
+      return { success: false, error: DOOR_COPY.scanNotSaved, offline: true, device: true };
   }
 }
 

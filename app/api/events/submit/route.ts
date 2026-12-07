@@ -5,6 +5,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { createClient } from '@sanity/client';
 
 import { classifyRefusal, isAdminToken } from '@/lib/admin-auth';
+import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -75,6 +76,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const decoded = await getAuth().verifyIdToken(token, true);
     if (!isAdminToken(decoded)) {
       classifyRefusal(decoded);
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    // This route is admin-only (not a public form). It writes a Sanity draft, and there is no
+    // content capability, so it needs view-admin-dashboard (manager and owner); a no-roles or
+    // door-staff admin is refused.
+    if (!(await adminHasCapability(decoded, 'view-admin-dashboard'))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
     uid = decoded.uid;

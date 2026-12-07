@@ -1,149 +1,157 @@
 # Door procedure: the offline scanner
 
-This is for the person who runs the door and the person who supports them. It describes what the
-door page does on a phone that loses its connection, and what the staff do about it. Spec:
-`.agent/memory/project/specs/offline-door-checkin/spec.md` (B2, B5, B8, B10). Code:
-`lib/door-offline/` and `components/admin/DoorScannerClient.tsx`.
-
-Door wording is plain staff copy. No new sentence was written for this feature; the open wording
-and visual gaps (G1 to G13) are listed at the end for the designer and the owner.
+This is for the person who runs the door and the person who supports them. It says what the door
+page shows, what it does when the phone loses its connection, and what the staff do about it.
+Spec: `.agent/memory/project/specs/offline-door-checkin/spec.md` (B2, B5, B8, B10). Door wording
+B1 to B15 was approved on 2026-12-06 and lives in `components/admin/doorStrings.ts`; this page
+quotes it. Nothing here is a design of the engine: see "How it works" for where the truth is.
 
 ## Before the doors open
 
 1. Sign in on the door phone in ONE place only: Safari, or the home-screen app, not both. On iOS
-   they keep separate storage.
-2. Open the door page while online and wait for the status strip to show a last-sync time. The
-   phone has now downloaded the ticket list.
-3. Do not use a private tab. Its storage is deleted when the tab closes.
-4. Keep the phone charged and the screen awake; the page requests a screen wake lock.
+   they keep separate storage, so each one must be opened online once.
+2. Open the door page while online. Wait until the strip stops showing a problem line. While the
+   list is still downloading the strip reads "Ticket list not ready. Stay online until it
+   downloads." (`doorStrings.ts:10,65,70`). A "Last synced" time can appear before the whole list
+   is in (`DoorStatusStrip.tsx:74`), so the time alone does not mean the phone is ready.
+3. Do not use a private tab. If the browser will not keep data the strip reads "This browser
+   won't keep scans. Use the home-screen app, not a private tab." (`doorStrings.ts:13,76`).
+4. Keep the phone charged and the screen awake; the page asks for a screen wake lock
+   (`DoorScannerClient.tsx:150-156`).
+5. iOS Safari may remove site data after seven days without use: open the door page the day
+   before. Test both Safari and the home-screen app on real phones in the dry run.
+
+## The status strip
+
+The strip at the top of the door page (`components/admin/DoorStatusStrip.tsx`) shows:
+
+- The mode: "Online", or "Offline: checking from this phone's list" (`doorStrings.ts:7-8`).
+  Offline also gives the strip a dashed border (`DoorStatusStrip.tsx:62`). A dashed border on a
+  RESULT card means a test ticket, not offline.
+- "Last synced <time>" once a list has been pulled (`DoorStatusStrip.tsx:74`), and "<n> scans
+  waiting to send" (`doorStrings.ts:26`).
+- One problem line, the first that applies in this order (`doorStrings.ts:57-78`):
+  1. "Sign in again: <n> scans not sent yet" (sign-in needed with scans queued);
+  2. "This phone can't save scans. Use another phone." (storage failure);
+  3. "Offline checking is off. Sign in online to switch it back on." (offline checking off, or
+     sign-in needed with nothing queued);
+  4. "Ticket list not ready. Stay online until it downloads." (no list, another account's list, a
+     list past its grant, or the account not yet confirmed);
+  5. "Phone clock is wrong. Set date and time to automatic.";
+  6. "Ticket list not ready. Stay online until it downloads." (the list is still downloading);
+  7. a list that is not current: online the same "Ticket list not ready..." line, offline "Ticket
+     list is out of date. Get signal soon.";
+  8. "This browser won't keep scans. Use the home-screen app, not a private tab.";
+  9. "Ticket list not ready. Stay online until it downloads." (worker or stored page not ready).
 
 ## During the show
 
-- Online, every scan goes to the server first (5 second limit) and the answer is the same as it
-  always was.
-- If the server does not answer in time, answers with an error, or answers with a page that is not
-  the door (a Wi-Fi login page), the phone switches to offline and decides from its own list. A
-  scan done offline shows a dashed border, the day and the ticket type, never a name.
-- Offline, the phone checks every 20 seconds whether the server is back. Online it asks for
-  changes every 2 minutes (30 an hour, half the 60-an-hour limit, so ten phones stay well inside
-  the free daily database reads).
+- Online, a scan goes to the server first (5 second limit, `controller.ts:24`) and the answer is
+  the server's own banner. One exception: a ticket this same phone has already queued as admitted
+  for today is answered "Already checked in" on the phone at once (`controller.ts:329-333`).
+- If the server does not answer in time or fails, the phone decides from its own list
+  (`controller.ts:423,442-443`). An offline ADMISSION shows the ticket type and the show day,
+  never a name (`DoorResultBanner.tsx:109-119`); a refusal shows the heading "Not checked in"
+  (no full stop) and its own line, with no type and no day; "Already checked in" uses the heading
+  "Already used" (`DoorResultBanner.tsx:30,69-73,132-136`).
+- The offline refusal lines (`doorOfflineResult.ts:20-27`):
+  - unknown ticket on a complete list: "Not on this phone's list. It may be a new ticket: send
+    them to the ticket desk.";
+  - refunded: "This ticket was refunded and is no longer valid.";
+  - a second scan on the same phone: "Already checked in";
+  - the existing door lines for a test ticket, an unpaid ticket, a day that is not a show day
+    and a ticket with no valid selected day.
 - A ticket admitted offline is refused on a second scan on the same phone straight away. Another
   phone learns of it only after it syncs.
-- When the phone cannot know (no list, the list is not complete, a different account's list, the
-  grant has expired, the phone clock was changed) it says "Network error — try again" and does
-  not admit and does not refuse. Check the ticket by hand or online.
+- When the phone cannot know, it says "This phone can't check tickets right now. Use another
+  phone." (`doorStrings.ts:20`, `doorOfflineResult.ts:47-49`). It does not admit and does not
+  refuse. Never admit the visitor on this answer, and do not check the ticket "by hand": nothing
+  outside the scanner can tell paid, void or already-checked-in. Typing the booking reference
+  on the same phone goes down the same path and gives the same answer
+  (`DoorScannerClient.tsx:184-194,301-305`). Send the visitor to another phone that is online
+  or has a ready list. If no phone can decide, hold the visitor and call the door lead. This
+  happens when there is no list or the list
+  belongs to another account, offline checking is off, the list is for another day, the ticket is
+  missing from a list that is still downloading, the phone clock is far behind, or the browser
+  cannot work out the ticket's key (`offline-scan.ts:39,62-68,90-92`, `scan-plan.ts:15,81`,
+  `controller.ts:356`). It shows the heading "Not checked in" plus that line, and the strip may
+  also show the clock line.
+- When the grant has run out the phone shows the device card "Offline time is up. Get signal and
+  sign in again." (`doorStrings.ts:14`, `doorOfflineResult.ts:44-45`). The ticket itself was not
+  judged.
+- When the phone cannot read or write its storage, the scan is "storage failed", not cannot-decide:
+  the device card says "Not saved. This visitor is not checked in. Use another phone." and nothing
+  was admitted (`offline-scan.ts:75-79,93-97`, `doorStrings.ts:15`, `doorOfflineResult.ts:50-52`).
+- When the server asks to sign in again (401, or a 403 that is not about the ticket), the page goes
+  to the sign-in screen and shows no banner (`controller.ts:421,425-429`,
+  `DoorScannerClient.tsx:188-191`).
+- When the server is busy (429, or a bare 4xx, or a 4xx it cannot read), the scan is not decided
+  and the banner shows "Network error — try again" (`doorOfflineResult.ts:16,59-61`,
+  `controller.ts:422,435,439`). Scan again. Nothing was admitted or queued.
+
+## The grant
+
+An offline list may decide for at most 12 hours after the last sync, never past the first 02:00
+SAST after that sync (`lib/door-offline/grant.ts:3-24`), and never past the end (midnight SAST)
+of the list's own day (`sync.ts:35,152`). After that every offline scan is refused with "Offline
+time is up. Get signal and sign in again." until the phone is online and signed in and has synced.
 
 ## What the phone keeps
 
 A salt, slow one-way keys, ticket types, days, statuses, the staff account id, and the queue of
-unsent scans (key, proof, time, staff id). Never a booking reference, name, e-mail or phone. A
-lost phone therefore holds no personal data. Close its session with the existing admin revoke
-script; an offline phone stops deciding at the end of its grant either way.
-
-## The grant
-
-An offline list may decide for at most 12 hours after the last sync and never past 02:00 SAST the
-next day. After that every offline scan is refused as expired until the phone signs in online and
-syncs. The list stays on the phone; only a 401 or 403 from the server removes it.
+unsent scans. Never a booking reference, name, e-mail or phone (spec B2;
+`DoorResultBanner.tsx:110-111`). A lost phone therefore holds no personal data. Close its session
+with the existing admin revoke script; an offline phone stops deciding at the end of its grant
+either way.
 
 ## The queue of unsent scans
 
-- Every offline decision is written to the phone before the screen says "Checked in". If the
-  write fails (full storage, browser cleared it) the scan fails visibly with "Check-in failed.
-  Please try again." and nothing was admitted.
-- Scans leave the phone in batches of 200, oldest first, and a scan is deleted only after the
-  server names its event id in its answer. A dropped connection never loses a scan.
-- Signing out removes the ticket list but NOT the queue. The queue is sent after the next
-  sign-in. Do not clear the browser's site data while scans are queued.
-- If the server limits uploads (429) the phone waits for the time the server gives, and no scan
-  or probe brings the next request earlier than a pending wait or backoff.
-- A queued scan is deleted only when the server's answer for its id is a decided outcome (an
-  applied admission or one of the listed conflicts). An answer with an unknown status leaves the
-  scan queued.
-- If the browser cannot open its database the page scans online only, as before this feature.
-
-## Storage
-
-The list is about 150 bytes a ticket, under 1 MB for 5,000 tickets. The page asks the browser to
-keep the data (`navigator.storage.persist()`). iOS Safari may remove site data after seven days
-without use: open the door page the day before. The dry run must test both Safari and the
-home-screen app on real phones.
-
-## Clock
-
-The phone adds the distance to the server clock measured at each sync, and never lets that time
-go below the latest time it has seen (the high-water mark, saved on the phone at every round and
-every scan). Setting the phone's clock back therefore cannot reopen a finished day or an expired
-grant. A clock more than five minutes behind the mark raises the clock warning, which does not
-stop scanning. A good sync sets the mark to the server's own time. While the page is open the time
-also never falls below the saved mark plus the time elapsed on the phone's monotonic timer, so a
-clock moved back during the shift cannot reopen an expired grant. A clock more than 24 hours off
-the server is treated as a failed sync and waits the normal backoff.
-
-## One scan, one decision
-
-Checking a ticket and writing the admission happen in one database transaction that re-reads the
-ticket and the list. Two scans of one ticket (two tabs, a double tap) admit once. A void or a
-new list that arrived between the check and the write wins: the scan is decided again, never
-written from the old read. Every admission (offline or online) also writes a durable mark: the
-lookup key and the day, in its own store, in the same transaction. A new list, a delta or an
-upload acknowledgement never removes a mark. Marks of earlier days are removed when a newer list
-arrives. A salt or iterations change keeps the marks: the previous parameters are kept with them
-until the end of that list's day, so the old keys still refuse a second admission. Every offline decision reads the marks, and
-an online scan of a marked ticket is answered "already checked in" on the phone without asking
-the server. If an online admission cannot write its mark (full storage), the mark is held in
-memory and retried each round, and the storage failure shows meanwhile.
-
-## When the server answers
-
-A network error, timeout, any 5xx, an unreadable 200 or an `infra-error` answer is decided on
-the phone with the same event id (an `infra-error` answer at any status counts). A 401 or 403, from
-a scan, an upload or a list pull alike, runs one sign-out path (a 403 from a scan that carries its
-own ticket code, such as `wrong_day` or `test_ticket`, is the door's answer about that ticket and
-does not sign the phone out): requests in flight are aborted, the
-phone is marked signed out, and the list is removed (the queue stays). While the mark is set no
-offline decision is made and no list is written; only a successful signed-in list pull lifts it,
-never a page load or an upload. The phone then asks to sign in. If the page start finds a list left
-by a failed sign-out wipe it removes it again and shows the storage failure. With the store
-unusable the phone scans online only. A 429 or any other answer without a decision stays online and decides
-nothing (G14: it shows the shipped network text). A delta whose salt or iterations differ from the
-stored list discards the list (never the queue) and fetches a full list at once.
+- Every offline decision is written to the phone before the screen says "Checked in"
+  (`offline-scan.ts:1-5`).
+- A scan leaves the queue only after the server names its event id in its answer
+  (`sync.ts:315-367`). A dropped connection does not lose a scan.
+- Signing out removes the ticket list but NOT the queue (`useAdminSignOut.ts:11-15`). The queue is
+  sent after the next sign-in. Do not clear the browser's site data while scans are queued.
+- Warning before signing out with scans queued (G8) is not built.
 
 ## Signing out
 
-Signing out stops the sync, marks the phone signed out (so a pull in flight cannot refill the
-list), removes the list, retries once, and only then deletes the whole database, and only when
-the queue was read and is empty. If the queue cannot be read the database and the mark stay. A failed wipe is logged without data (G14).
+Signing out stops the sync, removes the ticket list (one retry) and then the stored door page
+from the phone (`sign-out.ts:30-44`, `useAdminSignOut.ts:65-66`). The unsent queue stays. Opening
+the login page also removes the list and the stored page, and tells every other open door tab to
+stop (`app/admin/login/page.tsx:123-130`).
 
-## Dependencies on other branches
-
-- Needs the F4/F5 manifest and batch routes (merged to main): `complete`, `pending`, `listStamp`, `paramsChangedAt`,
-  signed list stamp, `scanProof`, rate limits.
-- The online `/api/admin/checkin` route takes `eventId` and `deviceId`. The phone makes one event
-  id per scan and sends it online; if the answer is lost and the scan is then decided offline,
-  the queued event reuses the same id, so the server treats it as the same admission.
-
-## Sync behaviour and failure handling
-
-- A request and the reading of its body share one deadline: a stalled body is the same as no
-  answer, and the sync lock is always released.
-- One scheduler, one pending timer. A failed pull waits 20 s once (with a list), then 120 s, doubling
-  up to 120 s with a list and 30 minutes without one (60 deltas and 6 full lists an hour). A 429
-  from the upload or the list always waits its `Retry-After`, given as seconds or as an HTTP date.
-- A batch the server rejects as a whole (400, 413) is halved until the bad event stands alone. The
-  good events are acknowledged and removed; the bad one stays on the phone, counts as unsent and
-  is not re-sent every round. One upload round makes at most 8 requests; the halved batch size is
-  kept for the next round. Nothing leaves the queue without an acknowledgement.
-- A scan decided offline marks the entry as admitted inside one store transaction that re-reads
-  the current entry. A void a sync wrote in the meantime always wins.
-- Stored list records are validated on read; a record that fails is treated as no list (the phone
-  refuses to decide offline).
+A 401 or a 403 that is not about a ticket, during a scan, an upload or a background list pull,
+is lighter than that: the phone stops syncing, marks itself signed out and removes the list once,
+without a retry. It does not remove the stored door page and does not tell other tabs
+(`controller.ts:195-214`). Scans still go to the server. A scan that gets such an answer also
+sends the page to the sign-in screen (`DoorScannerClient.tsx:188-191`). A phone that cannot
+remove its list reads as having none, and the next door page start removes it again
+(`controller.ts:172-179`).
 
 ## Open gaps (no approved wording or visual, spec B9)
 
-Each is marked `G<n>` in the code. G1 and G2 and G3: `components/admin/DoorStatusStrip.tsx`.
-G4, G5, G9 and the clock, storage and persistence warnings: exposed only as `data-door-*`
-attributes on the strip. G6: `components/admin/DoorResultBanner.tsx` and
-`components/admin/doorOfflineResult.ts`. G7, G12, G13: `components/admin/doorOfflineResult.ts`.
-G8: `components/admin/useAdminSignOut.ts`, not built. G10 (a "work offline" switch) and G11 (the
-void action, F6) are not part of F7.
+Each is marked `G<n>` in the code. G4 (readiness, `lib/door-offline/readiness.ts:1-4`): the
+strip's problem line covers each missing piece, but there is no single "ready for offline" mark;
+the `data-door-ready*` attributes on the strip give each answer. G6 (`DoorResultBanner.tsx:110`): an offline admission uses the existing "Checked in" words.
+G7 and G12 (`doorOfflineResult.ts:47-49`): cannot-decide shows "Not checked in" and its line. G8: no warning before signing out with queued scans
+(`useAdminSignOut.ts:13-15`). G14: server-busy shows the shipped "Network error — try again"
+(`doorOfflineResult.ts:16,59-61`), and a failed wipe has no wording of its own. G10 (a "work offline" switch) is not part of this
+feature. G11 (the void action, `TicketVoidControl.tsx:11`, `TicketsTable.tsx:70`) has no approved
+wording.
+
+## How it works
+
+This page is a procedure, not a design. The code and its tests are the source of truth:
+
+- Offline engine: `lib/door-offline/*.ts` (controller, sync, offline-scan, scan-plan, decide,
+  grant, store, readiness, door-shell) and their tests, `lib/door-offline/*.test.ts`.
+- Door page and wording: `components/admin/DoorScannerClient.tsx`, `DoorStatusStrip.tsx`,
+  `DoorResultBanner.tsx`, `doorStrings.ts`, `doorOfflineResult.ts`, `useAdminSignOut.ts`.
+- Page survives a reload offline: `public/door-sw.js` (a hand-written service worker, production
+  builds only) and `lib/door-offline/door-shell.ts`, with the tests in
+  `contracts/checks/door-service-worker/door-sw.test.mjs`.
+- Server routes: `/api/admin/door/manifest` (GET: downloads the ticket list the phone keeps;
+  `sync.ts:10`), `/api/admin/door/offline-batch` (uploads every scan decided offline (admissions and refusals); `sync.ts:11`)
+  and `/api/admin/checkin` (the online scan and manual entry, decided by the server). All three
+  need a signed-in admin session with the `scan-checkin` capability.
