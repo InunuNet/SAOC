@@ -22,11 +22,16 @@ There is no excluded path list.
 
 `lib/analytics/sanitise.ts` `resolveRoute(pathname)` never returns null. Query and hash are dropped, a
 segment that is not a public slug (booking reference shape, long digit run, long hex string) becomes
-`[slug]`, an unknown path becomes `/[...path]` or a templated family, and the title is a static string per
-route. A typed not-found path is reported as `/[not-found]`: every not-found page renders
-`data-analytics-not-found` (`app/not-found.tsx` renders it directly, the SAOC and NOS not-found pages use
+`[slug]`, and the title is a static string per route. A content page is reported by its path only if it is
+in the closed `CONTENT_PAGES` list (or is a `/archive/<year>` page); the SAOC and NOS catch-alls always render
+a 404, so any other unmatched path is reported as `/[not-found]`, with no `/national-show` prefix. A typed
+404 path is whatever the visitor typed (a name, a reference), so it never leaves the browser in the collect
+`dl`, the client page_view or a same-origin referrer. A new content page must be added to `CONTENT_PAGES`;
+the tree check fails until it is. Every not-found page also renders `data-analytics-not-found`
+(`app/not-found.tsx` renders it directly, the SAOC and NOS not-found pages use
 `AnalyticsMarker kind="not-found"`) and the client reads it. A cross-origin referrer is reduced to its
-origin; an own-origin referrer goes through the route table.
+origin; an own-origin referrer goes through the route table, so a referrer from a 404 page is
+`/[not-found]` too.
 
 ## Collect guard
 

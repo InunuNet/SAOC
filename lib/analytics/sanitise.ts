@@ -64,6 +64,14 @@ const TITLES: Readonly<Record<string, string>> = {
 export const ROUTE_IDS: readonly string[] = Object.keys(TITLES);
 export const STAFF_IDS: readonly string[] = ['admin-home', 'admin-login', 'admin-tickets', 'admin-payments', 'admin-settings', 'admin-newsletter', 'admin-vendors', 'admin-vendor-applications', 'admin-vendor', 'admin-other', 'door', 'studio', 'api', 'admin-fixture'];
 
+// Every real static content page under (marketing), (nos)/national-show and (shared), with the national-show prefix
+// removed. The tree check (A10) fails if a page.tsx exists that is not listed here, so a new page needs a decision.
+export const CONTENT_PAGES: readonly string[] = [
+  'about', 'judging', 'memorandum-of-incorporation', 'photo-credits', 'sponsors', 'privacy', 'refunds', 'terms', 'unsubscribe',
+  'dev-error-preview', 'dev-error-preview/404', 'archive', 'conferences', 'faq', 'international-guests', 'plan-your-visit',
+  'plant-entry', 'plant-entry/form', 'programme', 'symposium', 'what-to-expect', 'workshops', 'wosa-conference', 'award-entries',
+];
+
 function hit(id: string, path: string): RouteHit {
   return { id, title: TITLES[id], path, staff: STAFF_IDS.includes(id) };
 }
@@ -137,8 +145,13 @@ export function resolveRoute(pathname: string): RouteHit {
   if (s0 === 'members' && segs.length === 1) return out('members', '/members');
   if (s0 === 'media-kit' && segs.length === 1) return out('media-kit', '/media-kit');
   if (s0 === 'newsletter') return segs.length === 2 && s1 === 'unsubscribe' ? out('newsletter-unsubscribe', '/newsletter/unsubscribe') : out('newsletter-other', '/newsletter/[...rest]');
-  if (segs.length > 3) return out('content-page', '/[...path]');
-  return out('content-page', `/${raw.map(slugOr).join('/')}`);
+  // The (marketing) and (nos) catch-alls always call notFound(), so any path that is not one of the real static
+  // content pages IS a 404. A 404 path is whatever the visitor typed (a name, a reference), so it never leaves the
+  // browser: it becomes the not-found template, with no prefix, in every surface (collect hits, page_view, referrer).
+  const key = segs.join('/');
+  if (CONTENT_PAGES.includes(key)) return out('content-page', `/${raw.map(slugOr).join('/')}`);
+  if (s0 === 'archive' && segs.length === 2) return out('content-page', `/archive/${slugOr(raw[1])}`);
+  return hit('not-found', '/[not-found]');
 }
 
 // The not-found page reports itself: a typed path (a name, a reference) is never a template.
