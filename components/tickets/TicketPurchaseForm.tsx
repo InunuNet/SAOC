@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 
+import { useAnalytics } from '@/components/analytics/useAnalytics';
 import { formatRand } from '@/components/nos/cheapest-admission';
 import {
   attendeeRowKey,
@@ -271,6 +272,25 @@ export function TicketPurchaseForm({
   useEffect(() => {
     if (serverMessage !== null) focusSummary(summaryRef.current);
   }, [serverMessage]);
+
+  const analytics = useAnalytics();
+  const handedToGateway = cart.redirect !== null;
+  useEffect(() => {
+    if (!handedToGateway) return;
+    const lines = ticketTypes
+      .filter((type) => (cart.quantities[type.slug] ?? 0) > 0)
+      .map((type) => ({
+        item_id: type.slug,
+        quantity: cart.quantities[type.slug] ?? 0,
+        price: type.price,
+      }));
+    if (lines.length === 0) return;
+    const checkout = { currency: 'ZAR', value: cart.estimatedTotal, items: lines };
+    analytics.track('begin_checkout', checkout);
+    analytics.track('add_payment_info', { ...checkout, payment_type: 'ozow' });
+    // Fires once, when the order is handed to the payment gateway; later edits cannot reach it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handedToGateway]);
 
   if (cart.redirect) {
     return (

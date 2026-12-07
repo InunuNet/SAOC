@@ -2,8 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
-import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
-
 import { RouteHero } from '@/components/ui/RouteHero';
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { ArrowIcon } from '@/components/ui/ArrowIcon';
@@ -129,7 +127,6 @@ export default async function SocietyPage({
 
   return (
     <>
-      <AnalyticsMarker kind="allow" />
       <RouteHero
         route="/societies/[slug]"
         eyebrow={society.province ?? 'SAOC society'}

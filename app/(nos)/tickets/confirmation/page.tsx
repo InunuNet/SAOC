@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cache } from 'react';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
+import { PurchaseEvent, type FunnelItem } from '@/components/analytics/FunnelEvents';
 import { NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { ConfirmationPoller } from '@/components/tickets/ConfirmationPoller';
@@ -77,6 +79,23 @@ export async function generateMetadata({
     : { ...NOINDEX };
 }
 
+// One purchase line per ticket type: its public slug, how many, and the per-ticket price.
+function purchaseItemsOf(positions: ConfirmedOrderDisplay['positions']): FunnelItem[] {
+  const byType = new Map<string, { quantity: number; amount: number }>();
+  for (const position of positions) {
+    const line = byType.get(position.ticketType) ?? { quantity: 0, amount: 0 };
+    byType.set(position.ticketType, {
+      quantity: line.quantity + 1,
+      amount: line.amount + position.amount,
+    });
+  }
+  return [...byType].map(([slug, line]) => ({
+    slug,
+    quantity: line.quantity,
+    price: line.amount / line.quantity,
+  }));
+}
+
 async function BookingNotFound() {
   const copy = await client?.fetch<TicketsPageCopy>(ticketsPageQuery).catch(() => null);
   const confirmationNotFoundMessage =
@@ -137,9 +156,21 @@ export default async function TicketConfirmationPage({
   const { positions } = confirmedOrder;
   const ticketTitles = await loadConfirmedTicketTitles(positions);
   const orderTotal = positions.reduce((sum, position) => sum + position.amount, 0);
+  const isLiveOrder = confirmedOrder.env === 'live';
 
   return (
     <>
+      {isLiveOrder ? null : <AnalyticsMarker kind="test" />}
+      <PurchaseEvent
+        facts={{
+          total: orderTotal,
+          items: purchaseItemsOf(positions),
+          // Only a paid or checked-in order is ever returned here, so the page itself proves paid.
+          paid: positions.length > 0,
+          realness: isLiveOrder ? 'real' : 'test',
+          testMode: !isLiveOrder,
+        }}
+      />
       <NosHero
         route="/tickets/confirmation"
         title={confirmationSuccessHeading}
