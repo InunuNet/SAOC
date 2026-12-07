@@ -8,6 +8,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
 import {
   PublicErrorHero,
   SAOC_ERROR_PRIMARY_CLASS,
@@ -24,21 +25,24 @@ export const saocNotFoundMetadata: Metadata = {
 
 export function NotFoundSection() {
   return (
-    <PublicErrorHero
-      site="saoc"
-      heading={PUBLIC_NOT_FOUND_COPY.heading}
-      lede={PUBLIC_NOT_FOUND_COPY.saocLede}
-      status={PUBLIC_NOT_FOUND_COPY.statusCode}
-      actions={
-        <>
-          <Link href="/" className={SAOC_ERROR_PRIMARY_CLASS}>
-            Go home
-          </Link>
-          <Link href="/societies" className={SAOC_ERROR_SECONDARY_CLASS}>
-            Find a society
-          </Link>
-        </>
-      }
-    />
+    <>
+      <AnalyticsMarker kind="block" />
+      <PublicErrorHero
+        site="saoc"
+        heading={PUBLIC_NOT_FOUND_COPY.heading}
+        lede={PUBLIC_NOT_FOUND_COPY.saocLede}
+        status={PUBLIC_NOT_FOUND_COPY.statusCode}
+        actions={
+          <>
+            <Link href="/" className={SAOC_ERROR_PRIMARY_CLASS}>
+              Go home
+            </Link>
+            <Link href="/societies" className={SAOC_ERROR_SECONDARY_CLASS}>
+              Find a society
+            </Link>
+          </>
+        }
+      />
+    </>
   );
 }
