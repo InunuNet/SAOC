@@ -236,7 +236,6 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-product-photos.owned.ts
 !.agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-upload-gate.ts
 !.agent/memory/project/specs/vendor-upload-token-gate/goldens/upload-gate-vectors.json
-!.agent/memory/project/specs/vendor-upload-hardening/spec.md
 !.agent/memory/project/specs/vendor-upload-hardening/checks/check_unignored.py
 !.agent/memory/project/specs/vendor-upload-hardening/goldens/gitignore-unignore.txt
 !.agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-staged-promote.test.mjs

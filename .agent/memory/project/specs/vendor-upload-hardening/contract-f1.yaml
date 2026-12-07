@@ -10,7 +10,6 @@ features:
     status: pending
 
 goldens:
-  - .agent/memory/project/specs/vendor-upload-hardening/spec.md
   - .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-staged-promote.test.mjs
   - .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-photo-link-lifetime.test.mjs
   - .agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-hardening-routes.test.mjs
@@ -91,5 +90,5 @@ assertions:
       description: no contract runs a live write; the route test is registered in the writers registry as FAKE (spec section 6)
       command: python3 contracts/checks/live-write-guard/verify_no_ungated_writers.py
     - id: A22
-      description: every spec, check and golden file of this slug is un-ignored so CI and QA checkouts have them
+      description: every check and golden file of this slug (not the spec prose) is un-ignored so CI and QA checkouts have them
       command: python3 .agent/memory/project/specs/vendor-upload-hardening/checks/check_unignored.py

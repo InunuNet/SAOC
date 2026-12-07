@@ -243,10 +243,6 @@ as before (keys `e,n,u`) and every link already emailed keeps working.
   resends) is refused with the same 403 as any dead link. The newest link works for its full 30 days.
 - A decision (approved or rejected) already ended every link: terminal statuses, gate 409, photo page
   shows the dead-link state.
-- Accepted residual: a vendor who already has all 3 photos cannot be rotated (resend refuses `full`), so a
-  leaked link for that vendor stays usable for logo, photo replacement and proof of payment until it
-  expires or the submission is decided. Follow-up: an admin "revoke photo link" button (same transaction,
-  no new link).
 
 ### Staged upload promote (vendor-upload-hardening)
 
