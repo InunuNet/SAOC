@@ -2,8 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { DoorController, type DoorState, type ScanOutcome } from '@/lib/door-offline/controller';
+import {
+  DoorController,
+  stopAllDoorControllers,
+  type DoorState,
+  type ScanOutcome,
+} from '@/lib/door-offline/controller';
 import { openIndexedDbStore } from '@/lib/door-offline/idb-store';
+import { listenForSignedOut } from '@/lib/door-offline/session-broadcast';
 
 const INITIAL: DoorState = {
   mode: 'online',
@@ -34,9 +40,24 @@ export function useDoorOffline(sessionUid: string | null): {
 } {
   const [state, setState] = useState<DoorState>(INITIAL);
   const controllerRef = useRef<DoorController | null>(null);
+  const signedOutRef = useRef(false);
+
+  // Another tab reached the login page: this account's session is over. Stop the controller, drop
+  // what the page holds of the list, show the signed-out state and answer scans with "sign in".
+  useEffect(
+    () =>
+      listenForSignedOut(() => {
+        signedOutRef.current = true;
+        stopAllDoorControllers();
+        controllerRef.current = null;
+        setState({ ...INITIAL, signInNeeded: true });
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (sessionUid === null) return undefined;
+    signedOutRef.current = false;
     let controller: DoorController;
     try {
       controller = new DoorController({
@@ -63,6 +84,7 @@ export function useDoorOffline(sessionUid: string | null): {
   }, [sessionUid]);
 
   const scan = useCallback((rawScan: string): Promise<ScanOutcome | null> => {
+    if (signedOutRef.current) return Promise.resolve({ via: 'none', reason: 'sign-in' });
     const controller = controllerRef.current;
     if (controller === null) return Promise.resolve(null);
     return controller.scan(rawScan);
