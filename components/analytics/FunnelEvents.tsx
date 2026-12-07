@@ -7,17 +7,20 @@ import { purchaseAlreadySent, rememberPurchase, type KeyStore } from '@/lib/anal
 import { purchaseAllowed } from '@/lib/analytics/sanitise';
 
 // Ticket funnel events fired on page load. Each takes only what the closed event schema accepts:
-// public ticket slugs, quantities and prices in rand. Never a booking reference, a name or an address.
+// the item enum, quantities and prices in rand. Never a slug, a booking reference, a name or an address.
+
+// Every ticket type reports as one closed item id (ITEM_IDS in lib/analytics/sanitise.ts): ticket slugs
+// are editor-made in the CMS, so they never reach GA. Price and quantity still tell the tiers apart.
+export const TICKET_ITEM_ID = 'ticket';
 
 export interface FunnelItem {
-  slug: string;
   quantity: number;
   price: number;
 }
 
 function toItems(items: readonly FunnelItem[]) {
   return items.map((item) => ({
-    item_id: item.slug,
+    item_id: TICKET_ITEM_ID,
     quantity: item.quantity,
     price: item.price,
   }));

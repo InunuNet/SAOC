@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 
+import { TICKET_ITEM_ID } from '@/components/analytics/FunnelEvents';
 import { useAnalytics } from '@/components/analytics/useAnalytics';
 import { formatRand } from '@/components/nos/cheapest-admission';
 import {
@@ -280,7 +281,8 @@ export function TicketPurchaseForm({
     const lines = ticketTypes
       .filter((type) => (cart.quantities[type.slug] ?? 0) > 0)
       .map((type) => ({
-        item_id: type.slug,
+        // The closed item id, never the editor-made slug.
+        item_id: TICKET_ITEM_ID,
         quantity: cart.quantities[type.slug] ?? 0,
         price: type.price,
       }));

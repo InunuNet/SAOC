@@ -80,7 +80,7 @@ export async function generateMetadata({
     : { ...NOINDEX };
 }
 
-// One purchase line per ticket type: its public slug, how many, and the per-ticket price.
+// One purchase line per ticket type: how many, and the per-ticket price (the type itself is not sent).
 function purchaseItemsOf(positions: ConfirmedOrderDisplay['positions']): FunnelItem[] {
   const byType = new Map<string, { quantity: number; amount: number }>();
   for (const position of positions) {
@@ -90,8 +90,7 @@ function purchaseItemsOf(positions: ConfirmedOrderDisplay['positions']): FunnelI
       amount: line.amount + position.amount,
     });
   }
-  return [...byType].map(([slug, line]) => ({
-    slug,
+  return [...byType.values()].map((line) => ({
     quantity: line.quantity,
     price: line.amount / line.quantity,
   }));

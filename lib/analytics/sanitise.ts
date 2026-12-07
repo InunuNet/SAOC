@@ -201,17 +201,22 @@ export const ENGAGEMENT_MAX_MS = 3_600_000;
 export const isMoneyNumber = (v: number): boolean => Number.isFinite(v) && v >= 0 && v <= MONEY_MAX && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
 export const isMoneyText = (s: string): boolean => /^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/.test(s) && isMoneyNumber(Number(s));
 export const isQtyText = (s: string): boolean => /^[1-9]\d?$/.test(s) && Number(s) <= QTY_MAX;
-export const isEngagementText = (s: string): boolean => /^[1-9]\d{0,6}$/.test(s) && Number(s) <= ENGAGEMENT_MAX_MS;
+// A canonical non-negative integer text inside [min, max], decided numerically, never by digit count.
+export const intText = (s: string, min: number, max: number): boolean => /^(?:0|[1-9]\d{0,15})$/.test(s) && Number(s) >= min && Number(s) <= max;
+export const isEngagementText = (s: string): boolean => intText(s, 1, ENGAGEMENT_MAX_MS);
 const isMoney: Rule = (v) => typeof v === 'number' && isMoneyNumber(v);
 const isInt: Rule = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= QTY_MAX;
-const isSlug: Rule = (v) => typeof v === 'string' && isPublicSlug(v);
 const oneOf = (...a: string[]): Rule => (v) => typeof v === 'string' && a.includes(v);
 const isOrigin: Rule = (v) => typeof v === 'string' && (v === 'mailto:' || v === 'tel:' || /^https?:\/\/[a-z0-9.-]+(:\d+)?$/.test(v));
-const itemRules: Record<string, Rule> = { item_id: isSlug, quantity: isInt, price: isMoney };
+// A closed enum, not a slug: ticket types are editor-made in the CMS, so a slug can be any word (a name). Every ticket type
+// reports as 'ticket' and every vendor stand as 'stand'; price and quantity still tell the tiers apart.
+export const ITEM_IDS: readonly string[] = ['ticket', 'stand'];
+const itemRules: Record<string, Rule> = { item_id: oneOf(...ITEM_IDS), quantity: isInt, price: isMoney };
+export const MAX_ITEMS = 10;
 const isItems: Rule = (v) =>
   Array.isArray(v) &&
   v.length >= 1 &&
-  v.length <= 10 &&
+  v.length <= MAX_ITEMS &&
   v.every(
     (it) =>
       typeof it === 'object' &&

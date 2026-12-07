@@ -25,7 +25,7 @@ the title is a static string per route. Dynamic pages report their template, nev
 `/tickets/[slug]`, `/events/[slug]` and `/societies/[slug]` whatever the visitor typed, so a name typed into
 one of those URLs never leaves the browser. An archive page reports its year only when it is `20NN`;
 anything else is `/archive/[year]`. Which ticket, event or society was viewed is not in GA's page reports; the
-ticket funnel events carry the public ticket slug instead. A content page is reported by its path only if it is
+ticket funnel events carry only the item enum, price and quantity. A content page is reported by its path only if it is
 in the closed `CONTENT_PAGES` list (or is an archive page); the SAOC and NOS catch-alls always render
 a 404, so any other unmatched path is reported as `/[not-found]`, with no `/national-show` prefix. A typed
 404 path is whatever the visitor typed (a name, a reference), so it never leaves the browser in the collect
@@ -44,27 +44,31 @@ closed allowlist, never filtered: only listed keys are copied into a new hit. Th
 events that gtag produces on its own. A request that is not a collect hit passes through unchanged. The guard
 fails closed: if gtag.js changes shape, data is lost, not privacy.
 
-- Plain keys (`v`, `tid`, `gtm`, `cid`, `sid`, `sct`, `seg`, `ul`, `sr` and the other GA4 transport keys) each
-  have a strict format. `cid` must look like a GA client id (`digits.digits`), so a phone number or a word in
-  it drops the line.
-- `dl`, `dr` and `dt` are rebuilt from the route table, `en` must be on the event allowlist, `ep.*` and
-  `epn.*` must be in the event's schema and pass its rule (`link_origin` exactly what the outbound rule
-  produces: an origin with no path, or `mailto:` or `tel:`), and `pr<n>` must be a public item slug with at
-  most one quantity and one price token.
-- Every numeric field is bounded by one shared rule in `sanitise.ts`, so no long digit run (a phone number, an
-  id) can pass as a number:
+- Every copied key is closed by construction: a constant, a closed enum or a number checked numerically
+  against a range, so no free text, slug or long digit run (a phone number, an id) can pass:
 
-  | Field | Rule |
+  | Key | Rule |
   |---|---|
-  | money (`epn.value`, item price `pr`) | 0 to 1,000,000, at most 2 decimals, no exponent or leading zero |
-  | item quantity `qt` | 1 to 99 |
-  | `engagement_time_msec` | 1 to 3,600,000 ms |
-  | `_et` | 1 to 7 digits, no leading zero |
-  | `sid`, the time half of `cid` | unix seconds, 1.6e9 to 4.1e9 |
-  | `sct`, `_s`, `sr` | short digit formats (`sct` 1 to 3 digits, `_s` 1 to 4, `sr` `WxH`) |
+  | `v` | equals `2` |
+  | `tid` | equals `GA_MEASUREMENT_ID` from `lib/analytics.ts`, the one constant the tag loads |
+  | `cu` | equals `ZAR` |
+  | `cid` | GA client id: 5 to 10 random digits, a dot, unix seconds 1.6e9 to 4.1e9 |
+  | `sid` | unix seconds, 1.6e9 to 4.1e9 |
+  | `sct`, `_s`, `_p` | integers, 1 to 999, 1 to 9,999 and 1 to 16 digits |
+  | `_et`, `engagement_time_msec` | integer milliseconds, 1 to 3,600,000 |
+  | `seg`, `_fv`, `_nsi`, `_ss`, `_ee` | `0` or `1` |
+  | `ul` | two lowercase letters, optionally a dash and two more (`en`, `en-za`) |
+  | `sr` | `WxH`, each 100 to 20,000 |
+  | `pr1` to `pr10` | item id from the closed enum `ITEM_IDS` (`ticket`, `stand`), at most one quantity `qt` (1 to 99) and one price `pr` |
+  | money (`epn.value`, item price) | 0 to 1,000,000, at most 2 decimals, no exponent or leading zero |
 
-  The client schema uses the same money rule (`isMoneyNumber`), so a price with more than 2 decimals is
+  `gtm`, `gcd`, `tag_exp`, `npa` and `dma` (Tag Manager and consent-mode internals) are not copied: the site
+  uses gtag.js with no Consent Mode and no ads. Any other item index (`pr0`, `pr01`, `pr11`) drops the line.
+  The client schema uses the same rules (`ITEM_IDS`, `MAX_ITEMS` = 10, `isMoneyNumber`), so a bad event is
   refused before it is sent.
+- `dl`, `dr` and `dt` are rebuilt from the route table, `en` must be on the event allowlist, and `ep.*` and
+  `epn.*` must be in the event's schema and pass its rule (`link_origin` exactly what the outbound rule
+  produces: an origin with no path, or `mailto:` or `tel:`).
 - An unknown key (`uid`, `user_id`, `up.*`, `upn.*`, a query key, a future gtag key) is never copied.
 - A listed key with a bad format, or sent more than once, drops the whole line. A batched body is checked line
   by line, and a non-string body is dropped.
@@ -81,8 +85,9 @@ fails closed: if gtag.js changes shape, data is lost, not privacy.
 
 Allowlist: automatic events (`page_view`, `session_start`, `first_visit`, `user_engagement`) plus
 `view_item_list`, `view_item`, `begin_checkout`, `add_payment_info`, `purchase`, `generate_lead`,
-`outbound_click` (origin only) and `file_download` (extension only). Parameters are public ticket slugs,
-quantities, rand amounts, a form id or an origin, never an identifier.
+`outbound_click` (origin only) and `file_download` (extension only). Parameters are the item enum
+(`ticket` or `stand`), quantities, rand amounts, a form id or an origin, never an identifier. Ticket slugs are
+editor-made in the CMS, so every ticket type reports as `ticket`; price and quantity tell the tiers apart.
 
 | Event | Fired by |
 |---|---|

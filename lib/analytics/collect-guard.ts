@@ -1,41 +1,49 @@
 // Rebuilds or drops every hit to a GA collect endpoint, including gtag.js automatic hits. See docs/analytics.md.
 // The guard REBUILDS every collect hit from a closed allowlist of keys. It never edits the incoming hit, so a key
 // nobody thought of cannot pass: it is not copied.
-import { ALLOWED_EVENTS, EVENT_SCHEMA, STAFF_EVENTS, isEngagementText, isMoneyText, isPublicSlug, isQtyText, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
+import { GA_MEASUREMENT_ID } from '@/lib/analytics';
+
+import { ALLOWED_EVENTS, ENGAGEMENT_MAX_MS, EVENT_SCHEMA, ITEM_IDS, MAX_ITEMS, STAFF_EVENTS, intText, isEngagementText, isMoneyText, isQtyText, sanitiseOutboundUrl, sanitisePageLocation, sanitiseReferrer } from './sanitise';
 
 export const OWN_ORIGINS: readonly string[] = ['https://saoc.co.za', 'https://www.saoc.co.za', 'https://nos.saoc.co.za'];
 
 const COLLECT_PATH = /\/(?:[gjr]\/)?collect\/?$/;
 const SAFE_EP = /^[A-Za-z0-9._:/ -]{0,100}$/;
 
-// Closed set of plain keys GA4 needs, each with a strict format. A key outside this table, outside the rebuilt keys
-// (dl dr dt en), outside ep.* and epn.* and outside pr<n> is DELETED. A key in the table whose value fails its
-// format, or that appears more than once, DROPS the whole hit: it is no longer a hit this site produced.
-const PLAIN_KEYS: Readonly<Record<string, RegExp>> = {
-  v: /^2$/,
-  tid: /^G-[A-Z0-9]{6,12}$/,
-  gtm: /^[0-9a-z]{2,20}$/,
-  // GA's own client id shape: a 5 to 10 digit random part, a dot, a 10 digit unix time. A bare number (a phone
-  // number) or any word does not match.
-  cid: /^\d{5,10}\.(?:1[6-9]|[23]\d|40)\d{8}$/,
-  // sid and the time half of cid are unix seconds, 1.6e9 to 4.1e9, so they are never a phone-shaped number.
-  sid: /^(?:1[6-9]|[23]\d|40)\d{8}$/,
-  sct: /^\d{1,3}$/,
-  seg: /^[01]$/,
-  _p: /^\d{1,16}$/,
-  _s: /^\d{1,4}$/,
-  _et: /^[1-9]\d{0,6}$/,
-  _fv: /^[01]$/,
-  _nsi: /^[01]$/,
-  _ss: /^[01]$/,
-  _ee: /^[01]$/,
-  ul: /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/,
-  sr: /^\d{3,5}x\d{3,5}$/,
-  gcd: /^[0-9A-Za-z]{4,40}$/,
-  npa: /^[01]$/,
-  dma: /^[01]$/,
-  tag_exp: /^[0-9a-z~.]{1,120}$/,
-  cu: /^[A-Z]{3}$/,
+// Closed set of plain keys GA4 reporting needs. Each is a constant, a closed enum or a numerically bounded value, in
+// the shortest format that works (docs/analytics.md). A key outside this table, outside the rebuilt keys
+// (dl dr dt en), outside ep.* and epn.* and outside pr1 to pr10 is DELETED. A key in the table whose value fails
+// its rule, or that appears more than once, DROPS the whole line: it is no longer a hit this site produced.
+// Dropped from the table as not needed for our reports: gtm, gcd, tag_exp, npa, dma (Tag Manager and consent-mode
+// internals, we use gtag.js with no Consent Mode and no ads).
+const flag = (v: string): boolean => v === '0' || v === '1';
+const unixSeconds = (v: string): boolean => intText(v, 1_600_000_000, 4_100_000_000);
+const PLAIN_KEYS: Readonly<Record<string, (v: string) => boolean>> = {
+  v: (v) => v === '2',
+  // The one measurement ID the tag loads (lib/analytics.ts), never a second copy.
+  tid: (v) => v === GA_MEASUREMENT_ID,
+  // GA's own client id: a random part of 5 to 10 digits, a dot, unix seconds. We never feed data into it (static check ids).
+  cid: (v) => {
+    const m = /^(\d{5,10})\.(\d{10})$/.exec(v);
+    return m !== null && unixSeconds(m[2]);
+  },
+  sid: unixSeconds,
+  sct: (v) => intText(v, 1, 999),
+  seg: flag,
+  _p: (v) => intText(v, 1, 9_999_999_999_999_999),
+  _s: (v) => intText(v, 1, 9999),
+  _et: (v) => intText(v, 1, ENGAGEMENT_MAX_MS),
+  _fv: flag,
+  _nsi: flag,
+  _ss: flag,
+  _ee: flag,
+  // Two lowercase letters, with an optional dash and two lowercase letters (en, en-us, af, zu-za). Anything else drops.
+  ul: (v) => /^[a-z]{2}(?:-[a-z]{2})?$/.test(v),
+  sr: (v) => {
+    const m = /^(\d{3,5})x(\d{3,5})$/.exec(v);
+    return m !== null && intText(m[1], 100, 20000) && intText(m[2], 100, 20000);
+  },
+  cu: (v) => v === 'ZAR',
 };
 
 export function isCollectUrl(raw: string): boolean {
@@ -73,7 +81,7 @@ function paramOk(en: string, name: string, value: string, numeric: boolean): boo
 
 function itemOk(v: string): boolean {
   const [id, ...rest] = v.split('~');
-  if (!id.startsWith('id') || !isPublicSlug(id.slice(2))) return false;
+  if (!id.startsWith('id') || !ITEM_IDS.includes(id.slice(2))) return false;
   const qts = rest.filter((t) => t.startsWith('qt'));
   const prs = rest.filter((t) => t.startsWith('pr'));
   if (qts.length > 1 || prs.length > 1 || qts.length + prs.length !== rest.length) return false;
@@ -122,7 +130,7 @@ function scrubLine(input: URLSearchParams, fallback: { title: string | null; sta
     } else if (key === 'en') {
       out.append('en', en);
     } else if (Object.hasOwn(PLAIN_KEYS, key)) {
-      if (values.length !== 1 || !PLAIN_KEYS[key].test(values[0])) return null;
+      if (values.length !== 1 || !PLAIN_KEYS[key](values[0])) return null;
       out.append(key, values[0]);
     } else if (key.startsWith('ep.') || key.startsWith('epn.')) {
       const name = key.slice(key.indexOf('.') + 1);
@@ -130,6 +138,8 @@ function scrubLine(input: URLSearchParams, fallback: { title: string | null; sta
       if (values.length !== 1 || !paramOk(en, name, values[0], key.startsWith('epn.'))) return null;
       out.append(key, values[0]);
     } else if (/^pr\d+$/.test(key)) {
+      // pr1 to pr10 only (the client sends at most MAX_ITEMS items); any other index, even pr0 or pr01, drops the line.
+      if (!intText(key.slice(2), 1, MAX_ITEMS)) return null;
       if (values.length !== 1 || !itemOk(values[0])) return null;
       out.append(key, values[0]);
     }

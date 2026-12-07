@@ -185,7 +185,7 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
 
   return (
     <>
-      <TicketItemView item={{ slug: ticketType.slug, quantity: 1, price: effectivePrice }} />
+      <TicketItemView item={{ quantity: 1, price: effectivePrice }} />
       <JsonLd
         data={breadcrumbJsonLd([
           ...HUB_TRAIL.map(({ name, href }) => ({ name, url: nosUrl(nosPath(href)) })),
