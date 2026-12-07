@@ -7,8 +7,8 @@ const GENERIC = 'Please check the highlighted fields.';
 
 // round2 BUG 4: every error key the register form can raise must name its field.
 const CASES: Array<[string, string]> = [
-  ['boothSize is required and must be a non-empty string', 'Booth size required is required.'],
-  ['boothSize is required', 'Booth size required is required.'],
+  ['boothSize is required and must be a non-empty string', 'Booth size is required.'],
+  ['boothSize is required', 'Booth size is required.'],
   ['wattage is required and must be a non-empty string', 'Wattage is required.'],
   ['staffCountDay1 must be a non-negative integer', 'Day 1 is invalid.'],
   ['staffCountSetupDay must be a non-negative integer', 'Setup Day is invalid.'],
