@@ -23,7 +23,8 @@ sources that already exist. Code: `lib/ticket-pdf.ts`, `lib/ticket-pdf-data.ts`,
    No title is smaller than before.
 5. **Opening hours by weekday.** A buyer-chosen day takes its hours from the first Sanity
    opening-hours row whose label names that weekday (`openingHoursForDay()`): full name or a
-   3-letter prefix, lists with `&`, `and`, `,`, `/`, ranges with `to`, `-`, `–`, dates ignored.
+   3-letter prefix, lists with `&`, `and`, `,`, `/`, ranges with `to`, `-`, `–`, `—` (also glued to
+   dates or day names, as in "Fri 24-Sun 26 September" or "Fri24-Sat25"), dates ignored.
    A row naming anyone else ("Thursday VIP Ticket Holders") never applies. No hours keeps the pill.
 6. **Slug aliases.** `SCHEDULE_SLUG_ALIASES` makes early-bird and variant slugs print their base
    product's date and time (`saoc-symposium-early-bird`, `wosa-conference-early-bird`,

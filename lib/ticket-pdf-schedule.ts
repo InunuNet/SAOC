@@ -92,7 +92,7 @@ const MONTHS = [
 ];
 const MIN_PREFIX_LENGTH = 3;
 const JOINERS = new Set(['&', 'and', ',', '/']);
-const RANGE_WORDS = new Set(['to', '-', '–']);
+const RANGE_WORDS = new Set(['to', '-']);
 const DAYS_PER_WEEK = 7;
 
 function weekdayIndex(token: string): number {
@@ -113,11 +113,12 @@ function isIgnorable(token: string): boolean {
 /** Weekday indexes (0 = Sunday) an opening-hours label covers, or null for a restricted-audience row. */
 export function daysCoveredByLabel(label: string): number[] | null {
   const tokens = label
-    .replace(/(?<=[A-Za-z])-(?=[A-Za-z])/g, ' - ')
+    .replace(/(\d)(st|nd|rd|th)\b/gi, '$1')
+    .replace(/(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/g, ' ')
+    .replace(/[-–—]/g, ' - ')
     .replace(/,/g, ' , ')
     .replace(/&/g, ' & ')
     .replace(/\//g, ' / ')
-    .replace(/–/g, ' – ')
     .split(/\s+/)
     .filter(Boolean);
   const days: number[] = [];
