@@ -7,7 +7,7 @@ sources that already exist. Code: `lib/ticket-pdf.ts`, `lib/ticket-pdf-data.ts`,
 ## Rules now in force
 
 1. **Header right block.** "ADMIT ONE" prints at 10 pt and "Ticket n of N" at 12 pt, right-aligned
-   at 196 mm (the PR 341 values). The band (44 mm) and lockup (150 mm) are unchanged.
+   at 196 mm (the PR 341 values). The band (44 mm here; 40.9 mm since G1) and lockup (150 mm) are unchanged.
 2. **The venue never prints a pending pill**, on the PDF or in the order email. Sanity's confirmed
    venue wins. With no venue name, `resolveVenueLines()` prints `SHOW_ADDRESS_LINES`
    (Stellenbosch Aerodrome, Stellenbosch, Western Cape.). When Sanity names the venue but gives no
@@ -35,8 +35,8 @@ sources that already exist. Code: `lib/ticket-pdf.ts`, `lib/ticket-pdf-data.ts`,
 
 ## Gaps left for a ruling (not built)
 
-- **G1** Header band height against the laptop first screen (Brad's size decision of 5 Dec). A
-  budget check stops the band growing past 44 mm.
+- **G1** Header band height against the laptop first screen (Brad's size decision of 5 Dec).
+  Done, option A: the 150 mm lockup stays and the band is trimmed to 40.9 mm (9 mm padding).
 - **G2** The card is taller than a laptop screen; the QR and booking reference sit below the first
   screen at 1440 px. A layout decision for the designer.
 - **G3** 7 pt pills and caps are 12.9 px at the 1280 view, 0.1 px under the 13 px floor. No change.

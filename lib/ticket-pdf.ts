@@ -112,16 +112,17 @@ const FOOTER_LINE = 'South African Orchid Council — saoc.co.za';
 const MARGIN_X = 13.9;
 const RIGHT_X = 196;
 const CONTENT_WIDTH = RIGHT_X - MARGIN_X;
-// The 150mm lockup prints the "WESTERN CAPE · 2027" line at about 9.5pt; the band grows to fit it.
-const HEADER_HEIGHT = 44;
+// The 150mm lockup prints the "WESTERN CAPE · 2027" line at about 9.5pt. The band is the lockup
+// height plus 9mm above and below (the stub padding); G1 option A trimmed it from 44mm.
+const HEADER_HEIGHT = 40.9;
 const HEADER_LOGO_WIDTH = 150;
-// The taller band pushes the card and the three info columns down; the footnote and footer keep
-// their place (the empty gap above the footnote absorbs the shift).
-const CONTENT_SHIFT_MM = 10;
+// The band pushes the card and the three info columns down; the footnote and footer keep
+// their place (the empty gap above the footnote absorbs the shift). The card stays 6mm below the band.
+const CONTENT_SHIFT_MM = 6.9;
 // Header right block (ADR-1, the PR 341 values): large enough to read beside the 150mm lockup.
-const HEADER_ADMIT_Y = 20;
+const HEADER_ADMIT_Y = 18.45;
 const HEADER_ADMIT_SIZE = 10;
-const HEADER_TICKET_Y = 26.5;
+const HEADER_TICKET_Y = 24.95;
 const HEADER_TICKET_SIZE = 12;
 const CARD_TOP = 40;
 const CARD_BOTTOM = 143.9;
