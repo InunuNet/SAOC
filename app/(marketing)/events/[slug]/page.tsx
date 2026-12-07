@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
+
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
 import type { Metadata } from 'next';
 
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { ShowBand } from '@/components/home';
 import { JsonLd, eventJsonLd } from '@/components/seo/JsonLd';
+import { AsideCard, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { VenueCard } from '@/components/show';
 import { SAOC_LINK_RING } from '@/components/ui/saoc-link-ring';
@@ -22,6 +25,8 @@ import type { SanityEvent, ShowIdentity, ShowVenue } from '@/types';
 // Firebase App Hosting — see docs/f1-cdn-purge-api-findings.md) so a Sanity publish
 // propagates within F6's 120s round-trip window. See contracts/cms-loop-f1-cdn-purge.yaml.
 export const revalidate = 60;
+
+const VENUE_HEADING = 'The venue';
 
 interface SlugResult {
   slug: string;
@@ -69,21 +74,24 @@ function hasVenueDetail(venue: ShowVenue | null | undefined): venue is ShowVenue
 }
 
 /**
- * The page's one contextual block. A National Show reads the show's venue through the same
+ * The page's one contextual block's body (the page wraps it in the AsideCard). A National Show reads the show's venue through the same
  * VenueCard /contact uses (name, address, "Open in a map"); any other event has only its own venue
  * and location strings, so it shows a block only when the location adds to the name.
  */
-function venueBlock(event: SanityEvent, show: ShowIdentity | null): ReactNode | null {
-  if (show) return hasVenueDetail(show.venue) ? <VenueCard venue={show.venue} own="saoc" linkClassName={SAOC_LINK_RING} /> : null;
+function venueBody(event: SanityEvent, show: ShowIdentity | null): ReactNode | null {
+  if (show) {
+    return hasVenueDetail(show.venue) ? (
+      <VenueCard venue={show.venue} own="saoc" linkClassName={SAOC_LINK_RING} inAside />
+    ) : null;
+  }
   if (!event.venue || !event.location) return null;
   return (
-    <section>
-      <h3 className="doc-aside-heading">The venue</h3>
-      <address className="not-italic font-sans text-[16px] leading-[1.55] text-ink/80">
+    <AsideProse>
+      <address className="not-italic">
         <span className="block font-serif font-medium text-[18px] text-ink">{event.venue}</span>
         <span className="block">{event.location}</span>
       </address>
-    </section>
+    </AsideProse>
   );
 }
 
@@ -106,23 +114,28 @@ export default async function EventDetailPage({
   const show = isNationalShowEvent(event)
     ? await sanityFetch<ShowIdentity>({ query: nationalShowQuery, tags: ['nationalShow', 'sanity'] })
     : null;
-  const venue = venueBlock(event, show);
+  const venue = venueBody(event, show);
 
   // Never an empty column. With a description it fills the prose column and the venue block is the
   // aside. Without one, the National Show's band follows the hero directly (it carries the venue),
   // and any other event's venue block takes the content column.
   const layout = event.description ? (
-    <DocumentLayout aside={venue ?? undefined}>
+    <DocumentLayout
+      aside={venue ? <AsideCard heading={VENUE_HEADING}>{venue}</AsideCard> : undefined}
+    >
       <div className="doc-prose">
         <p>{event.description}</p>
       </div>
     </DocumentLayout>
   ) : venue && !show ? (
-    <DocumentLayout>{venue}</DocumentLayout>
+    <DocumentLayout>
+      <AsideCard heading={VENUE_HEADING}>{venue}</AsideCard>
+    </DocumentLayout>
   ) : null;
 
   return (
     <>
+      <AnalyticsMarker kind="allow" />
       <JsonLd
         data={eventJsonLd({
           name: event.title,

@@ -1,45 +1,48 @@
 // =============================================================
 // components/site-chrome/SaocNotFound.tsx
 // The SAOC 404 section and its metadata, in a module of their own so (marketing)/not-found.tsx can
-// import them without importing app/not-found.tsx (F1e).
+// import them without importing app/not-found.tsx (F1e). The section is PublicErrorHero, the layout
+// the SAOC 500 uses too, so the two pages differ only in copy and actions.
 // =============================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { RouteHero } from '@/components/ui/RouteHero';
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
+import {
+  PublicErrorHero,
+  SAOC_ERROR_PRIMARY_CLASS,
+  SAOC_ERROR_SECONDARY_CLASS,
+} from '@/components/site-chrome/PublicErrorHero';
+import { PUBLIC_NOT_FOUND_COPY } from '@/lib/public-error-copy';
 
 export const saocNotFoundMetadata: Metadata = {
   title: 'Page not found',
-  description:
-    'The page you’re looking for doesn’t exist or may have moved. Start from the home page or find a society near you.',
+  description: PUBLIC_NOT_FOUND_COPY.saocLede,
   alternates: { canonical: null },
   robots: { index: false, follow: false },
 };
 
 export function NotFoundSection() {
   return (
-    <RouteHero
-      route="/404"
-      eyebrow="404 — Page not found"
-      heading="This orchid has left the bench."
-      lede="The page you’re looking for doesn’t exist or may have moved. Start from the home page or find a society near you."
-      actions={
-        <div className="mt-10 flex flex-wrap justify-center gap-4">
-          <Link
-            href="/"
-            className="font-sans text-[14px] font-medium border border-accent bg-accent px-6 py-3 text-ink transition-colors duration-150 hover:bg-accent-soft outline-ivory focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ivory focus-visible:outline-offset-[3px]"
-          >
-            Go home
-          </Link>
-          <Link
-            href="/societies"
-            className="font-sans text-[14px] font-medium border border-ivory/40 px-6 py-3 text-ivory transition-colors duration-150 hover:bg-ivory/10 outline-ivory focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ivory focus-visible:outline-offset-[3px]"
-          >
-            Find a society
-          </Link>
-        </div>
-      }
-    />
+    <>
+      <AnalyticsMarker kind="block" />
+      <PublicErrorHero
+        site="saoc"
+        heading={PUBLIC_NOT_FOUND_COPY.heading}
+        lede={PUBLIC_NOT_FOUND_COPY.saocLede}
+        status={PUBLIC_NOT_FOUND_COPY.statusCode}
+        actions={
+          <>
+            <Link href="/" className={SAOC_ERROR_PRIMARY_CLASS}>
+              Go home
+            </Link>
+            <Link href="/societies" className={SAOC_ERROR_SECONDARY_CLASS}>
+              Find a society
+            </Link>
+          </>
+        }
+      />
+    </>
   );
 }

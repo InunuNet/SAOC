@@ -47,6 +47,7 @@ test('TT6: a test scan with testing on admits, marks test, and writes only doorT
   assert.equal(result.ok, true);
   assert.equal(result.ok && result.test, true);
   assert.equal(result.ok && 'attendeeEmail' in result.ticket, false, 'the door never sees the email');
+  assert.equal(result.ok && result.ticket.day, '2027-06-10', 'the answer names the day, so the phone can mark it');
   const stored = db.rows('doorTestTickets')[0].data;
   assert.equal(stored.status, 'checked-in');
   assert.ok(stored.checkedInAt instanceof Timestamp);

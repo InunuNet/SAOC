@@ -4,6 +4,7 @@ import { heroFactsForEvent, NosHero } from '@/components/nos/NosHero';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { PresenterSection } from '@/components/nos/PresenterSection';
 import { TicketCard } from '@/components/tickets/keepsake';
+import { AsideCard, AsideTicket } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadTicketCardViewModels } from '@/lib/data/admission-availability';
 import { loadShowFacts } from '@/lib/data/show-facts';
@@ -27,6 +28,7 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 60;
 
 const PAGE_TITLE = 'Symposium';
+const TICKETS_HEADING = 'Tickets';
 const EVENT = 'saoc-symposium';
 // Symposium Theme document (Drive: National Show / Symposium), the sentence under her theme title, word for word.
 const THEME_SENTENCE =
@@ -70,22 +72,25 @@ export default async function SymposiumPage() {
       <DocumentLayout
         aside={
           card ? (
-            <div className="nk-grid">
-              <div className="nk-wrap">
-                <TicketCard
-                  headingLevel="p"
-                  productId="symposium"
-                  vm={card}
-                  name={card.name}
-                  partnerName={null}
-                  showProvisional={!withholdPlaceholderProse()}
-                />
-              </div>
-            </div>
+            <AsideCard heading={TICKETS_HEADING}>
+              <AsideTicket>
+                <div className="nk-grid">
+                  <div className="nk-wrap">
+                    <TicketCard
+                      headingLevel="p"
+                      productId="symposium"
+                      vm={card}
+                      name={card.name}
+                      partnerName={null}
+                      showProvisional={!withholdPlaceholderProse()}
+                    />
+                  </div>
+                </div>
+              </AsideTicket>
+            </AsideCard>
           ) : undefined
         }
         asideFirst
-        asideBare
       >
         <div className="nos-ev-main">
           <p className="doc-standfirst">{THEME_SENTENCE}</p>

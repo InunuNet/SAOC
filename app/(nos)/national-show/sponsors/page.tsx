@@ -7,6 +7,7 @@ import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { NosShowIndex } from '@/components/nos/NosShowIndex';
 import { SponsorEnquirySection } from '@/components/sponsors/SponsorEnquirySection';
+import { AsideCard, AsideCta, AsideFacts, AsideProse } from '@/components/ui/AsideCard';
 import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { loadShowFacts } from '@/lib/data/show-facts';
 import { nosPath } from '@/lib/nos-paths';
@@ -185,20 +186,20 @@ export default async function ShowSponsorsPage() {
 
       <DocumentLayout
         aside={
-          <div data-sp-card="" className="nos-sp-card">
-            <h2 className="nos-sp-card-title nos-card-title">{CTA_LABEL}</h2>
-            <p>{CARD_SENTENCE}</p>
-            <div className="nos-sp-who">
-              <span>Lee-Ann, organising committee</span>
-              <a href={SPONSORSHIP_MAILTO} className="nos-sp-mail">
-                {SPONSORSHIP_EMAIL}
-              </a>
-            </div>
-            <Button as="a" href="#enquire" className="nos-sp-card-cta">
-              {CTA_LABEL}
-              <Arrow />
-            </Button>
-          </div>
+          <AsideCard heading="Sponsorship prospectus" data-sp-card="">
+            <AsideProse>
+              <p>{CARD_SENTENCE}</p>
+            </AsideProse>
+            <AsideFacts
+              rows={[
+                {
+                  label: 'Lee-Ann, organising committee',
+                  value: <a href={SPONSORSHIP_MAILTO}>{SPONSORSHIP_EMAIL}</a>,
+                },
+              ]}
+            />
+            <AsideCta site="nos" href="#enquire" label={CTA_LABEL} desktopOnly />
+          </AsideCard>
         }
       >
         <div className="doc-prose nos-sp-main">
