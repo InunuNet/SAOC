@@ -2905,14 +2905,16 @@ html[data-hub-sticky] {
 .nos-theme .doc-prose li + li {
   margin-top: 8px;
 }
-.nos-theme .doc-prose a {
+.nos-theme .doc-prose a,
+.nos-theme a.inline-link {
   color: var(--primary);
   text-decoration: underline;
   text-decoration-color: var(--green-1);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
 }
-.nos-theme .doc-prose a:hover {
+.nos-theme .doc-prose a:hover,
+.nos-theme a.inline-link:hover {
   text-decoration-color: var(--primary);
 }
 .nos-theme .doc-prose strong {
