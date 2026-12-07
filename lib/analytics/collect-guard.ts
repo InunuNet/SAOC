@@ -111,7 +111,8 @@ function scrubLine(input: URLSearchParams, fallback: { title: string | null; sta
     const page = sanitisePageLocation(u.origin, u.pathname);
     location = page.location;
     title = page.title;
-    staff = page.staff;
+    // Staff wins: a staff head or a staff line makes the line staff, so a mixed batch never upgrades to public.
+    staff = staff || page.staff;
   }
   // Staff surfaces (admin, door, studio, api): page_view only. Automatic events such as session_start,
   // first_visit and user_engagement are dropped too, so the rule has no list to keep in step.
@@ -173,6 +174,22 @@ function scrubCollectUnsafe(rawUrl: string, body: string | null): { url: string;
   return { url: u.toString(), body: kept.join('\n') };
 }
 
+// The wrapper never throws or changes behaviour for input it cannot classify: the URL a call targets is read inside a
+// try, and anything that is not provably a collect URL (null, undefined, a Symbol, a throwing getter) is null here, so
+// the caller passes the ORIGINAL arguments to the native function untouched (same return, same throw, same reject).
+function collectUrlOf(v: unknown): string | null {
+  try {
+    let s: string;
+    if (typeof v === 'string') s = v;
+    else if (v !== null && typeof v === 'object' && typeof (v as { url?: unknown }).url === 'string') s = (v as { url: string }).url;
+    else if (v !== null && v !== undefined && typeof v !== 'symbol') s = String(v);
+    else return null;
+    return isCollectUrl(s) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 type Fn = (...args: never[]) => unknown;
 export interface GuardTarget {
   navigator?: { sendBeacon?: (url: string, data?: unknown) => boolean };
@@ -187,9 +204,10 @@ export function installCollectGuard(t: GuardTarget): void {
   if (nav && typeof nav.sendBeacon === 'function') {
     const orig = nav.sendBeacon.bind(nav);
     nav.sendBeacon = (url: string, data?: unknown): boolean => {
-      if (!isCollectUrl(String(url))) return orig(url, data);
+      const collect = collectUrlOf(url);
+      if (collect === null) return orig(url, data);
       if (data !== undefined && data !== null && typeof data !== 'string') return true;
-      const s = scrubCollect(String(url), (data as string | undefined) ?? null);
+      const s = scrubCollect(collect, (data as string | undefined) ?? null);
       if (s === null) return true;
       try {
         return orig(s.url, s.body ?? undefined);
@@ -201,9 +219,14 @@ export function installCollectGuard(t: GuardTarget): void {
   if (typeof t.fetch === 'function') {
     const orig = t.fetch.bind(t);
     t.fetch = (input: unknown, init?: { body?: unknown }): Promise<unknown> => {
-      const url = typeof input === 'string' ? input : String((input as { url?: string }).url ?? input);
-      if (!isCollectUrl(url)) return orig(input, init);
-      const raw = init?.body;
+      const url = collectUrlOf(input);
+      if (url === null) return orig(input, init);
+      let raw: unknown;
+      try {
+        raw = init?.body;
+      } catch {
+        return Promise.resolve(new (t.Response ?? Response)(null, { status: 204 }));
+      }
       if (raw !== undefined && raw !== null && typeof raw !== 'string') return Promise.resolve(new (t.Response ?? Response)(null, { status: 204 }));
       const s = scrubCollect(url, (raw as string | undefined) ?? null);
       if (s === null) return Promise.resolve(new (t.Response ?? Response)(null, { status: 204 }));
@@ -219,7 +242,7 @@ export function installCollectGuard(t: GuardTarget): void {
     const pending = new WeakMap<object, { args: unknown[]; headers: unknown[][] }>();
     xhr.open = function (this: object, ...args: unknown[]): unknown {
       // A new open() always replaces the previous one, so a pending collect request never outlives it.
-      if (!isCollectUrl(String(args[1]))) {
+      if (collectUrlOf(args[1]) === null) {
         pending.delete(this);
         return (open as unknown as (...a: unknown[]) => unknown).apply(this, args);
       }
@@ -248,7 +271,7 @@ export function installCollectGuard(t: GuardTarget): void {
       if (!p) return (send as unknown as (...a: unknown[]) => unknown).call(this, body);
       pending.delete(this);
       if (body !== undefined && body !== null && typeof body !== 'string') return undefined;
-      const s = scrubCollect(String(p.args[1]), (body as string | undefined) ?? null);
+      const s = scrubCollect(collectUrlOf(p.args[1]) ?? '', (body as string | undefined) ?? null);
       if (s === null) return undefined;
       try {
         (open as unknown as (...a: unknown[]) => unknown).apply(this, [p.args[0], s.url, ...p.args.slice(2)]);
@@ -268,8 +291,9 @@ export function installCollectGuard(t: GuardTarget): void {
         configurable: true,
         get: d.get,
         set(this: object, value: string) {
-          if (!isCollectUrl(String(value))) return set.call(this, value);
-          const s = scrubCollect(String(value), null);
+          const collect = collectUrlOf(value);
+          if (collect === null) return set.call(this, value);
+          const s = scrubCollect(collect, null);
           if (s !== null) set.call(this, s.url);
         },
       });
@@ -278,8 +302,9 @@ export function installCollectGuard(t: GuardTarget): void {
     const setAttribute = img.setAttribute as ((...a: unknown[]) => unknown) | undefined;
     if (typeof setAttribute === 'function') {
       img.setAttribute = function (this: object, name: unknown, value: unknown): unknown {
-        if (String(name).toLowerCase() !== 'src' || !isCollectUrl(String(value))) return setAttribute.call(this, name, value);
-        const s = scrubCollect(String(value), null);
+        const collect = typeof name === 'string' && name.toLowerCase() === 'src' ? collectUrlOf(value) : null;
+        if (collect === null) return setAttribute.call(this, name, value);
+        const s = scrubCollect(collect, null);
         return s === null ? undefined : setAttribute.call(this, name, s.url);
       };
     }
