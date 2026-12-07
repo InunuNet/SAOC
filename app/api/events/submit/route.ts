@@ -7,6 +7,7 @@ import { createClient } from '@sanity/client';
 import { classifyRefusal, isAdminToken } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
@@ -90,6 +91,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   // 3. Rate limit per uid, before the body is parsed
+  const durableUid = await consumeDurableRateLimit({
+    scope: 'event-submit',
+    key: uid,
+    maxAttempts: PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
+  });
+  if (durableUid.state === 'denied') return tooManyAttempts(durableUid.retryAfterSeconds);
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
     `event-submit:${uid}`,
@@ -123,6 +131,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // counts, so unauthenticated or malformed requests cannot use up the allowance of real users
   // behind a shared address.
   const ip = rateLimitKeyFromHeaders(req.headers);
+  const durableIp = await consumeDurableRateLimit({
+    scope: 'event-submit-ip',
+    key: ip ?? 'unknown',
+    maxAttempts: PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
+  });
+  if (durableIp.state === 'denied') return tooManyAttempts(durableIp.retryAfterSeconds);
   const ipLimit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
     `event-submit-ip:${ip ?? 'unknown'}`,

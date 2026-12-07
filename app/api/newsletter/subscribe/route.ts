@@ -4,11 +4,14 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
+import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { initAdmin } from '@/lib/firebase-admin';
 import { generateUnsubscribeToken } from '@/lib/newsletter';
 import {
   handleNewsletterSubscribe,
   NEWSLETTER_MIN_SUCCESS_RESPONSE_MS,
+  NEWSLETTER_RATE_LIMIT_MAX_ATTEMPTS,
+  NEWSLETTER_RATE_LIMIT_WINDOW_MS,
 } from '@/lib/newsletter-handler';
 import { padToFloor, toNewsletterResponse } from '@/lib/newsletter-http';
 import { scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
@@ -40,6 +43,19 @@ export async function POST(request: NextRequest) {
   }
   const body: unknown = parsed.ok ? parsed.value : null;
   const rateLimitKey = sharedNewsletterRateLimitKey(request);
+
+  const durable = await consumeDurableRateLimit({
+    scope: 'newsletter-subscribe',
+    key: rateLimitKey,
+    maxAttempts: NEWSLETTER_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: NEWSLETTER_RATE_LIMIT_WINDOW_MS,
+  });
+  if (durable.state === 'denied') {
+    return NextResponse.json(
+      { error: NEWSLETTER_COPY.rateLimited },
+      { status: 429, headers: { 'Retry-After': String(durable.retryAfterSeconds) } },
+    );
+  }
 
   const startedAt = Date.now();
   const requestAttempts = scopeAttemptsToRequest(sharedNewsletterAttempts());

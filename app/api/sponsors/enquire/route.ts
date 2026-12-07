@@ -4,6 +4,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse, type KnownFormEnv } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
@@ -12,6 +13,7 @@ import { sendSponsorEnquiryAdminNotice } from '@/lib/sponsor-enquiry-admin-notic
 import { sendSponsorEnquiryConfirmationEmail } from '@/lib/sponsor-enquiry-confirmation';
 import {
   handleSponsorEnquiry,
+  SPONSOR_ENQUIRY_RATE_LIMIT_MAX_ATTEMPTS,
   SPONSOR_ENQUIRY_RATE_LIMIT_WINDOW_MS,
   type SponsorEnquiryHandlerResult,
 } from '@/lib/sponsor-enquiry-handler';
@@ -83,6 +85,19 @@ export async function POST(request: NextRequest) {
   const requestAttempts = scopeAttemptsToRequest(attempts);
   // The site comes from the Host, never from the body: a spoofed host is not the NOS site.
   const site = siteForHost(request.headers.get('x-forwarded-host') ?? request.headers.get('host'));
+
+  const durable = await consumeDurableRateLimit({
+    scope: 'sponsor-enquiry',
+    key: ip ?? 'unknown',
+    maxAttempts: SPONSOR_ENQUIRY_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: SPONSOR_ENQUIRY_RATE_LIMIT_WINDOW_MS,
+  });
+  if (durable.state === 'denied') {
+    return NextResponse.json(
+      { error: 'Too many attempts. Please try again later.' },
+      { status: 429, headers: { 'Retry-After': String(durable.retryAfterSeconds) } },
+    );
+  }
 
   try {
     const result = await handleSponsorEnquiry(
