@@ -33,9 +33,12 @@ export interface StudioHeroPictureProps {
 const FALLBACK_WIDTH = 1200;
 const TABLET_MEDIA = '(min-width: 768px) and (max-width: 1023px)';
 const PHONE_MEDIA = '(max-width: 767px)';
-// The desktop <source> keeps no media (it is the picture's default), but its preload must match only where
-// that source is the one chosen, or every phone and tablet also downloads the desktop file.
-const DESKTOP_PRELOAD_MEDIA = '(min-width: 1024px)';
+// The desktop <source> keeps no media (it is the picture's default), but its preload must match exactly
+// where that source is the one chosen, or every phone and tablet also downloads the desktop file. The
+// picture falls through to the desktop source at every width the phone and tablet media miss, including
+// the fractional gaps (767.5px, 1023.5px: zoom, DPR rounding), so the preload is their exact complement.
+// The first entry keeps the plain desktop band for a browser that cannot parse the level-4 `not (...)`.
+const DESKTOP_PRELOAD_MEDIA = `(min-width: 1024px), not (${PHONE_MEDIA} or (${TABLET_MEDIA}))`;
 
 function setsOf(size: StudioPictureSize): { avif: string; webp: string } {
   const avif = heroVariantSrcSet(size.src, 'avif');
