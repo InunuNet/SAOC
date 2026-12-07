@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-payment-confirm-gate F3 -- the money-loss defect: a late-delivered, correctly-
 // signed TERMINAL notification (failed/cancelled) from an ABANDONED payment attempt can mutate
 // a NEWER, still-live attempt for the same vendor submission, because
@@ -64,7 +65,7 @@ const INITIATE = '../../../app/api/vendors/stand-payment/initiate/route.ts';
 const PAYFAST_ITN = '../../../app/api/vendors/stand-payment/payfast-itn/route.ts';
 const TOKEN = '../../../lib/vendor-stand-payment-token.ts';
 
-const { POST: initiatePost } = await import(INITIATE);
+const { POST: initiatePost } = withExpectedAmount(await import(INITIATE));
 const { POST: payfastItnPost } = await import(PAYFAST_ITN);
 const { mintVendorStandPaymentToken } = await import(TOKEN);
 

@@ -1,0 +1,8 @@
+!.agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts
+!.agent/memory/project/specs/vendor-upload-token-gate/checks/check_unignored.py
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/adr-vendor-upload-token-gate.md
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/gitignore-unignore.txt
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/owned-photo-paths.json
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-product-photos.owned.ts
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-upload-gate.ts
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/upload-gate-vectors.json

@@ -3,7 +3,9 @@ import type { ReactNode } from 'react';
 import type { VendorApplication, VendorStandOrderStatus, VendorSubmission } from '@/types/index';
 import { formatAdminDateTime } from '@/lib/admin-format';
 import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
+import { listingStatusLines } from '@/lib/vendor-listing-status';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
+import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import { CARD_CLASS } from './tokens';
 
@@ -12,7 +14,6 @@ import { CARD_CLASS } from './tokens';
 // field may hold anything. Nothing here throws on undefined, null or a wrongly typed value.
 
 const NOT_PROVIDED = '—';
-const REQUIRED_PRODUCT_PHOTO_COUNT = 3;
 
 interface VendorSubmissionDetailProps {
   submission: VendorSubmission;
@@ -378,12 +379,22 @@ function uploadRows(s: VendorSubmission): DetailRow[] {
     row('Product photo 1', upload(s.productPhoto1Path, s.productPhoto1UploadedAt)),
     row('Product photo 2', upload(s.productPhoto2Path, s.productPhoto2UploadedAt)),
     row('Product photo 3', upload(s.productPhoto3Path, s.productPhoto3UploadedAt)),
-    row('Product photos uploaded', `${photoCount}/${REQUIRED_PRODUCT_PHOTO_COUNT}`),
+    row('Product photos uploaded', `${photoCount}/${MAX_PRODUCT_PHOTO_COUNT}`),
     row(
       'Public listing',
       text(s.listingDocumentId)
         ? (joined(['Published', when(s.listingPublishedAt)], ' ') ?? 'Published')
         : 'Not published',
+    ),
+    row(
+      'Listing status',
+      <ul className="space-y-1">
+        {listingStatusLines(s).map((line) => (
+          <li key={line.code} className={line.warning ? 'text-[var(--status-warning)]' : undefined}>
+            {line.text}
+          </li>
+        ))}
+      </ul>,
     ),
   ];
 }

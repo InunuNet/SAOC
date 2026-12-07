@@ -12,6 +12,7 @@
 import Image from 'next/image';
 
 import { ExternalArrow } from '@/components/chrome/ExternalArrow';
+import { AsideProse } from '@/components/ui/AsideCard';
 import { SiteLink } from '@/components/ui/SiteLink';
 import type { Site } from '@/lib/site-hosts';
 import { urlFor } from '@/sanity/lib/image';
@@ -29,6 +30,8 @@ export interface VenueCardProps {
   own: Site;
   /** Appended to the phone and map links when given; omitted, their class strings are unchanged. */
   linkClassName?: string;
+  /** Inside an <AsideCard>: no h3 and no surface, the body renders as the card's prose block. */
+  inAside?: boolean;
 }
 
 export function VenueCard({
@@ -39,6 +42,7 @@ export function VenueCard({
   researchLabel,
   own,
   linkClassName,
+  inAside = false,
 }: VenueCardProps) {
   if (!venue?.name) return null;
 
@@ -46,9 +50,8 @@ export function VenueCard({
   const linkSuffix = linkClassName ? ` ${linkClassName}` : '';
   const cityLine = [venue.city, venue.postalCode].filter(Boolean).join(', ');
 
-  return (
-    <section className="nos-surface">
-      <h3 className="font-serif font-normal text-[22px] text-ink">{heading}</h3>
+  const body = (
+    <>
       <ConfirmationBadge
         status={status}
         pendingLabel={pendingLabel}
@@ -102,6 +105,14 @@ export function VenueCard({
           <ExternalArrow />
         </SiteLink>
       ) : null}
+    </>
+  );
+
+  if (inAside) return <AsideProse>{body}</AsideProse>;
+  return (
+    <section className="nos-surface">
+      <h3 className="font-serif font-normal text-[22px] text-ink">{heading}</h3>
+      {body}
     </section>
   );
 }

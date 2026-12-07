@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 
+import { AsideCard, AsideProse } from '@/components/ui/AsideCard';
+import { DocumentLayout } from '@/components/ui/DocumentLayout';
 import { RouteHero } from '@/components/ui/RouteHero';
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { ContactForm } from '@/components/contact';
@@ -71,55 +73,38 @@ export default async function ContactPage() {
         lede={LEDE}
       />
       <Breadcrumb items={[{ label: 'Contact' }]} />
-      <div className="saoc-container py-16">
-        <div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-          {/* LEFT — direct contacts sidebar */}
-          <aside className="space-y-6">
-            <h2 className="font-serif font-normal text-[22px] text-ink">Direct contacts</h2>
-            <ul className="space-y-5">
+      <DocumentLayout
+        asideFirst
+        aside={
+          <AsideCard heading="Direct contacts">
+            <AsideProse>
               {contacts.map((c, i) => {
                 const role = withhold && isLabelUnsourced(c.role) ? null : c.role;
                 const name = withhold && isLabelUnsourced(c.name) ? null : c.name;
                 return (
-                  <li
-                    key={i}
-                    className="flex flex-col items-start gap-1 border-b border-rule pb-5 last:border-0"
-                  >
-                    {role ? (
-                      <p className="font-mono text-[11px] tracking-[0.16em] text-muted">{role}</p>
-                    ) : null}
-                    {name ? <p className="mt-1 font-serif font-medium text-[17px] text-ink">{name}</p> : null}
-                    {c.email ? (
-                      <a
-                        href={`mailto:${c.email}`}
-                        className="mt-1 inline-flex min-h-11 items-center font-sans text-[14px] text-ink underline underline-offset-2 hover:text-accent outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
-                      >
-                        {c.email}
-                      </a>
-                    ) : null}
-                  </li>
+                  <div key={i} className="flex flex-col items-start gap-1">
+                    {role ? <p className="font-mono text-[11px] tracking-[0.16em] text-muted">{role}</p> : null}
+                    {name ? <p className="font-serif font-medium text-[17px] text-ink">{name}</p> : null}
+                    {c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null}
+                  </div>
                 );
               })}
-            </ul>
-
-            <p className="font-sans text-[16px] leading-[1.55] text-ink/70">
-              Visiting the show?{' '}
-              <SiteLink own="saoc" href={nosUrl('/')} className="underline underline-offset-2 hover:text-accent">
-                See the National Orchid Show
-              </SiteLink>{' '}
-              for travel, hours and admission.
-            </p>
-          </aside>
-
-          {/* RIGHT — contact form */}
-          <div>
-            <h2 className="font-serif font-normal text-[22px] text-ink">Send a message</h2>
-            <div className="mt-6">
-              <ContactForm />
-            </div>
-          </div>
+              <p>
+                Visiting the show?{' '}
+                <SiteLink own="saoc" href={nosUrl('/')}>
+                  See the National Orchid Show
+                </SiteLink>{' '}
+                for travel, hours and admission.
+              </p>
+            </AsideProse>
+          </AsideCard>
+        }
+      >
+        <h2 className="font-serif font-normal text-[22px] text-ink">Send a message</h2>
+        <div className="mt-6">
+          <ContactForm />
         </div>
-      </div>
+      </DocumentLayout>
     </>
   );
 }

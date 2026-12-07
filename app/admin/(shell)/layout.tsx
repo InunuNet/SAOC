@@ -1,9 +1,12 @@
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { AdminPill } from '@/components/admin/AdminPill';
 import { AdminShell } from '@/components/admin/shell/AdminShell';
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
+import { ADMIN_PATH_HEADER, adminLoginUrlFor } from '@/lib/admin-login-redirect';
 import { fetchPendingApplicationCount } from '@/lib/admin-dashboard';
+import { requestHostContext } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -17,7 +20,8 @@ export const dynamic = 'force-dynamic';
 export default async function AdminShellLayout({ children }: { children: React.ReactNode }) {
   const session = await getAdminSession();
   if (!session.ok) {
-    redirect('/admin/login');
+    // Keep the page they asked for (door staff land back on the scanner after sign-in).
+    redirect(adminLoginUrlFor((await headers()).get(ADMIN_PATH_HEADER)));
   }
 
   const now = new Date();
@@ -34,7 +38,13 @@ export default async function AdminShellLayout({ children }: { children: React.R
     'manage-payment-settings',
     { now, lookupShowWindow }
   );
-  const pendingCount = canReviewVendors ? await fetchPendingApplicationCount() : null;
+  const canViewPlantEntries = hasCapability(
+    session.decodedToken,
+    NATIONAL_SHOW_ID,
+    'view-plant-entries',
+    { now, lookupShowWindow }
+  );
+  const pendingCount = canReviewVendors ? await fetchPendingApplicationCount((await requestHostContext()).env) : null;
 
   return (
     <>
@@ -42,6 +52,7 @@ export default async function AdminShellLayout({ children }: { children: React.R
         email={session.decodedToken.email ?? ''}
         canReviewVendors={canReviewVendors}
         canManagePaymentSettings={canManagePaymentSettings}
+        canViewPlantEntries={canViewPlantEntries}
         pendingCount={pendingCount}
       >
         {children}

@@ -17,6 +17,8 @@ interface VendorBooleanRadioFieldProps {
   onChange: (value: string) => void;
   disabled: boolean;
   required: boolean;
+  /** Optional linked inline message (aria-describedby + aria-invalid on the fieldset). */
+  error?: string;
 }
 
 const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
@@ -33,6 +35,7 @@ export function VendorBooleanRadioField({
   onChange,
   disabled,
   required,
+  error,
 }: VendorBooleanRadioFieldProps) {
   const error = useVendorFieldError(fieldKey);
   const id = `vendor-register-${fieldKey}`;

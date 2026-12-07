@@ -1,8 +1,10 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import type { ReactElement } from 'react';
 
 import { generateBookingRefQrPngBuffer } from '@/lib/qr';
 import { buildRecoveryUrl } from '@/lib/recovery-url';
-import { nosUrl, type Site } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import type { Site } from '@/lib/site-hosts';
 import { buildTicketPdf as renderTicketPdf, type TicketPdfPosition } from '@/lib/ticket-pdf';
 import {
   loadChosenDays,
@@ -12,7 +14,7 @@ import {
   toPdfPositions,
 } from '@/lib/ticket-pdf-data';
 import type { TicketTypeTraits } from '@/lib/ticket-pdf-schedule';
-import { sendEmail, NOS_TICKETS_FROM_ADDRESS, type EmailAttachment } from '@/lib/email';
+import { mailerFor, NOS_TICKETS_FROM_ADDRESS, type EmailAttachment } from '@/lib/email';
 import OrderConfirmation, {
   type OrderConfirmationPosition,
   type OrderConfirmationVisit,
@@ -22,7 +24,6 @@ import { ticketEmailKeyForSlug, type TicketEmailKey } from '@/lib/ticket-email-c
 import { buildTicketTypeEmail } from '@/lib/ticket-type-email';
 import { isTicketTypeEmailsLive } from '@/lib/ticket-type-emails-switch';
 import { logFailureSafely } from '@/lib/safe-log';
-import { withTestSubjectPrefix } from '@/lib/ticketing-test-mode';
 import type { TicketType } from '@/types/index';
 
 /**
@@ -42,9 +43,14 @@ export interface ConfirmationEmailPosition {
   bookingRef: string;
   attendeeName: string;
   ticketType: TicketType;
+  /** The position's own visit day when the caller holds it (a comp has no order reference to look
+   *  it up by); the PDF falls back to the order lookup when absent. */
+  chosenDay?: string | null;
 }
 
 export interface SendConfirmationEmailInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   orderId: string;
   buyerEmail: string;
   buyerName: string;
@@ -62,11 +68,15 @@ export interface SendConfirmationEmailInput {
   paymentStatus?: string;
   /** Display string of the chosen visit day. Absent renders as "[To be confirmed]". */
   visitDate?: string;
+  /** A comp: the per-ticket-type email prints one "Complimentary ticket" line, no amount or status. */
+  complimentary?: boolean;
 }
 
 export interface TicketPdfEmailInput {
+  /** The order's environment: picks the host printed on the ticket. */
+  env: DeployEnv;
   orderReference: string | null;
-  positions: TicketPdfPosition[];
+  positions: Array<TicketPdfPosition & { chosenDay?: string | null }>;
 }
 
 /** Deliberately narrow — matches only what lib/email.ts's real `sendEmail` already satisfies
@@ -85,7 +95,6 @@ export interface ConfirmationEmailMailer {
 export interface SendConfirmationEmailDeps {
   mailer?: ConfirmationEmailMailer;
   generateQrPngBuffer?: (bookingRef: string) => Promise<Buffer>;
-  siteUrl?: string;
   /** Injectable for tests; the default reads the confirmed visit info from Sanity. */
   loadVisit?: () => Promise<OrderConfirmationVisit>;
   /** Injectable for tests; the default reads the ticket type names from Sanity. */
@@ -98,10 +107,15 @@ export interface SendConfirmationEmailDeps {
 
 async function defaultBuildTicketPdf(input: TicketPdfEmailInput): Promise<Uint8Array> {
   const [visit, chosenDays, traits] = await Promise.all([
-    loadTicketPdfVisit(),
+    loadTicketPdfVisit(input.env),
     loadChosenDays(input.orderReference),
     loadTicketTypeTraits(),
   ]);
+  for (const position of input.positions) {
+    if (position.chosenDay && !chosenDays.has(position.bookingRef)) {
+      chosenDays.set(position.bookingRef, position.chosenDay);
+    }
+  }
   return renderTicketPdf({
     orderReference: input.orderReference,
     positions: toPdfPositions(input.positions, chosenDays, visit, traits),
@@ -116,11 +130,13 @@ async function buildPdfAttachment(
 ): Promise<EmailAttachment | null> {
   try {
     const bytes = await build({
+      env: input.env,
       orderReference: input.orderReference ?? null,
-      positions: input.positions.map(({ bookingRef, attendeeName, ticketType }) => ({
+      positions: input.positions.map(({ bookingRef, attendeeName, ticketType, chosenDay }) => ({
         bookingRef,
         attendeeName,
         ticketType,
+        chosenDay,
       })),
     });
     const stem = (input.orderReference ?? input.positions[0].bookingRef).replace(/[^A-Za-z0-9-]/g, '-');
@@ -171,9 +187,11 @@ export async function sendConfirmationEmail(
     throw new Error('sendConfirmationEmail: an order must have at least one position');
   }
 
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const mailer = deps.mailer ?? mailerFor(input.env);
   const generateQrPngBuffer = deps.generateQrPngBuffer ?? generateBookingRefQrPngBuffer;
-  const siteUrl = deps.siteUrl ?? nosUrl('');
+  // The recovery link points at the ORDER's environment (input.env is the order's stamp for a
+  // payment mail), never at the build-time origin or the notifying request's host.
+  const siteUrl = mailOriginsFor(input.env).nos;
   const loadVisit = deps.loadVisit ?? loadOrderVisit;
   const traits = await (deps.loadTicketTypeTraits ?? loadTicketTypeTraits)();
 
@@ -214,12 +232,13 @@ export async function sendConfirmationEmail(
           amountPaid: input.amountPaid ?? null,
           paymentStatus: input.paymentStatus ?? null,
           visitDate: input.visitDate ?? null,
+          complimentary: input.complimentary === true,
         },
         positions,
         recoveryUrl,
       })
     : {
-        subject: withTestSubjectPrefix('Your National Orchid Show order is confirmed'),
+        subject: 'Your National Orchid Show order is confirmed',
         react: OrderConfirmation({ buyerName: input.buyerName, positions, recoveryUrl, visit }),
       };
 

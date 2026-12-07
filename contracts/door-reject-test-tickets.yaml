@@ -57,8 +57,8 @@ assertions:
       description: Auth, not-found, wrong-show, unpaid and already-checked-in still refuse without writes in both modes.
       command: node --test --test-name-pattern='regressions' contracts/checks/door-reject-test-tickets/admission.test.mjs
     - id: A5
-      description: The reviewed launch constant remains false; this feature does not launch payments.
-      command: grep -qx 'const TICKETING_PAYMENTS_LIVE = false;' lib/ticketing-test-mode.ts
+      description: The launch flags stay pinned; this feature does not change them (go-live PR #334, Brad merges; before it, these flags had to be absent) - SITE_PUBLIC_LAUNCH and LIVE_PAYMENTS_ENABLED declared once, "true", RUNTIME only.
+      command: node scripts/checks/go-live-flags.mjs
     - id: A6
       description: Project TypeScript check covers all touched TypeScript files and exhaustiveness of the extended refusal/audit mappings.
       command: pnpm type-check

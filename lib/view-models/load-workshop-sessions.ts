@@ -7,6 +7,7 @@
 // Relative imports with explicit `.ts` extensions — see load-ticket-card.ts's own header
 // comment for why.
 import { sanityFetch } from '../../sanity/lib/fetch.ts';
+import type { DeployEnv } from '../deploy-env.ts';
 
 import { loadTicketCardViewModel } from './load-ticket-card.ts';
 import type { WorkshopSessionViewModel } from './ticket-card.ts';
@@ -31,7 +32,14 @@ const WORKSHOP_SESSIONS_QUERY = `
   }
 `;
 
-export async function loadWorkshopSessionViewModels(): Promise<WorkshopSessionViewModel[]> {
+/**
+ * live-beta-split F4 (PR29): `env` is the request environment whose seats are counted. A seat
+ * counts only in the environment that issued it, and a malformed stamp holds its seat in both
+ * (paymentRecordHoldsSeatIn). Omitted counts every record, the pre-split behaviour.
+ */
+export async function loadWorkshopSessionViewModels(
+  env?: DeployEnv
+): Promise<WorkshopSessionViewModel[]> {
   // A30 (added 2026-10-07, Codex finding, relayed by team-lead, widening A29's
   // loadTicketCardViewModel fix to its sibling loaders): a Sanity failure here must never
   // throw past this boundary either — the workshops page has nothing to do with ticket
@@ -53,7 +61,7 @@ export async function loadWorkshopSessionViewModels(): Promise<WorkshopSessionVi
 
   const sessions: WorkshopSessionViewModel[] = [];
   for (const doc of docs) {
-    const ticketCard = doc.ticketTypeSlug ? await loadTicketCardViewModel(doc.ticketTypeSlug) : null;
+    const ticketCard = doc.ticketTypeSlug ? await loadTicketCardViewModel(doc.ticketTypeSlug, { env }) : null;
     sessions.push({
       id: doc._id,
       title: doc.title,

@@ -1,9 +1,12 @@
 import { getSecret } from '@/lib/secrets';
+import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { initAdmin } from '@/lib/firebase-admin';
+import { mailOriginsFor } from '@/lib/mail-origins';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
@@ -19,7 +22,11 @@ import {
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import type { VendorApplicationStatus } from '@/types/index';
+import { requestOrigins } from '@/lib/request-origins';
 import { buildVendorRegistrationLink } from '@/lib/vendor-registration-link';
+import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
+import { commitReviewTransition } from '@/lib/admin-review-transaction';
+import { approvalEmailNotice } from '@/lib/vendor-review-email-notice';
 
 /**
  * POST /api/admin/vendors/applications/[id]/review -- admin-only status-transition action
@@ -61,6 +68,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const crossSite = refuseCrossSiteAdminRequest(request);
+  if (crossSite) return crossSite;
+
   const session = await getAdminSession();
   if (!session.ok) {
     const status = session.reason === 'no-session' || session.reason === 'invalid-session' ? 401 : 403;
@@ -99,7 +109,7 @@ export async function POST(
   const db = getFirestore(initAdmin());
   const ref = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(id);
   const snapshot = await ref.get();
-  if (!snapshot.exists) {
+  if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
     return NextResponse.json({ error: 'Vendor application not found.' }, { status: 404 });
   }
 
@@ -186,11 +196,22 @@ export async function POST(
 
   try {
     // One additive patch: F2's 3-key decision plus, on approval, the code fields -- so an
-    // application can never be left `approved` with no code issued against it.
-    await ref.update(
-      minted
-        ? {
-            ...decision.patch,
+    // application can never be left `approved` with no code issued against it. Round 2 BUG 17:
+    // the status is re-read and re-decided inside the write's own transaction, so a second admin
+    // acting at the same moment is refused rather than minting and emailing a second code.
+    const outcome = await commitReviewTransition(db, ref, (fresh) => {
+      const freshDecision = decideVendorApplicationTransition({
+        currentStatus: fresh.status as VendorApplicationStatus,
+        action: body.action as VendorApplicationReviewAction,
+        reviewerEmail,
+        now,
+      });
+      if (!freshDecision.ok) return freshDecision;
+      if (minted) {
+        return {
+          ok: true,
+          patch: {
+            ...freshDecision.patch,
             registrationCodeId: minted.codeId,
             registrationCodeNameSlug: minted.nameSlug,
             registrationCodeIssuedAt: Timestamp.fromDate(now),
@@ -203,30 +224,50 @@ export async function POST(
             // code can never be claimed. FieldValue.increment is atomic and creates the field
             // at 1 on an application that has never held a code.
             registrationCodeGeneration: FieldValue.increment(1),
-          }
-        : body.action === 'decline'
-          ? // Recorded so a later undo-decline (see lib/vendor-application-undo-decline.ts) can show
-            // what the application was before.
-            { ...decision.patch, declinedFromStatus: currentStatus }
-          : decision.patch,
-    );
+          },
+        };
+      }
+      return {
+        ok: true,
+        // Recorded so a later undo-decline (see lib/vendor-application-undo-decline.ts) can show
+        // what the application was before.
+        patch:
+          body.action === 'decline'
+            ? { ...freshDecision.patch, declinedFromStatus: fresh.status }
+            : freshDecision.patch,
+      };
+    });
+    if (outcome.kind === 'not-found') {
+      return NextResponse.json({ error: 'Vendor application not found.' }, { status: 404 });
+    }
+    if (outcome.kind === 'refused') {
+      return NextResponse.json({ error: outcome.error }, { status: 409 });
+    }
 
+    let approvalEmailDelivered = true;
     if (minted) {
       // Captured into a const so the closure below keeps TypeScript's narrowing -- `minted`
       // itself is a `let`, which loses narrowing inside a nested function expression.
       const mintedCode = minted;
-      const registrationLink = buildVendorRegistrationLink(data.businessName, mintedCode.codeId);
+      const registrationLink = buildVendorRegistrationLink(
+        data.businessName,
+        mintedCode.codeId,
+        mailOriginsFor(hostContextOfHeaders(request.headers).env),
+      );
 
       await deliverConfirmationEmailAfterCommit(
-        () =>
-          sendVendorApprovalConfirmationEmail({
+        async () => {
+          await sendVendorApprovalConfirmationEmail({
+            env: hostContextOfHeaders(request.headers).env,
             businessName: data.businessName,
             contactPersonName: data.contactPersonName,
             contactEmail: data.contactEmail,
             registrationCode: mintedCode.codeId,
             registrationLink,
-          }),
+          });
+        },
         (error) => {
+          approvalEmailDelivered = false;
           console.error(
             '[admin/vendors/applications/review] Failed to send approval confirmation email:',
             error instanceof Error ? error.message : 'unknown error',
@@ -235,7 +276,11 @@ export async function POST(
       );
     }
 
-    return NextResponse.json({ success: true, status: decision.patch.status });
+    return NextResponse.json({
+      success: true,
+      status: decision.patch.status,
+      ...approvalEmailNotice(approvalEmailDelivered),
+    });
   } catch (error) {
     console.error(
       '[admin/vendors/applications/review] Failed to apply status transition:',

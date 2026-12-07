@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // Drives the REAL POST /api/vendors/stand-payment/initiate route (only Firestore, payments and
 // notification infrastructure faked) and inspects the exact InitiateInput it hands to the
 // payment provider, for BOTH gateways. Proves, with a 60-char SITE_URL: returnUrl, cancelUrl and
@@ -23,7 +24,7 @@ const { setShowWindowFixture } = require('../../harness/route-runner/fixture-sho
 const { resetVendorPaymentConfirmationFixture } = require('../../harness/route-runner/fixture-vendor-payment-confirmation.mjs');
 const { resetVendorPaymentAdminNoticeFixture } = require('../../harness/route-runner/fixture-vendor-payment-admin-notice.mjs');
 
-const { POST: initiatePost } = await import('../../../app/api/vendors/stand-payment/initiate/route.ts');
+const { POST: initiatePost } = withExpectedAmount(await import('../../../app/api/vendors/stand-payment/initiate/route.ts'));
 const { mintVendorStandPaymentToken } = await import('../../../lib/vendor-stand-payment-token.ts');
 
 const SECRET = 'test-stand-payment-secret-not-real';

@@ -1,6 +1,12 @@
 @import 'tailwindcss';
 
 :root {
+  /* F11 rule G: the one aside page grid, read by .doc-layout and the NOS hub, what-to-expect and contact grids. */
+  --doc-grid-columns: minmax(0, 7fr) minmax(0, 5fr);
+  --doc-grid-gap: clamp(40px, 6vw, 80px);
+
+  /* Hero outline (ghost) CTA tint: black at this alpha behind the button at rest. Brad 6 Dec: 0.25. */
+  --hero-ghost-tint: 0.25;
   /* ---------- Palette — Sage & Paper ---------- */
   --primary: #384138; /* deep sage — headlines, primary buttons, dark sections */
   --primary-800: #22281f; /* near-ink sage — hovers, very-light-tint text */
@@ -855,8 +861,8 @@ h3.font-serif {
 @media (min-width: 1024px) {
   .doc-layout {
     display: grid;
-    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    gap: clamp(40px, 6vw, 80px);
+    grid-template-columns: var(--doc-grid-columns);
+    gap: var(--doc-grid-gap);
     align-items: start;
     padding-top: 64px;
   }
@@ -960,36 +966,215 @@ h3.font-serif {
   padding-top: 0;
 }
 
-/* The one aside: a white card, sticky under the 97px header from 1024px. A theme with a different
-   header sets --doc-aside-top, --doc-index-top and --doc-scroll-margin; the fallbacks are SAOC's. */
-.doc-aside {
+/* F11: the one aside card (components/ui/AsideCard.tsx). Every floating sidebar on both sites is
+   this card. SAOC values here; .nos-theme restates brand values in nos-structure.css. */
+.aside-card {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
   background: #fff;
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-float);
   padding: clamp(24px, 3vw, 36px);
 }
 @media (min-width: 1024px) {
-  .doc-aside {
+  .aside-card[data-aside-fits='true'],
+  .aside-card[data-doc-aside-kind='index'] {
     position: sticky;
     top: var(--doc-aside-top, 112px);
   }
+  .aside-card[data-doc-aside-kind='index'] {
+    grid-template-rows: auto minmax(0, 1fr);
+    max-height: calc(100vh - var(--doc-aside-top, 112px) - 24px);
+    overflow: hidden;
+  }
+  .aside-card[data-doc-aside-kind='index'] > [data-doc-index] {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 0 32px;
+  }
+  .aside-card[data-doc-aside-kind='index'][data-aside-overflow='true'] > [data-doc-index] {
+    padding-bottom: 32px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+  }
 }
-.doc-aside-heading {
-  margin: 0 0 12px;
+.aside-card-title {
+  margin: 0;
   font-family: var(--serif);
   font-size: 22px;
   font-weight: 400;
   line-height: 1.25;
   color: var(--ink);
+  text-wrap: pretty;
+}
+.aside-card-subline {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.375rem;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.aside-card-group {
+  display: grid;
+  gap: 12px;
+}
+.aside-card-group-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.aside-card-links,
+.aside-card-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+.aside-card-links li,
+.aside-card-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.aside-card-links li {
+  padding-block: 0;
+}
+.aside-card-links li::before,
+.aside-card-list li::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--accent);
+}
+.aside-card-links a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-height: 44px;
+  padding-block: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+.aside-card-links a:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.aside-card-facts {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+.aside-card-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: baseline;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.aside-card-facts dt {
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.aside-card-facts dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.125rem;
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+@media (max-width: 639.98px) {
+  .aside-card-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .aside-card-facts dd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+.aside-card-prose {
+  display: grid;
+  gap: 12px;
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+.aside-card-prose > * {
+  margin: 0;
+}
+.aside-card-prose a,
+.aside-card-facts dd a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.aside-card-prose a:hover,
+.aside-card-facts dd a:hover {
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+}
+.aside-card a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+@media (max-width: 1023.98px) {
+  .aside-card-ticket .nk-wrap {
+    max-width: 440px;
+  }
+  .aside-card:has(> .aside-card-ticket) {
+    max-width: calc(440px + 2 * clamp(24px, 3vw, 36px));
+  }
+}
+.aside-card-cta {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  text-wrap: balance;
+}
+@media (max-width: 1023.98px) {
+  [data-aside-cta-desktop-only] {
+    display: none;
+  }
+  .aside-card:has([data-aside-cta-desktop-only]):not(:has([data-aside-slot]:not([data-aside-cta-desktop-only]))) {
+    display: none;
+  }
 }
 
 /* Index aside: the h2 index of a long document, rows of at least 44px with hairlines between. */
 [data-doc-index] {
   display: flex;
   flex-direction: column;
+  background: linear-gradient(var(--rule), var(--rule)) 4px 0 / calc(100% - 8px) 1px no-repeat;
+  padding: 3px 4px 0;
+  margin-inline: -4px;
 }
 [data-doc-index-link] {
   display: flex;
+  flex: none;
   align-items: center;
   min-height: 44px;
   padding-block: 8px;
@@ -1000,11 +1185,15 @@ h3.font-serif {
   color: var(--ink);
   text-decoration: none;
 }
-[data-doc-index-link]:last-child {
-  border-bottom: 0;
-}
 [data-doc-index-link]:hover {
-  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+[data-doc-index-link]:focus-visible,
+.aside-card [data-doc-index-link]:focus-visible {
+  outline-offset: 0;
 }
 [data-doc-index-link][aria-current='location'] {
   color: var(--primary);
@@ -1013,64 +1202,6 @@ h3.font-serif {
   text-decoration-thickness: 2px;
   text-underline-offset: 6px;
 }
-/* Below 1024 the index is a sticky horizontal bar: it takes the 48px the layout's top padding gave up. */
-@media (max-width: 1023.98px) {
-  .doc-layout--index {
-    padding-top: 0;
-    gap: 0;
-  }
-  .doc-layout--index [data-doc-main] {
-    padding-top: 32px;
-  }
-  /* A heading reached from the bar lands below the header and the 48px bar, with 16px of air. */
-  .doc-layout--index [data-doc-main] .doc-h2[id] {
-    scroll-margin-top: calc(var(--doc-index-top, 97px) + 64px - var(--scroll-padding-top, 0px));
-  }
-  .doc-aside[data-doc-aside-kind='index'] {
-    position: sticky;
-    top: var(--doc-index-top, 97px);
-    z-index: 20;
-    height: 48px;
-    padding: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: var(--parchment);
-    border-bottom: 1px solid var(--rule);
-  }
-  [data-doc-index] {
-    flex-direction: row;
-    gap: 24px;
-    height: 47px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  [data-doc-index]::-webkit-scrollbar {
-    display: none;
-  }
-  [data-doc-index-link] {
-    flex: none;
-    border-bottom: 0;
-    white-space: nowrap;
-  }
-}
-
-/* Opt-in aside variants (off by default). Bare: the aside drops its card (background, padding,
-   shadow). Aside-first: DocumentLayout renders the aside before the prose, so it shows and tabs
-   first below 1024; from 1024 the grid rule above keeps it in the right column. Either one caps
-   the aside at 440px below 1024. */
-.doc-aside.doc-aside--bare {
-  background: none;
-  padding: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-@media (max-width: 1023.98px) {
-  .doc-layout--aside-first > [data-doc-aside],
-  .doc-aside.doc-aside--bare {
-    max-width: 440px;
-  }
-}
-
 /* PR-1 print stylesheet (NOS Design, 2026-11-08). Backgrounds are off by default in print, so the
    dark bands lose their ground: they print as black ink on white. Screen rendering is untouched. */
 @media print {
@@ -1182,4 +1313,14 @@ h3.font-serif {
   margin-top: var(--hs-bt);
   pointer-events: none;
   background: var(--hs-bg);
+}
+
+/* Subtle dark tint for outline CTAs on hero photographs. A background-image layer (not
+   background-color) so each button's own hover background-color is not overridden. The
+   gradient paints over background-color, so the hover fill sits under the tint. */
+.hero-ghost-tint {
+  background-image: linear-gradient(
+    rgb(0 0 0 / var(--hero-ghost-tint)),
+    rgb(0 0 0 / var(--hero-ghost-tint))
+  );
 }

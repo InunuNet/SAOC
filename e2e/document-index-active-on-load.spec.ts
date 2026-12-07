@@ -47,7 +47,8 @@ test.describe('DocumentIndex active row', () => {
 // with no further scrolling (html scroll-padding and the h2 scroll-margin must not stack).
 for (const { name, viewport, chromeBottom } of [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, chromeBottom: 97 },
-  { name: 'index bar below 1024', viewport: { width: 390, height: 844 }, chromeBottom: 97 + 48 },
+  // F11 golden section 17.4: the phone index bar is deleted, so only the 97px sticky header remains.
+  { name: 'phone, no index bar', viewport: { width: 390, height: 844 }, chromeBottom: 97 },
 ]) {
   test.describe(`DocumentIndex click (${name})`, () => {
     test.use({ viewport });

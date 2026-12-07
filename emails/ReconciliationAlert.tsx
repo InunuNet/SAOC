@@ -6,6 +6,8 @@ interface ReconciliationAlertOrder {
   buyerEmail: string;
   amount: number;
   m_payment_id: string | null;
+  /** Raw `paymentModeMismatch` summary (mode/provider/IsTest) or null. */
+  paymentModeMismatch?: string | null;
 }
 
 interface ReconciliationAlertProps {
@@ -37,6 +39,8 @@ export default function ReconciliationAlert({ orders }: ReconciliationAlertProps
           Order <strong>{order.orderId}</strong> — {order.buyerName} ({order.buyerEmail}) —
           R{order.amount.toFixed(2)}
           {order.m_payment_id ? ` — Payment reference: ${order.m_payment_id}` : ''}
+          {/* WORDING GAP (split F4): the raw field name is shown; no sentence exists for it yet. */}
+          {order.paymentModeMismatch ? ` — paymentModeMismatch: ${order.paymentModeMismatch}` : ''}
         </ShellText>
       ))}
     </EmailShell>

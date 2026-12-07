@@ -11,6 +11,7 @@ import {
   describeVendorRegistrationResponse,
   type VendorRegisterResponseDescription,
 } from '@/lib/vendor-register-response';
+import { LeadEvent } from '@/components/analytics/FunnelEvents';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
 import { placeVendorRegisterErrors } from '@/lib/vendor-register-field-errors';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
@@ -127,7 +128,12 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
   }
 
   if (status === 'success' && descriptor?.kind === 'success') {
-    return <VendorRegisterSuccess descriptor={descriptor} />;
+    return (
+      <>
+        <LeadEvent form="vendor_register" />
+        <VendorRegisterSuccess descriptor={descriptor} />
+      </>
+    );
   }
 
   const disabled = status === 'submitting';

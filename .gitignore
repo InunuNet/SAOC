@@ -63,6 +63,7 @@ Thumbs.db
 
 # ---- Claude Code worktrees (agent artifacts) ----
 .claude/worktrees/
+/worktrees/
 !.agent/memory/scratch/improvement_loop/.gitkeep
 .agent/memory/scratch/improvement_loop/*
 !.agent/memory/scratch/improvement_loop/.gitkeep
@@ -162,3 +163,89 @@ content/drive-watch/
 
 # ticket-email-samples generated PDFs
 samples/
+
+# SECURITY (2026-12-05): the repo is PUBLIC. Client documents, the comms board and internal project
+# memory (sessions, inbox, handoffs, telemetry, mission logs, specs) are no longer tracked.
+# History is not rewritten. KEEP tracked: rules.md, learned.md, backlog.md, goals.md and data/
+# (execution/skills/wrap_mission.sh runs one `git add` of backlog.md + data/; ignoring that
+# pathspec would silently drop backlog.md). docs/security-hardening.md stays tracked because
+# contracts/checks/security-hardening/check.mts:298 reads it.
+/documents/
+/comms.md
+.agent/memory/project/inbox/
+.agent/memory/project/archive/
+.agent/memory/project/sessions/
+.agent/memory/project/handoff/
+.agent/memory/project/telemetry/
+.agent/memory/project/needs-human.md
+.agent/memory/project/timesheet*.md
+.agent/memory/project/session_log.md
+.agent/memory/project/reboot.md
+.agent/memory/project/resume-brief.md
+.agent/memory/project/SESSION-STATE*
+.agent/memory/project/missions/*.md
+.agent/memory/project/missions/active.json
+.agent/memory/project/hook_watermark.json
+*.touched.json
+docs/audit-fixes-*.md
+# specs: only the contract*.yaml files stay tracked (ci.yml runs run_contract_suite.mjs, which
+# globs them); everything else under specs/ (goldens, briefs, reports) is untracked.
+.agent/memory/project/specs/**
+!.agent/memory/project/specs/**/
+!.agent/memory/project/specs/**/contract*.yaml
+# BEGIN ci-read spec files (generated; CI reads these, keep tracked)
+!.agent/memory/project/specs/backlog-wave-1028/m3-f3-sanity-volume/goldens/cache-header-expectations.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f3-sanity-volume/goldens/per-route-cold-isolated.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f3-sanity-volume/goldens/request-count-targets.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/buy-path-live-reads.json
+!.agent/memory/project/specs/backlog-wave-1028/m3-f4-gate-hardening/goldens/live-reads-behaviour.json
+!.agent/memory/project/specs/conference-workshop-tickets/goldens/f1-early-bird-remaining-cases.json
+!.agent/memory/project/specs/launch-weekend/goldens/f18/tokens.json
+!.agent/memory/project/specs/launch-weekend/goldens/f30/pii-fixture.json
+!.agent/memory/project/specs/launch-weekend/goldens/f30/projection-allowlist.json
+!.agent/memory/project/specs/launch-weekend/goldens/f30/scope-allowlist.json
+!.agent/memory/project/specs/launch-weekend/goldens/f8/placeholder-sections.json
+!.agent/memory/project/specs/menu-system-layout4/goldens/f1-nav-hrefs.json
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-negative-fixtures/nav-config-ticket-rail-404.mjs
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-negative-fixtures/nav-config-tickets-soft-404.mjs
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/f1-pending-nos-routes.json
+!.agent/memory/project/specs/menu-system-layout4/goldens/fixtures/pending-routes-empty-fixture.json
+!.agent/memory/project/specs/nos-design-system/goldens/m7/scrim-baseline.json
+!.agent/memory/project/specs/saoc-inner-heroes/checks/check-static.mjs
+!.agent/memory/project/specs/ticketing-complete/goldens/f7-nav-targets.json
+!.agent/memory/project/specs/vendor-flow-fixes/goldens/f2/resume-state-matrix.json
+!.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/copy-strings.json
+!.agent/memory/project/specs/vendor-flow-fixes/goldens/f4/return-state-matrix.json
+!.agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts
+!.agent/memory/project/specs/vendor-listing-finish/checks/check_vendor_listing_static.py
+!.agent/memory/project/specs/vendor-listing-finish/goldens/adr-vendor-listing-finish.md
+!.agent/memory/project/specs/vendor-listing-finish/goldens/gate-vectors.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/logo-path-vectors.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/reference-diff.md
+!.agent/memory/project/specs/vendor-listing-finish/goldens/refusal-messages.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/sanity-fixtures.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/status-vectors.json
+!.agent/memory/project/specs/vendor-listing-finish/goldens/vendor-grid-baseline.json
+!.agent/memory/project/specs/vendor-page-fixes/checks/check_regex.py
+# END ci-read spec files
+!.agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts
+!.agent/memory/project/specs/vendor-upload-token-gate/checks/check_unignored.py
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/adr-vendor-upload-token-gate.md
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/gitignore-unignore.txt
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/owned-photo-paths.json
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-product-photos.owned.ts
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/reference/vendor-upload-gate.ts
+!.agent/memory/project/specs/vendor-upload-token-gate/goldens/upload-gate-vectors.json
+!.agent/memory/project/specs/vendor-upload-hardening/checks/check_unignored.py
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/gitignore-unignore.txt
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-promote.test.mjs
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-photo-link-lifetime.test.mjs
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/vendor-upload-hardening-routes.test.mjs
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-promote.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-io.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-link-generation.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-resume-token.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-upload-gate.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-resume-gate.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-link-eligibility.ts
+!.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/r2-from-e23d3a3c6.diff

@@ -19,30 +19,39 @@ const showWindow = { startDate: new Date(`${today}T07:00:00.000Z`), endDate: new
 
 // Transpile real source in memory. Only named dependencies can load: no SDK, secrets,
 // process, network, dynamic imports, or application initialisation enter this sandbox.
-function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid: 'staff' } }, events = [], audits = [] } = {}) {
+function loader({ testMode = true, hostEnv = null, db, session = { ok: true, decodedToken: { uid: 'staff' } }, events = [], audits = [] } = {}) {
   const cache = new Map();
   const stubs = {
-    'firebase-admin/firestore': { getFirestore: () => db, Timestamp: { now: () => stamp, fromDate: (date) => ({ seconds: Math.floor(date.getTime() / 1000), nanoseconds: 0, toDate: () => new Date(date) }) } },
+    'firebase-admin/firestore': { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ sentinel: 'serverTimestamp' }) }, Timestamp: { now: () => stamp, fromDate: (date) => ({ seconds: Math.floor(date.getTime() / 1000), nanoseconds: 0, toDate: () => new Date(date) }) } },
     // Mock schedule dependencies; the real context and day policy still execute.
     '@/sanity/lib/client': { client: { fetch: async () => [] } },
     '@/sanity/queries': { ticketTypeScheduleTraitsQuery: 'fixture schedule traits' },
     '@/lib/show-window-lookup': {
-      resolveShowWindowLookup: async () => () => showWindow,
+      resolveShowWindowLookupStrict: async () => () => showWindow,
       computeShowDays: (window) => {
         assert.equal(window, showWindow);
         return [today];
       },
     },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
-    '@/lib/ticketing-test-mode': { isTicketingTestMode: () => testMode },
-    '@/lib/ticket-issuance-mode': { isIssuanceTestMode: () => testMode },
-    '@/lib/admin-auth': { getAdminSession: async () => session },
+    // live-beta-split F4: the door takes the request environment; the real route reads it from the
+    // host. A live door is env 'live', a test door env 'beta'. lib/deploy-env.ts itself is real.
+    '@/lib/request-deploy-env': { requestHostContext: async () => ({ env: hostEnv ?? (testMode ? 'beta' : 'live') }), hostContextOfHeaders: () => ({ env: hostEnv ?? (testMode ? 'beta' : 'live') }) },
+    '@/lib/admin-auth': { getAdminSession: async () => session, isAdminToken: () => true, hasCapability: () => true },
+    '@/lib/checkin-unauth-audit': { auditNotAuthorizedAttempt: async ({ error }) => { audits.push({ outcome: 'not-authorized', refusalReason: error }); return true; } },
+    'node:crypto': require('node:crypto'),
     '@/lib/checkin-audit-store': { createFirestoreCheckinAttemptsStore: () => ({ addCheckinAttempt: async (record) => { audits.push(record); return { id: 'audit' }; } }) },
     '@/lib/qr': { generateBookingRefQrDataUri: () => { throw Error('QR generation outside test scope'); } },
     'next/server': { NextResponse: { json: (body, init) => Response.json(body, init) } },
     'react/jsx-runtime': require('react/jsx-runtime'),
+    // The route's door-test and event-id collaborators read next/headers and Firestore: stubbed at the
+    // boundary with the testing switch OFF, and any test-reference scan that reaches them fails loudly.
+    '@/lib/checkin-testing/request': { checkinTestingOnForCapability: async () => false, deployEnvForHeaders: () => hostEnv ?? (testMode ? 'beta' : 'live') },
+    '@/lib/checkin-testing/test-audit': { recordDoorTestAttempt: async () => { throw Error('door-test audit is outside this harness'); } },
+    '@/lib/checkin-testing/test-checkin': { checkInTestTicket: async () => { throw Error('door-test path is outside this harness'); } },
+    '@/lib/door-offline/attempt-store': { createAttemptWithId: async () => 'created' },
   };
-  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx']);
+  const allowed = new Set(['lib/checkin.ts', 'lib/checkin-day-policy.ts', 'lib/checkin-context.ts', 'lib/checkin-test-ticket-guard.ts', 'lib/checkin-audit.ts', 'lib/tickets-constants.ts', 'lib/deploy-env.ts', 'lib/registration.ts', 'lib/checkout-reservation.ts', 'lib/orders.ts', 'lib/payments/pending-hold.ts', 'app/api/admin/checkin/route.ts', 'components/admin/DoorResultBanner.tsx', 'lib/admin-capability-gate.ts', 'lib/phone.ts', 'lib/countries.ts', 'lib/country-dial-codes.ts', 'lib/booking-ref.ts', 'lib/admin-request-guard.ts', 'lib/site-hosts.ts', 'lib/admin-json-body.ts', 'lib/show-days.ts', 'lib/show-day-format.ts', 'lib/booking-ref-normalize.ts', 'lib/checkin-testing/env.ts', 'lib/fixture-route-guard.ts', 'lib/door-offline/admit-write.ts', 'lib/door-offline/offline-audit.ts']);
   function load(relative) {
     assert.ok(allowed.has(relative), `Unapproved module: ${relative}`);
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -56,14 +65,14 @@ function loader({ testMode = true, db, session = { ok: true, decodedToken: { uid
       if (!/\.tsx?$/.test(target)) target += '.ts';
       return load(target);
     };
-    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, console, Date }, { filename: relative, timeout: 5000 });
+    vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: resolve, console, Date, process: { env: { K_SERVICE: 'hosted-harness' } } }, { filename: relative, timeout: 5000 });
     if (relative === 'lib/checkin-test-ticket-guard.ts') {
       const decide = loadedModule.exports.decideTestTicketAdmission;
       loadedModule.exports.decideTestTicketAdmission = (input) => { events.push({ kind: 'guard', input }); return decide(input); };
     }
     if (relative === 'lib/checkin.ts') {
       const checkIn = loadedModule.exports.checkInByBookingRef;
-      loadedModule.exports.checkInByBookingRef = (ref) => checkIn(ref, { now: () => new Date(now) });
+      loadedModule.exports.checkInByBookingRef = (ref, env) => checkIn(ref, env, { now: () => new Date(now) });
     }
     return loadedModule.exports;
   }
@@ -91,31 +100,30 @@ test('truth table: real pure guard consumes every golden case', () => {
   }
 });
 
-test('builders: both order and every ticket carry server-derived booleans', async () => {
-  for (const testMode of [true, false]) {
+test('builders: the supplied stamp, derived from the payment mode, lands verbatim on order and every ticket', async () => {
+  for (const mode of ['live', 'sandbox']) {
     const writes = [];
     const db = { collection: (name) => ({ doc: (id = 'new-order') => ({ id, name }) }), runTransaction: async (fn) => fn({ set: (ref, doc) => writes.push({ ref, doc }) }) };
-    const load = loader({ testMode, db });
+    const load = loader({ db });
+    const testMode = load('lib/deploy-env.ts').issuedInTestModeFor(mode);
+    assert.strictEqual(testMode, mode === 'sandbox');
     const builders = load('lib/checkout-reservation.ts');
-    const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null };
-    // Omitted, undefined and forged caller markers must not control server provenance.
-    for (const extra of [{}, { issuedInTestMode: undefined }, { issuedInTestMode: !testMode }]) {
-      const single = builders.buildReservationDocs({ ...input, ...extra });
-      hasMarker(single.order, testMode);
-      hasMarker(single.position, testMode);
-      const multi = builders.buildMultiReservationDocs({ ...input, ...extra, lineItems: [0, 1, 2].map((i) => ({ ticketType: 'day-visitor', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', amount: 100, bookingRef: `ref-${i}`, chosenDay: null })) });
-      hasMarker(multi.order, testMode);
-      assert.equal(multi.positions.length, 3);
-      multi.positions.forEach((doc) => hasMarker(doc, testMode));
-      const created = [];
-      builders.writeMultiReservationPair({ create: (ref, doc) => created.push(doc) }, { orderRef: { id: 'order' }, positionRefs: [0, 1, 2].map((id) => ({ id: String(id) })) }, multi);
-      assert.equal(created.length, 4);
-      created.forEach((doc) => hasMarker(doc, testMode));
-      await load('lib/orders.ts').createOrderWithPosition({ ...input, ...extra }, { db });
-    }
-    assert.equal(writes.length, 6);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 3);
-    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 3);
+    const input = { orderId: 'order', bookingRef: 'ref', reference: 'ref', showId: 'show', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', buyerName: 'Buyer', buyerEmail: 'buyer@example.invalid', ticketType: 'day-visitor', amount: 100, idempotencyKey: 'key', expiresAt: stamp, recoveryToken: 'fixture', recoveryTokenExpiresAt: stamp, now: stamp, gateway: 'ozow', expectedGatewayAmount: null, orderStatus: 'paid', positionStatus: 'paid', purchasedAt: stamp, gatewayPaymentId: null, m_payment_id: 'ref', pf_payment_id: null, issuedInTestMode: testMode };
+    const single = builders.buildReservationDocs(input);
+    hasMarker(single.order, testMode);
+    hasMarker(single.position, testMode);
+    const multi = builders.buildMultiReservationDocs({ ...input, lineItems: [0, 1, 2].map((i) => ({ ticketType: 'day-visitor', attendeeName: 'Guest', attendeeEmail: 'guest@example.invalid', amount: 100, bookingRef: `ref-${i}`, chosenDay: null })) });
+    hasMarker(multi.order, testMode);
+    assert.equal(multi.positions.length, 3);
+    multi.positions.forEach((doc) => hasMarker(doc, testMode));
+    const created = [];
+    builders.writeMultiReservationPair({ create: (ref, doc) => created.push(doc) }, { orderRef: { id: 'order' }, positionRefs: [0, 1, 2].map((id) => ({ id: String(id) })) }, multi);
+    assert.equal(created.length, 4);
+    created.forEach((doc) => hasMarker(doc, testMode));
+    await load('lib/orders.ts').createOrderWithPosition(input, { db });
+    assert.equal(writes.length, 2);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'orders').length, 1);
+    assert.equal(writes.filter(({ ref }) => ref.name === 'tickets').length, 1);
     writes.forEach(({ doc }) => hasMarker(doc, testMode));
   }
 });
@@ -148,6 +156,18 @@ test('route: real POST invokes real guard before admission writes and renders re
   const { createElement } = require('react');
   for (const row of cases) {
     const result = await scan(row);
+    // Split spec.md:208-209: a beta door treats a LIVE ticket (stamp exactly false) as not found,
+    // before the guard runs, so the table's 'allow' for that cell is now a not-found refusal with
+    // no guard call and no write. A LIVE door still admits a live-stamped ticket (row live-false).
+    if (row.input.liveMode === false && row.input.issuedInTestMode === false) {
+      assert.equal(result.response.status, 404, row.id);
+      assert.equal(result.body.success, false, row.id);
+      assert.equal(result.body.error, 'Ticket not found', row.id);
+      assert.equal(result.writes.length, 0, row.id);
+      assert.ok(!result.events.some((event) => event.kind === 'guard'), `${row.id}: refused before the guard`);
+      assert.equal(result.audits.length, 1, row.id);
+      continue;
+    }
     const reject = row.expected === 'reject_test_ticket';
     assert.equal(result.response.status, reject ? 403 : 200, row.id);
     assert.equal(result.body.success, !reject, row.id);
@@ -175,7 +195,10 @@ test('route: real POST invokes real guard before admission writes and renders re
 
 test('regressions: existing refusals and auth remain effective in both modes', async () => {
   for (const liveMode of [false, true]) {
-    const row = { input: { liveMode, issuedInTestMode: false }, expected: 'allow' };
+    // Each door scans its own environment's ticket (a beta door a test-stamped one, a live door a
+    // live-stamped one), so the refusal order pinned here is unchanged. The cross-environment
+    // edge (beta door, live ticket = not found, spec.md:208-209) is pinned in the route test above.
+    const row = { input: { liveMode, issuedInTestMode: !liveMode }, expected: 'allow' };
     for (const [options, status, error] of [
       [{ status: 'reserved' }, 403, 'This ticket has not been paid for.'],
       [{ status: 'checked-in' }, 409, 'Already checked in'],
@@ -189,5 +212,21 @@ test('regressions: existing refusals and auth remain effective in both modes', a
       assert.equal(result.writes.length, 0);
       assert.equal(result.audits.length, 1);
     }
+  }
+});
+
+test('unknown door environment: the check-in route refuses with 503 and nothing is read or written', async () => {
+  const touched = [];
+  const audits = [];
+  const db = {
+    collection: () => { touched.push('collection'); return { where: () => ({ limit: () => ({ get: async () => { touched.push('read'); return { empty: true, docs: [] }; } }) }) }; },
+    runTransaction: async () => { touched.push('transaction'); throw Error('no transaction may start'); },
+  };
+  for (const testMode of [true, false]) {
+    const load = loader({ testMode, hostEnv: 'unknown', db, audits });
+    const response = await load('app/api/admin/checkin/route.ts').POST(new Request('http://fixture.invalid/api/admin/checkin', { method: 'POST', body: JSON.stringify({ bookingRef: 'ref' }) }));
+    assert.equal(response.status, 503, `testMode ${testMode}`);
+    assert.deepEqual(touched, [], 'no collection, read or transaction');
+    assert.equal(audits.length, 0);
   }
 });

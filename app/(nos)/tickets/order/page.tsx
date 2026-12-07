@@ -9,7 +9,6 @@ import { TicketBuyCrumbs } from '@/components/tickets/TicketBuyCrumbs';
 import { TicketCard } from '@/components/tickets/keepsake';
 import { isDayClosed } from '@/components/tickets/keepsake/days';
 import type { KeepsakeDay } from '@/components/tickets/keepsake/types';
-import { viewerIsVerifiedAdmin } from '@/lib/admin-viewer';
 import { parseOrderItems, type OrderItem } from '@/lib/cart';
 import { resolveEffectivePrice } from '@/lib/checkout-reservation';
 import {
@@ -28,7 +27,7 @@ import { buildShowWindow, computeShowDays } from '@/lib/show-window-lookup';
 import { resolveActiveShow } from '@/lib/show-resolution';
 import { isRestrictedTicketSlug } from '@/lib/speakers-partner';
 import { isTicketOnSale, qaFixturesAllowed } from '@/lib/ticket-on-sale';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { requestPaymentsLive } from '@/lib/request-deploy-env';
 import { sanityFetch } from '@/sanity/lib/fetch';
 import { activeShowWindowQuery, nationalShowSalesQuery } from '@/sanity/queries';
 
@@ -101,6 +100,21 @@ function toCardData(
   };
 }
 
+const TICKET_NAME_LIST = new Intl.ListFormat('en-ZA', { style: 'long', type: 'conjunction' });
+
+// The hero lede follows the basket (round-2 G5). No lines: the existing hint. One line: that
+// ticket type's own Sanity description, as its buy page shows it. Two or more: the ticket names
+// as a list. The 2+ wording is interim and awaiting Lee-Ann's order-page subtext; when it
+// arrives it replaces the list. The joining word is formatting, not new copy.
+function orderHeroLede(lines: OrderLine[]): string {
+  if (lines.length === 0) return TICKET_COPY.buyHint;
+  if (lines.length === 1) {
+    const description = lines[0].doc.description?.trim();
+    return description ? description : TICKET_COPY.buyHint;
+  }
+  return TICKET_NAME_LIST.format(lines.map((line) => line.doc.name));
+}
+
 export default async function TicketOrderPage({ searchParams }: Props) {
   const query = await searchParams;
   const items = parseOrderItems(query.items);
@@ -120,9 +134,10 @@ export default async function TicketOrderPage({ searchParams }: Props) {
   const allDays = showWindow ? computeShowDays(showWindow) : [];
   const salesOpen = salesState?.salesOpen === true;
 
+  const paymentsLive = await requestPaymentsLive();
   const found = items.flatMap((item, index) => {
     const doc = docs[index];
-    return doc && !isHiddenDemoProduct(doc) && !isRestrictedTicketSlug(doc.slug)
+    return doc && !isHiddenDemoProduct(doc, paymentsLive) && !isRestrictedTicketSlug(doc.slug)
       ? [{ item, doc }]
       : [];
   });
@@ -148,7 +163,7 @@ export default async function TicketOrderPage({ searchParams }: Props) {
       salesOpen,
       soldOut,
       now: new Date(),
-      qaFixturesAllowed: qaFixturesAllowed(process.env, !isTicketingTestMode()),
+      qaFixturesAllowed: qaFixturesAllowed(process.env, paymentsLive),
     }).onSale;
     if (!onSale) {
       if (soldOut) dropped.push({ name: doc.name, message: TICKET_COPY.soldOutLine });
@@ -221,7 +236,7 @@ export default async function TicketOrderPage({ searchParams }: Props) {
       <NosHero
         route="/tickets/order"
         title="Tickets"
-        lede={TICKET_COPY.buyHint}
+        lede={orderHeroLede(lines)}
         crumbs={<TicketBuyCrumbs />}
       />
       <div data-nos-wrap data-ticket-body className="pb-12 pt-10 md:pt-16">
@@ -248,7 +263,6 @@ export default async function TicketOrderPage({ searchParams }: Props) {
                 initialLines={initialLines}
                 dayCountsBySlug={dayCountsBySlug}
                 showProvisional={showProvisional}
-                showTestModeBanner={await viewerIsVerifiedAdmin()}
               />
             </>
           )}

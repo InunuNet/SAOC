@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 
 import type { CheckoutLineItemInput } from '@/app/api/tickets/checkout/route';
 import {
+  attemptAfterResponse,
   buildLineItemsFromCart,
   cartItemCount,
   computeCartTotal,
@@ -224,7 +225,13 @@ export function useTicketCart(ticketTypes: TicketTypeCardData[], init: Record<st
         fields?: Record<string, string>;
         amount?: string;
         providerId?: string;
+        reservationExpired?: boolean;
       };
+      lastAttempt.current = attemptAfterResponse(
+        { key: idempotencyKey, payload },
+        res.status,
+        data
+      );
 
       if (!res.ok || !data.processUrl || !data.fields || !data.amount || !data.providerId) {
         setStatus('error');

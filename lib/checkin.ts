@@ -1,10 +1,19 @@
-import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 
+import { normalizeManualBookingRef } from '@/lib/booking-ref';
 import { initAdmin } from '@/lib/firebase-admin';
 import { decideTestTicketAdmission } from '@/lib/checkin-test-ticket-guard';
-import { decideDayAdmission, sastDay } from '@/lib/checkin-day-policy';
+import { decideDayAdmission } from '@/lib/checkin-day-policy';
+import {
+  buildAdmitFields,
+  EVENT_ID_CONFLICT,
+  readEventBinding,
+  readEventStateForAdmission,
+  writeEventBinding,
+  type EventBinding,
+} from '@/lib/door-offline/admit-write';
 import { getCheckinContext, type CheckinContext } from '@/lib/checkin-context';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { doorIsLiveMode, paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import type { Ticket, TicketStatus, TicketType } from '@/types/index';
 
@@ -31,12 +40,14 @@ export type CheckinRefusalCode =
   | 'wrong-show'
   | 'test_ticket'
   | 'unpaid'
+  | 'void'
   | 'already-checked-in'
   | 'not_show_day'
-  | 'wrong_day';
+  | 'wrong_day'
+  | typeof EVENT_ID_CONFLICT;
 
 export type CheckinResult =
-  | { ok: true; ticket: Ticket; firstAdmission: boolean }
+  | { ok: true; ticket: Ticket; firstAdmission: boolean; day: string }
   | { ok: false; code: CheckinRefusalCode; httpStatus: number; error: string };
 
 interface RefusalSpec {
@@ -48,15 +59,20 @@ interface RefusalSpec {
  * Short, plain door-staff copy — deliberately not Sanity-sourced. These strings are
  * read off a scanner screen in a queue, not authored content.
  */
-const REFUSALS: Record<CheckinRefusalCode, RefusalSpec> = {
+export const REFUSALS: Record<CheckinRefusalCode, RefusalSpec> = {
   'bad-request': { httpStatus: 400, error: 'A booking reference is required.' },
   'not-found': { httpStatus: 404, error: 'Ticket not found' },
   'wrong-show': { httpStatus: 403, error: 'This ticket is not for this show.' },
   test_ticket: { httpStatus: 403, error: 'Test ticket — not valid for entry' },
   unpaid: { httpStatus: 403, error: 'This ticket has not been paid for.' },
+  // Door plan F6: reuses the existing "unpaid" sentence. WORDING GAP (spec B9 G13): a distinct
+  // sentence for a voided ticket is for the designer; none is invented here.
+  void: { httpStatus: 403, error: 'This ticket has not been paid for.' },
   'already-checked-in': { httpStatus: 409, error: 'Already checked in' },
   not_show_day: { httpStatus: 403, error: 'The show is not open today.' },
   wrong_day: { httpStatus: 403, error: 'This ticket has no valid selected day. Please contact the ticket desk.' },
+  // An event id that already admitted another ticket: the same refusal as a malformed request, no new sentence.
+  [EVENT_ID_CONFLICT]: { httpStatus: 400, error: 'Invalid request body.' },
 };
 
 function refuse(code: CheckinRefusalCode): CheckinResult {
@@ -83,22 +99,67 @@ function toTicket(id: string, data: FirebaseFirestore.DocumentData): Ticket {
   };
 }
 
-async function admit(transaction: Transaction, bookingRef: string, now: Date, context: CheckinContext | null, contextError: unknown): Promise<CheckinResult> {
+/** The answer the first admission of this event gave, with no write. */
+function replayResult(id: string, data: FirebaseFirestore.DocumentData, binding: EventBinding): CheckinResult {
+  return { ok: true, firstAdmission: binding.firstAdmission, day: binding.day, ticket: toTicket(id, data) };
+}
+
+async function admit(
+  transaction: Transaction,
+  bookingRef: string,
+  now: Date,
+  context: CheckinContext | null,
+  contextError: unknown,
+  env: DeployEnv,
+  eventId: string | null
+): Promise<CheckinResult> {
   const db = getFirestore(initAdmin());
   const snapshot = await transaction.get(
     db.collection(TICKETS_COLLECTION).where('bookingRef', '==', bookingRef).limit(1)
   );
-  if (snapshot.empty) return refuse('not-found');
+  if (snapshot.empty) {
+    // A binding means this event id already admitted a ticket: it may not now be audited as a
+    // not-found. No ticket path equals '', so any binding reads as a conflict (nothing claimed).
+    if (eventId !== null && (await readEventBinding(transaction, db, eventId, '')).kind !== 'free') {
+      return refuse(EVENT_ID_CONFLICT);
+    }
+    return refuse('not-found');
+  }
 
   const doc = snapshot.docs[0];
   const data = doc.data();
+
+  // Every decision that depends on the request's environment comes BEFORE the binding read and the
+  // replay return, so a replay can never hand an admitted answer to a door whose environment would
+  // refuse or not see the ticket (a ticket admitted on one host, replayed with the same event id
+  // from the other). A refused scan reads no binding and writes nothing.
+  //
+  // Split F5, DR4: a door that is not live (beta or local; unknown too, if it ever got here) never
+  // sees a live ticket (or an unclassifiable one): it reads as not found, before any other reason.
+  // An unknown request does not reach this point: the route refuses it first
+  // (doorRefusesEnvironment, 503, nothing read or written). The live door refuses a beta ticket
+  // with its own test_ticket answer below.
+  if (env !== 'live' && !paymentRecordVisibleIn(env, data['issuedInTestMode'])) {
+    return refuse('not-found');
+  }
 
   if ((data['showId'] as string) !== NATIONAL_SHOW_ID) return refuse('wrong-show');
 
   if (decideTestTicketAdmission({
     issuedInTestMode: data['issuedInTestMode'],
-    liveMode: !isTicketingTestMode(),
+    // live-beta-split F4: only a beta door admits test tickets; live rejects them.
+    liveMode: doorIsLiveMode(env),
   }) === 'reject_test_ticket') return refuse('test_ticket');
+
+  // The event id is bound to ONE ticket inside this transaction (door-offline/event-binding.ts): the
+  // same ticket is an idempotent replay with its first answer, any other ticket is refused.
+  const binding = eventId === null ? null : await readEventStateForAdmission(transaction, db, eventId, doc.ref.path);
+  if (binding?.kind === 'conflict') return refuse(EVENT_ID_CONFLICT);
+  if (binding?.kind === 'replay') return replayResult(doc.id, data, binding.binding);
+
+  // Door plan F6: a voided ticket (voidedAt set by POST /api/admin/tickets/void) is refused after
+  // the test-ticket check and before the day rules, whatever its status or days.
+  if (data['voidedAt'] !== undefined && data['voidedAt'] !== null) return refuse('void');
 
   if (contextError) throw contextError;
   if (!context) throw new Error('Check-in context unavailable');
@@ -111,22 +172,25 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
     },
     now, window: context.window,
     requiresDaySelection: context.daySelectionTypes.includes(data['ticketType'] as string),
+    excludedDays: Object.hasOwn(context.excludedDaysByType, data['ticketType'] as string)
+      ? context.excludedDaysByType[data['ticketType'] as string]
+      : null,
   });
   if (!decision.ok) return decision;
 
-  const checkedInAt = firstDate && Number.isFinite(firstDate.getTime()) ? firstStamp as Timestamp : Timestamp.fromDate(now);
-  const previous = data['checkIns'];
-  const checkIns: Record<string, Timestamp> = previous && typeof previous === 'object' && !Array.isArray(previous)
-    ? { ...previous } : {};
-  if (firstDate && Number.isFinite(firstDate.getTime())) {
-    const firstDay = sastDay(firstDate);
-    if (!Object.prototype.hasOwnProperty.call(checkIns, firstDay)) checkIns[firstDay] = checkedInAt;
+  // The same write shape the offline upload uses (lib/door-offline/admit-write.ts). The event id,
+  // when the phone sent one, lands in the SAME transaction so an upload of that event is a no-op.
+  const fields = buildAdmitFields(data, decision.day, now, eventId);
+  // doorUpdatedAt is the delta cursor for door phones: server time, never the app clock.
+  transaction.update(doc.ref, { ...fields, doorUpdatedAt: FieldValue.serverTimestamp() });
+  if (eventId !== null) {
+    writeEventBinding(transaction, db, eventId, {
+      ticketPath: doc.ref.path, day: decision.day, firstAdmission: decision.firstAdmission,
+    });
   }
-  checkIns[decision.day] = Timestamp.fromDate(now);
-  transaction.update(doc.ref, { status: 'checked-in', checkedInAt, checkIns });
 
-  return { ok: true, firstAdmission: decision.firstAdmission,
-    ticket: { ...toTicket(doc.id, data), status: 'checked-in', checkedInAt, checkIns } };
+  return { ok: true, firstAdmission: decision.firstAdmission, day: decision.day,
+    ticket: { ...toTicket(doc.id, data), status: 'checked-in', checkedInAt: fields.checkedInAt, checkIns: fields.checkIns } };
 }
 
 /**
@@ -138,7 +202,8 @@ async function admit(transaction: Transaction, bookingRef: string, now: Date, co
  */
 export async function checkInByBookingRef(
   bookingRef: unknown,
-  deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext> }
+  env: DeployEnv,
+  deps?: { now?: () => Date; getContext?: (now: Date) => Promise<CheckinContext>; eventId?: string | null }
 ): Promise<CheckinResult> {
   if (typeof bookingRef !== 'string' || bookingRef.trim().length === 0) {
     return refuse('bad-request');
@@ -153,5 +218,8 @@ export async function checkInByBookingRef(
     contextError = error;
   }
   const db = getFirestore(initAdmin());
-  return db.runTransaction((transaction) => admit(transaction, bookingRef.trim(), now, context, contextError));
+  const eventId = deps?.eventId ?? null;
+  return db.runTransaction((transaction) =>
+    admit(transaction, normalizeManualBookingRef(bookingRef), now, context, contextError, env, eventId)
+  );
 }

@@ -3,12 +3,15 @@
 import { useState } from 'react';
 
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
+import { NOT_PAID_STATE } from '@/lib/admin-ticket-status';
 import { formatDietary } from '@/lib/registration';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
 import { TICKET_COLUMNS } from './table/columns';
 import { TableToolbar, type FilterOption } from './table/TableToolbar';
+import { TicketResendControl, type ReceiptStatus, type ResendPreview } from './TicketResendControl';
+import { TicketVoidControl, VOIDED_LABEL } from './TicketVoidControl';
 
 /** Serialisable view of a ticket: Firestore Timestamps never cross into this client module. */
 export interface TicketRow {
@@ -18,9 +21,22 @@ export interface TicketRow {
   attendeeEmail: string;
   ticketType: string;
   status: string;
+  /** Status as shown to admin: a dead reservation is 'not-paid' (lib/admin-ticket-status.ts). */
+  displayState: string;
+  displayLabel: string;
+  /** Why a hold is dead (e.g. "Cancelled at Ozow"), or null. */
+  displayReason: string | null;
   purchasedAt: string | null;
+  /** When the ticket was voided for the door (POST /api/admin/tickets/void); null when it is not. */
+  voidedAt?: string | null;
   /** Dietary and contact details from the registration form; null for every other ticket. */
   registration?: TicketRegistrationView | null;
+  /** The order's `paymentModeMismatch` as mode/provider/IsTest, or null (split F4). */
+  paymentModeMismatch?: string | null;
+  /** The order's `receiptEmail.status` (written by lib/receipt-record.ts), or null when none is recorded. */
+  receiptStatus?: ReceiptStatus;
+  /** The buyer address, confirmed-ticket count and fingerprint the resend confirm step shows; null when it cannot resend. */
+  resendPreview?: ResendPreview | null;
 }
 
 /** Serialisable view of a ticket's registration map. Shown in this drawer and the CSV only. */
@@ -46,9 +62,24 @@ const STATUS_OPTIONS: readonly FilterOption[] = [
   { value: 'checked-in', label: 'Checked in' },
   { value: 'reserved', label: 'Reserved' },
   { value: 'cancelled', label: 'Cancelled' },
+  { value: NOT_PAID_STATE, label: 'Not paid' },
 ];
 
 const EMPTY_TEXT = 'No tickets have been sold yet.';
+
+// WORDING GAP (spec offline-door-checkin B9 G11): no approved word for a voided ticket's state.
+// Single plain word in the spec's own term; the pill uses the existing muted "cancelled" style.
+// Same list as lib/ticket-void.ts VOIDABLE_STATUSES (server-only module); the route decides.
+const VOIDABLE_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in', 'refunded', 'cancelled']);
+
+function TicketStatusPill({ row }: { row: TicketRow }) {
+  if (row.voidedAt) return <StatusPill status={row.status} tone="cancelled" label={VOIDED_LABEL} />;
+  // A dead hold reuses the muted existing "cancelled" pill style; no new colours.
+  if (row.displayState === NOT_PAID_STATE) {
+    return <StatusPill status={row.status} tone="cancelled" label={row.displayLabel} />;
+  }
+  return <StatusPill status={row.status} />;
+}
 
 function matchesSearch(row: TicketRow, needle: string): boolean {
   return [row.bookingRef, row.attendeeName, row.attendeeEmail, row.ticketType].some((value) =>
@@ -58,16 +89,23 @@ function matchesSearch(row: TicketRow, needle: string): boolean {
 
 interface TicketsTableProps {
   tickets: TicketRow[];
+  /** Decided on the server from the admin's `issue-refund` capability; the void route enforces it again. */
+  canVoid?: boolean;
+  /** Decided on the server from the admin's `resend-ticket-email` capability; the resend route enforces it again. */
+  canResend?: boolean;
 }
 
-export function TicketsTable({ tickets }: TicketsTableProps) {
+// Same list as lib/ticket-resend.ts CONFIRMED_TICKET_STATUSES (server-only module); the route decides.
+const RESENDABLE_STATUSES: ReadonlySet<string> = new Set(['paid', 'checked-in']);
+
+export function TicketsTable({ tickets, canVoid = false, canResend = false }: TicketsTableProps) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(ALL_STATUSES);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const needle = search.trim().toLowerCase();
   const visible = tickets.filter(
-    (row) => (status === ALL_STATUSES || row.status === status) && (!needle || matchesSearch(row, needle)),
+    (row) => (status === ALL_STATUSES || row.displayState === status) && (!needle || matchesSearch(row, needle)),
   );
 
   function renderCell(columnId: string, row: TicketRow): React.ReactNode {
@@ -83,7 +121,7 @@ export function TicketsTable({ tickets }: TicketsTableProps) {
       case 'purchased':
         return formatAdminDate(row.purchasedAt);
       case 'status':
-        return <StatusPill status={row.status} />;
+        return <TicketStatusPill row={row} />;
       default:
         return null;
     }
@@ -107,6 +145,27 @@ export function TicketsTable({ tickets }: TicketsTableProps) {
   }
 
   const opened = openId ? (tickets.find((row) => row.id === openId) ?? null) : null;
+
+  function drawerFooter(row: TicketRow | null): React.ReactNode {
+    if (!row) return undefined;
+    const showVoid = canVoid && !row.voidedAt && VOIDABLE_STATUSES.has(row.status);
+    const preview = row.resendPreview ?? null;
+    const showResend = canResend && preview !== null && !row.voidedAt && RESENDABLE_STATUSES.has(row.status);
+    if (!showVoid && !showResend) return undefined;
+    return (
+      <div className="flex flex-col items-start gap-3">
+        {showResend ? (
+          <TicketResendControl
+            key={`resend-${row.id}`}
+            bookingRef={row.bookingRef}
+            receiptStatus={row.receiptStatus ?? null}
+            preview={preview}
+          />
+        ) : null}
+        {showVoid ? <TicketVoidControl key={row.id} bookingRef={row.bookingRef} /> : null}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -134,7 +193,7 @@ export function TicketsTable({ tickets }: TicketsTableProps) {
         emptyText={EMPTY_TEXT}
         card={(row) => ({
           title: row.attendeeName,
-          status: <StatusPill status={row.status} />,
+          status: <TicketStatusPill row={row} />,
           fields: [
             { label: 'Booking ref', value: row.bookingRef },
             { label: 'Ticket type', value: row.ticketType },
@@ -148,6 +207,7 @@ export function TicketsTable({ tickets }: TicketsTableProps) {
         subtitle={opened?.attendeeEmail}
         onClose={() => setOpenId(null)}
         rowId={opened?.id}
+        footer={drawerFooter(opened)}
       >
         {opened ? <TicketDetail row={opened} /> : null}
       </DetailDrawer>
@@ -166,8 +226,14 @@ function TicketDetail({ row }: { row: TicketRow }) {
         items={[
           { label: 'Booking ref', value: row.bookingRef },
           { label: 'Ticket type', value: row.ticketType },
-          { label: 'Status', value: <StatusPill status={row.status} /> },
+          { label: 'Status', value: <TicketStatusPill row={row} /> },
+          ...(row.displayReason ? [{ label: 'Reason', value: row.displayReason }] : []),
           { label: 'Purchased', value: formatAdminDateTime(row.purchasedAt) },
+          // WORDING GAP (split F4): the raw field name is the label; no admin wording exists yet.
+          ...(row.paymentModeMismatch
+            ? [{ label: 'paymentModeMismatch', value: row.paymentModeMismatch }]
+            : []),
+          ...(row.voidedAt ? [{ label: VOIDED_LABEL, value: formatAdminDateTime(row.voidedAt) }] : []),
         ]}
       />
       {registration ? (

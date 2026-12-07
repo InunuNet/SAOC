@@ -2,6 +2,7 @@ import { Img } from '@react-email/components';
 
 import {
   PENDING_MARKER,
+  collapsePaymentRows,
   fillTokens,
   type CopyBlock,
   type TicketEmailCopy,
@@ -18,7 +19,6 @@ import EmailShell, {
   ShellSubheading,
   ShellText,
 } from './_shared/EmailShell';
-import { TestingNotice } from './_shared/TestingNotice';
 import type { OrderConfirmationPosition } from './OrderConfirmation';
 
 /**
@@ -35,8 +35,6 @@ export interface TicketTypeConfirmationProps {
   values: TicketEmailValues;
   positions: OrderConfirmationPosition[];
   recoveryUrl: string | null;
-  /** Defaults to isTicketingTestMode(); explicit so the live (off) rendering is testable. */
-  testMode?: boolean;
 }
 
 const QR_SIZE = 200;
@@ -78,7 +76,7 @@ function TicketCards({
         };
         return (
           <ShellCard key={position.bookingRef}>
-            {block.rows.map((row) => (
+            {(values.complimentary ? collapsePaymentRows(block.rows) : block.rows).map((row) => (
               <ShellDetailRow key={row.label} label={row.label}>
                 {fillTokens(row.value, own)}
               </ShellDetailRow>
@@ -110,11 +108,9 @@ export default function TicketTypeConfirmation({
   values,
   positions,
   recoveryUrl,
-  testMode,
 }: TicketTypeConfirmationProps) {
   return (
     <EmailShell family="A" preview={preview}>
-      <TestingNotice testMode={testMode} />
       {copy.blocks.map((block, index) => {
         const key = `${block.kind}-${index}`;
         switch (block.kind) {

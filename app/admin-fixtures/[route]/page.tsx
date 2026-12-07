@@ -102,6 +102,7 @@ function renderBody(route: string, now: Date): React.ReactNode {
           <PaymentSettingsPanel
             initialGateway="ozow"
             initialTestAmount
+            hostMode="sandbox"
             recent={[
               {
                 id: 'fixture-change',

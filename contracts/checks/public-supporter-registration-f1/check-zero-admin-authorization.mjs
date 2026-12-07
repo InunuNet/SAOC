@@ -52,6 +52,7 @@ const deps = {
   recordConfirmationSent: () => {},
   write: async () => ({ id: 'reg-id' }),
   refreshConsent: async () => {},
+  nosOrigin: 'https://nos.saoc.co.za',
   mintConfirmToken: () => ({ token: 'token-x', expiresAt: NOW }),
   sendConfirmationEmail: async () => {},
   onEmailError: () => {},

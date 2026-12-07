@@ -1,63 +1,55 @@
-// A12 — apphosting.yaml declares SITE_URL. This is the one CONFIG fact in this contract
-// with no runtime surface in the gate (the gate cannot deploy), so it is checked
-// structurally — but by PARSING the YAML, not by grepping for the string, so a mention
-// in a comment cannot satisfy it.
+// A12 — apphosting.yaml pins the two site origins exactly as the live/beta split spec F3
+// states them (.agent/memory/project/specs/live-beta-split/spec.md, F3):
+//   "apphosting.yaml: `NEXT_PUBLIC_SAOC_SITE_URL` `https://saoc.co.za`,
+//    `NEXT_PUBLIC_NOS_SITE_URL` `https://nos.saoc.co.za`; delete `SITE_URL` (dead) and its
+//    comment block."
+// The YAML is PARSED, not grepped, so a mention in a comment cannot satisfy it.
 //
-// Without this, a deployed checkout builds notify_url on the https://saoc.co.za
-// fallback — the old Joomla site — and every deployed payment sits permanently
-// 'reserved' because the ITN never arrives.
+// History: this check used to require a SITE_URL entry that was not saoc.co.za, because
+// saoc.co.za then resolved to the old Joomla site. SITE_URL has no reader any more, and the
+// domain move makes saoc.co.za the live origin, so the pinned values are now exact.
 
 import { readFileSync } from 'node:fs';
 
 import { parse } from 'yaml';
 
-const FORBIDDEN_HOST = 'saoc.co.za';
+const EXPECTED = {
+  NEXT_PUBLIC_SAOC_SITE_URL: 'https://saoc.co.za',
+  NEXT_PUBLIC_NOS_SITE_URL: 'https://nos.saoc.co.za',
+};
+const DEAD_VARIABLE = 'SITE_URL';
 
 const path = new URL('../../../apphosting.yaml', import.meta.url).pathname;
 const doc = parse(readFileSync(path, 'utf8'));
 const entries = Array.isArray(doc?.env) ? doc.env : [];
-const entry = entries.find((e) => e?.variable === 'SITE_URL');
 
 const failures = [];
-if (!entry) {
-  failures.push('apphosting.yaml declares no SITE_URL env entry');
-} else {
-  if (typeof entry.value !== 'string' || entry.value.length === 0) {
-    failures.push('SITE_URL must be a plain `value:` (an origin is public, not a secret)');
+for (const [name, expected] of Object.entries(EXPECTED)) {
+  const entry = entries.find((e) => e?.variable === name);
+  if (!entry) {
+    failures.push(`apphosting.yaml declares no ${name} env entry`);
+    continue;
+  }
+  if (entry.value !== expected) {
+    failures.push(`${name} must be exactly '${expected}', got '${entry.value}'`);
   }
   if (entry.secret !== undefined) {
-    failures.push('SITE_URL must not be declared as a `secret:`');
-  }
-  if (typeof entry.value === 'string') {
-    if (!entry.value.startsWith('https://')) {
-      failures.push(`SITE_URL must be an https origin, got '${entry.value}'`);
-    }
-    if (
-      entry.value
-        .replace(/^https?:\/\//, '')
-        .replace(/\/.*$/, '')
-        .endsWith(FORBIDDEN_HOST)
-    ) {
-      failures.push(
-        `SITE_URL points at ${FORBIDDEN_HOST}, which still resolves to the OLD Joomla site — the ITN would be delivered there`
-      );
-    }
-    if (entry.value.endsWith('/')) {
-      failures.push('SITE_URL must not carry a trailing slash');
-    }
+    failures.push(`${name} must be a plain \`value:\`, not a \`secret:\``);
   }
   const availability = Array.isArray(entry.availability) ? entry.availability : [];
-  if (!availability.includes('RUNTIME')) {
-    failures.push('SITE_URL must be available at RUNTIME (the route reads it per request)');
+  for (const phase of ['BUILD', 'RUNTIME']) {
+    if (!availability.includes(phase)) {
+      failures.push(`${name} must be available at ${phase} (NEXT_PUBLIC_* is inlined at build)`);
+    }
   }
-  if (availability.includes('BUILD')) {
-    failures.push('SITE_URL must NOT be available at BUILD — that bakes an origin into the bundle');
-  }
+}
+if (entries.some((e) => e?.variable === DEAD_VARIABLE)) {
+  failures.push(`${DEAD_VARIABLE} must be deleted from apphosting.yaml (spec F3: dead, no reader)`);
 }
 
 if (failures.length > 0) {
-  console.error('FAIL: A12 SITE_URL in apphosting.yaml');
+  console.error('FAIL: A12 site origins in apphosting.yaml');
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log('PASS: A12 apphosting.yaml declares SITE_URL as a RUNTIME-only https origin');
+console.log('PASS: A12 apphosting.yaml pins the SAOC and NOS origins and carries no SITE_URL');

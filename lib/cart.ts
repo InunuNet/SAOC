@@ -314,6 +314,21 @@ export function resolveIdempotencyKey(
   return previous !== null && previous.payload === payload ? previous.key : makeKey();
 }
 
+const HTTP_CONFLICT = 409;
+
+/**
+ * The attempt to remember after the checkout answered. A 409 that says the reservation behind the
+ * key expired is terminal for that key, so it is forgotten and the next press mints a fresh one;
+ * every other answer keeps the attempt, so a re-post of the same order stays a safe replay.
+ */
+export function attemptAfterResponse(
+  attempt: { key: string; payload: string },
+  status: number,
+  body: { reservationExpired?: boolean }
+): { key: string; payload: string } | null {
+  return status === HTTP_CONFLICT && body.reservationExpired === true ? null : attempt;
+}
+
 // A day product's capacity key is `<slug>::<day>`; the line it belongs to is the slug.
 const DAY_KEY_SEPARATOR = '::';
 

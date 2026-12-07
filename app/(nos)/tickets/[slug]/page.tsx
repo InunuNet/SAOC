@@ -1,9 +1,9 @@
-import { viewerIsVerifiedAdmin } from '@/lib/admin-viewer';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { NosHero } from '@/components/nos/NosHero';
 import { JsonLd, breadcrumbJsonLd } from '@/components/seo/JsonLd';
+import { TicketItemView } from '@/components/analytics/FunnelEvents';
 import { SalesClosedNotice, TicketPurchaseForm } from '@/components/tickets';
 import type { TicketTypeCardData } from '@/components/tickets';
 import { TicketBuyCrumbs } from '@/components/tickets/TicketBuyCrumbs';
@@ -26,7 +26,7 @@ import { withholdPlaceholderProse } from '@/lib/data/show-pages';
 import { productIdForSlug } from '@/lib/data/ticket-presentation';
 import { buildShowWindow, computeShowDays } from '@/lib/show-window-lookup';
 import { resolveActiveShow } from '@/lib/show-resolution';
-import { isTicketingTestMode } from '@/lib/ticketing-test-mode';
+import { requestPaymentsLive } from '@/lib/request-deploy-env';
 import { isTicketOnSale, qaFixturesAllowed } from '@/lib/ticket-on-sale';
 import { nosPath } from '@/lib/nos-paths';
 import { buildPageMetadata } from '@/lib/seo';
@@ -80,7 +80,7 @@ function parseQuantity(raw: string | string[] | undefined): number | null {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const ticketType = await fetchTicketTypeBySlug(slug);
-  if (!ticketType || isHiddenDemoProduct(ticketType)) notFound();
+  if (!ticketType || isHiddenDemoProduct(ticketType, await requestPaymentsLive())) notFound();
   // A ticket is a NOS page (R62 #1): the title comes from the (nos) template, or from the
   // committee-testing prefix template while payments are not live.
   // Sanity does not require a description: without one the page keeps the site default
@@ -111,7 +111,8 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
 
   // Every product, admission or programme, buys through this one screen: the hub's Thursday
   // evening, Symposium, WOSA and Workshops cards all link here.
-  if (!ticketType || isHiddenDemoProduct(ticketType)) {
+  const paymentsLive = await requestPaymentsLive();
+  if (!ticketType || isHiddenDemoProduct(ticketType, paymentsLive)) {
     notFound();
   }
 
@@ -161,7 +162,7 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
     salesOpen,
     soldOut: cardData.soldOut,
     now: new Date(),
-    qaFixturesAllowed: qaFixturesAllowed(process.env, !isTicketingTestMode()),
+    qaFixturesAllowed: qaFixturesAllowed(process.env, paymentsLive),
   }).onSale;
   // rLC (r45 P3): the Day Pass shows the hub card's own per-day counts, from the hub's own
   // loader; no other product has them. A failed load leaves `cards` empty, so no counts show.
@@ -184,6 +185,7 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
 
   return (
     <>
+      <TicketItemView item={{ quantity: 1, price: effectivePrice }} />
       <JsonLd
         data={breadcrumbJsonLd([
           ...HUB_TRAIL.map(({ name, href }) => ({ name, url: nosUrl(nosPath(href)) })),
@@ -235,7 +237,6 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
               initialDay={day}
               dayCountsBySlug={dayCounts ? { [ticketType.slug]: dayCounts } : {}}
               showProvisional={showProvisional}
-              showTestModeBanner={await viewerIsVerifiedAdmin()}
             />
           ) : null}
         </div>

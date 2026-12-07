@@ -30,7 +30,7 @@ import {
   FOOTER_WOSA,
 } from './footer-data';
 
-export function Footer({ showCopyGap }: { showCopyGap: boolean }) {
+export function Footer() {
   return (
     // content-visibility:auto: the footer sits below every fold, so the browser skips its style and
     // layout until it nears the viewport, and the Lora wordmark face in its lockup is not fetched
@@ -101,7 +101,6 @@ export function Footer({ showCopyGap }: { showCopyGap: boolean }) {
           </p>
           <NewsletterSignup
             site="saoc"
-            showCopyGap={showCopyGap}
             source="saoc-footer"
             inputId="footer-newsletter-email"
             emailLabel={FOOTER_BULLETIN.emailLabel}

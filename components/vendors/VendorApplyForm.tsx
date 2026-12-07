@@ -3,10 +3,13 @@
 import { useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 
+import { LeadEvent } from '@/components/analytics/FunnelEvents';
+
 import { Button } from '@/components/nos/Button';
 import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
 import { VENDOR_APPLICATION_CATEGORIES } from '@/lib/vendor-applications';
+import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-pricing';
 import {
   humaniseVendorApplyError,
   validateVendorApplyFormClientSide,
@@ -179,6 +182,7 @@ export function VendorApplyForm() {
   if (status === 'success') {
     return (
       <div role="status" className="space-y-3 border border-rule bg-parchment p-8">
+        <LeadEvent form="vendor_apply" />
         <h3 className="font-serif font-normal text-[22px] text-ink">Thank you</h3>
         <p className="font-sans text-[15px] leading-relaxed text-ink/80">
           Your vendor application has been received. The committee will review it and, if
@@ -339,7 +343,8 @@ export function VendorApplyForm() {
         onChange={(value) => handleChange('indicativeBoothCount', value)}
         disabled={disabled}
         required
-        min={1}
+        min={Math.min(...VENDOR_STAND_BOOTH_SIZES)}
+        max={Math.max(...VENDOR_STAND_BOOTH_SIZES)}
         step={1}
         inputMode="numeric"
         inputClassName="w-40"

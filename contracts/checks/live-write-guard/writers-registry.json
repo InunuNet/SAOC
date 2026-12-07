@@ -1,6 +1,12 @@
 {
  "schema": "saoc.writer-registry/v1",
  "scripts": {
+  ".agent/memory/project/specs/vendor-listing-finish/checks/check-vendor-listing.mts": {
+   "class": "FAKE",
+   "match": "function fakeSanity\\(",
+   "note": "in-memory Sanity client and logo reader; Firestore and firebase-admin are the payments-qa-harness FakeStore stubs; POST calls run the route handlers in-process",
+   "target": "in-memory fakes only"
+  },
   ".agent/memory/project/specs/nos-order-recovery/goldens/run_mutations.py": {
    "class": "STATIC_FP",
    "match": "def mutate\\(text: str, mode: str",
@@ -12,6 +18,12 @@
    "match": "startServer\\(\\{ port: PORT",
    "note": "GET only against a local next start; local-next-server.mjs blanks every Firebase credential and stubs Sanity, so no Firestore read can succeed and no write exists",
    "target": "local 127.0.0.1 server with Firebase credentials scrubbed and Sanity stubbed"
+  },
+  ".agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts": {
+   "class": "SANDBOX_SCRUBBED",
+   "match": "for \\(const name of V\\.route\\.env\\.unset\\) delete process\\.env\\[name\\];",
+   "note": "the POST at line 181 hands a Request object straight to the imported route handler in process (http://localhost is never fetched); the check first deletes every Firebase Admin credential and both secret bundles from process.env (vectors env.unset), so initAdmin() throws before any socket opens and no Firestore or Storage read or write can succeed",
+   "target": "in-process route handlers with Firebase credentials scrubbed; no network or live service"
   },
   ".agent/memory/project/specs/nav-focus-underline/checks/compare-geometry.mjs": {
    "class": "STATIC_FP",
@@ -260,6 +272,12 @@
    "class": "REAL_SANITY",
    "note": "live Studio edit round trip, sentinel text published to the production dataset and restored",
    "target": "Sanity 26yfbug4/production via the deployed Studio (Playwright publish) then restore"
+  },
+  "contracts/checks/launch-weekend/f30/check-c-publish.mts": {
+   "class": "FAKE",
+   "match": "import \\{ fakeSanity, golden, hasUndefinedOwnProp, makeChecker \\} from '\\./_lib\\.mts';",
+   "note": "publish/refresh run against the in-memory fakeSanity double from _lib.mts (getDocument, createIfNotExists, patch, uploadImage; any other method throws); readLogo is a local stub; no network, no real client",
+   "target": "in-memory fakeSanity only"
   },
   "contracts/checks/launch-weekend/f30/check-d-static.mjs": {
    "class": "STATIC_FP",
@@ -580,6 +598,16 @@
    ],
    "target": "Sanity ticketType docs; without SANITY_API_TOKEN it is a dry run"
   },
+  "scripts/ops/backfill-door-keys.mts": {
+   "class": "REAL_FIRESTORE",
+   "note": "dry run by default (reads tickets and doorConfig, writes nothing); --apply creates doorConfig/{showId} when absent and writes only the doorKey field on tickets; the lead applies it after review, never a contract",
+   "target": "Firestore tickets (doorKey) and doorConfig/nationalShow"
+  },
+  "scripts/ops/patch-ticket-valid-days.mts": {
+   "class": "REAL_SANITY",
+   "note": "writes only with --apply and SANITY_API_TOKEN (a bare run is a read-only dry run); the lead applies it after review, never a contract",
+   "target": "Sanity 26yfbug4/production ticketType docs: set excludedDays, guarded by ifRevisionID"
+  },
   "scripts/seed-sanity.ts": {
    "class": "REAL_SANITY",
    "note": "writes only with --apply (a bare run is a dry run since #235); contract-dotenv-supply-chain-f1 A6 is manual_only and runs it bare under timeout 15, so a dry run; class stays REAL_SANITY because --apply writes live",
@@ -778,6 +806,18 @@
    "match": "(?m)^mutate\\(\\) \\{\\n  local id=\"\\$1\" file=\"\\$2\" old=\"\\$3\" new=\"\\$4\" fragment=\"\\$5\" tree rc",
    "note": "the MUT signal is the local shell function mutate(): it copies nine repo source files into a mktemp directory, git-inits that copy, edits one string in it with python3 and runs check-a-static.mjs against the copy via F8_ROOT; the working tree is never written, the temp directory is removed by an EXIT trap, and no network, Firestore, Sanity or other live service is touched",
    "target": "source text only (throwaway temp copy)"
+  },
+  "scripts/checks/regressions/vendor-upload-hardening-routes.test.mjs": {
+   "class": "FAKE",
+   "match": "'firebase-admin/firestore': \\{ getFirestore: \\(\\) => db, FieldValue: \\{\\} \\}",
+   "note": "firebase-admin/firestore, firebase-admin/storage, lib/firebase-admin, next/server and the admin session are stubbed modules inside the test's own TS loader; the POST Request objects are handed straight to the imported route handlers in process (http://localhost is never fetched); Firestore and Storage are in-memory maps",
+   "target": "in-memory fakes only"
+  },
+  "scripts/checks/regressions/vendor-upload-status-lock.test.mjs": {
+   "class": "FAKE",
+   "match": "'firebase-admin/firestore': \\{\\s*getFirestore: \\(\\) => \\(\\{",
+   "note": "firebase-admin/firestore, firebase-admin/storage, lib/firebase-admin and next/server are stubbed modules inside the test's own TS loader; the POST Request objects are handed straight to the imported route handlers in process (http://localhost is never fetched); Firestore and Storage are in-memory objects",
+   "target": "in-memory fakes only"
   }
  }
 }

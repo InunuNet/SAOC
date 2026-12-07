@@ -12,8 +12,8 @@ import { nosPath } from '@/lib/nos-paths';
 import { NOS_EXTRA_STATIC_ROUTES, nosTicketSlugPaths } from '@/lib/nos-sitemap-routes';
 import { SAOC_STATIC_ROUTES } from '@/lib/saoc-sitemap-routes';
 import { sitemapEntry } from '@/lib/sitemap-entry';
-import { requestSite } from '@/lib/request-site';
-import { nosOrigin, saocOrigin } from '@/lib/site-hosts';
+import { originsFor } from '@/lib/deploy-env';
+import { requestHostContext } from '@/lib/request-deploy-env';
 
 // nos-site-split F1: the sitemap is per host. The NOS host lists only the show (its public paths
 // have the /national-show prefix stripped, see lib/nos-paths.ts); the SAOC host lists the SAOC pages,
@@ -73,8 +73,7 @@ function buildNationalShowChildRoutes(baseUrl: string, showPastShows: boolean): 
     );
 }
 
-async function buildNosSitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = nosOrigin();
+async function buildNosSitemap(baseUrl: string): Promise<MetadataRoute.Sitemap> {
   const pastShowsRaw = await sanityFetch<SanityShowProjection[]>({
     query: pastShowsQuery,
     tags: ['show', 'sanity'],
@@ -123,8 +122,7 @@ async function buildNosSitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 }
 
-async function buildSaocSitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = saocOrigin();
+async function buildSaocSitemap(baseUrl: string): Promise<MetadataRoute.Sitemap> {
   const [societies, events] = await Promise.all([
     sanityFetch<SlugRow[]>({ query: societySlugsQuery, tags: ['society'] }),
     sanityFetch<SlugRow[]>({ query: eventSlugsQuery, tags: ['societyEvent'] }),
@@ -157,5 +155,10 @@ async function buildSaocSitemap(): Promise<MetadataRoute.Sitemap> {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  return (await requestSite()) === 'nos' ? buildNosSitemap() : buildSaocSitemap();
+  // The environment's own origins (live URLs on live, beta URLs on beta, which robots.txt and
+  // X-Robots-Tag keep out of every index). An unknown host lists nothing; the proxy 401s it first.
+  const context = await requestHostContext();
+  if (context.env === 'unknown' || context.site === null) return [];
+  const origins = originsFor(context.env);
+  return context.site === 'nos' ? buildNosSitemap(origins.nos) : buildSaocSitemap(origins.saoc);
 }

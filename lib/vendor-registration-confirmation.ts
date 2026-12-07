@@ -1,10 +1,11 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import { getSecret } from './secrets';
 import React from 'react';
 
-import { sendEmail, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorRegistrationConfirmation from '@/emails/VendorRegistrationConfirmation';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
-import { nosUrl } from '@/lib/site-hosts';
+import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * Confirmation email for POST /api/vendors/register (mission vendor-registration F5). See
@@ -25,6 +26,8 @@ import { nosUrl } from '@/lib/site-hosts';
  */
 
 export interface VendorRegistrationConfirmationInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   businessName: string;
   contactPersonName: string;
   contactEmail: string;
@@ -41,11 +44,14 @@ export interface SendVendorRegistrationConfirmationDeps {
   mailer?: VendorRegistrationConfirmationMailer;
 }
 
-function resolvePhotoUploadUrl(vendorSubmissionId: string | undefined): string | undefined {
+function resolvePhotoUploadUrl(
+  vendorSubmissionId: string | undefined,
+  env: DeployEnv,
+): string | undefined {
   const secret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
   if (!vendorSubmissionId || !secret) return undefined;
 
-  const siteUrl = nosUrl('');
+  const siteUrl = mailOriginsFor(env).nos;
   return mintVendorPhotoUploadUrl({ vendorSubmissionId, secret, now: new Date(), siteUrl }).url;
 }
 
@@ -53,7 +59,7 @@ export async function sendVendorRegistrationConfirmationEmail(
   input: VendorRegistrationConfirmationInput,
   deps: SendVendorRegistrationConfirmationDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
+  const mailer = deps.mailer ?? mailerFor(input.env);
 
   await mailer.send({
     to: input.contactEmail,
@@ -61,7 +67,7 @@ export async function sendVendorRegistrationConfirmationEmail(
     react: React.createElement(VendorRegistrationConfirmation, {
       businessName: input.businessName,
       contactPersonName: input.contactPersonName,
-      photoUploadUrl: resolvePhotoUploadUrl(input.vendorSubmissionId),
+      photoUploadUrl: resolvePhotoUploadUrl(input.vendorSubmissionId, input.env),
     }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',

@@ -121,8 +121,8 @@ export function isTicketOnSale(input: OnSaleInput): OnSaleVerdict {
 
 /**
  * Demo fixtures are purchasable only outside a production build AND while payments are not live.
- * Read at request time by the caller. `paymentsLive` is passed in (callers pass
- * `!isTicketingTestMode()`) so the single off switch stays in lib/ticketing-test-mode.ts.
+ * Read at request time by the caller. `paymentsLive` is passed in: callers pass
+ * true unless the request's payment mode is `sandbox` (live-beta-split F4, PR23).
  */
 export function qaFixturesAllowed(env: { NODE_ENV?: string }, paymentsLive: boolean): boolean {
   return !paymentsLive && env.NODE_ENV !== 'production';

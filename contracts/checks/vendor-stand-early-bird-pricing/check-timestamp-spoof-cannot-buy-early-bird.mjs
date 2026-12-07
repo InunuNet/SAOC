@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-early-bird-pricing F1 (A3) -- behavioural, via the route-runner harness, PLUS a
 // static class assertion. A forged client-supplied timestamp field in the POST body of
 // /api/vendors/stand-payment/initiate must never influence which price tier applies -- the
@@ -53,7 +54,7 @@ assert(
 let initiatePost;
 let mintVendorStandPaymentToken;
 try {
-  ({ POST: initiatePost } = await import(INITIATE));
+  ({ POST: initiatePost } = withExpectedAmount(await import(INITIATE)));
   ({ mintVendorStandPaymentToken } = await import(TOKEN));
 } catch (error) {
   failures.push(`failed to import route/token modules: ${error.message}`);

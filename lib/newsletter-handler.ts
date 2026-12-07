@@ -1,13 +1,14 @@
 import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import type { AdminAuthResult } from './admin-auth';
+import { CSV_BYTE_ORDER_MARK } from './csv-field';
 import {
   applySubscribe,
   buildSubscribersCsv,
   isNewsletterSource,
   isWellFormedUnsubscribeToken,
   maskEmail,
-  newsletterDocId,
+  newsletterDocIdFor,
   normaliseNewsletterEmail,
   parseNewsletterTopics,
   NEWSLETTER_TOPICS,
@@ -15,6 +16,7 @@ import {
   type NewsletterTopic,
   type UnsubscribeOrigin,
 } from './newsletter';
+import { newsletterEmailProblem } from './newsletter-email-check';
 import {
   applyTopicPreferences,
   rowMatches,
@@ -41,7 +43,8 @@ export const NEWSLETTER_UNSUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS = 10;
 export const NEWSLETTER_MIN_SUCCESS_RESPONSE_MS = 1000;
 
 const ONE_CLICK_FORM_BODY = 'List-Unsubscribe=One-Click';
-const NEWSLETTER_DOC_ID_SHAPE = /^[0-9a-f]{64}$/;
+// Live and beta ids carry the environment as a prefix; the bare hash is a legacy beta record.
+const NEWSLETTER_DOC_ID_SHAPE = /^((beta|live)-)?[0-9a-f]{64}$/;
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
@@ -108,6 +111,14 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 }
 
+// A missing address and a malformed one get different sentences; nothing the visitor typed is echoed.
+function emailRefusal(raw: unknown): NewsletterHandlerResult {
+  const error = newsletterEmailProblem(raw) === 'required'
+    ? NEWSLETTER_COPY.emailRequired
+    : NEWSLETTER_COPY.invalidEmail;
+  return { status: HTTP_BAD_REQUEST, body: { error, field: 'email' } };
+}
+
 function checkRateLimit(
   deps: RateLimitDeps,
   key: string,
@@ -123,7 +134,7 @@ function checkRateLimit(
 }
 
 export async function handleNewsletterSubscribe(
-  input: HandlerInput,
+  input: HandlerInput & { env?: 'live' | 'beta' },
   deps: SubscribeDeps,
 ): Promise<NewsletterHandlerResult> {
   const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_RATE_LIMIT_MAX_ATTEMPTS);
@@ -136,19 +147,17 @@ export async function handleNewsletterSubscribe(
   }
 
   const email = normaliseNewsletterEmail(body['email']);
-  if (email === null) {
-    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.invalidEmail, field: 'email' } };
-  }
+  if (email === null) return emailRefusal(body['email']);
   const source = body['source'];
   if (!isNewsletterSource(source)) {
     return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.genericError } };
   }
-  const topics = parseNewsletterTopics(body['topics'], source);
+  const topics = parseNewsletterTopics(body['topics']);
   if (topics === null) {
-    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.genericError, field: 'topics' } };
+    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.topicRequired, field: 'topics' } };
   }
 
-  const id = newsletterDocId(email);
+  const id = newsletterDocIdFor(email, input.env ?? 'live');
   try {
     const existing = await deps.getSubscriber(id);
     const doc = applySubscribe(existing, {
@@ -271,8 +280,13 @@ export async function handleNewsletterOneClick(
   input: { token: unknown; form: unknown; rateLimitKey: string },
   deps: UnsubscribeDeps,
 ): Promise<NewsletterHandlerResult> {
-  const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_UNSUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS);
-  if (limited) return limited;
+  // A well-formed token is its own protection (43 random characters), and mail providers post
+  // every recipient's one-click request from shared addresses, so only the rest is rate limited.
+  const wellFormed = isWellFormedUnsubscribeToken(input.token);
+  if (!wellFormed) {
+    const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_UNSUBSCRIBE_RATE_LIMIT_MAX_ATTEMPTS);
+    if (limited) return limited;
+  }
   if (input.form !== ONE_CLICK_FORM_BODY) {
     return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.genericError } };
   }
@@ -294,7 +308,7 @@ export async function handleNewsletterOneClick(
 // The /unsubscribe page's POST. The topic comes from the request host (`site`), never the body,
 // and the answer is the same 200 whether or not the address was subscribed.
 export async function handleNewsletterUnsubscribeByEmail(
-  input: { body: unknown; site: 'saoc' | 'nos'; rateLimitKey: string },
+  input: { body: unknown; site: 'saoc' | 'nos'; rateLimitKey: string; env?: 'live' | 'beta' },
   deps: UnsubscribeByEmailDeps,
 ): Promise<NewsletterHandlerResult> {
   const limited = checkRateLimit(deps, input.rateLimitKey, NEWSLETTER_RATE_LIMIT_MAX_ATTEMPTS);
@@ -306,12 +320,10 @@ export async function handleNewsletterUnsubscribeByEmail(
     return { status: HTTP_OK, body: { success: true } };
   }
   const email = normaliseNewsletterEmail(body['email']);
-  if (email === null) {
-    return { status: HTTP_BAD_REQUEST, body: { error: NEWSLETTER_COPY.invalidEmail, field: 'email' } };
-  }
-  const topic: NewsletterTopic = input.site === 'nos' ? 'nos' : 'saoc';
+  if (email === null) return emailRefusal(body['email']);
+  const topic:NewsletterTopic = input.site === 'nos' ? 'nos' : 'saoc';
   try {
-    await deps.removeTopicByEmailId(newsletterDocId(email), topic, deps.now);
+    await deps.removeTopicByEmailId(newsletterDocIdFor(email, input.env ?? 'live'), topic, deps.now);
   } catch (error) {
     deps.logError('newsletter unsubscribe by email failed', {
       operation: 'unsubscribe-email',
@@ -420,7 +432,7 @@ export async function handleNewsletterExport(deps: ExportDeps): Promise<ExportRe
   const rows = (await deps.listSubscribers()).filter((row) => rowMatches(row, deps.list, 'subscribed'));
   return {
     status: HTTP_OK,
-    body: buildSubscribersCsv(rows, deps.origin),
+    body: CSV_BYTE_ORDER_MARK + buildSubscribersCsv(rows, deps.origin),
     headers: EXPORT_HEADERS,
   };
 }

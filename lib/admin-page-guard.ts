@@ -1,10 +1,13 @@
+import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 
 import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
+import { ADMIN_PATH_HEADER, adminLoginUrlFor } from '@/lib/admin-login-redirect';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
 import type { Capability } from '@/lib/admin-roles';
+import { checkinTestingOnForCapability } from '@/lib/checkin-testing/request';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 
@@ -73,7 +76,19 @@ export async function strictCapabilityAllowed(
 ): Promise<boolean> {
   const now = new Date();
   const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
-  return hasCapability(decodedToken, NATIONAL_SHOW_ID, capability, { now, lookupShowWindow });
+  const checkinTestingOn = await checkinTestingOnForCapability(capability, now);
+  return hasCapability(decodedToken, NATIONAL_SHOW_ID, capability, {
+    now,
+    lookupShowWindow,
+    checkinTestingOn,
+  });
+}
+
+/** Login URL for a signed-out visitor, keeping the requested /admin page as `next`. */
+export async function signedOutLoginUrl(
+  readPathHeader: () => Promise<string | null> = async () => (await headers()).get(ADMIN_PATH_HEADER),
+): Promise<string> {
+  return adminLoginUrlFor(await readPathHeader());
 }
 
 /**
@@ -85,7 +100,7 @@ export async function strictCapabilityAllowed(
 export async function requireAdminPage(capability?: Capability): Promise<SignedInSession> {
   const session = await getAdminSession();
   if (!session.ok) {
-    redirect('/admin/login');
+    redirect(await signedOutLoginUrl());
   }
   const allowed = capability === undefined || (await pageCapabilityAllowed(session.decodedToken, capability));
   const canScanCheckin =

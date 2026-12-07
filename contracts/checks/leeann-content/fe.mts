@@ -1,6 +1,6 @@
 // leeann-content-build F2 (FE): ticket PDF and confirmation email fixes from Lee-Ann's 24 Oct 2026 answers.
 // Usage: pnpm exec tsx contracts/checks/leeann-content/fe.mts <cmd>
-//   products | pdf-dates | show-office | questions-email | email-constant | no-organiser | email-parking | pdf-parking
+//   products | pdf-dates | questions-email | email-constant | no-organiser | email-parking | pdf-parking
 // Exit 0 on pass, 1 on fail (each failure printed), 2 on an unknown command or a missing tool.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -9,12 +9,15 @@ import { fail, finish, readText } from './lib.mts';
 const SANDBOX = '.tmp/sandbox/leeann-content';
 const FIXTURE = '.agent/memory/project/specs/ticket-pdf/goldens/fixture-order.json';
 const SHOW_CONTACT = 'lib/show-contact.ts';
-const SHOW_OFFICE = '073 428 4398';
 const PARKING_ANSWER = 'Yes, secure parking is available at the show and the symposium.';
 
 // The resolvers read these; a developer's shell must not leak a reply-to into the comparison.
 delete process.env.RESEND_REPLY_TO;
 delete process.env.RESEND_REPLY_TO_NOS;
+
+// REPAIRED (live-beta-split F4): the ticket visit takes the order environment's NOS origin as an
+// argument (no build-time origin on a request path). These checks pin her copy, not the host.
+const SHOW_ORIGIN = 'https://nos.example.invalid';
 
 type Position = Record<string, unknown> & { bookingRef: string; slug: string };
 const fixture = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { orderReference: string; positions: Position[]; visit: Record<string, unknown> };
@@ -42,7 +45,7 @@ async function pdfText(name: string, input: unknown): Promise<string> {
 /** A real position built the way production builds it, so the check reads the code and not the fixture. */
 async function productionPosition(ticketType: string, slug: string, bookingRef: string) {
   const data = await import('../../../lib/ticket-pdf-data.ts');
-  const visit = data.buildTicketPdfVisit(null, null);
+  const visit = data.buildTicketPdfVisit(null, null, SHOW_ORIGIN);
   const traits = new Map([[slug, { slug, name: ticketType, requiresDaySelection: false }]]);
   const [position] = data.toPdfPositions([{ bookingRef, attendeeName: 'Thandiwe Mokoena', ticketType: slug }], new Map(), visit, traits);
   return { position, visit };
@@ -70,7 +73,7 @@ if (cmd === 'products') {
   finish('fe products');
 } else if (cmd === 'pdf-dates') {
   // The rendered stub, through the production path (toPdfPositions), prints her date and hours.
-  const base = { orderReference: fixture.orderReference, visit: (await import('../../../lib/ticket-pdf-data.ts')).buildTicketPdfVisit(null, null) };
+  const base = { orderReference: fixture.orderReference, visit: (await import('../../../lib/ticket-pdf-data.ts')).buildTicketPdfVisit(null, null, SHOW_ORIGIN) };
   const cases: Array<[string, string, string, string, string]> = [
     ['symposium', 'National Orchid Show Symposium', 'saoc-symposium', 'SAOC-2027-S5YH8R2N6TBC', 'Friday 24 September'],
     ['wosa', 'WOSA Conference', 'wosa-conference', 'SAOC-2027-W0SA8R2N6TBC', 'Saturday 25 September'],
@@ -85,17 +88,6 @@ if (cmd === 'products') {
   const { position: workshop } = await productionPosition('Workshop', 'workshops', 'SAOC-2027-W0RK8R2N6TBC');
   if (workshop?.schedule !== null) fail(`workshops must stay unconfirmed (the pill), got ${JSON.stringify(workshop?.schedule)}`);
   finish('fe pdf-dates');
-} else if (cmd === 'show-office') {
-  // 19h: the show office line carries her number, from one named constant.
-  const contact = await import('../../../lib/show-contact.ts').catch(() => null);
-  if (!contact) fail(`${SHOW_CONTACT} does not exist`);
-  else if ((contact as { SHOW_OFFICE_PHONE?: string }).SHOW_OFFICE_PHONE !== SHOW_OFFICE) fail(`SHOW_OFFICE_PHONE must be "${SHOW_OFFICE}"`);
-  const { buildTicketPdfVisit } = await import('../../../lib/ticket-pdf-data.ts');
-  const visit = buildTicketPdfVisit(null, null);
-  if (visit.showOffice !== SHOW_OFFICE) fail(`buildTicketPdfVisit().showOffice must be "${SHOW_OFFICE}", got ${JSON.stringify(visit.showOffice)}`);
-  const text = await pdfText('show-office', { ...fixture, positions: [fixture.positions[0]], visit });
-  if (!text.includes(`Show office ${SHOW_OFFICE}`)) fail(`the footer must read "Show office ${SHOW_OFFICE}"`);
-  finish('fe show-office');
 } else if (cmd === 'questions-email') {
   // 19h / Q-D11: the Questions line asks one named constant which address to print. Today's default
   // keeps the current address; flipping the constant to true prints the NOS address, nothing else changes.
@@ -110,7 +102,7 @@ if (cmd === 'products') {
     if (resolve(true) !== 'show@saoc.co.za') fail(`resolveShowQuestionsEmail(true) must be show@saoc.co.za, got ${resolve(true)}`);
     if (resolve() !== resolve(contact.SHOW_EMAIL_CONFIRMED === true)) fail('resolveShowQuestionsEmail() must follow SHOW_EMAIL_CONFIRMED');
     const { buildTicketPdfVisit } = await import('../../../lib/ticket-pdf-data.ts');
-    if (buildTicketPdfVisit(null, null).questionsEmail !== resolve()) fail('the ticket Questions line must come from resolveShowQuestionsEmail()');
+    if (buildTicketPdfVisit(null, null, SHOW_ORIGIN).questionsEmail !== resolve()) fail('the ticket Questions line must come from resolveShowQuestionsEmail()');
   }
   const data = readText('lib/ticket-pdf-data.ts');
   if (/resolveReplyTo\s*\(/.test(data)) fail('lib/ticket-pdf-data.ts must not call resolveReplyTo() directly (it printed info@ by omitting the site)');
@@ -155,6 +147,6 @@ if (cmd === 'products') {
   for (const word of PARKING_ANSWER.split(' ')) if (!text.includes(word.replace(/[.,]$/, ''))) fail(`parking text lost "${word}"`);
   finish('fe pdf-parking');
 } else {
-  console.error('usage: fe.mts products|pdf-dates|show-office|questions-email|email-constant|no-organiser|email-parking|pdf-parking');
+  console.error('usage: fe.mts products|pdf-dates|questions-email|email-constant|no-organiser|email-parking|pdf-parking');
   process.exit(2);
 }

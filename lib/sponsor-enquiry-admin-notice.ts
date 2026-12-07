@@ -1,6 +1,7 @@
+import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
-import { sendEmail, FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
 import SponsorEnquiryAdminNotice from '@/emails/SponsorEnquiryAdminNotice';
 import { sponsorLevelLabel, type SponsorEnquiryDoc } from '@/lib/sponsor-enquiry';
@@ -21,6 +22,8 @@ const UNKNOWN_SITE_LABEL = 'unknown';
 const SUBJECT_STEM = 'New sponsorship enquiry';
 
 export interface SponsorEnquiryAdminNoticeInput {
+  /** Environment this mail belongs to (split F5): caps beta mail, picks the notice audience. */
+  env: DeployEnv;
   enquiryId: string;
   doc: SponsorEnquiryDoc;
 }
@@ -38,8 +41,8 @@ export async function sendSponsorEnquiryAdminNotice(
   input: SponsorEnquiryAdminNoticeInput,
   deps: SendSponsorEnquiryAdminNoticeDeps = {},
 ): Promise<void> {
-  const mailer = deps.mailer ?? { send: sendEmail };
-  const recipients = resolveAdminNoticeRecipients(input.doc.source ?? 'both');
+  const mailer = deps.mailer ?? mailerFor(input.env);
+  const recipients = resolveAdminNoticeRecipients(input.doc.source ?? 'both', [], { env: input.env });
 
   if (recipients.length === 0) {
     console.warn('[sponsor-enquiry-admin-notice] No admin recipients configured — no notice sent.');
