@@ -197,7 +197,32 @@ photo-resume link gives a single-purpose URL that does not reopen the registrati
 - The loader is only called with the verified token's own id. The resolved state is a closed shape and
   carries no PII or storage path.
 - The page renders no registration form and no logo. The upload fields are `VendorPhotoResumeUploads`.
-  The upload API is unchanged.
+  The page passes its verified `?token=` to each field, which sends it as `resumeToken` (see
+  [Upload APIs require the photo link](#upload-apis-require-the-photo-link)).
+- A slot counts as uploaded only when its path is the vendor's own object,
+  `vendor-marketing/<id>/product-photo-N.<jpg|png|webp>` (`ownedProductPhotoPath()` in
+  `lib/vendor-product-photos.ts`). A slot holding any other path is offered for upload.
+
+### Upload APIs require the photo link
+
+`POST /api/vendors/[id]/marketing-asset` and `POST /api/vendors/[id]/proof-of-payment` take the
+photo-resume token in the JSON body field `resumeToken`. `lib/vendor-upload-gate.ts`
+(`authoriseVendorUpload`) checks it after the rate limit, body cap and bucket check, and before any
+Firestore or Storage access:
+
+- A missing, malformed, tampered, expired, wrong-secret, other-vendor or stand-payment token, or an
+  unset `VENDOR_STAND_PAYMENT_TOKEN_SECRET`, gets one identical 403 carrying the photo page's
+  invalid-link sentence. The submission is never read for these.
+- A valid token for the URL id on a missing submission gets the same 403.
+- A valid token on an approved or rejected submission gets 409, "This submission is no longer accepting
+  uploads."
+- Any other status continues to the existing handler unchanged.
+
+`POST /api/vendors/register` adds `resumeToken` (a fresh 30-day photo-resume token for the new id) to its
+201 through `withRegistrationUploadToken()`, because the registration session is spent by then. The
+success screen (`VendorRegisterSuccess`) sends it with each upload. The photo-resume link is not
+revocable: a forwarded link works until it expires or the submission is decided. Tokens are never logged.
+`resend-photo-link` counts photos with `countOwnedProductPhotoPaths(id, ...)`.
 
 ### Where the link is sent
 

@@ -19,6 +19,12 @@
    "note": "GET only against a local next start; local-next-server.mjs blanks every Firebase credential and stubs Sanity, so no Firestore read can succeed and no write exists",
    "target": "local 127.0.0.1 server with Firebase credentials scrubbed and Sanity stubbed"
   },
+  ".agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts": {
+   "class": "SANDBOX_SCRUBBED",
+   "match": "for \\(const name of V\\.route\\.env\\.unset\\) delete process\\.env\\[name\\];",
+   "note": "the POST at line 181 hands a Request object straight to the imported route handler in process (http://localhost is never fetched); the check first deletes every Firebase Admin credential and both secret bundles from process.env (vectors env.unset), so initAdmin() throws before any socket opens and no Firestore or Storage read or write can succeed",
+   "target": "in-process route handlers with Firebase credentials scrubbed; no network or live service"
+  },
   ".agent/memory/project/specs/nav-focus-underline/checks/compare-geometry.mjs": {
    "class": "STATIC_FP",
    "match": "const m = baseline\\(\\);\\s*mutate\\(m\\);\\s*const f = compare\\(m",

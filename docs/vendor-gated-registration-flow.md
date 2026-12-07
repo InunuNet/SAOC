@@ -677,7 +677,7 @@ Full ledger: `contracts/golden/vendor-gated-registration-flow-m2/removed-field-l
 
 **New route:**
 
-- `POST /api/vendors/[id]/marketing-asset` — Public, unauthenticated, rate-limited (5 uploads per day per IP). Accepts one slot per request (`slot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3'`); a second upload to the same slot overwrites the first without refusal or versioning.
+- `POST /api/vendors/[id]/marketing-asset` — Public, rate-limited, and requires the vendor's photo link token as the body field `resumeToken` (403 without a valid one for this id; see [vendor-flow-fixes.md](vendor-flow-fixes.md#upload-apis-require-the-photo-link)), rate-limited (5 uploads per day per IP). Accepts one slot per request (`slot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3'`); a second upload to the same slot overwrites the first without refusal or versioning.
 
 **Upload specification:**
 

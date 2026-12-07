@@ -1,4 +1,5 @@
 import { verifyVendorPhotoResumeToken } from './vendor-photo-resume-token.ts';
+import { ownedProductPhotoPath } from './vendor-product-photos.ts';
 import { acceptsMarketingUploads } from './vendor-upload-lock.ts';
 
 /**
@@ -51,11 +52,11 @@ export async function resolveVendorPhotoResumeState(
   // nothing to upload to: show the existing unusable-link state, never upload fields.
   if (!submission || !acceptsMarketingUploads(submission.status)) return { kind: 'invalid' };
 
-  // Same rule as the admin table: a slot counts only when its Path field is a non-empty string.
-  const missingSlots = PRODUCT_PHOTO_SLOTS.filter(({ pathField }) => {
-    const path = submission[pathField];
-    return !(typeof path === 'string' && path.length > 0);
-  }).map(({ slot }) => slot);
+  // A slot counts only when it holds this vendor's own object; a foreign path is offered for upload.
+  const missingSlots = PRODUCT_PHOTO_SLOTS.filter(
+    ({ pathField }, index) =>
+      ownedProductPhotoPath(verification.vendorSubmissionId, index + 1, submission[pathField]) === null,
+  ).map(({ slot }) => slot);
 
   if (missingSlots.length === 0) return { kind: 'complete' };
 

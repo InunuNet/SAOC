@@ -1,0 +1,82 @@
+{
+  "_doc": "Request-in to status-out vectors for the vendor upload token gate. Driven by checks/check-upload-token-gate.mts. Token kinds are minted at check time with the repo's REAL mint functions (lib/vendor-photo-resume-token.ts, lib/vendor-stand-payment-token.ts) against the fixed secret below; nothing here is a literal token.",
+  "secret": "vutg-check-secret-0001",
+  "otherSecret": "vutg-check-secret-WRONG",
+  "pathId": "AbCdEfGhIjKlMnOpQrSt",
+  "otherId": "ZyXwVuTsRqPoNmLkJiHg",
+  "now": "2027-01-05T12:00:00.000Z",
+  "refusedBody": {
+    "error": "This photo upload link is no longer valid. Please contact SAOC if you believe this is an error."
+  },
+  "lockedBody": {
+    "error": "This submission is no longer accepting uploads."
+  },
+  "tokenKinds": {
+    "absent": "no resumeToken key at all",
+    "empty": "resumeToken is the empty string",
+    "non-string": "resumeToken is the number 12345",
+    "valid": "photo-resume token minted for pathId with secret, at now",
+    "wrong-secret": "photo-resume token minted for pathId with otherSecret",
+    "tampered": "valid token with the last hex digit of the signature flipped",
+    "other-vendor": "photo-resume token minted for otherId with secret (another vendor's genuine link)",
+    "expired": "photo-resume token minted for pathId with secret at now minus 30 days minus 1 ms (default TTL), so it expired 1 ms ago",
+    "stand-payment": "stand-payment token minted for pathId with the SAME secret (other token domain)"
+  },
+  "gate": {
+    "_doc": "authoriseVendorUpload({ token, pathId, secret, now }, { loadSubmission }) in lib/vendor-upload-gate.ts. expectLoads is how many times loadSubmission may be called: a refused token never reads the submission.",
+    "vectors": [
+      { "id": "G1", "token": "absent", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G2", "token": "empty", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G3", "token": "non-string", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G4", "token": "wrong-secret", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G5", "token": "tampered", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G6", "token": "other-vendor", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G7", "token": "expired", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G8", "token": "stand-payment", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G9", "token": "valid", "secretSet": false, "submission": { "status": "pending" }, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 0 },
+      { "id": "G10", "token": "valid", "secretSet": true, "submission": null, "expect": { "ok": false, "status": 403, "body": "refused" }, "expectLoads": 1 },
+      { "id": "G11", "token": "valid", "secretSet": true, "submission": { "status": "approved" }, "expect": { "ok": false, "status": 409, "body": "locked" }, "expectLoads": 1 },
+      { "id": "G12", "token": "valid", "secretSet": true, "submission": { "status": "rejected" }, "expect": { "ok": false, "status": 409, "body": "locked" }, "expectLoads": 1 },
+      { "id": "G13", "token": "valid", "secretSet": true, "submission": { "status": "pending" }, "expect": { "ok": true }, "expectLoads": 1 },
+      { "id": "G14", "token": "valid", "secretSet": true, "submission": {}, "expect": { "ok": true }, "expectLoads": 1 }
+    ],
+    "loadedIdMustEqual": "pathId"
+  },
+  "route": {
+    "_doc": "POST of the REAL route module with Firebase Admin credentials removed from the environment, so any Firestore or Storage access throws 'Missing Firebase Admin credentials' instead of touching the network. A refused caller must get the exact 403 without that throw; a valid token must get past the gate (observed as reaching the Firestore layer). Each vector uses its own x-fah-client-ip so the per-IP limiter never answers first.",
+    "env": {
+      "set": { "NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET": "vutg-check-bucket", "VENDOR_STAND_PAYMENT_TOKEN_SECRET": "<secret>" },
+      "unset": ["FIREBASE_ADMIN_PROJECT_ID", "FIREBASE_ADMIN_CLIENT_EMAIL", "FIREBASE_ADMIN_PRIVATE_KEY", "SAOC_APP_SECRETS", "SAOC_PAYMENT_SECRETS", "GOOGLE_APPLICATION_CREDENTIALS"]
+    },
+    "marketing": {
+      "module": "app/api/vendors/[id]/marketing-asset/route.ts",
+      "body": { "assetSlot": "logo", "fileName": "logo.png", "mimeType": "image/png", "sizeBytes": 16, "fileBase64": "iVBORw0KGgpmYWtlYm9keQ==" }
+    },
+    "proof": {
+      "module": "app/api/vendors/[id]/proof-of-payment/route.ts",
+      "body": { "fileName": "proof.pdf", "mimeType": "application/pdf", "sizeBytes": 16, "fileBase64": "JVBERi0xLjRmYWtlcGRmIQ==" }
+    },
+    "vectors": [
+      { "id": "R1", "token": "absent", "expect": "refused-403" },
+      { "id": "R2", "token": "wrong-secret", "expect": "refused-403" },
+      { "id": "R3", "token": "other-vendor", "expect": "refused-403" },
+      { "id": "R4", "token": "expired", "expect": "refused-403" },
+      { "id": "R5", "token": "stand-payment", "expect": "refused-403" },
+      { "id": "R6", "token": "valid", "expect": "reaches-firestore" }
+    ]
+  },
+  "register": {
+    "_doc": "withRegistrationUploadToken(result, secret, now) in lib/vendor-upload-gate.ts, applied by app/api/vendors/register/route.ts to handleVendorRegistration's result. The handler itself stays exactly { success, id } (contracts/checks/vendor-f5-register-route/check-zero-authorization-meaning.mjs).",
+    "vectors": [
+      { "id": "W1", "result": { "status": 201, "body": { "success": true, "id": "AbCdEfGhIjKlMnOpQrSt" } }, "secretSet": true, "expect": "adds-token", "expectKeys": ["id", "resumeToken", "success"] },
+      { "id": "W2", "result": { "status": 201, "body": { "success": true, "id": "AbCdEfGhIjKlMnOpQrSt" } }, "secretSet": false, "expect": "unchanged", "expectKeys": ["id", "success"] },
+      { "id": "W3", "result": { "status": 400, "body": { "error": "Invalid vendor registration submission.", "fieldErrors": ["x"] } }, "secretSet": true, "expect": "unchanged" },
+      { "id": "W4", "result": { "status": 429, "body": { "error": "Too many vendor registration attempts. Please try again later.", "retryAfterMs": 1000 } }, "secretSet": true, "expect": "unchanged" },
+      { "id": "W5", "result": { "status": 500, "body": { "error": "Failed to save vendor registration. Please try again." } }, "secretSet": true, "expect": "unchanged" }
+    ],
+    "descriptor": [
+      { "id": "D1", "status": 201, "body": { "success": true, "id": "AbCdEfGhIjKlMnOpQrSt", "resumeToken": "tok.abc" }, "expect": { "kind": "success", "id": "AbCdEfGhIjKlMnOpQrSt", "message": "Your vendor registration has been received.", "resumeToken": "tok.abc" } },
+      { "id": "D2", "status": 201, "body": { "success": true, "id": "AbCdEfGhIjKlMnOpQrSt" }, "expect": { "kind": "success", "id": "AbCdEfGhIjKlMnOpQrSt", "message": "Your vendor registration has been received." } }
+    ]
+  }
+}

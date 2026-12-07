@@ -9,7 +9,7 @@ import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
-import { countProductPhotoPaths } from '@/lib/vendor-product-photos';
+import { countOwnedProductPhotoPaths } from '@/lib/vendor-product-photos';
 import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
 import { mailOriginsFor } from '@/lib/mail-origins';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
@@ -55,7 +55,7 @@ export async function POST(
   const data = submissionSnapshot.data() ?? {};
   const decision = decidePhotoLink({
     status: data.status,
-    uploadedProductPhotoCount: countProductPhotoPaths([
+    uploadedProductPhotoCount: countOwnedProductPhotoPaths(id, [
       data.productPhoto1Path,
       data.productPhoto2Path,
       data.productPhoto3Path,
