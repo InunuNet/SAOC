@@ -214,15 +214,50 @@ Firestore or Storage access:
   unset `VENDOR_STAND_PAYMENT_TOKEN_SECRET`, gets one identical 403 carrying the photo page's
   invalid-link sentence. The submission is never read for these.
 - A valid token for the URL id on a missing submission gets the same 403.
-- A valid token on an approved or rejected submission gets 409, "This submission is no longer accepting
+- A token whose generation is not the submission's current `photoLinkGeneration` (see
+  [Photo link generation](#photo-link-generation-vendor-upload-hardening)) gets the same 403, checked
+  before the decided 409 so a revoked link learns nothing about the decision.
+- A valid, current token on an approved or rejected submission gets 409, "This submission is no longer accepting
   uploads."
 - Any other status continues to the existing handler unchanged.
 
 `POST /api/vendors/register` adds `resumeToken` (a fresh 30-day photo-resume token for the new id) to its
 201 through `withRegistrationUploadToken()`, because the registration session is spent by then. The
-success screen (`VendorRegisterSuccess`) sends it with each upload. The photo-resume link is not
-revocable: a forwarded link works until it expires or the submission is decided. Tokens are never logged.
+success screen (`VendorRegisterSuccess`) sends it with each upload. A forwarded link works until it
+expires, the submission is decided, or an admin resends the link (which revokes every earlier link, see
+below). Tokens are never logged.
 `resend-photo-link` counts photos with `countOwnedProductPhotoPaths(id, ...)`.
+
+### Photo link generation (vendor-upload-hardening)
+
+`vendorSubmissions.photoLinkGeneration` is absent on every record written before this change and on new
+registrations, and reads as 0 (`lib/vendor-photo-link-generation.ts`). A token carries the generation it
+was minted for in the optional signed field `g`. A generation-0 token omits `g`, so it is shaped exactly
+as before (keys `e,n,u`) and every link already emailed keeps working.
+
+- `resend-photo-link` checks the secret first (an unset secret must never revoke the old link without
+  issuing a new one, 503), then, in ONE transaction, reads the submission, applies the existing refusals
+  (rejected 409, decided 409 `submission-decided`, full 409, counting owned photos only through
+  `decidePhotoLinkRotation(id, ...)`) and writes `{ photoLinkGeneration: stored + 1 }`. The new link is
+  minted for that generation, so every earlier link (registration email, success screen, earlier
+  resends) is refused with the same 403 as any dead link. The newest link works for its full 30 days.
+- A decision (approved or rejected) already ended every link: terminal statuses, gate 409, photo page
+  shows the dead-link state.
+- Accepted residual: a vendor who already has all 3 photos cannot be rotated (resend refuses `full`), so a
+  leaked link for that vendor stays usable for logo, photo replacement and proof of payment until it
+  expires or the submission is decided. Follow-up: an admin "revoke photo link" button (same transaction,
+  no new link).
+
+### Staged upload promote (vendor-upload-hardening)
+
+Both upload routes write through `vendorUploadSink()` (`lib/vendor-upload-io.ts`, ordering in
+`lib/vendor-upload-promote.ts`): the bytes are saved to `<final path>.staging-<32 hex>`, then ONE
+Firestore transaction re-reads the submission and writes the path fields only if it still exists, is
+visible to the request, is not decided, and is still on the token's generation; only then is the staging
+object moved over the real path. A decision or a resend that lands mid-upload gives the link holder
+409 "This submission is no longer accepting uploads." and the staging object is deleted, so the real
+object and the fields are untouched. Failures in save, commit or move also discard the staging object.
+An unknown id is still answered 202 with no Storage call.
 
 ### Where the link is sent
 
@@ -236,7 +271,9 @@ revocable: a forwarded link works until it expires or the submission is decided.
     capability, with no new capability;
   - returns 404 for a missing submission, 409 for a rejected submission or one that already has all 3
     photos, and 503 when the secret is unset;
-  - always mints a fresh link and returns `{ success, photoUrl }`. It sends no email and writes nothing.
+  - always mints a fresh link and returns `{ success, photoUrl }`. It sends no email; its only write is
+    the `photoLinkGeneration` bump below.
+  - (vendor-upload-hardening) the write is now one transaction that bumps `photoLinkGeneration`; see below.
 - **Admin control.** `components/admin/VendorPhotoLinkControl.tsx` is mounted in `VendorReviewTable`. The
   button is shown only when `!uploadsComplete` and the row is not rejected. It is a copy button; the
   admin passes the link to the vendor by hand.

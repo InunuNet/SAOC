@@ -12,6 +12,7 @@ import {
   leadingBytes,
   matchesDeclaredMime,
 } from '@/lib/upload-sniff';
+import { VENDOR_UPLOAD_LOCKED_ERROR } from '@/lib/vendor-upload-gate';
 
 /**
  * Pure orchestrator for POST /api/vendors/[id]/proof-of-payment (mission vendor-registration
@@ -38,14 +39,13 @@ export interface ProofOfPaymentHandlerDeps {
   getPriorAttempts(key: string): ProofOfPaymentAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
   submissionExists(id: string): Promise<boolean>;
-  /** Re-read right before the Storage save: false when a decision landed while the upload was in
-   *  flight. Optional so existing callers keep working. */
-  stillUploadable?(id: string): Promise<boolean>;
   uploadFile(plan: ProofOfPaymentUploadPlan, fileBase64: string, mimeType: string): Promise<void>;
+  /** false = the submission stopped accepting this upload while it was in flight: nothing was
+   *  written and the uploaded file was already discarded (lib/vendor-upload-promote.ts). */
   updateSubmission(
     id: string,
     patch: { proofOfPaymentPath: string; proofOfPaymentUploadedAt: Date },
-  ): Promise<void>;
+  ): Promise<boolean | void>;
 }
 
 export interface ProofOfPaymentHandlerResult {
@@ -129,14 +129,15 @@ export async function handleProofOfPaymentUpload(
   // whether or not the submission exists -- only the side effects differ.
   const exists = await deps.submissionExists(input.submissionId);
 
-  if (exists && (!deps.stillUploadable || (await deps.stillUploadable(input.submissionId)))) {
+  if (exists) {
     // (d) Overwrite semantics: the deterministic path is always recomputed and re-saved --
     // never refused or versioned for a submission that already has a proof on file.
     await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType);
-    await deps.updateSubmission(input.submissionId, {
+    const applied = await deps.updateSubmission(input.submissionId, {
       proofOfPaymentPath: plan.plan.storagePath,
       proofOfPaymentUploadedAt: deps.now,
     });
+    if (applied === false) return { status: 409, body: { error: VENDOR_UPLOAD_LOCKED_ERROR } };
   }
 
   return { status: 202, body: { accepted: true } };

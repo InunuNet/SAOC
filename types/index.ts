@@ -642,6 +642,8 @@ export type VendorMarketingPermission = 'full' | 'listing-only';
 
 export interface VendorSubmission {
   id: string;
+  /** Photo-link generation (vendor-upload-hardening); absent = 0. Bumped by an admin resend. */
+  photoLinkGeneration?: number;
 
   // Section 1 — business & contact details (fields 1-10).
   businessName: string;

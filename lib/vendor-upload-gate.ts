@@ -1,5 +1,9 @@
+import { photoLinkIsCurrent } from './vendor-photo-link-generation.ts';
 import { mintVendorPhotoResumeToken, verifyVendorPhotoResumeToken } from './vendor-photo-resume-token.ts';
 import { isUploadLockedStatus } from './vendor-upload-lock.ts';
+
+// vendor-upload-hardening ADR-2: main's gate plus the generation check (revoked link = same 403) and
+// `generation` on the ok result (the route's commit transaction re-checks it).
 
 /**
  * REFERENCE GOLDEN for lib/vendor-upload-gate.ts (vendor-upload-token-gate). The dev may restructure
@@ -21,7 +25,7 @@ export const VENDOR_UPLOAD_REFUSED_ERROR =
 export const VENDOR_UPLOAD_LOCKED_ERROR = 'This submission is no longer accepting uploads.';
 
 export type VendorUploadAccess =
-  | { ok: true }
+  | { ok: true; generation: number }
   | { ok: false; status: 403 | 409; body: { error: string } };
 
 export interface AuthoriseVendorUploadInput {
@@ -36,7 +40,7 @@ export interface AuthoriseVendorUploadInput {
 
 export interface AuthoriseVendorUploadDeps {
   /** Read only for a token already proven to belong to pathId; null when missing or not visible to this host. */
-  loadSubmission(id: string): Promise<{ status?: unknown } | null>;
+  loadSubmission(id: string): Promise<{ status?: unknown; photoLinkGeneration?: unknown } | null>;
 }
 
 function refused(): VendorUploadAccess {
@@ -61,10 +65,12 @@ export async function authoriseVendorUpload(
 
   const submission = await deps.loadSubmission(input.pathId);
   if (!submission) return refused();
+  // A link superseded by a resend is refused exactly like any other dead link.
+  if (!photoLinkIsCurrent(verification.generation, submission)) return refused();
   if (isUploadLockedStatus(submission.status)) {
     return { ok: false, status: 409, body: { error: VENDOR_UPLOAD_LOCKED_ERROR } };
   }
-  return { ok: true };
+  return { ok: true, generation: verification.generation };
 }
 
 interface RegistrationResult {

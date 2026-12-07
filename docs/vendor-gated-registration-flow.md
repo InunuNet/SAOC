@@ -685,7 +685,8 @@ Full ledger: `contracts/golden/vendor-gated-registration-flow-m2/removed-field-l
 - Max size: 5 MB per file (engineering limit, not Council-approved; same disclaimer as F7)
 - Extension derived from validated `mimeType` only, **never from user-supplied filename** (same spoofed-extension defense as F7)
 - Storage path: `vendor-marketing/{submissionId}/{slot}.{ext}` (deterministic; always recomputed and oversaved on retry)
-- Response: Always HTTP 202 `{ accepted: true }` whether submission exists or not (non-enumerable existence; only side effects differ)
+- Response: HTTP 202 `{ accepted: true }` whether the id exists or not (non-enumerable existence; only side effects differ). A caller holding a valid photo link on a submission that was decided or whose link was superseded mid-upload gets 409 instead.
+- Staged: the file is saved to `<path>.staging-<nonce>`, the path fields are written in a Firestore transaction that re-confirms the submission is undecided and on the link's generation, and only then is the staging object moved over the real path; a refused commit deletes it (vendor-upload-hardening, see [vendor-flow-fixes.md](vendor-flow-fixes.md#staged-upload-promote-vendor-upload-hardening)).
 
 **Why uploads happen after submission:** Submission documents do not exist until after `POST /api/vendors/register` completes. Uploads target an already-submitted ID, so three discrete POST calls are necessary: register, then logo, then product photos (or any subset).
 
@@ -734,13 +735,14 @@ The 3 product photos are uploaded after the registration code is spent, so a ven
 uploading them had no route back. `vendor-flow-fixes` adds a signed, single-purpose photo-resume link
 at `/national-show/vendors/photos?token=…`. It is sent in the registration-received email and can be
 re-issued by an admin. It authorises that page only, for one submission id, and it does not reopen the
-single-use registration code. The upload API is unchanged.
+single-use registration code. An admin resend bumps `photoLinkGeneration` and so revokes every earlier
+link (vendor-upload-hardening).
 
 - Token: `lib/vendor-photo-resume-token.ts`. It is HMAC-signed with `VENDOR_STAND_PAYMENT_TOKEN_SECRET`
   under the domain prefix `vendor-photo-resume:v1:`, valid for 30 days, and not single-use.
 - Page: `app/(marketing)/national-show/vendors/photos/page.tsx`, resolved by `lib/vendor-photo-resume-gate.ts`.
 - Admin re-issue: `POST /api/admin/vendors/[id]/resend-photo-link`, gated by `review-vendor-applications`.
-  It returns a fresh `photoUrl`, sends no email and writes nothing.
+  It returns a fresh `photoUrl`, sends no email and writes only the `photoLinkGeneration` bump, in a transaction.
 - Live count on the page: `lib/vendor-photo-resume-progress.ts` and `components/vendors/VendorPhotoResumeUploads.tsx`.
 
 `/register` also shows "All 3 required product photos have been uploaded. Your registration is complete."

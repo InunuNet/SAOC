@@ -301,7 +301,7 @@ function checkWiring(): void {
   if (!/withRegistrationUploadToken\(\s*result\s*,\s*getSecret\('VENDOR_STAND_PAYMENT_TOKEN_SECRET'\)/.test(register)) fail('W-register', "the register route does not pass the handler result through withRegistrationUploadToken(result, getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET'), ...)");
 
   const resend = read('app/api/admin/vendors/[id]/resend-photo-link/route.ts');
-  if (!/countOwnedProductPhotoPaths\(\s*id\s*,/.test(resend)) fail('W-resend', 'resend-photo-link must count photos with countOwnedProductPhotoPaths(id, ...) (the path id), not countProductPhotoPaths');
+  if (!/(countOwnedProductPhotoPaths\(\s*id\s*,|decidePhotoLinkRotation\(\s*id\s*,)/.test(resend)) fail('W-resend', 'resend-photo-link must count photos with decidePhotoLinkRotation(id, ...) or countOwnedProductPhotoPaths(id, ...) (the path id), not countProductPhotoPaths');
   if (/countProductPhotoPaths\(/.test(resend)) fail('W-resend-old', 'resend-photo-link still calls the ownership-blind countProductPhotoPaths');
 
   for (const rel of ['app/api/vendors/[id]/marketing-asset/route.ts', 'app/api/vendors/[id]/proof-of-payment/route.ts']) {

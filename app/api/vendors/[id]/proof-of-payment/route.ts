@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
-import { getStorage } from 'firebase-admin/storage';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
 import { getSecret } from '@/lib/secrets';
 import { authoriseVendorUpload } from '@/lib/vendor-upload-gate';
+import { vendorUploadSink } from '@/lib/vendor-upload-io';
 import { getStorageBucketName, initAdmin } from '@/lib/firebase-admin';
-import { VENDOR_SUBMISSIONS_COLLECTION, isUploadLockedStatus } from '@/lib/vendor-submissions';
+import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { base64BodyLimitBytes, isFirestoreAutoId, readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { PROOF_OF_PAYMENT_MAX_BYTES } from '@/lib/vendor-payment';
 import {
@@ -154,10 +154,8 @@ export async function POST(
   );
   if (!access.ok) return NextResponse.json(access.body, { status: access.status });
 
-  const uploadable = async (submissionId: string): Promise<boolean> => {
-    const data = await readVisibleSubmission(submissionId);
-    return data !== null && !isUploadLockedStatus(data.status);
-  };
+  // Staged promote (vendor-upload-hardening ADR-1), the same sink as the marketing-asset route.
+  const sink = vendorUploadSink(request, access.generation);
   const result = await handleProofOfPaymentUpload(
     {
       submissionId: id,
@@ -171,16 +169,9 @@ export async function POST(
       rateLimitKey,
       getPriorAttempts: () => [],
       recordAttempt: () => {},
-      submissionExists: uploadable,
-      stillUploadable: uploadable,
-      uploadFile: async (plan, fileBase64, mimeType) => {
-        const bucket = getStorage(initAdmin()).bucket();
-        const file = bucket.file(plan.storagePath);
-        await file.save(Buffer.from(fileBase64, 'base64'), { contentType: mimeType });
-      },
-      updateSubmission: async (submissionId, patch) => {
-        await getDb().collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).update(patch);
-      },
+      submissionExists: async (submissionId) => (await readVisibleSubmission(submissionId)) !== null,
+      uploadFile: sink.uploadFile,
+      updateSubmission: sink.updateSubmission,
     },
   );
 

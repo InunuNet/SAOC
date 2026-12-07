@@ -12,6 +12,7 @@ import {
   leadingBytes,
   matchesDeclaredMime,
 } from './upload-sniff.ts';
+import { VENDOR_UPLOAD_LOCKED_ERROR } from './vendor-upload-gate.ts';
 
 /**
  * Pure orchestrator for POST /api/vendors/[id]/marketing-asset (mission
@@ -38,11 +39,11 @@ export interface MarketingAssetHandlerDeps {
   getPriorAttempts(key: string): MarketingAssetAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
   submissionExists(id: string): Promise<boolean>;
-  /** Re-read right before the Storage save: false when a decision landed while the upload was in
-   *  flight. Optional so existing callers keep working. */
-  stillUploadable?(id: string): Promise<boolean>;
   uploadFile(plan: MarketingAssetUploadPlan, fileBase64: string, mimeType: string): Promise<void>;
-  updateSubmission(id: string, patch: Record<string, string | Date>): Promise<void>;
+  /** Writes the slot's path fields. false = the submission stopped accepting this upload while it
+   *  was in flight (decided, or its photo link superseded): nothing was written and the uploaded
+   *  file was already discarded (lib/vendor-upload-promote.ts). void/true = written. */
+  updateSubmission(id: string, patch: Record<string, string | Date>): Promise<boolean | void>;
 }
 
 export interface MarketingAssetHandlerResult {
@@ -136,14 +137,16 @@ export async function handleMarketingAssetUpload(
   // whether or not the submission exists -- only the side effects differ.
   const exists = await deps.submissionExists(input.submissionId);
 
-  if (exists && (!deps.stillUploadable || (await deps.stillUploadable(input.submissionId)))) {
+  if (exists) {
     // (d) Overwrite semantics: the deterministic path is always recomputed and re-saved --
     // never refused or versioned for a submission that already has an asset in that slot.
     await deps.uploadFile(plan.plan, input.fileBase64, input.mimeType);
-    await deps.updateSubmission(input.submissionId, {
+    const applied = await deps.updateSubmission(input.submissionId, {
       [fieldNames.pathField]: plan.plan.storagePath,
       [fieldNames.uploadedAtField]: deps.now,
     });
+    // Only a caller past the photo-link gate reaches here: tell it the truth, never "accepted".
+    if (applied === false) return { status: 409, body: { error: VENDOR_UPLOAD_LOCKED_ERROR } };
   }
 
   return { status: 202, body: { accepted: true } };

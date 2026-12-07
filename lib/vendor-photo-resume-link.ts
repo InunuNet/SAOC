@@ -20,6 +20,8 @@ export interface MintVendorPhotoUploadUrlInput {
   now: Date;
   siteUrl: string;
   ttlMs?: number;
+  /** The submission's photoLinkGeneration this link is for (default 0). */
+  generation?: number;
 }
 
 export function mintVendorPhotoUploadUrl(input: MintVendorPhotoUploadUrlInput): {
@@ -31,6 +33,7 @@ export function mintVendorPhotoUploadUrl(input: MintVendorPhotoUploadUrlInput): 
     secret: input.secret,
     now: input.now,
     ttlMs: input.ttlMs,
+    generation: input.generation,
   });
   return { url: buildVendorPhotoUploadUrl({ siteUrl: input.siteUrl, token }), expiresAt };
 }
