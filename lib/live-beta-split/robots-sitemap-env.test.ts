@@ -81,7 +81,7 @@ test('robots: live is disallow-all until the exact flag, then allows and lists i
     assert.deepEqual(rulesOf(saoc)[0], {
       userAgent: '*',
       allow: '/',
-      disallow: ['/admin', '/api', '/studio', '/og'],
+      disallow: ['/admin', '/api', '/studio'],
     });
     const nos = await robotsFor({ host: PLATFORM_HOST, 'x-forwarded-host': 'nos.saoc.co.za' });
     assert.equal(nos.sitemap, `https://${SITE_HOST_NOS}/sitemap.xml`);

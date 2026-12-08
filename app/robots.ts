@@ -21,8 +21,8 @@ const AI_BOTS = [
   'Google-Extended',
 ] as const;
 
-// Non-public surfaces: admin, API, Studio and the OG image route are never crawl targets.
-const PRIVATE_PATHS = ['/admin', '/api', '/studio', '/og'];
+// Non-public surfaces: admin, API and Studio are never crawl targets. /og stays crawlable: it serves every page's share-card image.
+const PRIVATE_PATHS = ['/admin', '/api', '/studio'];
 
 export default async function robots(): Promise<MetadataRoute.Robots> {
   const context = await requestHostContext();
