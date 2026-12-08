@@ -18,9 +18,11 @@ export interface FunnelItem {
   price: number;
 }
 
-function toItems(items: readonly FunnelItem[]) {
+export const STAND_ITEM_ID = 'stand';
+
+function toItems(items: readonly FunnelItem[], itemId: string = TICKET_ITEM_ID) {
   return items.map((item) => ({
-    item_id: TICKET_ITEM_ID,
+    item_id: itemId,
     quantity: item.quantity,
     price: item.price,
   }));
@@ -69,7 +71,15 @@ function sessionStore(): KeyStore | null {
 // key (lib/analytics/purchase-key.ts): it is kept in sessionStorage and never sent to GA. A missing
 // key means no purchase event. The key is recorded only when gtag accepted the event, so a failed send
 // can still report the order on the next load.
-export function PurchaseEvent({ facts, dedupeKey }: { facts: PurchaseFacts; dedupeKey: string }) {
+export function PurchaseEvent({
+  facts,
+  dedupeKey,
+  itemId = TICKET_ITEM_ID,
+}: {
+  facts: PurchaseFacts;
+  dedupeKey: string;
+  itemId?: typeof TICKET_ITEM_ID | typeof STAND_ITEM_ID;
+}) {
   const analytics = useAnalytics();
   useEffect(() => {
     if (!purchaseAllowed(facts)) return;
@@ -77,10 +87,10 @@ export function PurchaseEvent({ facts, dedupeKey }: { facts: PurchaseFacts; dedu
       analytics.track('purchase', {
         currency: 'ZAR',
         value: facts.total,
-        items: toItems(facts.items),
+        items: toItems(facts.items, itemId),
       })
     );
-  }, [analytics, facts, dedupeKey]);
+  }, [analytics, facts, dedupeKey, itemId]);
   return null;
 }
 

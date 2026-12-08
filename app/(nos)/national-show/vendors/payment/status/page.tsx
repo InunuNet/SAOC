@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
+import { PurchaseEvent, STAND_ITEM_ID } from '@/components/analytics/FunnelEvents';
+import { standOrderFactsOf, standPurchaseFacts, type StandOrderFacts } from '@/lib/analytics/purchase-facts';
 import { initAdmin } from '@/lib/firebase-admin';
 import { NosHero } from '@/components/nos/NosHero';
 import { MentionText } from '@/components/mentions/MentionText';
@@ -14,8 +17,8 @@ import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 
 /**
  * Gateway return page for vendor stand payments. Success, cancel and error all land here with
- * only `?a=<attemptId>`. It mints and verifies no token, reads no submission, PII or amount,
- * writes nothing and never redirects: the outcome comes solely from the stored order's status.
+ * only `?a=<attemptId>`. It mints and verifies no token, reads no submission or PII, writes nothing
+ * and never redirects: the outcome comes solely from the stored order's status.
  */
 export const metadata: Metadata = buildPageMetadata({
   title: 'Vendor stand payment',
@@ -53,14 +56,27 @@ export default async function VendorStandPaymentStatusPage({
   const resolvedSearchParams = await searchParams;
   const attemptId = resolvedSearchParams.a;
 
+  // The order's status, stamp and price feed the GA purchase event only; no PII is read.
+  const loaded: { order: StandOrderFacts | null } = { order: null };
   const state = await resolveVendorStandReturnState({
     attemptId,
-    loadOrderStatus: loadStandOrderStatus,
+    loadOrderStatus: async (id) => {
+      loaded.order = await loadStandOrder(id);
+      return typeof loaded.order?.status === 'string' ? loaded.order.status : null;
+    },
   });
+  // Only a paid order reaches GA; the facts builder also refuses anything not stamped live.
+  const purchase = state === 'paid' && loaded.order ? standPurchaseFacts(loaded.order) : null;
   const copy = COPY[state];
 
   return (
     <>
+      {purchase && purchase.facts.realness !== 'real' ? (
+        <AnalyticsMarker kind="test" />
+      ) : null}
+      {purchase ? (
+        <PurchaseEvent facts={purchase.facts} dedupeKey={purchase.dedupeKey} itemId={STAND_ITEM_ID} />
+      ) : null}
       <NosHero
         route="/national-show/vendors/payment/status"
         title="Vendor stand payment"
@@ -81,10 +97,10 @@ export default async function VendorStandPaymentStatusPage({
 
 /**
  * Single-field equality plus limit(1): served by Firestore's automatic single-field index, so no
- * composite index is needed. Returns only the status string. On failure logs the attempt id
- * alone and rethrows so the resolver maps it to the neutral pending state.
+ * composite index is needed. Returns only the id, status, price and test stamp, for the GA purchase event. On failure logs
+ * the attempt id alone and rethrows so the resolver maps it to the neutral pending state.
  */
-async function loadStandOrderStatus(attemptId: string): Promise<string | null> {
+async function loadStandOrder(attemptId: string): Promise<StandOrderFacts | null> {
   try {
     const db = getFirestore(initAdmin());
     const snapshot = await db
@@ -93,8 +109,8 @@ async function loadStandOrderStatus(attemptId: string): Promise<string | null> {
       .limit(1)
       .get();
     if (snapshot.empty) return null;
-    const status: unknown = snapshot.docs[0].data().status;
-    return typeof status === 'string' ? status : null;
+    const doc = snapshot.docs[0];
+    return standOrderFactsOf(doc.id, doc.data());
   } catch (error) {
     console.error('[vendors/payment/status] Order lookup failed.', { attemptId, error });
     throw error;
