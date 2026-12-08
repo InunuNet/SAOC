@@ -629,9 +629,9 @@ const QUESTIONS: readonly FaqSeed[] = [
   {
     number: 76,
     section: 'exhibitors-vendors-and-sponsors',
-    question: 'How can I book a vendor stand?',
+    question: 'How can I book a vendor booth?',
     answer: [
-      'Vendor booking information, stand sizes, fees, payment terms and application forms are provided on the website. The current planning includes approximately 30 vendor booths.',
+      'Vendor booking information, booth sizes, fees, payment terms and application forms are provided on the website. The current planning includes approximately 30 vendor booths.',
     ],
   },
   {
@@ -639,7 +639,7 @@ const QUESTIONS: readonly FaqSeed[] = [
     section: 'exhibitors-vendors-and-sponsors',
     question: 'When must vendor fees be paid?',
     answer: [
-      'Once your application has been accepted you should make your payment to ensure that your stand is secured.',
+      'Once your application has been accepted you should make your payment to ensure that your booth is secured.',
     ],
   },
   {
