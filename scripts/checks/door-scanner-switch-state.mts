@@ -60,13 +60,13 @@ for (const on of [true, false]) {
     sel.ariaDisabled && !sel.disabled);
   expect(`on=${on}: ${other.label} enabled`, !other.disabled && !other.ariaDisabled);
   expect(
-    `on=${on}: ${sel.label} keeps the default cursor and primary hover`,
-    sel.cls.includes('aria-disabled:cursor-default') && sel.cls.includes('aria-disabled:hover:bg-primary'),
+    `on=${on}: ${sel.label} keeps the not-allowed cursor, full opacity and primary hover`,
+    sel.cls.includes('aria-disabled:cursor-not-allowed') && sel.cls.includes('aria-disabled:hover:bg-primary'),
   );
   const saving = buttons(on, true);
   const savingSel = on ? saving[0] : saving[1];
   expect(`on=${on}: ${savingSel.label} keeps the muted look while saving`,
-    savingSel.ariaDisabled && !savingSel.cls.includes('aria-disabled:cursor-default')
+    savingSel.ariaDisabled && !savingSel.cls.includes('aria-disabled:hover:bg-primary')
       && savingSel.cls.includes('aria-disabled:opacity-50'));
   expect(`on=${on}: both aria-disabled, none really disabled while saving`,
     saving.every((b) => b.ariaDisabled && !b.disabled));

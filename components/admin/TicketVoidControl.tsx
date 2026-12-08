@@ -78,7 +78,12 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
   // The status node stays mounted (empty) from the first render, in the same tree position in
   // every state, so assistive tech announces the pill when it is injected.
   const statusNode = (
-    <span ref={statusRef} role="status" tabIndex={-1}>
+    <span
+      ref={statusRef}
+      role="status"
+      tabIndex={-1}
+      className={voided ? `flex flex-col ${FOCUS_RING}` : 'sr-only'}
+    >
       {voided ? <StatusPill status="cancelled" label={VOIDED_LABEL} /> : null}
     </span>
   );

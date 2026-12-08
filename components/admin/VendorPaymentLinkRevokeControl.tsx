@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
 import { createSingleFlight } from '@/lib/ticket-void-request';
-import { BUTTON_PRIMARY, BUTTON_SECONDARY } from './tokens';
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 
 const OPEN_LABEL = 'Disable payment link';
 const CONFIRM_LABEL = 'Disable link';
@@ -83,7 +83,9 @@ export function VendorPaymentLinkRevokeControl({
       role="status"
       tabIndex={-1}
       className={
-        done ? 'flex min-h-[44px] items-center font-sans text-[14px] text-muted' : 'sr-only'
+        done
+          ? `flex min-h-[44px] items-center font-sans text-[14px] text-muted ${FOCUS_RING}`
+          : 'sr-only'
       }
     >
       {done ? DONE_TEXT : ''}

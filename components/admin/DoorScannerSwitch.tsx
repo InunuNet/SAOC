@@ -10,10 +10,10 @@ interface DoorScannerSwitchProps {
 
 /**
  * The selected button is aria-disabled, not disabled (it is the current state): a disabled
- * button drops keyboard focus to the page top. It keeps its full colour.
+ * button drops keyboard focus to the page top. It keeps its full colour (opacity 1) and the not-allowed cursor it had.
  */
 const SAVING_MUTED = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-const SELECTED_FULL_COLOUR = 'aria-disabled:cursor-default aria-disabled:hover:bg-primary';
+const SELECTED_FULL_COLOUR = 'aria-disabled:cursor-not-allowed aria-disabled:hover:bg-primary';
 
 /**
  * The selected option takes the primary treatment, the other the outline treatment. While

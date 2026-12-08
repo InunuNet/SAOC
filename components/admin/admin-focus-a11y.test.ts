@@ -89,6 +89,7 @@ test('revoke control: status region is mounted empty, then holds focus after suc
     const after = container.querySelector('[role="status"]');
     assert.equal(after, status, 'the same node is kept, so the text is injected not mounted');
     assert.equal(after.textContent, 'Payment link disabled.');
+    assert.ok(after.className.includes('focus-visible:outline'), 'shared focus ring');
     assert.equal(dom.window.document.activeElement, after);
   });
 });
@@ -119,12 +120,15 @@ test('void control: status region is mounted empty, then holds focus after succe
     const status = container.querySelector('[role="status"]');
     assert.ok(status);
     assert.equal(status.textContent, '');
+    assert.ok(status.classList.contains('sr-only'), 'empty region takes no gap in the flex parent');
     await click(dom, buttonByText(container, 'Void'));
     assert.equal(container.querySelector('[role="alert"]')?.textContent, '');
     await click(dom, container.querySelectorAll('button')[0]);
     const after = container.querySelector('[role="status"]');
     assert.equal(after, status);
     assert.equal(after.textContent, 'Voided');
+    assert.ok(!after.classList.contains('sr-only'));
+    assert.ok(after.className.includes('focus-visible:outline'), 'shared focus ring');
     assert.equal(dom.window.document.activeElement, after);
   });
 });
