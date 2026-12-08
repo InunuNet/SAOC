@@ -66,8 +66,10 @@ for (const on of [true, false]) {
   const saving = buttons(on, true);
   const savingSel = on ? saving[0] : saving[1];
   expect(`on=${on}: ${savingSel.label} keeps the muted look while saving`,
-    savingSel.disabled && !savingSel.cls.includes('aria-disabled:cursor-default'));
-  expect(`on=${on}: both disabled while saving`, saving.every((b) => b.disabled));
+    savingSel.ariaDisabled && !savingSel.cls.includes('aria-disabled:cursor-default')
+      && savingSel.cls.includes('aria-disabled:opacity-50'));
+  expect(`on=${on}: both aria-disabled, none really disabled while saving`,
+    saving.every((b) => b.ariaDisabled && !b.disabled));
 }
 
 process.exit(failures === 0 ? 0 : 1);

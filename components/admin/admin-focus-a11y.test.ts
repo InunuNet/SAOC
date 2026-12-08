@@ -153,6 +153,30 @@ test('door switch: the selected button is aria-disabled, keeps focus and ignores
   });
 });
 
+test('door switch: while saving, buttons are aria-disabled, busy, focused and inert', async () => {
+  const changes: boolean[] = [];
+  const element = createElement(DoorScannerSwitch, {
+    on: true,
+    saving: true,
+    onLabel: 'On',
+    offLabel: 'Off',
+    onChange: (next: boolean) => changes.push(next),
+  });
+  await withDom(element, async (container, dom) => {
+    const offButton = buttonByText(container, 'Off');
+    assert.ok(offButton);
+    offButton.focus();
+    await click(dom, offButton);
+    assert.deepEqual(changes, []);
+    for (const button of container.querySelectorAll('button')) {
+      assert.equal(button.hasAttribute('disabled'), false);
+      assert.equal(button.getAttribute('aria-disabled'), 'true');
+      assert.equal(button.getAttribute('aria-busy'), 'true');
+    }
+    assert.equal(dom.window.document.activeElement, offButton);
+  });
+});
+
 test('payment link control: the button name is its visible text (label in name)', async () => {
   for (const [paymentUrl, isPending, text] of [
     [null, false, 'Get new payment link'],
