@@ -272,7 +272,10 @@ function scan(src, start, stopAtClose, out) {
       const token = { type: 'punct', value: punct };
       if (punct === '(') {
         const prev = out[out.length - 1];
-        parens.push(prev?.type === 'ident' && CONTROL_HEADS.has(prev.value));
+        // `tax.for(10)` or `a?.if(x)` is a property call, not a control head (Codex r9). An
+        // object key `for: (x) => ...` never reaches here: its `(` follows the `:`.
+        const member = is(out[out.length - 2], '.') || is(out[out.length - 2], '?.');
+        parens.push(prev?.type === 'ident' && CONTROL_HEADS.has(prev.value) && !member);
       } else if (punct === ')') {
         token.closesControlHead = parens.pop() === true;
       }
@@ -790,6 +793,19 @@ ${DELEGATED_TRANSACTION}`,
   LEXER_REGEX_AFTER_IF_CONDITION: [
     delegatedFixture({
       settlePaidBody: `  if (true) /\\{/.test('x');\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  // Codex r9: a property named like a keyword is a call, so the `/` after it is division.
+  LEXER_PROPERTY_FOR_THEN_DIVISION: [
+    delegatedFixture({
+      settlePaidBody: `  const tax = { for: (amount: number) => amount * 0.15 }; console.log(tax.for(10) / 2);\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  LEXER_PROPERTY_IF_THEN_DIVISION: [
+    delegatedFixture({
+      settlePaidBody: `  const half = a.if(x) / 2;\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
     }),
     true,
   ],
