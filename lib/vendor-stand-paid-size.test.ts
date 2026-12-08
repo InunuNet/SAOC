@@ -16,7 +16,8 @@ test('match: no mismatch, size and real amount shown', () => {
   assert.equal(result.mismatch, null);
   assert.equal(result.notice, null);
   assert.equal(result.sizeLabel, 'Booth size paid');
-  assert.equal(result.sizeText, 'double');
+  assert.equal(result.sizeKey, 'double');
+  assert.equal(result.statusNote, null);
   assert.equal(result.amountText, 'R1500.00');
 });
 
@@ -46,7 +47,7 @@ test('missing fields never produce a false mismatch', () => {
   assert.equal(registeredBoothCount({}), null);
   assert.equal(registeredBoothCount({ boothCount: 9 }), null);
   assert.equal(compareStandSize({}, paid(2)).mismatch, null);
-  assert.equal(compareStandSize({ boothSize: 'double' }, paid(undefined)).sizeText, null);
+  assert.equal(compareStandSize({ boothSize: 'double' }, paid(undefined)).sizeKey, null);
   assert.equal(compareStandSize({ boothSize: 'double' }, paid(undefined)).mismatch, null);
   assert.equal(compareStandSize({ boothSize: 'double' }, null).mismatch, null);
   assert.equal(readStandOrderSizeFacts(undefined), null);
@@ -57,7 +58,29 @@ test('unpaid order shows the selected size with status, no amount, no mismatch',
   const pending = readStandOrderSizeFacts({ status: 'pending', boothSize: 3, amount: 1500 });
   const result = compareStandSize({ boothSize: 'double' }, pending);
   assert.equal(result.sizeLabel, 'Booth size selected');
-  assert.equal(result.sizeText, 'triple (stand payment pending)');
+  assert.equal(result.sizeKey, 'triple');
+  assert.equal(result.statusNote, 'stand payment pending');
   assert.equal(result.amountText, null);
   assert.equal(result.mismatch, null);
+});
+
+test('paid with an amount but no size still shows the amount, no size row, no mismatch', () => {
+  const result = compareStandSize({ boothSize: 'double' }, paid(undefined, 1500));
+  assert.equal(result.amountText, 'R1500.00');
+  assert.equal(result.sizeLabel, null);
+  assert.equal(result.sizeKey, null);
+  assert.equal(result.mismatch, null);
+  assert.equal(result.notice, null);
+});
+
+test('paid with a size but no amount shows the size and no amount', () => {
+  const result = compareStandSize({ boothSize: 'double' }, paid(3, null));
+  assert.equal(result.sizeKey, 'triple');
+  assert.equal(result.amountText, null);
+  assert.equal(result.mismatch, 'up');
+});
+
+test('unpaid order with an amount and no size shows no amount', () => {
+  const pending = readStandOrderSizeFacts({ status: 'pending', amount: 1500 });
+  assert.equal(compareStandSize({ boothSize: 'double' }, pending).amountText, null);
 });

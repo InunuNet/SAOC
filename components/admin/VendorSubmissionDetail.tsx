@@ -320,9 +320,19 @@ function foodRows(s: VendorSubmission): DetailRow[] {
 
 function paidSizeRows(s: VendorSubmission, order: StandOrderSizeFacts | null): DetailRow[] {
   const result = compareStandSize(s, order);
-  if (result.sizeLabel === null) return [];
+  const sizeRows =
+    result.sizeLabel !== null && result.sizeKey !== null
+      ? [
+          row(
+            result.sizeLabel,
+            `${BOOTH_SIZE_LABELS[result.sizeKey] ?? result.sizeKey}${
+              result.statusNote !== null ? ` (${result.statusNote})` : ''
+            }`,
+          ),
+        ]
+      : [];
   return [
-    row(result.sizeLabel, result.sizeText),
+    ...sizeRows,
     ...(result.amountText !== null ? [row('Amount paid', result.amountText)] : []),
     ...(result.notice !== null
       ? [row('Check', <span className="text-[var(--status-warning)]">{result.notice}</span>)]

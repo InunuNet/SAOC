@@ -11,7 +11,7 @@ const STAND_ORDER_STATUSES: readonly VendorStandOrderStatus[] = ['pending', 'pai
 const AMOUNT_DECIMALS = 2;
 
 /** List marker for a paid order whose size differs from the registered size. */
-export const PAID_SIZE_MISMATCH_MARKER = 'Size differs';
+export const PAID_SIZE_MISMATCH_MARKER = 'Booth size differs';
 export const PAID_SIZE_MISMATCH_TITLE =
   'The booth size paid for differs from the size registered. Open the vendor to check the booth allocation.';
 
@@ -26,8 +26,11 @@ export interface StandOrderSizeFacts {
 export interface StandSizeComparison {
   /** Label for the order-size row, or null when the order has no size to show. */
   sizeLabel: string | null;
-  sizeText: string | null;
-  /** Rand text for a paid order only. */
+  /** Size word on the order (`single`, `double`, `triple`); null when the order has no size. */
+  sizeKey: string | null;
+  /** Status note for an order that is not paid, e.g. `stand payment pending`; null when paid. */
+  statusNote: string | null;
+  /** Rand text for a paid order, whether or not the order carries a size. */
   amountText: string | null;
   /** Set only for a paid order whose size differs from the registered size. */
   mismatch: 'up' | 'down' | null;
@@ -65,14 +68,19 @@ export function compareStandSize(
 ): StandSizeComparison {
   const empty: StandSizeComparison = {
     sizeLabel: null,
-    sizeText: null,
+    sizeKey: null,
+    statusNote: null,
     amountText: null,
     mismatch: null,
     notice: null,
   };
-  if (order === null || order.boothCount === null) return empty;
+  if (order === null) return empty;
 
   const paid = order.status === 'paid';
+  const amountText =
+    paid && order.amount !== null ? `R${order.amount.toFixed(AMOUNT_DECIMALS)}` : null;
+  if (order.boothCount === null) return { ...empty, amountText };
+
   const registered = registeredBoothCount(submission);
   const paidWord = SIZE_WORDS[order.boothCount];
   const mismatch =
@@ -83,8 +91,9 @@ export function compareStandSize(
       : null;
   return {
     sizeLabel: paid ? 'Booth size paid' : 'Booth size selected',
-    sizeText: paid ? paidWord : `${paidWord} (stand payment ${order.status ?? 'status unknown'})`,
-    amountText: paid && order.amount !== null ? `R${order.amount.toFixed(AMOUNT_DECIMALS)}` : null,
+    sizeKey: paidWord,
+    statusNote: paid ? null : `stand payment ${order.status ?? 'status unknown'}`,
+    amountText,
     mismatch,
     notice:
       mismatch === null || registered === null

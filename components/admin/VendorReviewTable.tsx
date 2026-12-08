@@ -551,7 +551,15 @@ export function VendorReviewTable({
         <DetailSection
           title="Stand"
           items={[
-            { label: 'Booth size', value: row.boothSize ?? row.boothCount ?? NOT_PROVIDED },
+            {
+              label: 'Booth size',
+              value: (
+                <span className="inline-flex max-w-full items-center gap-2">
+                  {row.boothSize ?? row.boothCount ?? NOT_PROVIDED}
+                  {sizeMismatchById[row.id] ? sizeMismatchMarker() : null}
+                </span>
+              ),
+            },
             { label: 'Booth number', value: row.boothNumber || NOT_PROVIDED },
           ]}
         />
