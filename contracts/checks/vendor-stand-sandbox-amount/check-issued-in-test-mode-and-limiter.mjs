@@ -21,6 +21,7 @@ const failures = [];
 const expect = (cond, msg) => { if (!cond) failures.push(msg); };
 const ID = 'aB3dEfGh1234567890ZZ';
 const MAX_ATTEMPTS = 10;
+const GENERIC_REFUSAL = 'This payment link is no longer valid.';
 const BETA = 'beta.saoc.co.za';
 const LIVE = 'saoc.co.za';
 const expectedFor = (host) => host !== LIVE;
@@ -69,10 +70,11 @@ for (const host of [BETA, LIVE]) {
   const client = freshClient();
   const a = await initiate(ID, 'ozow', client);
   seedSubmission(ID); // beta-visible record, so the refusal under test is the order's own
+  ageStandOrder(ID); // past the SEC-22 in-flight window, so only the cross-environment guard can refuse
   setRequestHost(BETA);
   const b = await initiate(ID, 'ozow', client);
   const kept = store.vendorStandOrders.get(ID);
-  expect(b.status !== 200, `live order re-initiated from beta: must be refused, got ${b.status}.`);
+  expect(b.status === 403 && b.body?.error === GENERIC_REFUSAL, `live order re-initiated from beta: must be the cross-environment 403 '${GENERIC_REFUSAL}', got ${b.status} ${JSON.stringify(b.body)}.`);
   expect(kept?.issuedInTestMode === false && kept?.attemptId === a.order.attemptId, 'live order re-initiated from beta: the live order must be untouched.');
 }
 {
