@@ -40,16 +40,26 @@ const mustNotMatch = (label: string, source: string, pattern: RegExp): void => {
 };
 const code = (path: string): string => strip(read(path));
 
-/** Grep hits for any client-address header named under app/ (routes must use lib/client-ip.ts). */
+/**
+ * Grep hits for a client-address header named outside lib/client-ip.ts: app/ (any of the three
+ * headers) and lib/ (the two headers the limiter key derives from; the payment providers keep a
+ * documented x-real-ip fallback; lib/ test files are skipped).
+ */
 function clientHeaderLines(): string[] {
-  const args = ['-rniI', '--include=*.ts', '--include=*.tsx', '-e', 'x-forwarded-for', '-e', 'x-fah-client-ip', '-e', 'x-real-ip', `${ROOT}app`];
-  try {
-    return execFileSync('grep', args, { encoding: 'utf8' }).split('\n').filter(Boolean);
-  } catch (error) {
-    // grep exits 1 when nothing matches, which is the clean outcome
-    if ((error as { status?: number }).status === 1) return [];
-    throw error;
-  }
+  const common = ['-rniI', '--include=*.ts', '--include=*.tsx'];
+  const scans = [
+    [...common, '-e', 'x-forwarded-for', '-e', 'x-fah-client-ip', '-e', 'x-real-ip', `${ROOT}app`],
+    [...common, '--exclude=client-ip.ts', '--exclude=*.test.ts', '--exclude=*.test.tsx', '-e', 'x-forwarded-for', '-e', 'x-fah-client-ip', `${ROOT}lib`],
+  ];
+  return scans.flatMap((args) => {
+    try {
+      return execFileSync('grep', args, { encoding: 'utf8' }).split('\n').filter(Boolean);
+    } catch (error) {
+      // grep exits 1 when nothing matches, which is the clean outcome
+      if ((error as { status?: number }).status === 1) return [];
+      throw error;
+    }
+  });
 }
 
 const modes: Record<string, () => Promise<void> | void> = {
@@ -82,7 +92,7 @@ const modes: Record<string, () => Promise<void> | void> = {
     for (const line of listing) {
       const text = line.slice(line.indexOf(':', line.indexOf(':') + 1) + 1);
       if (/^\s*(\*|\/\/|\/\*)/.test(text)) continue;
-      if (!/(?:clientIpFromHeaders|rateLimitKeyFromHeaders|rateLimitKeyOrUnknown)/.test(text)) fail(`direct client-address header read: ${line.trim()}`);
+      fail(`direct client-address header read: ${line.trim()}`);
     }
   },
   // M1/M3: shared limiter constants and behaviour

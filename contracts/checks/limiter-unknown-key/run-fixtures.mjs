@@ -73,7 +73,18 @@ const DERIVE = `function derive(headers: Headers): string {
   consumeRateLimit({ now }, derive(h), 1, 1);`;
 const NEEDS_FALLBACK = `const raw = rateLimitKeyFromHeaders(h);`;
 
-// [name, expected exit, route body, helper override]
+const FIREBASE_AUTH = `export function getAuth() {
+  return { verifyIdToken: async (token: string, check?: boolean) => ({ uid: token + String(check) }) };
+}
+`;
+const UID_FILE = ['lib/firebase-admin/auth.ts', FIREBASE_AUTH];
+const KEYS_FILE = ['lib/keys.ts', `import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+export function make(h: Headers) {
+  return { rateLimitKey: rateLimitKeyFromHeaders(h) ?? 'unknown' };
+}
+`];
+
+// [name, expected exit, route body, helper override, extra [path, content] files]
 const CASES = [
   ['ok-direct-const-template-property-wrapper', 0, GOOD],
   ['ok-key-function-returning-helper-key', 0, DERIVE],
@@ -109,9 +120,22 @@ const CASES = [
   consumeRateLimit({ now }, ip, 1, 1);`, helper(`console.warn(JSON.stringify({ event: 'rate_limit_key_unknown', scope }));`)],
   ['bad-helper-no-longer-logs', 1, `const ip = rateLimitKeyOrUnknown(h, 'a');
   consumeRateLimit({ now }, ip, 1, 1);`, helper('')],
+  ['bad-aliased-sink', 1, `const limit = consumeRateLimit;
+  limit({ now }, rateLimitKeyFromHeaders(h) ?? 'unknown', 1, 1);`],
+  ['bad-destructured-sink-alias', 1, `const { consumeRateLimit: c } = await import('@/lib/limiter');
+  c({ now }, rateLimitKeyFromHeaders(h) ?? 'unknown', 1, 1);`],
+  ['bad-cross-module-rateLimitKey-property', 1, `const made = (await import('@/lib/keys')).make(h);
+  consumeRateLimit({ now }, made.rateLimitKey, 1, 1);`, undefined, [KEYS_FILE]],
+  ['bad-ip-derived-uid', 1, `const uid = rateLimitKeyFromHeaders(h) ?? 'x';
+  consumeRateLimit({ now }, \`event-submit:\${uid}\`, 1, 1);`],
+  ['bad-uid-property-of-unverified-object', 1, `const body = { uid: rateLimitKeyFromHeaders(h) ?? 'x' };
+  consumeRateLimit({ now }, body.uid, 1, 1);`],
+  ['ok-verified-session-uid', 0, `const { getAuth } = await import('@/lib/firebase-admin/auth');
+  const decoded = await getAuth().verifyIdToken('t', true);
+  consumeRateLimit({ now }, \`event-submit:\${decoded.uid}\`, 1, 1);`, undefined, [UID_FILE]],
 ];
 
-function runCase([name, expected, body, helperOverride]) {
+function runCase([name, expected, body, helperOverride, extraFiles = []]) {
   const dir = mkdtempSync(join(tmpdir(), `limiter-fixture-${name}-`));
   try {
     mkdirSync(join(dir, 'lib'));
@@ -120,13 +144,18 @@ function runCase([name, expected, body, helperOverride]) {
     writeFileSync(join(dir, 'lib', 'limiter.ts'), LIMITER);
     writeFileSync(join(dir, 'lib', 'wrap.ts'), WRAP);
     writeFileSync(join(dir, 'app', 'api', 'x', 'route.ts'), route(body));
+    for (const [rel, content] of extraFiles) {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), content);
+    }
     const result = spawnSync(process.execPath, [CHECK, dir], {
       encoding: 'utf8',
       timeout: TIMEOUT_MS,
       killSignal: 'SIGKILL',
     });
     const ok = result.status === expected;
-    const detail = ok ? '' : `\n${result.stdout}${result.stderr}`;
+    const first = (result.stdout + result.stderr).split('\n')[0].replace(/^[^:]*:\d+: /, '');
+    const detail = ok ? (expected === 1 ? ` [${first}]` : '') : `\n${result.stdout}${result.stderr}`;
     console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: exit ${result.status} (want ${expected})${detail}`);
     return ok;
   } finally {
