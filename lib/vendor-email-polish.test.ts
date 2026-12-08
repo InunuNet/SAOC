@@ -52,6 +52,22 @@ describe('vendor approval email registration button', () => {
     assert.ok(markup.indexOf(button[0]) < markup.indexOf(fallback[0]), 'button sits above link');
   });
 
+  it('prints the registration URL once in the plain-text version', async () => {
+    const text = await renderWithMailOrigins('live', () =>
+      render(
+        createElement(VendorApprovalConfirmation, {
+          businessName: 'Cape Orchids',
+          contactPersonName: 'Jane',
+          registrationLink: REGISTER_URL,
+          registrationCode: '4217',
+        }),
+        { plainText: true },
+      ),
+    );
+    assert.equal(text.split(REGISTER_URL).length - 1, 1, 'URL appears exactly once');
+    assert.ok(!text.includes('Continue to registration'), 'button label not repeated in text');
+  });
+
   it('renders no button on the full-registration branch', async () => {
     const markup = await html(
       createElement(VendorApprovalConfirmation, { businessName: 'Cape Orchids', contactPersonName: 'Jane' }),

@@ -547,12 +547,25 @@ export function ShellCodeBlock({ label, children }: { label?: ReactNode; childre
 
 const BUTTON_HEIGHT = 48;
 
-/** Bulletproof button: accent fill, on-accent text, 48px tall. */
-export function ShellButton({ href, children }: { href: string; children: ReactNode }) {
+/**
+ * Bulletproof button: accent fill, on-accent text, 48px tall. `skipInText` drops the button from
+ * the plain-text version (react-email's data-skip-in-text), for an email that already prints the
+ * same URL as a plain link right below it.
+ */
+export function ShellButton({
+  href,
+  children,
+  skipInText = false,
+}: {
+  href: string;
+  children: ReactNode;
+  skipInText?: boolean;
+}) {
   const t = NOS_THEME;
   return (
     <table
       role="presentation"
+      {...(skipInText ? { 'data-skip-in-text': 'true' } : {})}
       cellPadding={0}
       cellSpacing={0}
       border={0}

@@ -211,7 +211,9 @@ export default function VendorApprovalConfirmation({
             code to continue. Keep this code — you (or the show office) may need to read it
             aloud.
           </ShellText>
-          <ShellButton href={registrationLink}>Continue to registration</ShellButton>
+          <ShellButton href={registrationLink} skipInText>
+            Continue to registration
+          </ShellButton>
           <ShellText>
             <ShellLink href={registrationLink} breakLong>{registrationLink}</ShellLink>
           </ShellText>
