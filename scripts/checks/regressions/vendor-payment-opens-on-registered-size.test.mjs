@@ -10,6 +10,7 @@
 // Real page, form and pricing modules, stubbed data layer and React state; no network.
 //   node --test scripts/checks/regressions/vendor-payment-opens-on-registered-size.test.mjs
 import assert from 'node:assert/strict';
+import nodeCrypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -123,6 +124,21 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
   const docs = { vendorSubmissions: submission, vendorStandOrders: undefined };
+  const pendingHold = {
+    PENDING_NOTICE_BODY: 'pending body',
+    PENDING_NOTICE_HEADING: 'pending heading',
+    isPendingPaymentHoldActive: () => false,
+  };
+  // SEC-22: the page also checks the link record and an in-flight attempt; both real modules
+  // (pure). The fixture submission has no link record (a pre-tracking link, accepted) and there
+  // is no stand order, so neither changes what this test renders.
+  const deployEnv = runModule('lib/deploy-env.ts', {}, { Date: FixedDate });
+  const standing = runModule(
+    'lib/stand-order-standing.ts',
+    { '@/lib/deploy-env': deployEnv, '@/lib/payments/pending-hold': pendingHold },
+    { Date: FixedDate },
+  );
+  const standLink = runModule('lib/vendor-stand-payment-link.ts', {}, { Date: FixedDate });
   const exportsOf = runModule(
     PAGE_FILE,
     {
@@ -148,14 +164,12 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
         resolveShowWindowLookup: async () => () => ({ startDate: showStart, endDate: showStart }),
       },
       '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
-      '@/lib/payments/pending-hold': {
-        PENDING_NOTICE_BODY: 'pending body',
-        PENDING_NOTICE_HEADING: 'pending heading',
-        isPendingPaymentHoldActive: () => false,
-      },
+      '@/lib/payments/pending-hold': pendingHold,
       '@/lib/vendor-stand-payment-token': {
-        verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: 'sub-1' }),
+        verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: 'sub-1', nonce: 'nonce-1' }),
       },
+      '@/lib/vendor-stand-payment-link': standLink,
+      '@/lib/stand-order-standing': standing,
       '@/lib/seo': { buildPageMetadata: (m) => m },
       '@/lib/ticketing-test-metadata': { withTicketingTestTitle: (m) => m },
       '@/app/(nos)/national-show/og-image': { nosOgImage: () => 'og' },
@@ -409,7 +423,24 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
     },
   };
   const deployEnv = runModule('lib/deploy-env.ts', {});
-  const pendingHold = { PENDING_NOTICE_BODY: 'pending body', isPendingPaymentHoldActive: () => false };
+  const pendingHold = {
+    PENDING_NOTICE_BODY: 'pending body',
+    PENDING_PAYMENT_HOLD_MINUTES: 4320,
+    isPendingPaymentHoldActive: () => false,
+  };
+  // SEC-22: the route checks the link record and carries a re-initiated order's attempts
+  // forward; both are the real modules. With no stand order yet, nothing is carried.
+  const standLink = runModule('lib/vendor-stand-payment-link.ts', {}, {});
+  const attempts = runModule(
+    'lib/vendor-stand-attempts.ts',
+    {
+      'node:crypto': nodeCrypto,
+      '@/lib/deploy-env': deployEnv,
+      '@/lib/payments/pending-hold': pendingHold,
+      '@/lib/vendor-stand-order-amount': runModule('lib/vendor-stand-order-amount.ts', {}, {}),
+    },
+    {},
+  );
   const exportsOf = runModule(
     ROUTE_FILE,
     {
@@ -444,8 +475,10 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       '@/lib/vendor-stand-pricing': real.pricing,
       '@/lib/vendor-stand-price-quote': real.quote,
       '@/lib/vendor-stand-payment-token': {
-        verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: SUBMISSION_ID }),
+        verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: SUBMISSION_ID, nonce: 'nonce-1' }),
       },
+      '@/lib/vendor-stand-payment-link': standLink,
+      '@/lib/vendor-stand-attempts': attempts,
       '@/lib/payments': { resolveProvider: () => provider },
       '@/lib/payments/pending-hold': pendingHold,
       // live-beta-split F4: the real (pure) stand-order decision, over the real deploy-env rules.
