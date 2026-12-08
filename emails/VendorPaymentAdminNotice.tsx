@@ -28,7 +28,7 @@ function formatRand(cents: number): string {
 /**
  * Admin-facing notice, fired when a vendor's stand payment settles as 'paid' (mission
  * vendor-flow-notifications, G1), or, with `exception`, when a gateway-confirmed payment did not
- * settle the stand and needs checking by hand (SEC-22). Chrome: EmailShell family C (mission
+ * settle the stand and needs checking by hand (SEC-22). Chrome: EmailShell family B, NOS header (mission
  * email-shell). Links to the existing flat admin list page, never a per-id detail page -- see the
  * golden README's "The review-link judgement call".
  */
@@ -45,7 +45,7 @@ export default function VendorPaymentAdminNotice({
   if (exception) {
     const dashboard = gatewayName ?? 'payment gateway';
     return (
-      <EmailShell family="C" preview="Vendor stand payment needs checking — SAOC">
+      <EmailShell family="B" preview="Vendor stand payment needs checking — SAOC">
         <ShellHeading>Vendor Stand Payment Needs Checking</ShellHeading>
         <ShellText>
           {exception === 'duplicate' ? (
@@ -76,7 +76,7 @@ export default function VendorPaymentAdminNotice({
     );
   }
   return (
-    <EmailShell family="C" preview="Vendor stand payment received — SAOC">
+    <EmailShell family="B" preview="Vendor stand payment received — SAOC">
       <ShellHeading>Vendor Stand Payment Received</ShellHeading>
       <ShellText>
         <strong>{businessName}</strong> ({contactPersonName}) has paid for their stand at the
