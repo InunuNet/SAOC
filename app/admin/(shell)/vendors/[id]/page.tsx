@@ -18,6 +18,7 @@ import {
   type StandPaymentFacts,
 } from '@/components/admin/VendorSubmissionDetail';
 import { standPaymentLinkAdminView } from '@/lib/vendor-stand-payment-link';
+import { readStandPaymentExceptionOverflow } from '@/lib/vendor-stand-attempts';
 import { BUTTON_SECONDARY } from '@/components/admin/tokens';
 import type { VendorStandOrderStatus } from '@/types/index';
 
@@ -101,6 +102,7 @@ export default async function VendorSubmissionDetailPage({
     link: standPaymentLinkAdminView(snapshot.data()?.standPaymentLink, now),
     settledFromEarlierAttempt: standOrderData?.settledFromEarlierAttempt === true,
     exceptions: readPaymentExceptions(standOrderData?.paymentExceptions),
+    overflowCount: readStandPaymentExceptionOverflow(standOrderData?.paymentExceptionsOverflow).count,
   };
 
   return (

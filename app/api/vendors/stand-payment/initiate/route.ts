@@ -353,16 +353,34 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // an already-'paid' order is refused and left completely unmodified.
   const transactionResult = await db.runTransaction(async (transaction) => {
     const orderSnapshot = await transaction.get(standOrderRef);
+    // SEC-22: the submission is read again inside the transaction, so a revoke or a newer link
+    // that commits while this request was pricing and probing the gateway refuses it here.
+    const freshSubmission = await transaction.get(submissionRef);
+    const freshSubmissionData = freshSubmission.exists ? (freshSubmission.data() ?? {}) : null;
+    if (
+      !freshSubmissionData ||
+      freshSubmissionData.status !== 'approved' ||
+      !decideStandLinkUse({ tokenNonce: verification.nonce, record: freshSubmissionData.standPaymentLink }).ok
+    ) {
+      return { ok: false as const, refusal: 'link' as const };
+    }
     const order = orderSnapshot.exists ? orderSnapshot.data() : undefined;
     const outcome = decideStandOrderOutcome(paymentMode, order, now);
     if (standOrderRefusal(outcome)) {
       warnIfMalformedStandOrderStamp(vendorSubmissionId, order);
-      return { ok: false as const, outcome };
+      return { ok: false as const, refusal: 'outcome' as const, outcome };
     }
 
     // SEC-22 (D3): the replaced attempt stays in the ledger so a late confirmed payment for it
-    // still settles; recorded payment exceptions are carried over the overwrite.
+    // still settles; recorded payment exceptions are carried over the overwrite. When the ledger
+    // is full of attempts the bank could still pay, the re-initiate is refused, never evicted.
     const carried = carryForwardOnReinitiate({ outcome, previous: order, now });
+    if (!carried.ok) {
+      console.warn('[vendors/stand-payment/initiate] Attempt ledger is full of payable attempts; refused.', {
+        vendorSubmissionId,
+      });
+      return { ok: false as const, refusal: 'ledger-full' as const };
+    }
     transaction.set(standOrderRef, {
       id: vendorSubmissionId,
       vendorSubmissionId,
@@ -383,12 +401,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       failedAt: null,
       supersededAttempts: carried.supersededAttempts,
       paymentExceptions: carried.paymentExceptions,
+      paymentExceptionsOverflow: carried.paymentExceptionsOverflow,
     });
     return { ok: true as const };
   });
 
   if (!transactionResult.ok) {
-    return standOrderRefusal(transactionResult.outcome) ?? genericTokenRefusal();
+    if (transactionResult.refusal === 'ledger-full') {
+      return NextResponse.json({ error: PENDING_NOTICE_BODY }, { status: 409 });
+    }
+    if (transactionResult.refusal === 'outcome') {
+      return standOrderRefusal(transactionResult.outcome) ?? genericTokenRefusal();
+    }
+    return genericTokenRefusal();
   }
 
   const initiation = await paymentProvider.initiate({

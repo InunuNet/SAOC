@@ -1040,13 +1040,20 @@ export interface VendorStandOrder {
   standOrderRef: string;
   // The payment attempt this document currently holds (absent on pre-attemptId orders).
   attemptId?: string;
-  // SEC-22: replaced attempts, newest last, capped at 20 (lib/vendor-stand-attempts.ts).
+  // SEC-22: replaced attempts, newest last, capped at 20 without ever evicting one the bank could
+  // still pay (lib/vendor-stand-attempts.ts). Every field is written, null when unknown.
   supersededAttempts?: Array<{
     attemptId: string;
     amount: number | null;
+    expectedGatewayAmount: number | null;
     boothSize: VendorStandBoothSize | null;
+    tier: string | null;
     gateway: string | null;
-    supersededAt: Date;
+    issuedInTestMode: boolean;
+    createdAt: Date | null;
+    supersededAt: Date | null;
+    // The gateway-Pending report for this attempt after it was superseded, or null.
+    gatewayPending: { rawStatus: string | null; attemptId: string; at: Date } | null;
   }>;
   // SEC-22: gateway-confirmed payments that did not settle the stand. Refunds are made by hand.
   paymentExceptions?: Array<{
@@ -1057,6 +1064,9 @@ export interface VendorStandOrder {
     provider: string;
     recordedAt: Date;
   }>;
+  // SEC-22: confirmed exceptions past the 50 above: a count and a sha256 dedupe key per payment, so
+  // a gateway retry is recognised and the admin is emailed once. Null or absent when none.
+  paymentExceptionsOverflow?: { count: number; keys: string[] } | null;
   // SEC-22: true when the stand was settled by a payment on an attempt a later initiate replaced.
   settledFromEarlierAttempt?: boolean;
   createdAt: Date;

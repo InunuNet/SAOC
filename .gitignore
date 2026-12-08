@@ -249,3 +249,7 @@ docs/audit-fixes-*.md
 !.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-resume-gate.ts
 !.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/vendor-photo-link-eligibility.ts
 !.agent/memory/project/specs/vendor-upload-hardening/goldens/reference/r2-from-e23d3a3c6.diff
+# stand-link-sec22 (PR #379, QA r1 finding 5): CI and QA checkouts need every check, golden and the
+# spec its contract names. A wildcard, not a file list: the reference tree has a literal [id]
+# directory, which a .gitignore pattern would read as a character class.
+!.agent/memory/project/specs/stand-link-sec22/**

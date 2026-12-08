@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp, type Transaction } from 'firebase-admin/firestore';
 
-import { envOfPaymentRecord, orderModeMatches } from '@/lib/deploy-env';
+import { envOfPaymentRecord, issuedInTestModeFor, orderModeMatches } from '@/lib/deploy-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { readBodyTextWithinLimit } from '@/lib/request-guards';
 import { recordPaymentModeMismatch } from '@/lib/payment-mode-mismatch';
@@ -15,16 +15,23 @@ import {
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { vendorStandOrderAmountMatches } from '@/lib/vendor-stand-order-amount';
 import {
+  actOnConfirmedStandPayment,
   appendStandPaymentException,
   buildAdoptionPatch,
   buildStandPaymentException,
   classifyStandNotificationAttempt,
   decideStandPaidNotification,
   isStandPaymentExceptionRecorded,
+  markSupersededAttemptPending,
   sameStandPaidDecision,
   stampForVerification,
 } from '@/lib/vendor-stand-attempts';
-import type { StandPaymentExceptionKind } from '@/lib/vendor-stand-attempts';
+import type {
+  ConfirmedStandPaymentAction,
+  PaidNotificationFacts,
+  StandPaymentExceptionKind,
+  SupersededStandAttempt,
+} from '@/lib/vendor-stand-attempts';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorPaymentAdminNoticeEmail } from '@/lib/vendor-payment-admin-notice';
 import { sendVendorPaymentConfirmationEmail } from '@/lib/vendor-payment-confirmation';
@@ -136,6 +143,7 @@ type StandOrder = {
   businessName?: string;
   supersededAttempts?: unknown;
   paymentExceptions?: unknown;
+  paymentExceptionsOverflow?: unknown;
   gatewayPaymentId?: string | null;
 };
 
@@ -308,6 +316,13 @@ export async function POST(
       return;
     }
 
+    // SEC-22 (D3): a gateway-Pending report for an attempt a re-initiate has replaced is kept on
+    // that attempt's ledger entry, so the bank's clearing window keeps it in the ledger.
+    if (status === 'pending' && attempt.kind === 'superseded') {
+      await recordSupersededPending(attempt.entry);
+      return;
+    }
+
     // Cross-gateway guard -- a payfast notification must never settle an order created under
     // Ozow, or vice versa. Same reasoning as lib/orders.ts's markOrderAndPositionPaidByPaymentId
     // expectedGateway check. Re-verified inside the transaction below.
@@ -414,17 +429,72 @@ export async function POST(
   }
 
   /**
-   * SEC-22 -- the whole 'paid' path. Pre-read decision -> gateway confirm, once, outside any
-   * transaction (F6) -> one transaction that re-classifies, re-decides and writes only when the
-   * decision is unchanged. Replay and ignore never reach the confirm call; a confirmed payment
-   * that does not settle is recorded on the order (never dropped). Nothing here refunds.
+   * SEC-22 (D3) -- a gateway-Pending report for a superseded attempt. No confirm call: like the
+   * current attempt's marker it can only keep an attempt in the ledger, never settle anything.
+   * The entry's own gateway, amount and stamp are the guards, re-verified at write time.
    */
-  async function settlePaid(): Promise<void> {
-    const facts = {
+  async function recordSupersededPending(entry: SupersededStandAttempt): Promise<void> {
+    const matchesEntry =
+      entry.gateway === paymentProvider.id &&
+      vendorStandOrderAmountMatches({ ...entry }, notification.grossAmountCents);
+    if (!matchesEntry) {
+      console.error('[vendors/stand-payment] Pending report for a superseded attempt does not match it -- ignoring', {
+        provider: paymentProvider.id,
+        vendorSubmissionId,
+      });
+      return;
+    }
+    await db.runTransaction(async (transaction) => {
+      const orderDoc = await transaction.get(standOrderRef);
+      const order = orderDoc.data() as StandOrder | undefined;
+      if (!orderDoc.exists || !order || order.status === 'paid') return;
+      const txAttempt = classifyStandNotificationAttempt(order, notificationAttemptId);
+      if (txAttempt.kind !== 'superseded' || !orderModeMatches(txAttempt.entry.issuedInTestMode, mode)) return;
+      const ledger = markSupersededAttemptPending(order.supersededAttempts, txAttempt.entry.attemptId, {
+        rawStatus: notification.rawStatus,
+        attemptId: txAttempt.entry.attemptId,
+        at: Timestamp.now(),
+      });
+      if (ledger) transaction.update(standOrderRef, { supersededAttempts: ledger });
+    });
+  }
+
+  /** The admin notice for a confirmed payment that did not settle the stand. */
+  function exceptionNoticeFor(
+    kind: StandPaymentExceptionKind,
+    submission: SubmissionNames | undefined,
+    order: StandOrder | undefined,
+    env: ReturnType<typeof envOfPaymentRecord>,
+  ): ExceptionNotice {
+    return {
+      kind,
+      businessName: submission?.businessName || order?.businessName || '',
+      contactPersonName: submission?.contactPersonName || '',
+      standOrderRef: notification.reference,
+      gatewayPaymentId: notification.gatewayPaymentId ?? null,
+      grossAmountCents: notification.grossAmountCents ?? null,
+      env,
+    };
+  }
+
+  /**
+   * SEC-22 -- the whole 'paid' path. Pre-read decision -> gateway confirm, once, outside any
+   * transaction (F6) -> one transaction that re-reads, re-decides and ACTS on the fresh decision
+   * (actOnConfirmedStandPayment): settle, adopt the superseded attempt, or record an exception.
+   * Once the gateway has confirmed, the only no-write exit is this exact gateway payment already
+   * being recorded. Replay and ignore on the pre-read never reach the confirm call. Nothing here
+   * refunds.
+   */
+  function paidFacts(): PaidNotificationFacts {
+    return {
       providerId: paymentProvider.id,
       gatewayPaymentId: notification.gatewayPaymentId ?? null,
       grossAmountCents: notification.grossAmountCents ?? null,
     };
+  }
+
+  async function settlePaid(): Promise<void> {
+    const facts = paidFacts();
     const preDecision = decideStandPaidNotification({ order: preOrder, attempt, facts });
     if (preDecision.action === 'replay') return;
     if (preDecision.action === 'ignore') {
@@ -446,6 +516,7 @@ export async function POST(
           facts,
           recordedAt: new Date(),
         }),
+        preOrder?.paymentExceptionsOverflow,
       )
     ) {
       return;
@@ -472,102 +543,133 @@ export async function POST(
       listingSubmissionId = null;
       exceptionNotice = null;
 
-      const orderDoc = await transaction.get(standOrderRef);
-      const order = orderDoc.data() as StandOrder | undefined;
-      if (!orderDoc.exists || !order) return;
-      const txAttempt = classifyStandNotificationAttempt(order, notificationAttemptId);
-      if (!orderModeMatches(stampForVerification(order, txAttempt), mode)) return;
-      const decision = decideStandPaidNotification({ order, attempt: txAttempt, facts });
-      if (!sameStandPaidDecision(preDecision, decision)) return;
-
       // Every transaction.get() precedes every write.
+      const orderDoc = await transaction.get(standOrderRef);
       const submissionDoc = await transaction.get(submissionRef);
       const submission = submissionDoc.data() as SubmissionNames | undefined;
-      const now = Timestamp.now();
-      const env = envOfPaymentRecord(order.issuedInTestMode);
-
-      if (decision.action === 'record') {
-        const entry = buildStandPaymentException({
-          kind: decision.kind,
-          attemptId: notificationAttemptId,
-          facts,
-          recordedAt: now.toDate(),
+      const order = orderDoc.data() as StandOrder | undefined;
+      // The environment the confirmed payment itself was made in (the verified mode).
+      const paymentEnv = envOfPaymentRecord(issuedInTestModeFor(mode));
+      if (!orderDoc.exists || !order) {
+        // Confirmed money with no order left to record it on: the admin is told. A gateway retry
+        // stops at the pre-read (no order), so this goes out once.
+        console.error('[vendors/stand-payment] Confirmed payment but the stand order is gone -- admin emailed', {
+          vendorSubmissionId,
         });
-        const appended = appendStandPaymentException(order.paymentExceptions, entry);
-        if (appended.outcome === 'already-recorded') return;
-        if (appended.outcome === 'added') {
-          transaction.update(standOrderRef, { paymentExceptions: appended.exceptions });
-        } else {
-          console.error('[vendors/stand-payment] Payment exception list is full -- not stored, admin emailed', {
-            vendorSubmissionId,
-          });
-        }
-        exceptionNotice = {
-          kind: decision.kind,
-          businessName: submission?.businessName || order.businessName || '',
-          contactPersonName: submission?.contactPersonName || '',
-          standOrderRef: notification.reference,
-          gatewayPaymentId: facts.gatewayPaymentId,
-          grossAmountCents: facts.grossAmountCents,
-          env,
-        };
+        exceptionNotice = exceptionNoticeFor('unmatched', submission, undefined, paymentEnv);
         return;
       }
-      if (decision.action !== 'settle') return;
-
-      // The terms the vendor actually paid on: the order's own for the current attempt, the
-      // ledger entry's for a superseded one (adoption).
-      const terms = decision.source === 'superseded' ? decision.entry : order;
-      const termsBoothSize = terms.boothSize;
-      const termsAmount = terms.amount;
-      if (
-        submission?.businessName &&
-        submission.contactPersonName &&
-        (termsBoothSize === 1 || termsBoothSize === 2 || termsBoothSize === 3) &&
-        typeof termsAmount === 'number'
-      ) {
-        paidNotice = {
-          businessName: submission.businessName,
-          contactPersonName: submission.contactPersonName,
-          standOrderRef: notification.reference,
-          // The vendor's CURRENT contact details, not the initiate-time snapshot.
-          contactEmail: submission.contactEmail?.trim() || null,
-          boothSize: termsBoothSize,
-          amount: termsAmount,
-          env,
-        };
-      } else {
-        // F4 -- settlement continues (money already moved) but the skipped emails are not silent.
+      const txAttempt = classifyStandNotificationAttempt(order, notificationAttemptId);
+      if (!orderModeMatches(stampForVerification(order, txAttempt), mode)) {
+        // A live order replaced this beta order while the gateway confirmed a sandbox payment. The
+        // live order is not written with a test payment; the beta admins are told instead. A retry
+        // now fails verification against the live order's key, so this goes out once.
         console.error(
-          '[vendors/stand-payment] Paid order settled but submission or order terms are incomplete -- no confirmation emails sent',
+          '[vendors/stand-payment] Confirmed payment belongs to the other environment now -- admin emailed',
           { vendorSubmissionId },
         );
+        exceptionNotice = exceptionNoticeFor('unmatched', submission, order, paymentEnv);
+        return;
       }
-
-      if (decision.source === 'superseded') {
-        transaction.update(
-          standOrderRef,
-          buildAdoptionPatch({
-            order,
-            entry: decision.entry,
-            gatewayPaymentId: facts.gatewayPaymentId,
-            paidAt: now,
-            now: now.toDate(),
-          }),
+      const decision = decideStandPaidNotification({ order, attempt: txAttempt, facts });
+      if (!sameStandPaidDecision(preDecision, decision)) {
+        console.warn(
+          '[vendors/stand-payment] Stand order changed while the gateway confirmed -- acting on the fresh decision',
+          { vendorSubmissionId, before: preDecision.action, now: decision.action },
         );
-      } else {
-        transaction.update(standOrderRef, {
-          status: 'paid',
-          paidAt: now,
-          gatewayPaymentId: notification.gatewayPaymentId,
-        });
       }
-      transaction.update(submissionRef, { paymentReceived: true });
-      // A sandbox (beta) order never publishes to the shared Sanity dataset.
-      if (env === 'live') {
-        listingSubmissionId = vendorSubmissionId;
+      const action = actOnConfirmedStandPayment({ decision, order, facts });
+      if (action.action === 'skip') return;
+      const now = Timestamp.now();
+      const env = envOfPaymentRecord(order.issuedInTestMode);
+      if (action.action === 'record') {
+        recordConfirmedException(transaction, action.kind, order, submission, now, env);
+        return;
       }
+      settleConfirmed(transaction, action, order, submission, now, env);
     });
+  }
+
+  /** Records a confirmed payment that did not settle the stand, deduped by gateway payment id,
+   *  and queues its admin email. At the list cap it goes to the overflow, never nowhere. */
+  function recordConfirmedException(
+    transaction: Transaction,
+    kind: StandPaymentExceptionKind,
+    order: StandOrder,
+    submission: SubmissionNames | undefined,
+    now: Timestamp,
+    env: ReturnType<typeof envOfPaymentRecord>,
+  ): void {
+    const entry = buildStandPaymentException({
+      kind,
+      attemptId: notificationAttemptId,
+      facts: paidFacts(),
+      recordedAt: now.toDate(),
+    });
+    const appended = appendStandPaymentException(order.paymentExceptions, entry, order.paymentExceptionsOverflow);
+    if (appended.outcome === 'already-recorded') return;
+    if (appended.outcome === 'added') {
+      transaction.update(standOrderRef, { paymentExceptions: appended.exceptions });
+    } else {
+      transaction.update(standOrderRef, { paymentExceptionsOverflow: appended.overflow });
+      console.error(
+        '[vendors/stand-payment] Payment exception list is full -- counted in the overflow, admin emailed',
+        { vendorSubmissionId, overflowCount: appended.overflow.count, retryRecognised: appended.keyStored },
+      );
+    }
+    exceptionNotice = exceptionNoticeFor(kind, submission, order, env);
+  }
+
+  /** Settles the stand on the attempt the vendor paid: the current one, or a superseded one
+   *  (adoption, on that attempt's own terms). Queues the receipt, admin notice and listing sync. */
+  function settleConfirmed(
+    transaction: Transaction,
+    action: Extract<ConfirmedStandPaymentAction, { action: 'settle' }>,
+    order: StandOrder,
+    submission: SubmissionNames | undefined,
+    now: Timestamp,
+    env: ReturnType<typeof envOfPaymentRecord>,
+  ): void {
+    const terms = action.source === 'superseded' ? action.entry : order;
+    const termsBoothSize = terms.boothSize;
+    const termsAmount = terms.amount;
+    if (
+      submission?.businessName &&
+      submission.contactPersonName &&
+      (termsBoothSize === 1 || termsBoothSize === 2 || termsBoothSize === 3) &&
+      typeof termsAmount === 'number'
+    ) {
+      paidNotice = {
+        businessName: submission.businessName,
+        contactPersonName: submission.contactPersonName,
+        standOrderRef: notification.reference,
+        // The vendor's CURRENT contact details, not the initiate-time snapshot.
+        contactEmail: submission.contactEmail?.trim() || null,
+        boothSize: termsBoothSize,
+        amount: termsAmount,
+        env,
+      };
+    } else {
+      // F4 -- settlement continues (money already moved) but the skipped emails are not silent.
+      console.error(
+        '[vendors/stand-payment] Paid order settled but submission or order terms are incomplete -- no confirmation emails sent',
+        { vendorSubmissionId },
+      );
+    }
+    const gatewayPaymentId = paidFacts().gatewayPaymentId;
+    if (action.source === 'superseded') {
+      transaction.update(
+        standOrderRef,
+        buildAdoptionPatch({ order, entry: action.entry, gatewayPaymentId, paidAt: now, now: now.toDate() }),
+      );
+    } else {
+      transaction.update(standOrderRef, { status: 'paid', paidAt: now, gatewayPaymentId });
+    }
+    transaction.update(submissionRef, { paymentReceived: true });
+    // A sandbox (beta) order never publishes to the shared Sanity dataset.
+    if (env === 'live') {
+      listingSubmissionId = vendorSubmissionId;
+    }
   }
 
   // vendor-listing-finish -- the listing publish starts after the settlement transaction has

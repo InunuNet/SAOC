@@ -22,6 +22,9 @@ const { resetPaymentsFixture } = require('../../harness/route-runner/fixture-pay
 const { confirmNotificationCalls, payfastProvider } = require('../../harness/route-runner/fixture-payments.mjs');
 const { setActiveGateway } = require('../../harness/route-runner/fixture-active-gateway.mjs');
 const { setShowWindowFixture } = require('../../harness/route-runner/fixture-show-window-lookup.mjs');
+const { sentVendorPaymentAdminNotices, resetVendorPaymentAdminNoticeFixture } = require(
+  '../../harness/route-runner/fixture-vendor-payment-admin-notice.mjs',
+);
 
 // `applyPatch` (fixture-firestore.mjs) mutates the stored object's fields IN PLACE, so a
 // duplicate settlement that re-writes the SAME status/gatewayPaymentId values (differing only
@@ -206,12 +209,18 @@ await callItn(payfastItnPost, {
   ...GUARD_PAID,
   gatewayPaymentId: 'pf-pre-2',
 });
-// SEC-22 (D6): an unknown-attempt paid notice now gets exactly ONE confirm (the gateway must vouch
-// for it before it is recorded as an exception), but must never settle the order.
-assert(
-  preAttemptRef && confirmNotificationCalls.length <= 1 && vendorStandOrders.get('sub-pre-attempt')?.status === 'pending',
-  'pre-read attempt guard missing: a stale-attempt notification settled the order or spent more than one confirm.',
-);
+// SEC-22 (D6): an unknown-attempt paid notice gets exactly ONE confirm (the gateway must vouch for
+// it before it is recorded), must never settle the order, and once confirmed must be RECORDED as an
+// unmatched payment exception: the attempt guard decides what settles, never what is dropped.
+assert(preAttemptRef && confirmNotificationCalls.length === 1, `pre-read attempt: expected exactly one confirm for a stale-attempt paid notice, got ${confirmNotificationCalls.length}.`);
+assert(vendorStandOrders.get('sub-pre-attempt')?.status === 'pending', 'pre-read attempt guard missing: a stale-attempt notification settled the order.');
+{
+  const recorded = vendorStandOrders.get('sub-pre-attempt')?.paymentExceptions ?? [];
+  assert(
+    recorded.length === 1 && recorded[0].kind === 'unmatched' && recorded[0].gatewayPaymentId === 'pf-pre-2',
+    `pre-read attempt: the confirmed stale-attempt payment must be recorded once as unmatched, got ${JSON.stringify(recorded)}.`,
+  );
+}
 
 resetAllCollections();
 resetPaymentsFixture();
@@ -221,34 +230,48 @@ assert(confirmNotificationCalls.length === 0, 'pre-read amount guard missing: a 
 
 // 5b. In-transaction copy: simulate a race. The stored order passes every pre-read guard, then
 //     changes DURING the confirm round trip (after the pre-read, before the transaction reads),
-//     so only the in-transaction re-check can reject. Each case must leave the order untouched
-//     and must not reach the paid-transition write (Timestamp.now() never called).
+//     so only the in-transaction re-decision can catch it. SEC-22 money rule: the gateway HAS
+//     confirmed this payment, so the transaction must act on the fresh order. It must never mark
+//     the order paid with this payment on terms that no longer hold, and it must RECORD the payment
+//     as an exception and email the admin once -- returning with zero writes would drop real money.
 const originalConfirm = payfastProvider.confirmNotification;
-async function raceDuringConfirm(label, mutateOrder, expectedStatus) {
+async function raceDuringConfirm(label, mutateOrder, expectedStatus, expectedKind) {
   resetAllCollections();
   resetPaymentsFixture();
+  resetVendorPaymentAdminNoticeFixture();
   const raceId = `sub-race-${label}`;
+  const paymentId = `pf-race-${label}`;
   const reference = await seedPendingOrder(raceId, 'payfast');
   payfastProvider.confirmNotification = async (notification) => {
     Object.assign(vendorStandOrders.get(raceId), mutateOrder);
     return originalConfirm.call(payfastProvider, notification);
   };
-  timestampNowCallCount = 0;
   try {
-    await callItn(payfastItnPost, { reference, ...GUARD_PAID, gatewayPaymentId: `pf-race-${label}` });
+    await callItn(payfastItnPost, { reference, ...GUARD_PAID, gatewayPaymentId: paymentId });
   } finally {
     payfastProvider.confirmNotification = originalConfirm;
   }
+  // Exactly one: a run with zero confirm calls would make every assertion below vacuous.
   assert(confirmNotificationCalls.length === 1, `race "${label}" setup: expected the notification to pass the pre-read guards and reach confirmNotification() once, got ${confirmNotificationCalls.length}.`);
-  assert(vendorStandOrders.get(raceId)?.status === expectedStatus, `in-transaction ${label} guard missing: order status changed from "${expectedStatus}" after a race.`);
-  assert(timestampNowCallCount === 0, `in-transaction ${label} guard missing: the paid-transition write ran after the order changed mid-flight.`);
-  assert(!vendorSubmissions.get(raceId)?.paymentReceived, `in-transaction ${label} guard missing: paymentReceived flipped after the order changed mid-flight.`);
+  const order = vendorStandOrders.get(raceId);
+  assert(order?.status === expectedStatus, `in-transaction ${label} re-check missing: order status changed from "${expectedStatus}" after a race.`);
+  assert(order?.gatewayPaymentId !== paymentId, `in-transaction ${label} re-check missing: the order was settled with this payment after the order changed mid-flight.`);
+  assert(!vendorSubmissions.get(raceId)?.paymentReceived, `in-transaction ${label} re-check missing: paymentReceived flipped after the order changed mid-flight.`);
+  const recorded = order?.paymentExceptions ?? [];
+  assert(
+    recorded.length === 1 && recorded[0].kind === expectedKind && recorded[0].gatewayPaymentId === paymentId,
+    `race "${label}": the confirmed payment must be recorded once as ${expectedKind}, got ${JSON.stringify(recorded)}.`,
+  );
+  assert(
+    sentVendorPaymentAdminNotices.length === 1 && sentVendorPaymentAdminNotices[0].exception === expectedKind,
+    `race "${label}": the admin must be emailed once about the ${expectedKind} payment, got ${JSON.stringify(sentVendorPaymentAdminNotices.map((n) => n.exception ?? 'paid'))}.`,
+  );
 }
 
-await raceDuringConfirm('gateway', { gateway: 'ozow' }, 'pending');
-await raceDuringConfirm('status', { status: 'paid' }, 'paid');
-await raceDuringConfirm('attempt', { attemptId: 'superseding-attempt-id' }, 'pending');
-await raceDuringConfirm('amount', { amount: 999 }, 'pending');
+await raceDuringConfirm('gateway', { gateway: 'ozow' }, 'pending', 'unmatched');
+await raceDuringConfirm('status', { status: 'paid' }, 'paid', 'duplicate');
+await raceDuringConfirm('attempt', { attemptId: 'superseding-attempt-id' }, 'pending', 'unmatched');
+await raceDuringConfirm('amount', { amount: 999 }, 'pending', 'unmatched');
 
 if (failures.length > 0) {
   console.error(`FAIL: ${failures.length} failure(s).\n`);
@@ -260,7 +283,7 @@ console.log(
   'PASS: settlement settles once and produces zero additional writes on a duplicate ' +
     'notification, refuses a tampered amount, refuses a cross-gateway notification in both ' +
     'directions, enforces each guard both before confirm and again inside the transaction ' +
-    '(simulated mid-flight race), and always moves the order and submission together, never one without the ' +
-    'other.',
+    '(simulated mid-flight race, where the confirmed payment is recorded as an exception rather than ' +
+    'dropped), and always moves the order and submission together, never one without the other.',
 );
 process.exit(0);

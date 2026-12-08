@@ -59,11 +59,19 @@ vendorSubmissions.set('sub-idem', { status: 'approved', businessName: 'Fynbos Po
 const token = mintToken('sub-idem');
 
 // --- Two concurrent calls: exactly one document ------------------------------------------------
+// SEC-22: the harness now serialises conflicting transactions the way real Firestore does (the
+// second commit sees the first one's write and re-runs on fresh reads). With the 30 minute
+// in-flight window that re-run finds a fresh pending attempt, so exactly one call succeeds and the
+// other gets the pending 409 -- never two attempts opened at the bank, never an unhandled error.
+const PENDING = "We're still waiting for payment confirmation. Please don't refresh or submit payment again.";
 const [first, second] = await Promise.all([callInitiate(token, 1), callInitiate(token, 1)]);
+const statuses = [first.status, second.status].sort();
 assert(
-  first.status === 200 && second.status === 200,
-  `expected both concurrent initiate calls to succeed with no unhandled collision, got ${first.status} and ${second.status}`,
+  statuses[0] === 200 && statuses[1] === 409,
+  `expected one concurrent initiate to succeed and the other to be refused 409, got ${first.status} and ${second.status}`,
 );
+const refused = first.status === 409 ? first : second;
+assert(refused.body?.error === PENDING, `expected the refused concurrent initiate to get the pending notice, got ${JSON.stringify(refused.body)}`);
 assert(
   vendorStandOrders.size === 1,
   `expected exactly ONE vendorStandOrders document after two concurrent initiate calls, found ${vendorStandOrders.size}`,
@@ -111,7 +119,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'PASS: two concurrent initiate calls for the same submission produce exactly one document, ' +
+  'PASS: two concurrent initiate calls for the same submission produce exactly one document (one 200, one pending 409), ' +
     'a legitimate retry overwrites that same document, and a post-payment initiate attempt is ' +
     'refused and leaves the paid document byte-identical.',
 );

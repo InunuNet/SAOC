@@ -96,6 +96,8 @@ function makeProvider(id) {
       if (rawStatus === 'paid') return 'paid';
       if (rawStatus === 'failed') return 'failed';
       if (rawStatus === 'cancelled') return 'cancelled';
+      // stand-link-sec22: a gateway "Pending" report, so a check can drive the hold-marker path.
+      if (rawStatus === 'pending') return 'pending';
       return 'unknown';
     },
     refund: async () => ({ ok: false, reason: 'not-supported' }),

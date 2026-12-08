@@ -93,6 +93,9 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   const [paymentUrlById, setPaymentUrlById] = useState<Record<string, string>>({});
   // Photo-resume links (vendor-flow-fixes F2), keyed by vendorSubmissionId, same fallback role.
   const [photoUrlById, setPhotoUrlById] = useState<Record<string, string>>({});
+  // SEC-22: how many links each row has minted here. Part of the revoke control's key, so a new
+  // link remounts it: a stale "Payment link disabled." never sits beside a live link.
+  const [linkMintsById, setLinkMintsById] = useState<Record<string, number>>({});
   // F30 -- per-row result of the last Publish to listing click ('Published' / 'Already listed').
   const [listingStateById, setListingStateById] = useState<Record<string, string>>({});
 
@@ -121,6 +124,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
 
       const paymentUrl = body.paymentUrl;
       setPaymentUrlById((current) => ({ ...current, [id]: paymentUrl }));
+      setLinkMintsById((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
 
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {
@@ -149,12 +153,16 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   }
 
   // SEC-22 (D4): disables every payment link for the vendor; the row stops showing the old one.
+  // Same pendingId as the other row actions, so no second action starts while it is in flight.
   async function handleRevokePaymentLink(id: string): Promise<boolean> {
+    setPendingId(id);
     try {
       const res = await fetch(`/api/admin/vendors/${id}/revoke-payment-link`, { method: 'POST' });
       if (!res.ok) return false;
     } catch {
       return false;
+    } finally {
+      setPendingId(null);
     }
     setPaymentUrlById((current) => {
       const { [id]: _shown, ...rest } = current;
@@ -411,6 +419,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
           )}
           {row.status === 'approved' && standPaymentStatus !== 'paid' && (
             <VendorPaymentLinkRevokeControl
+              key={`${row.id}:${linkMintsById[row.id] ?? 0}`}
               disabled={busy}
               onRevoke={() => handleRevokePaymentLink(row.id)}
             />

@@ -304,17 +304,36 @@ It never touches the stand order, so a payment already at the bank still settles
 
 **In-flight window.** A stand order that is `pending` and was created less than 30 minutes ago
 blocks a second initiate with the existing pending 409. After 30 minutes a re-initiate succeeds.
-`createdAt` more than a minute in the future or missing never blocks.
+A `createdAt` more than 5 minutes in the future (`MAX_CLOCK_SKEW_MS` in
+`lib/stand-order-standing.ts`, the same tolerance as the gateway-Pending hold) or missing never
+blocks. Initiate also re-reads the submission inside its transaction, so a revoke or a newer link
+that lands while it is pricing refuses it.
 
 **Ledger and adoption.** A re-initiate keeps the replaced attempt's own terms (amount, gateway,
-test-mode stamp) in `supersededAttempts` (20 entries, newest kept). A gateway-confirmed `paid`
-notification for a superseded attempt settles the order on that attempt's terms
-(`settledFromEarlierAttempt`), verified with that attempt's own key set.
+test-mode stamp) in `supersededAttempts`, unless the gateway already reported it failed or
+cancelled. The ledger holds 20 entries, but an attempt the bank could still pay is never pushed
+out: an entry is payable for 72 hours after it was created (the gateway clearing window, the same
+budget as the Pending hold) or while a gateway-Pending report recorded on that entry is inside its
+hold. Only entries past that are dropped, oldest first; if the ledger is full of payable attempts
+the re-initiate is refused with the pending 409. A gateway-Pending report for a superseded attempt
+is stored on its ledger entry. A gateway-confirmed `paid` notification for a superseded attempt
+settles the order on that attempt's terms (`settledFromEarlierAttempt`), verified with that
+attempt's own key set. Every ledger field is written, `null` when unknown.
+
+**Once the gateway confirms, the payment is recorded.** The handler decides on a pre-read, makes
+one confirm call, then re-reads the order in a transaction and acts on what it finds now
+(`actOnConfirmedStandPayment`): settle, adopt a superseded attempt, or record an exception. The
+order can change in between (a re-initiate, another payment settling the stand); the transaction
+never returns without a write except when this exact gateway payment already settled the stand.
 
 **Exceptions.** A confirmed `paid` notification that cannot settle (a second payment after the
-order is paid, or an attempt the order has never heard of) is recorded in `paymentExceptions`
-(deduplicated by payment id, capped at 50) and the admins get a "needs checking" email. An
-unknown attempt costs one gateway confirm. Nothing is refunded automatically.
+order is paid, an attempt the order has never heard of, or one whose order changed under it while
+the gateway confirmed) is recorded in `paymentExceptions` and the admins get one "needs checking"
+email. Entries are deduplicated by provider and gateway payment id, so a gateway retry is skipped
+before any confirm call and never emails twice. The list holds 50; past that each payment is kept
+in `paymentExceptionsOverflow` as a count plus a sha256 dedupe key (up to 5,000 keys), still
+emailed once, and the admin detail page shows the count. An unknown attempt costs one gateway
+confirm. Nothing is refunded automatically.
 
 **Refunds are by hand.** When a vendor pays twice, an admin checks the Ozow merchant dashboard
 and refunds the second payment manually. No vendor-facing refund or credit text exists.
@@ -346,7 +365,10 @@ Carried forward honestly from the golden READMEs — do not treat any of these a
   repeat on a retried transaction" cost (now eliminated by moving confirm outside the transaction)
   was a code-shape argument, not something the harness's in-memory Firestore stub can reproduce
   under real contention — the harness's `simulateTransactionRetries()` control (added for A12)
-  simulates a replay explicitly rather than reproducing genuine contention.
+  simulates a replay explicitly rather than reproducing genuine contention. Since SEC-22 the
+  harness also re-runs a transaction whose reads changed before it committed (optimistic
+  concurrency, as Firestore does) and refuses `undefined` in any write, as the Admin SDK does;
+  that models the semantics in memory, not the deployed service's timing.
 - **Ozow's confirm is not configured in this environment** — it fails closed by design (A4 proves
   the `'not-configured'` reason is treated identically to any other unconfirmed reason), but this
   means F1's gate has never been exercised against a real, live Ozow confirm response in this

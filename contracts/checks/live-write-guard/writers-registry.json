@@ -818,6 +818,19 @@
    "match": "'firebase-admin/firestore': \\{\\s*getFirestore: \\(\\) => \\(\\{",
    "note": "firebase-admin/firestore, firebase-admin/storage, lib/firebase-admin and next/server are stubbed modules inside the test's own TS loader; the POST Request objects are handed straight to the imported route handlers in process (http://localhost is never fetched); Firestore and Storage are in-memory objects",
    "target": "in-memory fakes only"
+  },
+  ".agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs": {
+   "class": "FAKE",
+   "route_runner": true,
+   "match": "harness\\('fixture-payments\\.mjs'\\)",
+   "note": "real initiate, payfast-itn, resend, revoke and review route handlers run in process under contracts/harness/route-runner/preload.cjs (the file imports require-preload.mjs, which throws without it): firebase-admin/firestore and init, payments, active gateway, show window, admin auth and both mailers are fixtures; each POST is a Request object handed straight to the handler (http://localhost is never fetched)",
+   "target": "in-memory route-runner store and fixtures; no SDK, network or live service"
+  },
+  ".agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py": {
+   "class": "STATIC_FP",
+   "match": "errors\\.append\\('revoke-route: writes with update only, never set'\\)",
+   "note": "the write token is a regex over the revoke route's source asserting it never calls .set(; the script only reads files and runs git merge-base and git diff --name-only",
+   "target": "source text and git metadata only"
   }
  }
 }

@@ -35,6 +35,8 @@ export interface StandPaymentFacts {
     grossAmountCents: number | null;
     recordedAt: Date | null;
   }>;
+  /** Confirmed extra payments past the 50 listed above: counted, not itemised (email has each). */
+  overflowCount: number;
 }
 
 const LINK_STATE_LABELS: Record<StandLinkAdminState, string> = {
@@ -445,7 +447,7 @@ function linkRow(link: StandLinkAdminView): DetailRow {
 }
 
 function exceptionRows(facts: StandPaymentFacts): DetailRow[] {
-  if (facts.exceptions.length === 0) return [];
+  if (facts.exceptions.length === 0 && facts.overflowCount === 0) return [];
   const lines = facts.exceptions.map((entry) =>
     joined([
       EXCEPTION_KIND_LABELS[entry.kind],
@@ -454,6 +456,9 @@ function exceptionRows(facts: StandPaymentFacts): DetailRow[] {
       when(entry.recordedAt),
     ]),
   );
+  if (facts.overflowCount > 0) {
+    lines.push(`${facts.overflowCount} more not listed here: see the admin emails for each one`);
+  }
   return [row('Extra payments', lines.join('\n'))];
 }
 

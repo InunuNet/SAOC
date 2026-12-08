@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import * as nodeCrypto from 'node:crypto';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +34,7 @@ function loadPure(file, modules) {
     assert.ok(Object.hasOwn(modules, name), `Unapproved module: ${name}`);
     return modules[name];
   };
-  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: req, URL, Object, String, Array, Set, Map, Error, Number, Math }, { timeout: 5000 });
+  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: req, URL, Object, String, Array, Set, Map, Error, Number, Math, Date, JSON }, { timeout: 5000 });
   return mod.exports;
 }
 
@@ -73,8 +74,12 @@ function loadHandler(fakeProvider, verified = true) {
     '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
     '@/lib/vendor-stand-order-amount': { vendorStandOrderAmountMatches: () => true },
     // SEC-22: the attempt ledger and paid-notification decision are pure, so the real module is loaded.
+    // stand-link-sec22 (QA r1): it now hashes overflow dedupe keys (node:crypto) and reads the
+    // gateway-Pending hold rule (pure, loaded for real).
     '@/lib/vendor-stand-attempts': loadPure('lib/vendor-stand-attempts.ts', {
+      'node:crypto': nodeCrypto,
       '@/lib/deploy-env': loadPureDeployEnv(),
+      '@/lib/payments/pending-hold': loadPure('lib/payments/pending-hold.ts', {}),
       '@/lib/vendor-stand-order-amount': { vendorStandOrderAmountMatches: () => true },
     }),
     '@/lib/confirmation-email': { deliverConfirmationEmailAfterCommit: async () => undefined },
