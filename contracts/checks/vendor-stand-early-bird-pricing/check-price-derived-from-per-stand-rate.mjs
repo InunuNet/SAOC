@@ -59,7 +59,7 @@ if (pricing && typeof pricing.resolveVendorStandPrice === 'function') {
         standardResult.ok === true &&
           standardResult.tier === 'regular' &&
           standardResult.amount === expectedStandard[boothSize],
-        `booth size ${boothSize}, regular tier: expected amount ${expectedStandard[boothSize]} (= R1450 x ${boothSize}), got ${JSON.stringify(standardResult)}`,
+        `stand size ${boothSize}, regular tier: expected amount ${expectedStandard[boothSize]} (= R1450 x ${boothSize}), got ${JSON.stringify(standardResult)}`,
       );
 
       const earlyBirdResult = resolveVendorStandPrice(boothSize, wellBeforeCutoff, cutoffIso);
@@ -67,13 +67,13 @@ if (pricing && typeof pricing.resolveVendorStandPrice === 'function') {
         earlyBirdResult.ok === true &&
           earlyBirdResult.tier === 'earlyBird' &&
           earlyBirdResult.amount === expectedEarlyBird[boothSize],
-        `booth size ${boothSize}, early-bird tier: expected amount ${expectedEarlyBird[boothSize]} (= 80% of ${expectedStandard[boothSize]}), got ${JSON.stringify(earlyBirdResult)}`,
+        `stand size ${boothSize}, early-bird tier: expected amount ${expectedEarlyBird[boothSize]} (= 80% of ${expectedStandard[boothSize]}), got ${JSON.stringify(earlyBirdResult)}`,
       );
 
       if (standardResult.ok && earlyBirdResult.ok) {
         assert(
           earlyBirdResult.amount * 100 === standardResult.amount * 80,
-          `booth size ${boothSize}: early-bird amount must be EXACTLY 80% of the standard amount (integer cents check: earlyBird*100 === standard*80) -- earlyBird=${earlyBirdResult.amount}, standard=${standardResult.amount}`,
+          `stand size ${boothSize}: early-bird amount must be EXACTLY 80% of the standard amount (integer cents check: earlyBird*100 === standard*80) -- earlyBird=${earlyBirdResult.amount}, standard=${standardResult.amount}`,
         );
       }
 
@@ -81,7 +81,7 @@ if (pricing && typeof pricing.resolveVendorStandPrice === 'function') {
         const singleStandard = resolveVendorStandPrice(1, wellAfterCutoff, cutoffIso);
         assert(
           singleStandard.ok === true && standardResult.amount === singleStandard.amount * boothSize,
-          `booth size ${boothSize} standard price must be exactly ${boothSize}x the single-stand rate -- single=${singleStandard.ok ? singleStandard.amount : 'N/A'}, size-${boothSize}=${standardResult.amount}`,
+          `stand size ${boothSize} standard price must be exactly ${boothSize}x the single-stand rate -- single=${singleStandard.ok ? singleStandard.amount : 'N/A'}, size-${boothSize}=${standardResult.amount}`,
         );
       }
     }

@@ -96,7 +96,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'PASS: initiate refuses 503 for every booth size while no active show is configured (zero ' +
+  'PASS: initiate refuses 503 for every stand size while no active show is configured (zero ' +
     'writes, zero gateway calls), and the identical request succeeds the moment a show is ' +
     'published, with the amount derived from the confirmed per-stand rate, not the request.',
 );

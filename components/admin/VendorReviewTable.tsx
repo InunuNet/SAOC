@@ -552,7 +552,7 @@ export function VendorReviewTable({
           title="Stand"
           items={[
             {
-              label: 'Booth size',
+              label: 'Stand size',
               value: (
                 <span className="inline-flex max-w-full items-center gap-2">
                   {row.boothSize ?? row.boothCount ?? NOT_PROVIDED}
@@ -560,7 +560,7 @@ export function VendorReviewTable({
                 </span>
               ),
             },
-            { label: 'Booth number', value: row.boothNumber || NOT_PROVIDED },
+            { label: 'Stand number', value: row.boothNumber || NOT_PROVIDED },
           ]}
         />
         <DetailSection

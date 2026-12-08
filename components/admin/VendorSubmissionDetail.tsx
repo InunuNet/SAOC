@@ -59,9 +59,9 @@ type DetailRow = { label: string; value: ReactNode };
 
 // Labels as the registration form shows them (components/vendors/*Fieldset.tsx).
 const BOOTH_SIZE_LABELS: Record<string, string> = {
-  single: '1 Single Booth — 2.5m x 3m',
-  double: '2 Booths (Double) — 5m x 3m',
-  triple: '3 Booths (Triple) — 7m x 3m',
+  single: '1 Single Stand — 2.5m x 3m',
+  double: '2 Stands (Double) — 5m x 3m',
+  triple: '3 Stands (Triple) — 7m x 3m',
 };
 const ENTITY_TYPE_LABELS: Record<string, string> = {
   company: 'Company',
@@ -344,17 +344,17 @@ function boothRows(s: VendorSubmission, order: StandOrderSizeFacts | null): Deta
   const size = labelled(s.boothSize, BOOTH_SIZE_LABELS);
   return [
     size !== null
-      ? row('Booth size', size)
-      : row('Booth count (legacy)', text(s.boothCount)),
+      ? row('Stand size', size)
+      : row('Stand count (legacy)', text(s.boothCount)),
     ...paidSizeRows(s, order),
-    row('Booth position', getBoothTypeLabel(text(s.boothType)) ?? labelled(s.boothType, {})),
+    row('Stand position', getBoothTypeLabel(text(s.boothType)) ?? labelled(s.boothType, {})),
     row('Tables', text(s.tableCount)),
     row('Chairs', text(s.chairCount)),
     row('Position request', text(s.boothPositionRequest)),
-    row('Adjacent booth requested', yesNo(s.adjacentBoothRequested)),
+    row('Adjacent stand requested', yesNo(s.adjacentBoothRequested)),
     row('Adjacent vendor name', text(s.adjacentBoothVendorName)),
     row('Special display requirements', text(s.specialDisplayRequirements)),
-    row('Booth number', text(s.boothNumber)),
+    row('Stand number', text(s.boothNumber)),
   ];
 }
 
@@ -557,7 +557,7 @@ export function VendorSubmissionDetail({
       <Section title="Emergency contact" rows={emergencyRows(submission)} />
       <Section title="Products and permits" rows={productRows(submission)} />
       <Section title="Food" rows={foodRows(submission)} />
-      <Section title="Booth" rows={boothRows(submission, standOrderSize)} />
+      <Section title="Stand" rows={boothRows(submission, standOrderSize)} />
       <Section title="Electrical and water" rows={electricalRows(submission)} />
       <Section title="Gas and heat" rows={gasRows(submission)} />
       <Section title="Staff and vehicles" rows={staffRows(submission)} />

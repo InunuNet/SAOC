@@ -98,9 +98,9 @@ for (const value of MALFORMED_VALUES) {
     failures.push(
       `FAIL (value="${value}"): no genuinely visible [role="alert"] error found after submit.`,
     );
-  } else if (!alertText.includes('Number of booths')) {
+  } else if (!alertText.includes('Number of stands')) {
     failures.push(
-      `FAIL (value="${value}"): visible alert did not mention "Number of booths". Alert text: ` +
+      `FAIL (value="${value}"): visible alert did not mention "Number of stands". Alert text: ` +
         `"${alertText}"`,
     );
   } else {

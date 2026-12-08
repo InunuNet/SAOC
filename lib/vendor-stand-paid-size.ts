@@ -12,9 +12,9 @@ const STAND_ORDER_STATUSES: readonly VendorStandOrderStatus[] = ['pending', 'pai
 const AMOUNT_DECIMALS = 2;
 
 /** List marker for a paid order whose size differs from the registered size. */
-export const PAID_SIZE_MISMATCH_MARKER = 'Booth size differs';
+export const PAID_SIZE_MISMATCH_MARKER = 'Stand size differs';
 export const PAID_SIZE_MISMATCH_TITLE =
-  'The booth size paid for differs from the size registered. Open the vendor to check the booth allocation.';
+  'The stand size paid for differs from the size registered. Open the vendor to check the stand allocation.';
 
 export interface StandOrderSizeFacts {
   status: VendorStandOrderStatus | null;
@@ -91,7 +91,7 @@ export function compareStandSize(
         : 'down'
       : null;
   return {
-    sizeLabel: paid ? 'Booth size paid' : 'Booth size selected',
+    sizeLabel: paid ? 'Stand size paid' : 'Stand size selected',
     sizeKey: paidWord,
     statusNote: paid ? null : `stand payment ${order.status ?? 'status unknown'}`,
     amountText,
@@ -99,7 +99,7 @@ export function compareStandSize(
     notice:
       mismatch === null || registered === null
         ? null
-        : `Paid for a ${paidWord} booth; registered as ${SIZE_WORDS[registered]}. Check the booth allocation.`,
+        : `Paid for a ${paidWord} stand; registered as ${SIZE_WORDS[registered]}. Check the stand allocation.`,
   };
 }
 

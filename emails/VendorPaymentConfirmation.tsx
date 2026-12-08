@@ -33,7 +33,7 @@ export default function VendorPaymentConfirmation({
       <ShellText>
         Thank you — <strong>{businessName}</strong>&rsquo;s stand payment for the National Orchid Show has been received.
       </ShellText>
-      <ShellDetailRow label="Booth size:">{boothSize}</ShellDetailRow>
+      <ShellDetailRow label="Stand size:">{boothSize}</ShellDetailRow>
       <ShellDetailRow label="Amount paid:">R{amount.toFixed(2)}</ShellDetailRow>
       <div style={{ height: '16px' }} />
       <ShellCodeBlock label="Booking reference">{standOrderRef}</ShellCodeBlock>

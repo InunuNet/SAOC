@@ -48,9 +48,9 @@ async function assertVisibleAlert(page, label) {
     failures.push(`FAIL (${label}): no genuinely visible [role="alert"] error found after submit.`);
     return;
   }
-  if (!alertText.includes('Number of booths')) {
+  if (!alertText.includes('Number of stands')) {
     failures.push(
-      `FAIL (${label}): visible alert did not mention "Number of booths". Alert text: "${alertText}"`,
+      `FAIL (${label}): visible alert did not mention "Number of stands". Alert text: "${alertText}"`,
     );
     return;
   }
