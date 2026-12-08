@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
 import { createSingleFlight } from '@/lib/ticket-void-request';
+import { focusIsInOrLost } from './focus-ownership';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 
 const OPEN_LABEL = 'Disable payment link';
@@ -37,11 +38,13 @@ export function VendorPaymentLinkRevokeControl({
   const runSingle = useRef(createSingleFlight()).current;
   const openerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const claimFocus = useRef(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
 
   // The success message takes focus: the confirm button that held it has just unmounted.
   useEffect(() => {
-    if (done) statusRef.current?.focus();
+    if (done && claimFocus.current) statusRef.current?.focus();
   }, [done]);
 
   useEffect(() => {
@@ -70,6 +73,7 @@ export function VendorPaymentLinkRevokeControl({
       setError(FAILURE_TEXT);
       return;
     }
+    claimFocus.current = focusIsInOrLost(rootRef.current);
     setDone(true);
     setConfirming(false);
   }
@@ -111,7 +115,7 @@ export function VendorPaymentLinkRevokeControl({
 
   return (
     <>
-      <div className={stepping ? 'flex w-full flex-col gap-2' : 'contents'}>
+      <div ref={rootRef} className={stepping ? 'flex w-full flex-col gap-2' : 'contents'}>
         {alertNode}
         {done ? null : confirming ? confirmStep() : openStep()}
       </div>

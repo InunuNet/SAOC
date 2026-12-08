@@ -349,3 +349,45 @@ test('tickets table: an alreadyVoided answer is not treated as this void and foc
     assert.ok(container.querySelector('[role="dialog"]')?.contains(active), 'focus is inside the drawer');
   });
 });
+
+test('both controls: focus moved elsewhere during the request is not stolen by the status', async () => {
+  let releaseRevoke: () => void = () => undefined;
+  const revoke = createElement(VendorPaymentLinkRevokeControl, {
+    disabled: false,
+    onRevoke: () =>
+      new Promise<boolean>((resolve) => {
+        releaseRevoke = () => resolve(true);
+      }),
+  });
+  const voidControl = createElement(
+    AppRouterContext.Provider,
+    { value: ROUTER_STUB },
+    createElement(TicketVoidControl, { bookingRef: 'SAOC-TEST' }),
+  );
+  for (const [control, openLabel, confirmLabel, text] of [
+    [revoke, 'Disable payment link', 'Disable link', 'Payment link disabled.'],
+    [voidControl, 'Void', 'Void', 'Voided'],
+  ] as const) {
+    const element = createElement('div', null, control, createElement('button', { type: 'button' }, 'Elsewhere'));
+    await withDom(element, async (container, dom) => {
+      let releaseVoid: () => void = () => undefined;
+      globalThis.fetch = () =>
+        new Promise<Response>((resolve) => {
+          releaseVoid = () => resolve(new Response('{}', { status: 200 }));
+        });
+      await click(dom, buttonByText(container, openLabel));
+      const confirmButtons = [...container.querySelectorAll('button')].filter((b) => b.textContent === confirmLabel);
+      await click(dom, confirmButtons[confirmButtons.length - 1]);
+      const elsewhere = buttonByText(container, 'Elsewhere');
+      assert.ok(elsewhere);
+      elsewhere.focus();
+      await act(async () => {
+        releaseRevoke();
+        releaseVoid();
+      });
+      const status = container.querySelector('[role="status"]');
+      assert.equal(status?.textContent, text, 'the text still lands in the live region');
+      assert.equal(dom.window.document.activeElement, elsewhere, 'focus stays where the user put it');
+    });
+  }
+});

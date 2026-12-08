@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
 import { createSingleFlight, requestVoid } from '@/lib/ticket-void-request';
 import { StatusPill } from './StatusPill';
+import { focusIsInOrLost } from './focus-ownership';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 
 // WORDING GAP (spec offline-door-checkin B9 G11, "void action in /admin/tickets: button, reason
@@ -43,6 +44,8 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
   const runSingle = useRef(createSingleFlight()).current;
   const openerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const claimFocus = useRef(false);
   const statusRef = useRef<HTMLSpanElement>(null);
   const mounted = useRef(false);
 
@@ -56,7 +59,7 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
 
   // The "Voided" status takes focus: the confirm button that held it has just unmounted.
   useEffect(() => {
-    if (voided) statusRef.current?.focus();
+    if (voided && claimFocus.current) statusRef.current?.focus();
   }, [voided]);
 
   // Designer F8: Cancel unmounts the confirm step, so focus goes back to the control that opened it.
@@ -82,6 +85,7 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
       setError(FAILURE_TEXT);
       return;
     }
+    claimFocus.current = focusIsInOrLost(rootRef.current);
     setVoided(true);
     // Only a void this request made keeps the control on screen through the refresh; a ticket
     // voided elsewhere shows "Voided" briefly, then the footer goes, as before.
@@ -121,7 +125,7 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
 
   return (
     <>
-      <div className={stepping ? 'flex w-full flex-col gap-3' : 'contents'}>
+      <div ref={rootRef} className={stepping ? 'flex w-full flex-col gap-3' : 'contents'}>
         {alertNode}
         {voided ? null : confirming ? confirmStep() : openStep()}
       </div>
