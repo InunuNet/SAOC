@@ -6,7 +6,7 @@ import { requestHostContext } from '@/lib/request-deploy-env';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import {
-  hasPaidSizeMismatch,
+  buildSizeMismatchMap,
   readStandOrderSizeFacts,
   type StandOrderSizeFacts,
 } from '@/lib/vendor-stand-paid-size';
@@ -38,21 +38,14 @@ export default async function VendorsAdminPage() {
     fetchVendorSubmissions(env),
     fetchStandOrders(env),
   ]);
-  const standPaymentStatusById = standOrders.statusById;
-  const sizeMismatchById: Record<string, boolean> = {};
-  for (const submission of submissions) {
-    if (hasPaidSizeMismatch(submission, standOrders.sizeById[submission.id] ?? null)) {
-      sizeMismatchById[submission.id] = true;
-    }
-  }
 
   return (
     <PageShell>
       <PageHeader title="Vendors" />
       <VendorReviewTable
         submissions={submissions}
-        standPaymentStatusById={standPaymentStatusById}
-        sizeMismatchById={sizeMismatchById}
+        standPaymentStatusById={standOrders.statusById}
+        sizeMismatchById={buildSizeMismatchMap(submissions, standOrders.sizeById)}
       />
     </PageShell>
   );

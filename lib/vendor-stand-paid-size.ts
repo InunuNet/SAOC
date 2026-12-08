@@ -1,3 +1,4 @@
+import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import type { VendorStandOrderStatus } from '@/types/index';
 
 // Admin display only: compares the booth size a vendor registered with the size on their stand
@@ -108,4 +109,38 @@ export function hasPaidSizeMismatch(
   order: StandOrderSizeFacts | null,
 ): boolean {
   return compareStandSize(submission, order).mismatch !== null;
+}
+
+/** Reads one raw vendorStandOrders document by submission id; undefined when it does not exist. */
+export type StandOrderReader = (submissionId: string) => Promise<Record<string, unknown> | undefined>;
+
+/**
+ * Detail page loader: the order's size facts for one submission, or null when there is no order or
+ * it belongs to the other environment (DR3: such an order reads as not started).
+ */
+export async function loadStandPaidSizeView(
+  read: StandOrderReader,
+  submissionId: string,
+  env: DeployEnv,
+): Promise<StandOrderSizeFacts | null> {
+  const data = await read(submissionId);
+  if (!data || !paymentRecordVisibleIn(env, data.issuedInTestMode)) return null;
+  return readStandOrderSizeFacts(data);
+}
+
+/**
+ * List page map: submission id to true for every submission whose paid order differs in size.
+ * The stand order doc id is the submission id, so there is exactly one order per submission.
+ */
+export function buildSizeMismatchMap(
+  submissions: ReadonlyArray<{ id: string; boothSize?: unknown; boothCount?: unknown }>,
+  ordersBySubmission: Readonly<Record<string, StandOrderSizeFacts | null>>,
+): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  for (const submission of submissions) {
+    if (hasPaidSizeMismatch(submission, ordersBySubmission[submission.id] ?? null)) {
+      map[submission.id] = true;
+    }
+  }
+  return map;
 }

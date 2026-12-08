@@ -10,6 +10,8 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 
+import ts from 'typescript';
+
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime.js';
@@ -29,9 +31,46 @@ const read = (rel) => {
   return strip(readFileSync(rel, 'utf8'));
 };
 
-const { compareStandSize, hasPaidSizeMismatch, readStandOrderSizeFacts } = await import(
+const {
+  buildSizeMismatchMap,
+  compareStandSize,
+  hasPaidSizeMismatch,
+  loadStandPaidSizeView,
+  readStandOrderSizeFacts,
+} = await import(
   '../../../lib/vendor-stand-paid-size.ts'
 );
+
+// Page wiring via the TypeScript compiler API: the named JSX attribute on the named component must
+// be the call expression of the named lib function (through `await`/parentheses only), and that
+// function must be imported from the lib module. A literal, a conditional or a local helper fails.
+function pageProp(rel, component, attribute, fn) {
+  if (!existsSync(rel)) { failures.push(`missing file: ${rel}`); return false; }
+  const sf = ts.createSourceFile(rel, readFileSync(rel, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let imported = false;
+  let wired = false;
+  const unwrap = (node) => (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node);
+  const visit = (node) => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === LIB_SPECIFIER) {
+      const named = node.importClause?.namedBindings;
+      if (named && ts.isNamedImports(named) && named.elements.some((e) => e.name.text === fn && (e.propertyName ?? e.name).text === fn)) imported = true;
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      if (node.tagName.getText(sf) === component) {
+        for (const attr of node.attributes.properties) {
+          if (!ts.isJsxAttribute(attr) || attr.name.getText(sf) !== attribute) continue;
+          const init = attr.initializer;
+          if (!init || !ts.isJsxExpression(init) || !init.expression) continue;
+          const expr = unwrap(init.expression);
+          if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.expression.text === fn) wired = true;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return imported && wired;
+}
 
 const order = (status, boothSize, amount = 1500) =>
   readStandOrderSizeFacts({ status, boothSize, amount, expectedGatewayAmount: 0.01 });
@@ -61,6 +100,30 @@ r = compareStandSize({ boothSize: 'double' }, order('paid', undefined, 1500));
 expect(r.amountText === 'R1500.00' && r.sizeLabel === null && r.mismatch === null, 'paid order with an amount and no size must still show the amount.');
 r = compareStandSize({ boothSize: 'double' }, order('paid', 3, null));
 expect(r.amountText === null && r.sizeKey === 'triple' && r.mismatch === 'up', 'paid order with a size and no amount shows the size only.');
+
+// Loader behaviour: the lib functions the pages delegate to, driven by a fake reader.
+const reader = (docs) => async (id) => docs[id];
+const PAID_TRIPLE = { status: 'paid', boothSize: 3, amount: 1500, issuedInTestMode: false };
+let view = await loadStandPaidSizeView(reader({ v1: PAID_TRIPLE }), 'v1', 'live');
+expect(view !== null && view.status === 'paid' && view.boothCount === 3 && view.amount === 1500, 'loader must return the facts of a visible paid order.');
+expect((await loadStandPaidSizeView(reader({}), 'v1', 'live')) === null, 'loader must return null when no order exists.');
+expect((await loadStandPaidSizeView(reader({ v1: { ...PAID_TRIPLE, issuedInTestMode: true } }), 'v1', 'live')) === null, 'loader must hide an order of the other environment.');
+let asked = null;
+await loadStandPaidSizeView(async (id) => { asked = id; return undefined; }, 'v9', 'live');
+expect(asked === 'v9', 'loader must read the order of the requested submission.');
+const facts = (status, boothSize) => readStandOrderSizeFacts({ status, boothSize, amount: 1 });
+const subs = [
+  { id: 'a', boothSize: 'double' },
+  { id: 'b', boothSize: 'triple' },
+  { id: 'c', boothSize: 'double' },
+  { id: 'd', boothSize: 'double' },
+];
+const map = buildSizeMismatchMap(subs, { a: facts('paid', 3), b: facts('paid', 3), c: facts('pending', 3) });
+expect(map.a === true, 'paid mismatch must be flagged in the list map.');
+expect(map.b === undefined, 'a matching vendor must not be flagged.');
+expect(map.c === undefined, 'an unpaid order must not be flagged.');
+expect(map.d === undefined, 'a vendor without an order must not be flagged.');
+expect(Object.keys(map).length === 1, 'only the mismatching vendor may be flagged.');
 
 // Rendered components.
 const inertRouter = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}, forward() {}, hmrRefresh() {} };
@@ -127,12 +190,21 @@ expect(!d.includes('Amount paid') && !d.includes('Booth size paid') && !d.includ
 
 // Static wiring.
 const helper = read('lib/vendor-stand-paid-size.ts');
-const detailPage = read('app/admin/(shell)/vendors/[id]/page.tsx');
-const listPage = read('app/admin/(shell)/vendors/page.tsx');
+const detailPageRel = 'app/admin/(shell)/vendors/[id]/page.tsx';
+const listPageRel = 'app/admin/(shell)/vendors/page.tsx';
+const detailPage = read(detailPageRel);
+const listPage = read(listPageRel);
 const detail = read('components/admin/VendorSubmissionDetail.tsx');
 const table = read('components/admin/VendorReviewTable.tsx');
-expect(/readStandOrderSizeFacts\(/.test(detailPage) && /standOrderSize=/.test(detailPage), 'detail page must load and pass the order size facts.');
-expect(/hasPaidSizeMismatch\(/.test(listPage) && /sizeMismatchById=/.test(listPage), 'list page must compute and pass the mismatch map.');
+const LIB_SPECIFIER = '@/lib/vendor-stand-paid-size';
+expect(
+  pageProp(detailPageRel, 'VendorSubmissionDetail', 'standOrderSize', 'loadStandPaidSizeView'),
+  'detail page must pass standOrderSize={await loadStandPaidSizeView(...)} imported from the lib.',
+);
+expect(
+  pageProp(listPageRel, 'VendorReviewTable', 'sizeMismatchById', 'buildSizeMismatchMap'),
+  'list page must pass sizeMismatchById={buildSizeMismatchMap(...)} imported from the lib.',
+);
 expect(/compareStandSize\(/.test(detail), 'detail component must use compareStandSize.');
 for (const [name, src] of [['helper', helper], ['detail page', detailPage], ['list page', listPage], ['detail component', detail], ['table', table]]) {
   expect(!/expectedGatewayAmount/.test(src), `${name} must not read expectedGatewayAmount.`);
