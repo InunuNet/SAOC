@@ -96,6 +96,19 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   // SEC-22: how many links each row has minted here. Part of the revoke control's key, so a new
   // link remounts it: a stale "Payment link disabled." never sits beside a live link.
   const [linkMintsById, setLinkMintsById] = useState<Record<string, number>>({});
+  // SEC-22: "Get new payment link" and "Disable link" for one vendor never run at once, so a late
+  // response can never overwrite the newer state. A ref, not state: it is checked synchronously.
+  const linkActionInFlight = useRef(new Set<string>());
+
+  function claimLinkAction(id: string): boolean {
+    if (linkActionInFlight.current.has(id)) return false;
+    linkActionInFlight.current.add(id);
+    return true;
+  }
+
+  function releaseLinkAction(id: string): void {
+    linkActionInFlight.current.delete(id);
+  }
   // F30 -- per-row result of the last Publish to listing click ('Published' / 'Already listed').
   const [listingStateById, setListingStateById] = useState<Record<string, string>>({});
 
@@ -110,6 +123,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   // route ALWAYS mints a fresh token per call ("reissue, not unlock"), so re-clicking after a
   // successful fetch is expected and re-copies a new, still-valid link.
   async function handleResendPaymentLink(id: string) {
+    if (!claimLinkAction(id)) return;
     setPendingId(id);
     setError(null);
 
@@ -137,6 +151,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     } catch {
       setError('Failed to reach the server. Please try again.');
     } finally {
+      releaseLinkAction(id);
       setPendingId(null);
     }
   }
@@ -155,6 +170,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   // SEC-22 (D4): disables every payment link for the vendor; the row stops showing the old one.
   // Same pendingId as the other row actions, so no second action starts while it is in flight.
   async function handleRevokePaymentLink(id: string): Promise<boolean> {
+    if (!claimLinkAction(id)) return false;
     setPendingId(id);
     try {
       const res = await fetch(`/api/admin/vendors/${id}/revoke-payment-link`, { method: 'POST' });
@@ -162,6 +178,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     } catch {
       return false;
     } finally {
+      releaseLinkAction(id);
       setPendingId(null);
     }
     setPaymentUrlById((current) => {

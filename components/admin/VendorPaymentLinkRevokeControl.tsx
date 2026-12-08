@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
+import { createSingleFlight } from '@/lib/ticket-void-request';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from './tokens';
 
 const OPEN_LABEL = 'Disable payment link';
@@ -12,6 +13,7 @@ const CANCEL_LABEL = NEWSLETTER_COPY.adminConfirmCancel;
 const FAILURE_TEXT = NEWSLETTER_COPY.genericError;
 
 interface VendorPaymentLinkRevokeControlProps {
+  /** True while another payment-link action for this vendor is in flight: every button is off. */
   disabled: boolean;
   /** Sends the revoke request (owned by the table); resolves true when the server confirmed. */
   onRevoke: () => Promise<boolean>;
@@ -30,6 +32,8 @@ export function VendorPaymentLinkRevokeControl({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  // Synchronous single-flight guard, as TicketVoidControl: two clicks in one tick send one request.
+  const runSingle = useRef(createSingleFlight()).current;
   const openerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
 
@@ -41,20 +45,25 @@ export function VendorPaymentLinkRevokeControl({
   }, [confirming]);
 
   async function submit() {
-    setBusy(true);
-    setError('');
-    try {
-      if (!(await onRevoke())) {
-        setError(FAILURE_TEXT);
-        return;
+    if (disabled) return;
+    const revoked = await runSingle(async () => {
+      setBusy(true);
+      setError('');
+      try {
+        return await onRevoke();
+      } catch {
+        return false;
+      } finally {
+        setBusy(false);
       }
-      setDone(true);
-      setConfirming(false);
-    } catch {
+    });
+    if (revoked === null) return;
+    if (!revoked) {
       setError(FAILURE_TEXT);
-    } finally {
-      setBusy(false);
+      return;
     }
+    setDone(true);
+    setConfirming(false);
   }
 
   if (done) {
@@ -87,7 +96,13 @@ export function VendorPaymentLinkRevokeControl({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void submit()} disabled={busy} aria-busy={busy} className={BUTTON_PRIMARY}>
+        <button
+          type="button"
+          onClick={() => void submit()}
+          disabled={disabled || busy}
+          aria-busy={busy}
+          className={BUTTON_PRIMARY}
+        >
           {CONFIRM_LABEL}
         </button>
         <button
@@ -96,7 +111,7 @@ export function VendorPaymentLinkRevokeControl({
             returnFocus.current = true;
             setConfirming(false);
           }}
-          disabled={busy}
+          disabled={disabled || busy}
           className={BUTTON_SECONDARY}
         >
           {CANCEL_LABEL}

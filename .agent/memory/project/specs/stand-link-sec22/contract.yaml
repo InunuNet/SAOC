@@ -82,7 +82,7 @@ assertions:
       description: The revoke route exports only POST, gates cross-site then session then capability before Firestore, refuses the other environment, revokes in a transaction with update only and never touches vendorStandOrders
       command: python3 .agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py --check revoke-route
     - id: A17
-      description: The admin link control copies a shown link without minting again, is labelled Get new payment link, and the review table wires the revoke control
+      description: The admin link control copies a shown link without minting again, is labelled Get new payment link, and the review table wires the revoke control; the revoke control honours disabled in every state and sends through a synchronous single-flight guard, and resend and revoke for one vendor claim one per-vendor guard so they never run at once (QA r2)
       command: python3 .agent/memory/project/specs/stand-link-sec22/checks/check_sec22_static.py --check admin-control
     - id: A18
       description: The admin detail page derives the link state with standPaymentLinkAdminView, reads paymentExceptions, and no admin page or component reads or passes a link nonce

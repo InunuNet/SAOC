@@ -20,6 +20,7 @@ PAGE = ROOT / 'app/(nos)/national-show/vendors/payment/page.tsx'
 REVOKE = ROOT / 'app/api/admin/vendors/[id]/revoke-payment-link/route.ts'
 CONTROL = ROOT / 'components/admin/VendorPaymentLinkControl.tsx'
 TABLE = ROOT / 'components/admin/VendorReviewTable.tsx'
+REVOKE_CONTROL = ROOT / 'components/admin/VendorPaymentLinkRevokeControl.tsx'
 DETAIL_PAGE = ROOT / 'app/admin/(shell)/vendors/[id]/page.tsx'
 DETAIL_VIEW = ROOT / 'components/admin/VendorSubmissionDetail.tsx'
 
@@ -89,8 +90,54 @@ def check_control(errors: list[str]) -> None:
         errors.append('admin-control: VendorReviewTable must wire the revoke route')
     if not re.search(r'onCopyLink=\{', table):
         errors.append('admin-control: VendorReviewTable must pass onCopyLink')
-    if not (ROOT / 'components/admin/VendorPaymentLinkRevokeControl.tsx').exists():
+    if not REVOKE_CONTROL.exists():
         errors.append('admin-control: components/admin/VendorPaymentLinkRevokeControl.tsx must exist')
+        return
+    check_revoke_control(errors, code(REVOKE_CONTROL))
+    check_link_actions_exclusive(errors, table)
+
+
+def function_body(src: str, signature: str) -> str:
+    """The text of the function that starts at `signature`, up to its matching closing brace."""
+    start = src.find(signature)
+    if start < 0:
+        return ''
+    depth, i = 0, src.find('{', start)
+    while i < len(src):
+        depth += {'{': 1, '}': -1}.get(src[i], 0)
+        if depth == 0:
+            return src[start:i + 1]
+        i += 1
+    return src[start:]
+
+
+def check_revoke_control(errors: list[str], src: str) -> None:
+    """QA r2: the revoke control honours `disabled` in every state and sends one request per click
+    burst (synchronous single-flight, as TicketVoidControl)."""
+    if not re.search(r'useRef\(createSingleFlight\(\)\)', src):
+        errors.append('admin-control: the revoke control must hold a single-flight guard (useRef(createSingleFlight()))')
+    submit = function_body(src, 'async function submit()')
+    if not re.search(r'if \(disabled\) return;', submit):
+        errors.append('admin-control: submit() must return at once while disabled')
+    if not re.search(r'await runSingle\(', submit) or not re.search(r'await onRevoke\(\)', submit):
+        errors.append('admin-control: submit() must send the revoke through the single-flight guard')
+    if len(re.findall(r'disabled=\{disabled \|\| busy\}', src)) < 2:
+        errors.append('admin-control: the Disable link and Cancel buttons must use disabled={disabled || busy}')
+
+
+def check_link_actions_exclusive(errors: list[str], table: str) -> None:
+    """QA r2: resend and revoke for one vendor never run at once (a late response cannot overwrite
+    newer state): both claim the same synchronous per-vendor guard and release it when done."""
+    for name in ('handleResendPaymentLink', 'handleRevokePaymentLink'):
+        body = function_body(table, f'async function {name}(')
+        if not re.search(r'if \(!claimLinkAction\(id\)\) return', body):
+            errors.append(f'admin-control: {name} must start by claiming the per-vendor link action guard')
+        if not re.search(r'finally \{\s*releaseLinkAction\(id\);', body):
+            errors.append(f'admin-control: {name} must release the link action guard in finally')
+    if not re.search(r'useRef\(new Set<string>\(\)\)', table):
+        errors.append('admin-control: the link action guard must be a synchronous ref, not React state')
+    if not re.search(r'<VendorPaymentLinkRevokeControl[\s\S]{0,200}disabled=\{busy\}', table):
+        errors.append('admin-control: the revoke control must be disabled while any action for the row is pending')
 
 
 def check_detail(errors: list[str]) -> None:
