@@ -7,7 +7,7 @@ import { eventJsonLd } from './JsonLd';
 const BASE = {
   name: 'Cape Orchid Show',
   startDate: '2027-05-01',
-  url: 'https://saoc.co.za/events/cape-orchid-show',
+  url: 'https://example.test/events/cape-orchid-show',
 };
 
 test('eventJsonLd: complete event has name, startDate and a Place with an address', () => {
