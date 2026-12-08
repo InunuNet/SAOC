@@ -1045,7 +1045,8 @@ export interface VendorStandOrder {
   supersededAttempts?: Array<{
     attemptId: string;
     amount: number | null;
-    expectedGatewayAmount: number | null;
+    // Optional like Order.expectedGatewayAmount (ozow-sandbox-toggle A12); readers coalesce to null.
+    expectedGatewayAmount?: number | null;
     boothSize: VendorStandBoothSize | null;
     tier: string | null;
     gateway: string | null;

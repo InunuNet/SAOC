@@ -44,8 +44,15 @@ export async function POST(
   const submissionRef = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);
 
   try {
+    // The environment guard runs before the transaction, as on every sibling [id] route: a beta
+    // request never opens a transaction on a live vendor's record.
+    const preSnapshot = await submissionRef.get();
+    if (!preSnapshot.exists || !formRecordVisibleToRequest(request, preSnapshot.data())) {
+      return NextResponse.json({ error: 'Vendor submission not found.' }, { status: 404 });
+    }
     const outcome = await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(submissionRef);
+      // Re-checked on the transaction's own read: the record may be gone by now.
       if (!snapshot.exists || !formRecordVisibleToRequest(request, snapshot.data())) {
         return 'not-found' as const;
       }
