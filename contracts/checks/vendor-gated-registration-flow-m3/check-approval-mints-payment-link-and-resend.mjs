@@ -43,12 +43,12 @@ function seed(id, overrides = {}) {
 }
 
 async function callReview(id, action) {
-  const res = await reviewPost({ json: async () => ({ action }) }, { params: Promise.resolve({ id }) });
+  const res = await reviewPost(new Request('http://localhost/api/admin/vendors/review', { method: 'POST', headers: { 'content-type': 'application/json', host: 'beta.saoc.co.za' }, body: JSON.stringify({ action }) }), { params: Promise.resolve({ id }) });
   return { status: res.status, body: await res.json() };
 }
 
 async function callResend(id) {
-  const res = await resendPost({}, { params: Promise.resolve({ id }) });
+  const res = await resendPost(new Request('http://localhost/api/admin/vendors/resend-payment-link', { method: 'POST', headers: { host: 'beta.saoc.co.za' } }), { params: Promise.resolve({ id }) });
   return { status: res.status, body: await res.json() };
 }
 

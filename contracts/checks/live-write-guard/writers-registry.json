@@ -831,6 +831,20 @@
    "match": "errors\\.append\\('revoke-route: writes with update only, never set'\\)",
    "note": "the write token is a regex over the revoke route's source asserting it never calls .set(; the script only reads files and runs git merge-base and git diff --name-only",
    "target": "source text and git metadata only"
+  },
+  "contracts/checks/vendor-gated-registration-flow-m3/check-approval-mints-payment-link-and-resend.mjs": {
+   "class": "FAKE",
+   "route_runner": true,
+   "match": "resetAllCollections \\} = require\\(\\s*'\\.\\./\\.\\./harness/route-runner/store\\.mjs'",
+   "note": "real admin route handlers run in process under contracts/harness/route-runner/preload.cjs: firebase-admin/firestore and init are the route-runner in-memory store and fixtures; the POST is a Request object handed straight to the handler (http://localhost is never fetched)",
+   "target": "in-memory route-runner store and fixtures; no SDK, network or live service"
+  },
+  "contracts/checks/vendor-stand-payment-link-visibility/check-admin-obtains-url-non-admin-refused.mjs": {
+   "class": "FAKE",
+   "route_runner": true,
+   "match": "resetAllCollections \\} = require\\(\\s*'\\.\\./\\.\\./harness/route-runner/store\\.mjs'",
+   "note": "real admin route handlers run in process under contracts/harness/route-runner/preload.cjs: firebase-admin/firestore and init are the route-runner in-memory store and fixtures; the POST is a Request object handed straight to the handler (http://localhost is never fetched)",
+   "target": "in-memory route-runner store and fixtures; no SDK, network or live service"
   }
  }
 }

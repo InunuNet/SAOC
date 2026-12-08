@@ -42,8 +42,25 @@ export function setTestMode(enabled) {
   else settings.set('ozowSandboxTestMode', { enabled });
 }
 
-export function seedSubmission(id) {
-  store.vendorSubmissions.set(id, { status: 'approved', businessName: 'Fynbos Pottery', contactPersonName: 'Jane Vendor', contactEmail: 'jane@fynbospottery.example' });
+// deployEnv: live-beta-split F5 stamps a submission for its environment. Unstamped = beta, so a
+// live-host scenario seeds deployEnv 'live' or the route treats the record as nobody's here.
+export function seedSubmission(id, deployEnv) {
+  store.vendorSubmissions.set(id, {
+    status: 'approved',
+    businessName: 'Fynbos Pottery',
+    contactPersonName: 'Jane Vendor',
+    contactEmail: 'jane@fynbospottery.example',
+    ...(deployEnv === undefined ? {} : { deployEnv }),
+  });
+}
+
+// SEC-22: a fresh attempt blocks a re-initiate for 30 minutes; age the stored order past it.
+const PAST_IN_FLIGHT_WINDOW_MS = 31 * 60 * 1000;
+export function ageStandOrder(id) {
+  store.vendorStandOrders.set(id, {
+    ...store.vendorStandOrders.get(id),
+    createdAt: store.FakeTimestamp.fromDate(new Date(Date.now() - PAST_IN_FLIGHT_WINDOW_MS)),
+  });
 }
 
 // REPAIRED: the initiate route rate-limits per client IP (5 per window); one check makes more than

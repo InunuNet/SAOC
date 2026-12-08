@@ -36,7 +36,7 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { resetAllCollections } = require('../../harness/route-runner/store.mjs');
+const { resetAllCollections, vendorStandOrders } = require('../../harness/route-runner/store.mjs');
 const { resetPaymentsFixture } = require('../../harness/route-runner/fixture-payments.mjs');
 const { setActiveGateway } = require('../../harness/route-runner/fixture-active-gateway.mjs');
 const { setShowWindowFixture } = require('../../harness/route-runner/fixture-show-window-lookup.mjs');
@@ -65,6 +65,10 @@ resetPaymentsFixture();
 resetVendorPaymentConfirmationFixture();
 resetVendorPaymentAdminNoticeFixture();
 setActiveGateway('payfast');
+// live-beta-split F4: the route reads the stand order BEFORE verifying, so a notification for an
+// unknown order is dropped before the verification-failure log this check guards. Seed the order
+// the forged reference claims, so the notification reaches signature verification.
+vendorStandOrders.set('forged', { status: 'pending', issuedInTestMode: true, attemptId: 'attempt-1' });
 
 // An attacker-controlled reference embedding a real-shaped email address, on a notification
 // that FAILS signature verification (the fixture's own `__invalidSignature` flag) -- this
