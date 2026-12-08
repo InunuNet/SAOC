@@ -11,6 +11,12 @@
       "harness_version": "3.8.41",
       "note": "",
       "result": "applied"
+    },
+    "ATH-20261209-fleet-exercise": {
+      "at": "2026-12-08T23:48:01Z",
+      "harness_version": "3.8.195",
+      "note": "Renamed F8 logo check, gate 4/4 green, report sent",
+      "result": "applied"
     }
   },
   "schema": "athanor.directives-applied/v1"
