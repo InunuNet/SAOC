@@ -21,6 +21,7 @@ import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorContactFieldset } from './VendorContactFieldset';
 import { VendorCategoryFieldset } from './VendorCategoryFieldset';
+import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorBoothFieldset } from './VendorBoothFieldset';
 import { VendorStorageFieldset } from './VendorStorageFieldset';
 import { VendorWasteFieldset } from './VendorWasteFieldset';
@@ -48,9 +49,14 @@ const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 interface VendorRegisterFormProps {
   /** Business name from the verified application document; the field stays editable. */
   initialBusinessName?: string;
+  /** Per-size stand prices resolved on the server; null or absent shows sizes without prices. */
+  standPrices?: VendorStandPriceQuote[] | null;
 }
 
-export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormProps = {}) {
+export function VendorRegisterForm({
+  initialBusinessName,
+  standPrices,
+}: VendorRegisterFormProps = {}) {
   const [state, setState] = useState<VendorRegisterFormState>({
     ...INITIAL_STATE,
     businessName: initialBusinessName ?? '',
@@ -168,7 +174,12 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
       <VendorFieldErrorsContext.Provider value={fieldErrors}>
         <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
         <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-        <VendorBoothFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorBoothFieldset
+          state={state}
+          onFieldChange={handleFieldChange}
+          disabled={disabled}
+          standPrices={standPrices}
+        />
         <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
         <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
         <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />

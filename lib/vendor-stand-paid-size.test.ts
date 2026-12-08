@@ -15,7 +15,7 @@ test('match: no mismatch, size and real amount shown', () => {
   const result = compareStandSize({ boothSize: 'double' }, paid(2));
   assert.equal(result.mismatch, null);
   assert.equal(result.notice, null);
-  assert.equal(result.sizeLabel, 'Booth size paid');
+  assert.equal(result.sizeLabel, 'Stand size paid');
   assert.equal(result.sizeKey, 'double');
   assert.equal(result.statusNote, null);
   assert.equal(result.amountText, 'R1500.00');
@@ -26,7 +26,7 @@ test('mismatch up: paid triple, registered double', () => {
   assert.equal(result.mismatch, 'up');
   assert.equal(
     result.notice,
-    'Paid for a triple booth; registered as double. Check the booth allocation.',
+    'Paid for a triple stand; registered as double. Check the stand allocation.',
   );
   assert.equal(hasPaidSizeMismatch({ boothSize: 'double' }, paid(3)), true);
 });
@@ -34,7 +34,7 @@ test('mismatch up: paid triple, registered double', () => {
 test('mismatch down: paid single, registered triple', () => {
   const result = compareStandSize({ boothSize: 'triple' }, paid(1));
   assert.equal(result.mismatch, 'down');
-  assert.match(result.notice ?? '', /Paid for a single booth; registered as triple/);
+  assert.match(result.notice ?? '', /Paid for a single stand; registered as triple/);
 });
 
 test('legacy boothCount is compared; legacy match is clean', () => {
@@ -57,7 +57,7 @@ test('missing fields never produce a false mismatch', () => {
 test('unpaid order shows the selected size with status, no amount, no mismatch', () => {
   const pending = readStandOrderSizeFacts({ status: 'pending', boothSize: 3, amount: 1500 });
   const result = compareStandSize({ boothSize: 'double' }, pending);
-  assert.equal(result.sizeLabel, 'Booth size selected');
+  assert.equal(result.sizeLabel, 'Stand size selected');
   assert.equal(result.sizeKey, 'triple');
   assert.equal(result.statusNote, 'stand payment pending');
   assert.equal(result.amountText, null);

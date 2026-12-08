@@ -54,12 +54,12 @@ test('stand payment: form posts and has no action, so the token URL is never rew
   assert.doesNotMatch(form, /\baction=/);
 });
 
-test('stand payment: booth size radios are disabled before hydration', () => {
+test('stand payment: stand size radios are disabled before hydration', () => {
   const html = renderToStaticMarkup(
     createElement(VendorStandPaymentForm, { token: 't', businessName: 'Acme' }),
   );
   const radios = (html.match(/<input\b[^>]*type="radio"[^>]*>/g) ?? []);
-  assert.ok(radios.length > 1, 'expected several booth size radios');
+  assert.ok(radios.length > 1, 'expected several stand size radios');
   for (const radio of radios) assert.match(radio, /\bdisabled=""/);
 });
 

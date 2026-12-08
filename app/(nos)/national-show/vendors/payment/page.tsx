@@ -15,16 +15,9 @@ import {
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { decideStandLinkUse } from '@/lib/vendor-stand-payment-link';
 import { isStandAttemptInFlight } from '@/lib/stand-order-standing';
-import {
-  deriveVendorStandEarlyBirdCutoffIso,
-  type VendorStandBoothSizeValue,
-} from '@/lib/vendor-stand-pricing';
-import {
-  buildVendorStandPriceQuotes,
-  type VendorStandPriceQuote,
-} from '@/lib/vendor-stand-price-quote';
-import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
-import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import type { VendorStandBoothSizeValue } from '@/lib/vendor-stand-pricing';
+import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
+import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 import { saocUrl } from '@/lib/site-hosts';
@@ -75,14 +68,6 @@ interface UsabilityResult {
   registeredBoothSize: VendorStandBoothSizeValue | null;
   /** Per-size prices the server will charge today, or null when they cannot be resolved. */
   prices: VendorStandPriceQuote[] | null;
-}
-
-/** Same derivation as the initiate route: active show's start date -> early-bird cutoff. */
-async function resolveStandPrices(now: Date): Promise<VendorStandPriceQuote[] | null> {
-  const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
-  const showWindow = lookupShowWindow(NATIONAL_SHOW_ID);
-  const cutoffIso = showWindow ? deriveVendorStandEarlyBirdCutoffIso(showWindow.startDate) : null;
-  return buildVendorStandPriceQuotes(now, cutoffIso);
 }
 
 /**
@@ -212,7 +197,7 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     paid: false,
     businessName: (data?.businessName as string | undefined) ?? '',
     registeredBoothSize: registeredBoothSizeFromStored(data?.boothSize),
-    prices: await resolveStandPrices(now),
+    prices: await resolveVendorStandPriceQuotes(now),
     // The gateway reported Pending, or a fresh attempt is still inside the 30 minute window
     // (SEC-22, D2): the pending notice shows instead of a form that initiate would refuse.
     awaitingConfirmation:

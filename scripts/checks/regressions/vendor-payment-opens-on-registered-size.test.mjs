@@ -139,6 +139,18 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
     { Date: FixedDate },
   );
   const standLink = runModule('lib/vendor-stand-payment-link.ts', {}, { Date: FixedDate });
+  const priceQuotesNow = runModule(
+    'lib/vendor-stand-price-quotes-now.ts',
+    {
+      '@/lib/vendor-stand-pricing': real.pricing,
+      '@/lib/vendor-stand-price-quote': real.quote,
+      '@/lib/show-window-lookup': {
+        resolveShowWindowLookup: async () => () => ({ startDate: showStart, endDate: showStart }),
+      },
+      '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
+    },
+    { Date: FixedDate },
+  );
   const exportsOf = runModule(
     PAGE_FILE,
     {
@@ -160,10 +172,7 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
       '@/lib/vendor-stand-orders': { VENDOR_STAND_ORDERS_COLLECTION: 'vendorStandOrders' },
       '@/lib/vendor-stand-pricing': real.pricing,
       '@/lib/vendor-stand-price-quote': real.quote,
-      '@/lib/show-window-lookup': {
-        resolveShowWindowLookup: async () => () => ({ startDate: showStart, endDate: showStart }),
-      },
-      '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
+      '@/lib/vendor-stand-price-quotes-now': priceQuotesNow,
       '@/lib/payments/pending-hold': pendingHold,
       '@/lib/vendor-stand-payment-token': {
         verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: 'sub-1', nonce: 'nonce-1' }),
@@ -193,7 +202,7 @@ for (const [stored, expected] of [['single', 1], ['double', 2], ['triple', 3]]) 
   });
 }
 
-test('unmapped stored sizes pass no initial size, so the form keeps Single Booth', async () => {
+test('unmapped stored sizes pass no initial size, so the form keeps Single Stand', async () => {
   const unmapped = [undefined, null, '', 'quad', 'TRIPLE', 4, 0, 2, 3, '3', 'triple '];
   for (const stored of unmapped) {
     const { props } = await renderPage(approved(stored));

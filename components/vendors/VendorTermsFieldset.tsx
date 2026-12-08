@@ -16,13 +16,13 @@ export function VendorTermsFieldset() {
 
       <p><strong>Voluntary Agreement.</strong> I/We enter into this agreement voluntarily and confirm that the information provided in this registration form is true and correct to the best of my/our knowledge.</p>
 
-      <p><strong>Vendor Allocation.</strong> I/We understand that submission of a registration form does not guarantee a particular booth or location. Final booth allocation will be determined by the Show Organising Committee, taking into consideration the overall layout, operational requirements, product categories and best interests of the show.</p>
+      <p><strong>Vendor Allocation.</strong> I/We understand that submission of a registration form does not guarantee a particular stand or location. Final stand allocation will be determined by the Show Organising Committee, taking into consideration the overall layout, operational requirements, product categories and best interests of the show.</p>
 
       <p><strong>Products and Activities.</strong> The Show Organising Committee reserves the right to refuse, restrict or require the removal of any product, equipment, display or activity that is considered unsafe, unlawful, inappropriate or inconsistent with the purpose, standards or requirements of the show. Vendors may only sell or promote products and services that have been declared on their registration form, unless prior approval has been obtained from the Show Organising Committee.</p>
 
       <p><strong>Vendor Responsibility.</strong> I/We accept full responsibility for my/our stock, equipment, displays, staff, contractors and personal belongings for the duration of the event. The organisers will not be responsible for loss of, theft of or damage to vendor stock, equipment or personal belongings.</p>
 
-      <p><strong>Setup, Trading and Breakdown.</strong> I/We agree to comply with the setup, trading and breakdown times communicated by the Show Organising Committee. Vendors must ensure that their booth is fully set up and ready for trading by the designated opening time and may not dismantle or remove their displays before the authorised closing time without prior approval from the organisers.</p>
+      <p><strong>Setup, Trading and Breakdown.</strong> I/We agree to comply with the setup, trading and breakdown times communicated by the Show Organising Committee. Vendors must ensure that their stand is fully set up and ready for trading by the designated opening time and may not dismantle or remove their displays before the authorised closing time without prior approval from the organisers.</p>
 
       <p><strong>Payment and Confirmation.</strong> A vendor booking will only be confirmed once the completed registration requirements have been received and full payment has been received by the organisers. The organisers reserve the right to release an unpaid or incomplete booking if payment is not received by the specified deadline.</p>
 
@@ -46,7 +46,7 @@ export function VendorTermsFieldset() {
 
       <p><strong>Insurance and Liability.</strong> Vendors are responsible for arranging their own insurance cover for stock, equipment, public liability, employees and any other risks associated with their participation, where appropriate. Participation in the show is at the vendor&apos;s own risk, subject to any liability that cannot lawfully be excluded under South African law.</p>
 
-      <p><strong>Photography and Promotion.</strong> I/We acknowledge that photography and video recording may take place during the show for promotional, publicity, reporting and archival purposes. By participating in the show, I/We acknowledge that my/our booth, products and representatives may appear incidentally in such material.</p>
+      <p><strong>Photography and Promotion.</strong> I/We acknowledge that photography and video recording may take place during the show for promotional, publicity, reporting and archival purposes. By participating in the show, I/We acknowledge that my/our stand, products and representatives may appear incidentally in such material.</p>
 
       <p><strong>Protection of Personal Information.</strong> I/We consent to the collection, storage and processing of the personal information provided in this form for purposes relating to vendor registration, payment administration, communication, security, event management and other legitimate requirements of the 2027 SAOC National Orchid Show. The organisers will process personal information in accordance with the Protection of Personal Information Act 4 of 2013 (POPIA) and other applicable South African privacy legislation.</p>
 

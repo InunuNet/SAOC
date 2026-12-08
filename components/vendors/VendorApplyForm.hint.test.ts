@@ -18,7 +18,7 @@ test('the booth count field shows the booth size and the input is described by i
   const html = renderToStaticMarkup(createElement(VendorApplyForm));
   assert.match(
     html,
-    /<p id="vendor-register-indicativeBoothCount-hint"[^>]*>One booth is 2\.5m x 3m\.<\/p>/,
+    /<p id="vendor-register-indicativeBoothCount-hint"[^>]*>One stand is 2\.5m x 3m\.<\/p>/,
   );
   assert.match(
     inputTag(html, 'vendor-register-indicativeBoothCount'),

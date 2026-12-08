@@ -27,10 +27,10 @@ export function VendorPaymentFieldset({ state, onFieldChange, disabled }: Vendor
 
       {/* F1 (vendor-form-copy-20261007) -- Lee-Ann's 2026-10-07 source doc places this note
           between the Gas section and VENDOR DECLARATION; thematically it is about payment
-          confirming the booth, and this fieldset is the section mounted immediately before
+          confirming the stand, and this fieldset is the section mounted immediately before
           VendorDeclarationFieldset. */}
       <p className="font-sans text-[13px] leading-relaxed text-ink/70">
-        Booths spaces are confirmed only once this registration form has been received and the payment has reflected in the bank account.
+        Stand spaces are confirmed only once this registration form has been received and the payment has reflected in the bank account.
       </p>
 
       {/* M2 F14/F19 (vendor-gated-registration-flow) -- two new insurance policy-number
@@ -69,7 +69,7 @@ export function VendorPaymentFieldset({ state, onFieldChange, disabled }: Vendor
       />
       <VendorFormField
         fieldKey="paymentReference"
-        label="Booth fee payment reference / proof of payment"
+        label="Stand fee payment reference / proof of payment"
         htmlType="text"
         value={state.paymentReference}
         onChange={(v) => onFieldChange('paymentReference', v)}

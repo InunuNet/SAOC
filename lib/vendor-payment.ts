@@ -162,7 +162,7 @@ export function decideVendorPaymentUpdate(
   ) {
     return {
       ok: false,
-      error: `Booth number '${boothNumber}' is already allocated to another approved submission.`,
+      error: `Stand number '${boothNumber}' is already allocated to another approved submission.`,
     };
   }
 

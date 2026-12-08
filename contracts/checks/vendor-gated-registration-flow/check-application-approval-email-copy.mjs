@@ -62,8 +62,8 @@ if (!application.text.includes(REGISTRATION_LINK)) {
 // fabricated Yes/No answer, may appear in an email sent before the vendor was ever asked.
 for (const forbidden of [
   'Your submitted logistics',
-  'Booth number',
-  'Booth type',
+  'Stand number',
+  'Stand type',
   'Staff per day',
   'Power required',
   'Water required',
@@ -101,8 +101,8 @@ for (const pattern of [/vendor registration approved/i, /your submitted logistic
   }
 }
 for (const expected of [
-  'Booth number:A12',
-  'Booth type:Standard / In-row',
+  'Stand number:A12',
+  'Stand type:Standard / In-row',
   'Staff per day:3',
   'Power required:Yes',
   'Water required:No',

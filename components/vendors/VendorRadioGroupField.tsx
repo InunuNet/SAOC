@@ -1,6 +1,8 @@
 // Generic single-select radio group (boothType). id contract: outer
 // <fieldset id="vendor-register-<key>"> + <legend>, each option
 // <input id="vendor-register-<key>-<optionValue>">.
+import type { ReactNode } from 'react';
+
 import { useVendorFieldError } from './VendorFieldErrorsContext';
 
 interface VendorRadioGroupOption {
@@ -12,6 +14,8 @@ interface VendorRadioGroupFieldProps {
   fieldKey: string;
   label: string;
   options: VendorRadioGroupOption[];
+  /** Optional content shown under an option's label, keyed by option value (e.g. a price). */
+  optionDetails?: Readonly<Record<string, ReactNode>>;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
@@ -19,7 +23,7 @@ interface VendorRadioGroupFieldProps {
 }
 
 const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
-const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
+const optionLabelClass = 'flex min-h-11 flex-wrap items-center gap-2 font-sans text-[15px] text-ink';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const radioClass =
   'size-6 border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
@@ -28,6 +32,7 @@ export function VendorRadioGroupField({
   fieldKey,
   label,
   options,
+  optionDetails,
   value,
   onChange,
   disabled,
@@ -64,6 +69,9 @@ export function VendorRadioGroupField({
                 className={radioClass}
               />
               {option.label}
+              {optionDetails?.[option.value] ? (
+                <span className="basis-full pl-8">{optionDetails[option.value]}</span>
+              ) : null}
             </label>
           );
         })}

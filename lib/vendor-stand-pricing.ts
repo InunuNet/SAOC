@@ -97,9 +97,9 @@ export function deriveVendorStandEarlyBirdCutoffIso(showStartDate: Date): string
 // public payment page (F29) and anywhere else this project needs to display a booth-size
 // choice -- a single source of truth so the labels can never drift between call sites.
 export const VENDOR_STAND_BOOTH_SIZE_LABELS: Record<VendorStandBoothSizeValue, string> = {
-  1: 'Single Booth – 2.5m x 3m',
-  2: '2 Booths (Double) – 5m x 3m',
-  3: '3 Booths (Triple) – 7m x 3m',
+  1: 'Single Stand – 2.5m x 3m',
+  2: '2 Stands (Double) – 5m x 3m',
+  3: '3 Stands (Triple) – 7m x 3m',
 };
 
 export type VendorStandPriceResolution =

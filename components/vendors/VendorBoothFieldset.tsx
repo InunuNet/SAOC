@@ -2,11 +2,15 @@ import type {
   VendorRegisterFieldChangeHandler,
   VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import type { ReactNode } from 'react';
+
+import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 import { VendorBoothPositionFieldset } from './VendorBoothPositionFieldset';
 import { VendorBoothUtilitiesFieldset } from './VendorBoothUtilitiesFieldset';
 import { VendorStaffPassesFieldset } from './VendorStaffPassesFieldset';
+import { VendorStandPriceTag } from './VendorStandPriceTag';
 
 // Lee-Ann's 26 Aug source form, "BOOTH & LOGISTICS" section. M2 F17 (vendor-gated-registration-
 // flow) -- boothSize (fixed 3-value radio: single/double/triple, source doc's own "1 Single
@@ -22,13 +26,33 @@ interface VendorBoothFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
   disabled: boolean;
+  /** Per-size prices resolved on the server; null or absent shows the sizes without prices. */
+  standPrices?: VendorStandPriceQuote[] | null;
 }
 
 const BOOTH_SIZE_OPTIONS = [
-  { value: 'single', label: '1 Single Booth — 2.5m x 3m' },
-  { value: 'double', label: '2 Booths (Double) — 5m x 3m' },
-  { value: 'triple', label: '3 Booths (Triple) — 7m x 3m' },
+  { value: 'single', label: '1 Single Stand — 2.5m x 3m' },
+  { value: 'double', label: '2 Stands (Double) — 5m x 3m' },
+  { value: 'triple', label: '3 Stands (Triple) — 7m x 3m' },
 ];
+
+const STAND_COUNT_BY_SIZE_VALUE: Readonly<Record<string, number>> = {
+  single: 1,
+  double: 2,
+  triple: 3,
+};
+
+/** Price tags by option value; empty when no prices were resolved, so no amount is guessed. */
+function priceDetails(
+  standPrices: VendorStandPriceQuote[] | null | undefined,
+): Record<string, ReactNode> {
+  const details: Record<string, ReactNode> = {};
+  for (const [value, size] of Object.entries(STAND_COUNT_BY_SIZE_VALUE)) {
+    const quote = standPrices?.find((q) => q.size === size);
+    if (quote) details[value] = <VendorStandPriceTag quote={quote} />;
+  }
+  return details;
+}
 
 // M2 F14/F17 -- 7 discrete vehicle registration fields, replacing the single
 // vehicleRegistrations free-text field (deprecated in place). Data-driven so the fieldKeys
@@ -47,15 +71,21 @@ const VEHICLE_REGISTRATION_FIELDS: Array<{
   { key: 'otherVehicleRegistrationNumber', label: 'Other vehicle registration number' },
 ];
 
-export function VendorBoothFieldset({ state, onFieldChange, disabled }: VendorBoothFieldsetProps) {
+export function VendorBoothFieldset({
+  state,
+  onFieldChange,
+  disabled,
+  standPrices,
+}: VendorBoothFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Booth &amp; logistics</h2>
+      <h2 className="font-serif font-normal text-[20px] text-ink">Stand &amp; logistics</h2>
 
       <VendorRadioGroupField
         fieldKey="boothSize"
-        label="Booth size required"
+        label="Stand size required"
         options={BOOTH_SIZE_OPTIONS}
+        optionDetails={priceDetails(standPrices)}
         value={state.boothSize}
         onChange={(v) => onFieldChange('boothSize', v)}
         disabled={disabled}

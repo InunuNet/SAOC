@@ -35,7 +35,7 @@ export function VendorBoothPositionFieldset({
     <>
       <VendorRadioGroupField
         fieldKey="boothType"
-        label="Booth position / row type preference"
+        label="Stand position / row type preference"
         options={BOOTH_TYPE_OPTIONS}
         value={state.boothType}
         onChange={(v) => onFieldChange('boothType', v)}
@@ -44,7 +44,7 @@ export function VendorBoothPositionFieldset({
       />
       <VendorFormField
         fieldKey="boothPositionRequest"
-        label="Booth position request"
+        label="Stand position request"
         htmlType="text"
         value={state.boothPositionRequest}
         onChange={(v) => onFieldChange('boothPositionRequest', v)}
@@ -54,7 +54,7 @@ export function VendorBoothPositionFieldset({
       />
       <VendorBooleanRadioField
         fieldKey="adjacentBoothRequested"
-        label="Adjacent booth requested?"
+        label="Adjacent stand requested?"
         options={YES_NO_OPTIONS}
         value={state.adjacentBoothRequested}
         onChange={(v) => onFieldChange('adjacentBoothRequested', v)}
