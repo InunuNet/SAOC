@@ -8,25 +8,29 @@ const STATUS_OK = 200;
 const STATUS_CONFLICT = 409;
 const ALREADY_VOIDED_CODE = 'already-voided';
 
-export type VoidRequestOutcome = 'voided' | 'failed';
+/** 'already-voided': the ticket is void, but another admin (or an earlier request) voided it. */
+export type VoidRequestOutcome = 'voided' | 'already-voided' | 'failed';
 
 export type VoidFetcher = (
   url: string,
   init: { method: 'POST'; headers: Record<string, string>; body: string },
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
-async function readCode(response: { json: () => Promise<unknown> }): Promise<unknown> {
+async function readBody(
+  response: { json: () => Promise<unknown> },
+): Promise<{ code?: unknown; alreadyVoided?: unknown }> {
   try {
     const body: unknown = await response.json();
-    return typeof body === 'object' && body !== null ? (body as { code?: unknown }).code : undefined; // narrowed to an object just above
+    return typeof body === 'object' && body !== null ? (body as { code?: unknown; alreadyVoided?: unknown }) : {}; // narrowed to an object just above
   } catch {
-    return undefined;
+    return {};
   }
 }
 
 /**
- * Posts one void. A 200 (including alreadyVoided) and a 409 whose code says already-voided both
- * mean the ticket is void; every other answer, and any thrown error, is a failure.
+ * Posts one void. A 200 means the ticket is void; one flagged alreadyVoided, like a 409 whose code
+ * says already-voided, reports 'already-voided' (this request did not void it). Every other
+ * answer, and any thrown error, is a failure.
  */
 export async function requestVoid(
   fetcher: VoidFetcher,
@@ -39,9 +43,11 @@ export async function requestVoid(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bookingRef, reason }),
     });
-    if (response.ok && response.status === STATUS_OK) return 'voided';
-    if (response.status === STATUS_CONFLICT && (await readCode(response)) === ALREADY_VOIDED_CODE) {
-      return 'voided';
+    if (response.ok && response.status === STATUS_OK) {
+      return (await readBody(response)).alreadyVoided === true ? 'already-voided' : 'voided';
+    }
+    if (response.status === STATUS_CONFLICT && (await readBody(response)).code === ALREADY_VOIDED_CODE) {
+      return 'already-voided';
     }
     return 'failed';
   } catch {
