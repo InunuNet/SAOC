@@ -3,14 +3,19 @@
 // match, mismatch up/down, legacy boothCount, missing fields and unpaid orders. Rendered: the real
 // VendorReviewTable and VendorSubmissionDetail are rendered with react-dom/server and each marker
 // placement (desktop table cell, mobile card, drawer Stand section, drawer Payment section) and each
-// detail row is asserted separately. Static: the admin pages pass the helper's output, and no file
-// reads expectedGatewayAmount. No network, no Firestore, no live data.
+// detail row is asserted separately. Pages: the REAL default exports of both admin vendor pages run
+// against a fake Firestore (Module._load stubs in stub-boundaries.cjs replace only the I/O boundaries)
+// and the rendered output is asserted for paid mismatch, match, other-environment orders and the
+// wrong vendor id. Static: no file reads expectedGatewayAmount. Any network or unstubbed Firestore
+// access fails the check; no live data.
 //
 // Run as: pnpm exec tsx contracts/checks/vendor-stand-paid-size/check-paid-size.mjs
 
 import { existsSync, readFileSync } from 'node:fs';
-
-import ts from 'typescript';
+import http from 'node:http';
+import https from 'node:https';
+import { createRequire } from 'node:module';
+import net from 'node:net';
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
@@ -41,36 +46,16 @@ const {
   '../../../lib/vendor-stand-paid-size.ts'
 );
 
-// Page wiring via the TypeScript compiler API: the named JSX attribute on the named component must
-// be the call expression of the named lib function (through `await`/parentheses only), and that
-// function must be imported from the lib module. A literal, a conditional or a local helper fails.
-function pageProp(rel, component, attribute, fn) {
-  if (!existsSync(rel)) { failures.push(`missing file: ${rel}`); return false; }
-  const sf = ts.createSourceFile(rel, readFileSync(rel, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let imported = false;
-  let wired = false;
-  const unwrap = (node) => (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node);
-  const visit = (node) => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === LIB_SPECIFIER) {
-      const named = node.importClause?.namedBindings;
-      if (named && ts.isNamedImports(named) && named.elements.some((e) => e.name.text === fn && (e.propertyName ?? e.name).text === fn)) imported = true;
-    }
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      if (node.tagName.getText(sf) === component) {
-        for (const attr of node.attributes.properties) {
-          if (!ts.isJsxAttribute(attr) || attr.name.getText(sf) !== attribute) continue;
-          const init = attr.initializer;
-          if (!init || !ts.isJsxExpression(init) || !init.expression) continue;
-          const expr = unwrap(init.expression);
-          if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.expression.text === fn) wired = true;
-        }
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return imported && wired;
-}
+// Tripwire: the check must never reach a network. Installed before any page code is imported.
+const tripwire = (what) => () => { throw new Error(`network access attempted in the paid-size check: ${what}`); };
+globalThis.fetch = tripwire('fetch');
+http.request = tripwire('http.request');
+http.get = tripwire('http.get');
+https.request = tripwire('https.request');
+https.get = tripwire('https.get');
+net.connect = tripwire('net.connect');
+net.createConnection = tripwire('net.createConnection');
+createRequire(import.meta.url)('./stub-boundaries.cjs');
 
 const order = (status, boothSize, amount = 1500) =>
   readStandOrderSizeFacts({ status, boothSize, amount, expectedGatewayAmount: 0.01 });
@@ -188,25 +173,110 @@ expect(d.includes('Amount paid R1500.00') && !d.includes('Booth size paid'), 'pa
 d = text(renderDetail(null));
 expect(!d.includes('Amount paid') && !d.includes('Booth size paid') && !d.includes('Booth size selected'), 'no order must add no rows.');
 
-// Static wiring.
+// Real pages against a fake Firestore.
+const AdminDetailPage = (await import('../../../app/admin/(shell)/vendors/[id]/page.tsx')).default;
+const AdminListPage = (await import('../../../app/admin/(shell)/vendors/page.tsx')).default;
+
+const rawSubmission = (name, boothSize, deployEnv = 'live') => ({
+  businessName: name, contactPersonName: 'Jane', contactEmail: 'j@example.com',
+  contactCellPhone: '0821234567', status: 'approved', boothSize, vendorCategory: ['pottery-ceramics'],
+  submittedAt: new Date('2027-01-01T00:00:00Z'), deployEnv,
+});
+const rawOrder = (over) => ({ status: 'paid', boothSize: 3, amount: 1500, expectedGatewayAmount: 0.01, issuedInTestMode: false, ...over });
+
+async function runPage(page, props, env, submissions, orders) {
+  globalThis.__standPageFixture = {
+    env,
+    reads: [],
+    collections: { vendorSubmissions: submissions, vendorStandOrders: orders },
+  };
+  const element = await page(props);
+  const html = renderToStaticMarkup(
+    React.createElement(AppRouterContext.Provider, { value: inertRouter },
+      React.createElement(PathnameContext.Provider, { value: '/admin/vendors' },
+        React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, element))));
+  return { element, html, reads: globalThis.__standPageFixture.reads };
+}
+const detailPage = (id, env, submissions, orders) =>
+  runPage(AdminDetailPage, { params: Promise.resolve({ id }) }, env, submissions, orders);
+const findElement = (node, type) => {
+  if (node === null || typeof node !== 'object') return null;
+  if (Array.isArray(node)) return node.map((n) => findElement(n, type)).find(Boolean) ?? null;
+  if (node.type === type) return node;
+  return findElement(node.props?.children, type);
+};
+const DETAIL_SUBS = { v1: rawSubmission('Fynbos Pottery', 'double'), v2: rawSubmission('Karoo Clay', 'single') };
+const OTHER_ORDER = 'Booth size paid';
+
+// Detail: paid mismatch shows the paid size, the real amount and the notice, from the real page.
+let page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 3 }) });
+d = text(page.html);
+expect(findElement(page.element, VendorSubmissionDetail) !== null, 'detail page must render VendorSubmissionDetail.');
+expect(d.includes('Booth size paid 3 Booths (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple booth/.test(d), 'detail page: a paid mismatch must show the paid size, the real amount and the notice.');
+expect(!d.includes('0.01'), 'detail page must not show the gateway amount.');
+expect(page.reads.join() === 'vendorSubmissions/v1,vendorStandOrders/v1', `detail page must read exactly the submission and its order, read: ${page.reads.join()}.`);
+// Detail: a match shows the size and amount and no notice.
+page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 2 }) });
+d = text(page.html);
+expect(d.includes('Booth size paid 2 Booths (Double)') && d.includes('Amount paid R1500.00') && !/Check Paid for a/.test(d), 'detail page: a matching order must show no mismatch notice.');
+// Detail: an unpaid order shows the selected size and no amount.
+page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ status: 'pending', boothSize: 3 }) });
+d = text(page.html);
+expect(d.includes('Booth size selected 3 Booths (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid') && !/Check Paid for a/.test(d), 'detail page: an unpaid order must show the selected size, no amount, no notice.');
+// Detail: environment filter, both directions.
+page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ issuedInTestMode: true }) });
+expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amount paid'), 'detail page: a beta order must not show on live.');
+page = await detailPage('v1', 'beta', { v1: rawSubmission('Fynbos Pottery', 'double', 'beta') }, { v1: rawOrder({ issuedInTestMode: false }) });
+expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amount paid'), 'detail page: a live order must not show on beta.');
+page = await detailPage('v1', 'beta', { v1: rawSubmission('Fynbos Pottery', 'double', 'beta') }, { v1: rawOrder({ issuedInTestMode: true }) });
+expect(text(page.html).includes('Amount paid R1500.00'), 'detail page: a beta order must show on beta.');
+// Detail: another vendor's order never shows; the right vendor's does.
+page = await detailPage('v1', 'live', DETAIL_SUBS, { v2: rawOrder({ boothSize: 3 }) });
+expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amount paid'), "detail page: another vendor's order must not show.");
+page = await detailPage('v2', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 1, amount: 700 }), v2: rawOrder({ boothSize: 3, amount: 2100 }) });
+d = text(page.html);
+expect(d.includes('Amount paid R2100.00') && !d.includes('R700.00'), 'detail page: each vendor must see only their own order.');
+// Detail: a registration of the other environment is not found.
+let notFound = null;
+try { await detailPage('v1', 'live', { v1: rawSubmission('Fynbos Pottery', 'double', 'beta') }, {}); } catch (error) { notFound = error; }
+expect(notFound !== null && String(notFound.digest ?? '').includes('404'), 'detail page: a beta registration must be not found on live.');
+
+// List: mismatch marker only for a paid, differing order of this environment.
+const LIST_SUBS = {
+  a: rawSubmission('Vendor A', 'double'),
+  b: rawSubmission('Vendor B', 'triple'),
+  c: rawSubmission('Vendor C', 'double'),
+  d: rawSubmission('Vendor D', 'double'),
+  e: rawSubmission('Vendor E', 'double'),
+};
+const LIST_ORDERS = {
+  a: rawOrder({ boothSize: 3 }),
+  b: rawOrder({ boothSize: 3 }),
+  c: rawOrder({ status: 'pending', boothSize: 3 }),
+  e: rawOrder({ boothSize: 3, issuedInTestMode: true }),
+};
+const rowsOf = (html) => html.slice(html.indexOf('<tbody'), html.indexOf('</tbody>')).split('</tr>');
+const rowOf = (html, name) => rowsOf(html).find((row) => row.includes(name)) ?? '';
+const flaggedIds = (result) => Object.keys(findElement(result.element, VendorReviewTable)?.props.sizeMismatchById ?? {}).join();
+let list = await runPage(AdminListPage, undefined, 'live', LIST_SUBS, LIST_ORDERS);
+expect(findElement(list.element, VendorReviewTable) !== null, 'list page must render VendorReviewTable.');
+expect(flaggedIds(list) === 'a', `list page: only vendor A may be flagged, got ${flaggedIds(list)}.`);
+for (const [name, flagged] of [['Vendor A', true], ['Vendor B', false], ['Vendor C', false], ['Vendor D', false], ['Vendor E', false]]) {
+  expect(count(rowOf(list.html, name), MARKER) === (flagged ? 1 : 0), `list page: ${name} table row must ${flagged ? '' : 'not '}carry the marker.`);
+}
+expect(count(text(list.html), MARKER) === 2, 'list page: the marker must appear once in the table and once in the mobile card, for one vendor.');
+const betaSubs = Object.fromEntries(Object.entries(LIST_SUBS).map(([id, v]) => [id, { ...v, deployEnv: 'beta' }]));
+list = await runPage(AdminListPage, undefined, 'beta', betaSubs, LIST_ORDERS);
+expect(flaggedIds(list) === 'e', `list page: on beta only the beta order may flag, got ${flaggedIds(list)}.`);
+
+// Static: nothing reads the gateway amount.
 const helper = read('lib/vendor-stand-paid-size.ts');
-const detailPageRel = 'app/admin/(shell)/vendors/[id]/page.tsx';
-const listPageRel = 'app/admin/(shell)/vendors/page.tsx';
-const detailPage = read(detailPageRel);
-const listPage = read(listPageRel);
+const detailPageSrc = read('app/admin/(shell)/vendors/[id]/page.tsx');
+const listPageSrc = read('app/admin/(shell)/vendors/page.tsx');
 const detail = read('components/admin/VendorSubmissionDetail.tsx');
 const table = read('components/admin/VendorReviewTable.tsx');
-const LIB_SPECIFIER = '@/lib/vendor-stand-paid-size';
-expect(
-  pageProp(detailPageRel, 'VendorSubmissionDetail', 'standOrderSize', 'loadStandPaidSizeView'),
-  'detail page must pass standOrderSize={await loadStandPaidSizeView(...)} imported from the lib.',
-);
-expect(
-  pageProp(listPageRel, 'VendorReviewTable', 'sizeMismatchById', 'buildSizeMismatchMap'),
-  'list page must pass sizeMismatchById={buildSizeMismatchMap(...)} imported from the lib.',
-);
 expect(/compareStandSize\(/.test(detail), 'detail component must use compareStandSize.');
-for (const [name, src] of [['helper', helper], ['detail page', detailPage], ['list page', listPage], ['detail component', detail], ['table', table]]) {
+for (const [name, src] of [['helper', helper], ['detail page', detailPageSrc], ['list page', listPageSrc], ['detail component', detail], ['table', table]]) {
   expect(!/expectedGatewayAmount/.test(src), `${name} must not read expectedGatewayAmount.`);
 }
 
