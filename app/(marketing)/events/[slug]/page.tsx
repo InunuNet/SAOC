@@ -132,20 +132,20 @@ export default async function EventDetailPage({
     </DocumentLayout>
   ) : null;
 
+  const eventData = eventJsonLd({
+    name: event.title,
+    startDate: event.date,
+    endDate: event.endDate,
+    location: event.location,
+    venue: event.venue,
+    description: event.description,
+    organizer: event.hostSociety?.name,
+    url: saocUrl(`/events/${event.slug}`),
+  });
+
   return (
     <>
-      <JsonLd
-        data={eventJsonLd({
-          name: event.title,
-          startDate: event.date,
-          endDate: event.endDate,
-          location: event.location,
-          venue: event.venue,
-          description: event.description,
-          organizer: event.hostSociety?.name,
-          url: saocUrl(`/events/${event.slug}`),
-        })}
-      />
+      {eventData ? <JsonLd data={eventData} /> : null}
 
       <RouteHero
         route="/events/[slug]"

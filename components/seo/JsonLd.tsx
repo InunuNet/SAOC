@@ -1,6 +1,6 @@
 import type { PortableTextBlock } from '@portabletext/react';
 
-import { saocOrigin, saocUrl } from '@/lib/site-hosts';
+import { saocOrigin } from '@/lib/site-hosts';
 
 type JsonLdProps = {
   data: Record<string, unknown>;
@@ -13,25 +13,6 @@ export function JsonLd({ data }: JsonLdProps) {
       dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, '\\u003c') }}
     />
   );
-}
-
-export function organizationJsonLd() {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    name: 'South African Orchid Council',
-    alternateName: 'SAOC',
-    url: saocOrigin(),
-    description:
-      'The South African Orchid Council (SAOC) — coordinating orchid societies across South Africa since 1968.',
-    foundingDate: '1968',
-    areaServed: 'ZA',
-    contactPoint: {
-      '@type': 'ContactPoint',
-      contactType: 'general',
-      url: saocUrl('/contact'),
-    },
-  };
 }
 
 type BreadcrumbItem = { name: string; url: string };
@@ -94,6 +75,10 @@ type EventJsonLdProps = {
   url: string;
 };
 
+/**
+ * Returns `null` when the event has no address: Google requires `location` with an address, and a
+ * placeholder place (the old "South Africa" fallback) would be an invented fact.
+ */
 export function eventJsonLd({
   name,
   startDate,
@@ -103,7 +88,9 @@ export function eventJsonLd({
   description,
   organizer,
   url,
-}: EventJsonLdProps) {
+}: EventJsonLdProps): Record<string, unknown> | null {
+  const address = location?.trim();
+  if (!name || !startDate || !address) return null;
   return {
     '@context': 'https://schema.org',
     '@type': 'Event',
@@ -115,8 +102,8 @@ export function eventJsonLd({
     eventStatus: 'https://schema.org/EventScheduled',
     location: {
       '@type': 'Place',
-      name: venue ?? location ?? 'South Africa',
-      ...(location ? { address: location } : {}),
+      name: venue?.trim() || address,
+      address,
     },
     organizer: {
       '@type': 'Organization',
