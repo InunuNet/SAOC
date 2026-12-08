@@ -15,9 +15,9 @@ import VendorSubmissionAdminNotice from '@/emails/VendorSubmissionAdminNotice';
 import { renderWithMailOrigins } from '@/lib/email';
 
 const REGISTER_URL =
-  'https://saoc.co.za/national-show/vendors/register?name=Cape%20Orchids&code=4217';
+  'https://example.test/national-show/vendors/register?name=Cape%20Orchids&code=4217';
 const NOS_HEADER_LOGO = 'nos-full-colour-reversed-horizontal-1120.png';
-const REVIEW_URL = 'https://saoc.co.za/admin/vendors';
+const REVIEW_URL = 'https://example.test/admin/vendors';
 
 function html(element: ReactElement): Promise<string> {
   return renderWithMailOrigins('live', () => render(element));
