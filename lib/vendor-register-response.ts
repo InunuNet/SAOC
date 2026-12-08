@@ -136,14 +136,14 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   // text output, which would break a literal substring match against this label elsewhere.
   termsAccepted: 'Terms and Conditions',
   // round2 BUG 4: labels below are the exact visible form labels. Source per key:
-  // boothSize VendorBoothFieldset.tsx:57; staffCount* VendorStaffPassesFieldset.tsx:29-33;
+  // boothSize is the legend at VendorBoothFieldset.tsx:57 minus "required" (the sentence adds it); staffCount* VendorStaffPassesFieldset.tsx:29-33;
   // electricalOutletsRequired VendorBoothUtilitiesFieldset.tsx:50;
   // equipment/quantity/wattage/runningTimePerDay VendorElectricalEquipmentTable.tsx:48,62,77,95;
   // equipmentType/gasType/cylinderSize/cylinderCount VendorGasEquipmentTable.tsx:42,56,71,86;
   // otherVehicleDescription VendorBoothFieldset.tsx:88; signatureFullName
   // VendorDeclarationFieldset.tsx:66; *Handle VendorContactFieldset.tsx:48,58,68,78,88;
   // wasteTypes VendorWasteFieldset.tsx:41; marketingPermission VendorMarketingFieldset.tsx:66.
-  boothSize: 'Booth size required',
+  boothSize: 'Booth size',
   staffCountSetupDay: 'Setup Day',
   staffCountDay1: 'Day 1',
   staffCountDay2: 'Day 2',

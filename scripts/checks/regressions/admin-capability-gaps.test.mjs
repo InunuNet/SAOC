@@ -73,6 +73,7 @@ function loadEventsSubmit(token) {
       validateEventSubmission: () => ({ ok: true }),
     },
     '@/lib/newsletter-rate-limit': { consumeRateLimit: () => ({ allowed: true }) },
+    '@/lib/durable-rate-limit': { consumeDurableRateLimit: async () => ({ state: 'allowed' }) },
     '@/lib/newsletter-rate-store': { createAttemptStore: () => ({}), scopeAttemptsToRequest: () => ({}) },
     '@/lib/public-form-rate-limit': { PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS: 5, PUBLIC_FORM_RATE_LIMIT_WINDOW_MS: 1000 },
     '@/lib/confirmation-email': { deliverConfirmationEmailAfterCommit: async () => {} },
