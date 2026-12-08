@@ -7,10 +7,12 @@ import { join } from 'node:path';
 
 import { checkLimiterBeforeBodyRead } from './formwiring-structure.mjs';
 
+const IMPORT = "import { consumeRateLimit } from '@/lib/newsletter-rate-limit';";
 const LIMIT_CALL = 'consumeRateLimit(deps, key, 5, 60_000);';
 const PARSE_CALL = 'await readJsonBodyWithinLimit(request, 1024);';
 
-const wrap = (body, extra = '') => `${extra}
+const wrap = (body, extra = '', imports = IMPORT) => `${imports}
+${extra}
 export async function POST(request: Request) {
   ${body}
   return new Response('ok');
@@ -20,36 +22,66 @@ export async function POST(request: Request) {
 const CASES = [
   { name: 'limiter in POST before parse', expect: true, source: wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`) },
   {
-    name: 'limiter only in an unused helper',
-    expect: false,
-    source: wrap(PARSE_CALL, `function unused() { ${LIMIT_CALL} }`),
+    name: 'limiter as an if-test and request.headers before it',
+    expect: true,
+    source: wrap(`const h = request.headers.get('host');\n  if (!consumeRateLimit(deps, h, 5, 1).allowed) return new Response('no');\n  ${PARSE_CALL}`),
   },
-  {
-    name: 'limiter only in a comment',
-    expect: false,
-    source: wrap(`// ${LIMIT_CALL}\n  /* ${LIMIT_CALL} */\n  ${PARSE_CALL}`),
-  },
-  {
-    name: 'limiter only in a string',
-    expect: false,
-    source: wrap(`const note = "${LIMIT_CALL}";\n  ${PARSE_CALL}\n  void note;`),
-  },
+  { name: 'limiter only in an unused helper', expect: false, source: wrap(PARSE_CALL, `function unused() { ${LIMIT_CALL} }`) },
+  { name: 'limiter only in a comment', expect: false, source: wrap(`// ${LIMIT_CALL}\n  /* ${LIMIT_CALL} */\n  ${PARSE_CALL}`) },
+  { name: 'limiter only in a string', expect: false, source: wrap(`const note = "${LIMIT_CALL}";\n  ${PARSE_CALL}\n  void note;`) },
   {
     name: 'limiter via a local helper that POST calls',
-    expect: true,
+    expect: false,
     source: wrap(`gate();\n  ${PARSE_CALL}`, `function gate() { ${LIMIT_CALL} }`),
   },
   { name: 'limiter after the body read', expect: false, source: wrap(`${PARSE_CALL}\n  ${LIMIT_CALL}`) },
   {
     name: 'POST as an exported const arrow function',
     expect: true,
-    source: `export const POST = async (request: Request) => {
+    source: `${IMPORT}
+export const POST = async (request: Request) => {
   ${LIMIT_CALL}
   ${PARSE_CALL}
   return new Response('ok');
 };
 `,
   },
+  { name: 'limiter inside if (false)', expect: false, source: wrap(`if (false) { ${LIMIT_CALL} }\n  ${PARSE_CALL}`) },
+  { name: 'limiter in a conditional expression', expect: false, source: wrap(`const on = deps ? ${LIMIT_CALL.slice(0, -1)} : null;\n  ${PARSE_CALL}\n  void on;`) },
+  {
+    name: 'return before the limiter',
+    expect: false,
+    source: wrap(`return new Response('early');\n  ${LIMIT_CALL}\n  ${PARSE_CALL}`),
+  },
+  {
+    name: 'return-before-limiter helper',
+    expect: false,
+    source: wrap(`gate();\n  ${PARSE_CALL}`, `function gate() { return; ${LIMIT_CALL} }`),
+  },
+  {
+    name: 'local function shadows consumeRateLimit',
+    expect: false,
+    source: wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`, 'function consumeRateLimit(a: unknown, b: unknown, c: number, d: number) { return { allowed: true }; }', ''),
+  },
+  {
+    name: 'imported consumeRateLimit shadowed by a local const',
+    expect: false,
+    source: wrap(`const consumeRateLimit = () => ({ allowed: true });\n  ${LIMIT_CALL}\n  ${PARSE_CALL}`),
+  },
+  {
+    name: 'consumeRateLimit imported from the wrong module',
+    expect: false,
+    source: wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`, '', "import { consumeRateLimit } from '@/lib/fake';"),
+  },
+  { name: 'request.json() before the limiter', expect: false, source: wrap(`const raw = await request.json();\n  ${LIMIT_CALL}\n  ${PARSE_CALL}\n  void raw;`) },
+  { name: 'request.text() before the limiter', expect: false, source: wrap(`const raw = await request.text();\n  ${LIMIT_CALL}\n  ${PARSE_CALL}\n  void raw;`) },
+  { name: 'request aliased before the limiter', expect: false, source: wrap(`const r = request;\n  void r;\n  ${LIMIT_CALL}\n  ${PARSE_CALL}`) },
+  {
+    name: 'request passed to a helper before the limiter',
+    expect: false,
+    source: wrap(`await readBody(request);\n  ${LIMIT_CALL}\n  ${PARSE_CALL}`, 'declare function readBody(r: Request): Promise<void>;'),
+  },
+  { name: 'no body read after the limiter', expect: false, source: wrap(LIMIT_CALL) },
 ];
 
 const dir = mkdtempSync(join(tmpdir(), 'formwiring-fixtures-'));
