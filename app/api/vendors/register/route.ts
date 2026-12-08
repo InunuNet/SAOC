@@ -5,7 +5,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { cookies } from 'next/headers';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -94,8 +94,8 @@ const GENERIC_INVALID_TOKEN_MESSAGE = 'This registration link is no longer valid
  * rateLimitKeyFromHeaders() (lib/client-ip.ts), which reads the hop Google's front end appended.
  */
 function deriveRateLimitKey(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `vendor-register-ip:${ip ?? 'unknown'}`;
+  const ip = rateLimitKeyOrUnknown(request.headers, 'vendor-register-ip');
+  return `vendor-register-ip:${ip}`;
 }
 
 function toResponse(result: VendorRegistrationHandlerResult): NextResponse {
@@ -120,7 +120,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!formEnv) return unknownEnvironmentResponse();
   const durable = await consumeDurableRateLimit({
     scope: 'vendor-register',
-    key: rateLimitKeyFromHeaders(request.headers) ?? 'unknown',
+    key: rateLimitKeyOrUnknown(request.headers, 'vendor-register'),
     maxAttempts: VENDOR_REGISTER_RATE_LIMIT_MAX_ATTEMPTS,
     windowMs: VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS,
   });

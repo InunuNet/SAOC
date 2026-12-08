@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { clientIpFromHeaders, rateLimitKeyForIp, rateLimitKeyFromHeaders } from './client-ip';
+import {
+  UNKNOWN_RATE_LIMIT_KEY,
+  clientIpFromHeaders,
+  rateLimitKeyForIp,
+  rateLimitKeyFromHeaders,
+  rateLimitKeyOrUnknown,
+} from './client-ip';
 
 function headersOf(values: Record<string, string>) {
   return { get: (name: string): string | null => values[name.toLowerCase()] ?? null };
@@ -105,4 +111,53 @@ test('key helper uses the same resolution and groups IPv6 to /64', () => {
   );
   assert.equal(rateLimitKeyFromHeaders(headersOf({ 'x-forwarded-for': '198.51.100.4' })), '198.51.100.4');
   assert.equal(rateLimitKeyFromHeaders(headersOf({})), null);
+});
+
+function captureWarnings(run: () => string): { result: string; lines: string[] } {
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (message?: unknown) => {
+    lines.push(String(message));
+  };
+  try {
+    return { result: run(), lines };
+  } finally {
+    console.warn = original;
+  }
+}
+
+test('rateLimitKeyOrUnknown returns the resolved key without logging', () => {
+  const { result, lines } = captureWarnings(() =>
+    rateLimitKeyOrUnknown(headersOf({ 'x-forwarded-for': '198.51.100.4' }), 'contact'),
+  );
+  assert.equal(result, '198.51.100.4');
+  assert.deepEqual(lines, []);
+});
+
+test('rateLimitKeyOrUnknown falls back to unknown and logs one PII-free warning', () => {
+  const { result, lines } = captureWarnings(() => rateLimitKeyOrUnknown(headersOf({}), 'contact'));
+  assert.equal(result, UNKNOWN_RATE_LIMIT_KEY);
+  assert.equal(lines.length, 1);
+  assert.deepEqual(JSON.parse(lines[0] ?? ''), {
+    event: 'rate_limit_key_unknown',
+    scope: 'contact',
+    hasFahClientIp: false,
+    hasXForwardedFor: false,
+  });
+});
+
+test('rateLimitKeyOrUnknown warning reports header presence but never header values', () => {
+  const { result, lines } = captureWarnings(() =>
+    rateLimitKeyOrUnknown(
+      headersOf({ 'x-fah-client-ip': 'not-an-ip-secret-value', 'x-forwarded-for': ' , ' }),
+      'ticket-pdf',
+    ),
+  );
+  assert.equal(result, 'unknown');
+  assert.equal(lines.length, 1);
+  const parsed: Record<string, unknown> = JSON.parse(lines[0] ?? '');
+  assert.equal(parsed.hasFahClientIp, true);
+  assert.equal(parsed.hasXForwardedFor, true);
+  assert.equal(parsed.scope, 'ticket-pdf');
+  assert.ok(!(lines[0] ?? '').includes('secret-value'));
 });

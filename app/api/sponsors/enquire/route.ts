@@ -3,7 +3,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse, type KnownFormEnv } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -81,14 +81,14 @@ export async function POST(request: NextRequest) {
   }
   const body: unknown = parsed.ok ? parsed.value : null;
   const malformed = !parsed.ok;
-  const ip = rateLimitKeyFromHeaders(request.headers);
+  const ip = rateLimitKeyOrUnknown(request.headers, 'sponsor-enquiry');
   const requestAttempts = scopeAttemptsToRequest(attempts);
   // The site comes from the Host, never from the body: a spoofed host is not the NOS site.
   const site = siteForHost(request.headers.get('x-forwarded-host') ?? request.headers.get('host'));
 
   const durable = await consumeDurableRateLimit({
     scope: 'sponsor-enquiry',
-    key: ip ?? 'unknown',
+    key: ip,
     maxAttempts: SPONSOR_ENQUIRY_RATE_LIMIT_MAX_ATTEMPTS,
     windowMs: SPONSOR_ENQUIRY_RATE_LIMIT_WINDOW_MS,
   });
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const result = await handleSponsorEnquiry(
-      { body, malformed, rateLimitKey: `sponsor-enquiry:${ip ?? 'unknown'}`, site },
+      { body, malformed, rateLimitKey: `sponsor-enquiry:${ip}`, site },
       {
         now: new Date(),
         getPriorAttempts: requestAttempts.getPriorAttempts,

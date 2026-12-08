@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { isLookupableRef } from '@/lib/booking-ref';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { getTicketStatus } from '@/lib/ticket-status';
@@ -28,10 +28,10 @@ const attempts = createAttemptStore(
 // only" stays the load-bearing mitigation and must not be widened. Per-IP rate
 // limiting is per server instance (see lib/public-form-rate-limit.ts).
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  const ip = rateLimitKeyFromHeaders(request.headers);
+  const ip = rateLimitKeyOrUnknown(request.headers, 'ticket-status');
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
-    `ticket-status:${ip ?? 'unknown'}`,
+    `ticket-status:${ip}`,
     STATUS_RATE_LIMIT_MAX_ATTEMPTS,
     STATUS_RATE_LIMIT_WINDOW_MS,
   );

@@ -3,7 +3,7 @@ import { readBodyTextWithinLimit, readJsonBodyWithinLimit } from '@/lib/request-
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
@@ -35,8 +35,8 @@ function logError(message: string, context: Record<string, string>): void {
 }
 
 function rateLimitKeyFor(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `newsletter-unsubscribe:${ip ?? 'unknown'}`;
+  const ip = rateLimitKeyOrUnknown(request.headers, 'newsletter-unsubscribe');
+  return `newsletter-unsubscribe:${ip}`;
 }
 
 function isOneClick(request: NextRequest): boolean {

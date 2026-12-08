@@ -128,3 +128,27 @@ export function rateLimitKeyForIp(ip: string | null | undefined): string | null 
 export function rateLimitKeyFromHeaders(headers: HeaderReader): string | null {
   return rateLimitKeyForIp(clientIpFromHeaders(headers));
 }
+
+/** Shared bucket for every request whose client address cannot be resolved. */
+export const UNKNOWN_RATE_LIMIT_KEY = 'unknown';
+
+/**
+ * Limiter key for a route: the client's key, or the shared `unknown` bucket when neither
+ * x-fah-client-ip nor x-forwarded-for yields an address. The fallback emits one structured
+ * warning so a platform change that strips the headers shows up in the logs instead of silently
+ * putting every visitor in one bucket. The warning carries the scope and header presence only,
+ * never a header value or an address.
+ */
+export function rateLimitKeyOrUnknown(headers: HeaderReader, scope: string): string {
+  const key = rateLimitKeyFromHeaders(headers);
+  if (key !== null) return key;
+  console.warn(
+    JSON.stringify({
+      event: 'rate_limit_key_unknown',
+      scope,
+      hasFahClientIp: headers.get(FAH_CLIENT_IP_HEADER) !== null,
+      hasXForwardedFor: headers.get('x-forwarded-for') !== null,
+    }),
+  );
+  return UNKNOWN_RATE_LIMIT_KEY;
+}

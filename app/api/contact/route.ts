@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { validateContactInput } from '@/lib/contact-input';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
@@ -35,10 +35,10 @@ export async function POST(request: NextRequest) {
   if (!isDeclaredLengthWithinLimit(request.headers.get('content-length'), MAX_BODY_BYTES)) {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
   }
-  const ip = rateLimitKeyFromHeaders(request.headers);
+  const ip = rateLimitKeyOrUnknown(request.headers, 'contact');
   const durable = await consumeDurableRateLimit({
     scope: 'contact',
-    key: ip ?? 'unknown',
+    key: ip,
     maxAttempts: PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
     windowMs: PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
   });
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
   }
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
-    `contact:${ip ?? 'unknown'}`,
+    `contact:${ip}`,
     PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
     PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
   );
