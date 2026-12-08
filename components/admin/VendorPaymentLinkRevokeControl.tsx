@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { NEWSLETTER_COPY } from '@/lib/newsletter-copy';
 import { createSingleFlight } from '@/lib/ticket-void-request';
-import { BUTTON_PRIMARY, BUTTON_SECONDARY } from './tokens';
+import { focusIsInOrLost } from './focus-ownership';
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 
 const OPEN_LABEL = 'Disable payment link';
 const CONFIRM_LABEL = 'Disable link';
@@ -37,6 +38,14 @@ export function VendorPaymentLinkRevokeControl({
   const runSingle = useRef(createSingleFlight()).current;
   const openerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const claimFocus = useRef(false);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+
+  // The success message takes focus: the confirm button that held it has just unmounted.
+  useEffect(() => {
+    if (done && claimFocus.current) statusRef.current?.focus();
+  }, [done]);
 
   useEffect(() => {
     if (!confirming && returnFocus.current) {
@@ -64,25 +73,66 @@ export function VendorPaymentLinkRevokeControl({
       setError(FAILURE_TEXT);
       return;
     }
+    claimFocus.current = focusIsInOrLost(rootRef.current);
     setDone(true);
     setConfirming(false);
   }
 
-  if (done) {
-    return (
-      <p role="status" className="flex min-h-[44px] items-center font-sans text-[14px] text-muted">
-        {DONE_TEXT}
-      </p>
-    );
-  }
+  // The status node stays mounted (empty) from the first render, in the same tree position in
+  // every state, so assistive tech announces the text when it is injected. It is
+  // screen-reader-only until it has something to say.
+  const statusNode = (
+    <p
+      ref={statusRef}
+      role="status"
+      tabIndex={-1}
+      className={
+        done
+          ? `flex min-h-[44px] items-center font-sans text-[14px] text-muted ${FOCUS_RING}`
+          : 'sr-only'
+      }
+    >
+      {done ? DONE_TEXT : ''}
+    </p>
+  );
 
-  if (!confirming) {
+  // The alert node stays mounted (empty) from the first render, first in the wrapper in every
+  // state, so the failure text is announced when injected. It takes no space while empty.
+  const alertNode = (
+    <p
+      role="alert"
+      className={
+        error === ''
+          ? 'sr-only'
+          : 'border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink'
+      }
+    >
+      {error}
+    </p>
+  );
+
+  const stepping = !done && confirming;
+
+  return (
+    <>
+      <div ref={rootRef} className={stepping ? 'flex w-full flex-col gap-2' : 'contents'}>
+        {alertNode}
+        {done ? null : confirming ? confirmStep() : openStep()}
+      </div>
+      {statusNode}
+    </>
+  );
+
+  function openStep() {
     return (
       <button
         ref={openerRef}
         type="button"
         disabled={disabled}
-        onClick={() => setConfirming(true)}
+        onClick={() => {
+          setError('');
+          setConfirming(true);
+        }}
         className={BUTTON_SECONDARY}
       >
         {OPEN_LABEL}
@@ -90,35 +140,33 @@ export function VendorPaymentLinkRevokeControl({
     );
   }
 
-  return (
-    <div className="flex w-full flex-col gap-2">
-      {error === '' ? null : (
-        <p role="alert" className="border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void submit()}
-          disabled={disabled || busy}
-          aria-busy={busy}
-          className={BUTTON_PRIMARY}
-        >
-          {CONFIRM_LABEL}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            returnFocus.current = true;
-            setConfirming(false);
-          }}
-          disabled={disabled || busy}
-          className={BUTTON_SECONDARY}
-        >
-          {CANCEL_LABEL}
-        </button>
-      </div>
-    </div>
-  );
+  function confirmStep() {
+    return (
+      <>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={disabled || busy}
+            aria-busy={busy}
+            className={BUTTON_PRIMARY}
+          >
+            {CONFIRM_LABEL}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              returnFocus.current = true;
+              setError('');
+              setConfirming(false);
+            }}
+            disabled={disabled || busy}
+            className={BUTTON_SECONDARY}
+          >
+            {CANCEL_LABEL}
+          </button>
+        </div>
+      </>
+    );
+  }
 }
