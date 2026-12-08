@@ -14,7 +14,12 @@
 //       Sinks are recognised by the declaration the call resolves to (type checker), so an alias
 //       (`const limit = consumeRateLimit`) or a destructured import hits the same rule.
 //       A key read from a property (`bucket.key`, `x.rateLimitKey`) is traced to every place that
-//       writes that property in the program; each written value must itself be an accepted key.
+//       writes that property in the program (object literals that are contextually typed or
+//       assignable to the declaring type, `a.p = v`, spreads resolved to their literal); each
+//       written value must itself be an accepted key. A property with no writer FAILS, except the
+//       one named in ZERO_WRITER_EXEMPTIONS. A key read off a cast of untyped data
+//       (`await req.json() as { key: string }`) FAILS. A sink's object argument must carry the key
+//       in the literal or in a spread that resolves to a literal.
 //       A key that is not a client address must trace to the verified session uid (a
 //       verifyIdToken / verifySessionCookie / getAdminSession result) or be the one declared
 //       process-wide constant. An origin the checker cannot resolve FAILS.
@@ -263,13 +268,56 @@ function assignmentsTo(sym, sf) {
 }
 
 const writerCache = new Map();
-// Every value written to a property: object-literal members, `a.p = v`, class initialisers.
+
+// The object literal an expression stands for: itself, or the initializer of a const it names.
+function resolveObjectLiteral(expression, depth) {
+  const e = strip(expression);
+  if (ts.isObjectLiteralExpression(e)) return e;
+  if (ts.isIdentifier(e) && depth < MAX_CONST_DEPTH) {
+    const decl = symbolAt(e)?.valueDeclaration;
+    if (decl && ts.isVariableDeclaration(decl) && (decl.parent.flags & ts.NodeFlags.Const)
+      && decl.initializer) return resolveObjectLiteral(decl.initializer, depth + 1);
+  }
+  return null;
+}
+
+// The values that can be the effective `name` of an object literal, last writer first: a direct
+// member overrides every spread before it. A spread that cannot be resolved to a literal sets
+// `unresolved`, because the key could hide in it.
+function memberValues(obj, name, depth = 0) {
+  const result = { values: [], unresolved: false };
+  for (let i = obj.properties.length - 1; i >= 0; i -= 1) {
+    const member = obj.properties[i];
+    if (ts.isSpreadAssignment(member)) {
+      const source = depth < MAX_CONST_DEPTH ? resolveObjectLiteral(member.expression, depth) : null;
+      if (!source) {
+        result.unresolved = true;
+        continue;
+      }
+      const inner = memberValues(source, name, depth + 1);
+      result.values.push(...inner.values);
+      result.unresolved = result.unresolved || inner.unresolved;
+      if (inner.values.length > 0 && !inner.unresolved) break;
+    } else if (member.name && nameText(member.name) === name) {
+      if (ts.isPropertyAssignment(member)) result.values.push(member.initializer);
+      else if (ts.isShorthandPropertyAssignment(member)) result.values.push(member.name);
+      else result.unresolved = true;
+      break;
+    }
+  }
+  return result;
+}
+
+// Every value written to a property: object-literal members (contextually typed, or assignable
+// to the declaring type wherever the literal came from), `a.p = v`, class initialisers.
 // `unresolved` is set when a spread or a method could hide a value from the trace.
 function writersOf(sym) {
   if (writerCache.has(sym)) return writerCache.get(sym);
   const entry = { values: [], unresolved: false };
   writerCache.set(sym, entry);
   const name = sym.name;
+  const signature = (sym.declarations ?? []).find((d) => ts.isPropertySignature(d));
+  const ownerType = signature ? checker.getTypeAtLocation(signature.parent) : null;
   for (const decl of sym.declarations ?? []) {
     if (ts.isPropertyDeclaration(decl) && decl.initializer) entry.values.push(decl.initializer);
     if (ts.isPropertyAssignment(decl)) entry.values.push(decl.initializer);
@@ -278,21 +326,20 @@ function writersOf(sym) {
       entry.unresolved = true;
     }
   }
+  const flowsInto = (literal) => {
+    const ctx = checker.getContextualType(literal);
+    const prop = ctx && checker.getPropertyOfType(ctx, name);
+    if (prop && overlaps(prop.declarations, sym.declarations)) return true;
+    if (!ownerType) return false;
+    const type = checker.getTypeAtLocation(literal);
+    return Boolean(checker.getPropertyOfType(type, name)) && checker.isTypeAssignableTo(type, ownerType);
+  };
   for (const sf of programFiles) {
     const visit = (n) => {
-      if (ts.isObjectLiteralExpression(n)) {
-        const ctx = checker.getContextualType(n);
-        const prop = ctx && checker.getPropertyOfType(ctx, name);
-        if (prop && overlaps(prop.declarations, sym.declarations)) {
-          for (const member of n.properties) {
-            if (ts.isSpreadAssignment(member)) entry.unresolved = true;
-            else if (member.name && nameText(member.name) === name) {
-              if (ts.isPropertyAssignment(member)) entry.values.push(member.initializer);
-              else if (ts.isShorthandPropertyAssignment(member)) entry.values.push(member.name);
-              else entry.unresolved = true;
-            }
-          }
-        }
+      if (ts.isObjectLiteralExpression(n) && flowsInto(n)) {
+        const found = memberValues(n, name);
+        entry.values.push(...found.values);
+        entry.unresolved = entry.unresolved || found.unresolved;
       }
       if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
         const left = n.left;
@@ -309,14 +356,48 @@ function writersOf(sym) {
   return entry;
 }
 
+// A property no production code ever writes passes only where it is named here: its handler has no
+// caller, so no key can reach the sink, and the first writer that appears is checked like any other.
+const ZERO_WRITER_EXEMPTIONS = [
+  { file: 'lib/supporter-registration-handler.ts', name: 'rateLimitKey' },
+];
+
+function exemptWithoutWriters(sym) {
+  return (sym.declarations ?? []).every((d) => ts.isPropertySignature(d)
+    && ZERO_WRITER_EXEMPTIONS.some((x) => x.file === relFile(d) && x.name === sym.name));
+}
+
 function acceptableProperty(sym, depth) {
   const decls = sym?.declarations ?? [];
   if (decls.length === 0 || !decls.every((d) => inRoot(d.getSourceFile()))) return false;
   const { values, unresolved } = writersOf(sym);
-  // No production writer yet (a handler no route calls): no key can reach the sink; the first
-  // writer that appears is checked here.
-  const declared = decls.every((d) => ts.isPropertySignature(d));
-  return !unresolved && (values.length > 0 || declared) && values.every((v) => acceptable(v, depth + 1));
+  if (unresolved) return false;
+  if (values.length === 0) return exemptWithoutWriters(sym);
+  return values.every((v) => acceptable(v, depth + 1));
+}
+
+// True when the object an expression names comes from a cast of data the checker cannot see into
+// (`await req.json() as { key: string }`): the cast type then proves nothing about the value.
+function castOfOpaqueData(expression, depth = 0) {
+  if (depth > MAX_CONST_DEPTH) return true;
+  let e = expression;
+  while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+  if (ts.isAwaitExpression(e)) return castOfOpaqueData(e.expression, depth + 1);
+  if (ts.isAsExpression(e) || ts.isTypeAssertionExpression(e) || ts.isSatisfiesExpression(e)) {
+    const inner = strip(e.expression);
+    if (ts.isObjectLiteralExpression(inner)) return false;
+    const flags = checker.getTypeAtLocation(inner).flags;
+    if (flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return true;
+    return castOfOpaqueData(e.expression, depth + 1);
+  }
+  if (ts.isIdentifier(e)) {
+    const sym = symbolAt(e);
+    const decl = sym?.valueDeclaration;
+    if (!decl || !ts.isVariableDeclaration(decl)) return false;
+    const defs = [...(decl.initializer ? [decl.initializer] : []), ...assignmentsTo(sym, decl.getSourceFile())];
+    return defs.some((d) => castOfOpaqueData(d, depth + 1));
+  }
+  return false;
 }
 
 function isVerifierCall(call) {
@@ -361,6 +442,7 @@ function acceptableDecl(decl, depth) {
       || !variable.initializer) return false;
     const propName = nameText(decl.propertyName ?? decl.name);
     if (propName === 'uid' && verifiedClaims(variable.initializer)) return true;
+    if (castOfOpaqueData(variable.initializer)) return false;
     const type = checker.getTypeAtLocation(variable.initializer);
     return propName !== null && acceptableProperty(checker.getPropertyOfType(type, propName), depth);
   }
@@ -398,34 +480,29 @@ function acceptable(expression, depth = 0) {
   if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
     const nameNode = ts.isPropertyAccessExpression(e) ? e.name : e.argumentExpression;
     if (nameNode && nameText(nameNode) === 'uid' && verifiedClaims(e.expression)) return true;
+    if (castOfOpaqueData(e.expression)) return false;
     return Boolean(nameNode) && acceptableProperty(checker.getSymbolAtLocation(nameNode), depth);
   }
   return false;
 }
 
-function checkKey(node, expression, shorthandDecl) {
-  const ok = shorthandDecl ? acceptableDecl(shorthandDecl, 0) : acceptable(expression, 0);
-  if (!ok) {
+function checkKey(node, expression) {
+  if (!acceptable(expression, 0)) {
     problems.push(
       `${where(node)}: limiter key is not derived from ${HELPER_NAME}(headers, scope): ${expression.getText()}`,
     );
   }
 }
 
-function objectKeyProperty(obj, name) {
-  return obj.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
-    && p.name && nameText(p.name) === name);
-}
-
-function checkObjectKey(node, obj, name) {
-  const prop = objectKeyProperty(obj, name);
-  if (!prop) return;
-  if (ts.isShorthandPropertyAssignment(prop)) {
-    const decl = checker.getShorthandAssignmentValueSymbol(prop)?.valueDeclaration;
-    checkKey(prop, prop.name, decl ?? undefined);
-    return;
+// Checks the `name` member of an object literal, following spreads to their literal. A sink
+// argument must carry the key (`required`): a key that is in neither the literal nor a resolvable
+// spread fails, because it could be anything.
+function checkObjectKey(node, obj, name, required) {
+  const { values, unresolved } = memberValues(obj, name);
+  if (required && (unresolved || values.length === 0)) {
+    problems.push(`${where(node)}: limiter ${name} is not in the object literal or in a spread that resolves to one`);
   }
-  checkKey(prop, prop.initializer);
+  for (const value of values) checkKey(value, value);
 }
 
 function checkCall(call) {
@@ -433,7 +510,7 @@ function checkCall(call) {
   const args = call.arguments;
   if (name === 'consumeDurableRateLimit' || name === 'decideRateLimit') {
     const first = args[0] && strip(args[0]);
-    if (first && ts.isObjectLiteralExpression(first)) checkObjectKey(call, first, 'key');
+    if (first && ts.isObjectLiteralExpression(first)) checkObjectKey(call, first, 'key', true);
     else problems.push(`${where(call)}: ${name} argument is not an object literal with a key`);
   } else if (name === 'consumeRateLimit' && args[1]) {
     checkKey(call, args[1]);
@@ -452,7 +529,7 @@ function scanSinks() {
   for (const sf of sources) {
     const visit = (n) => {
       if (ts.isCallExpression(n)) checkCall(n);
-      if (ts.isObjectLiteralExpression(n)) checkObjectKey(n, n, 'rateLimitKey');
+      if (ts.isObjectLiteralExpression(n)) checkObjectKey(n, n, 'rateLimitKey', false);
       if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
         const left = n.left;
         const leftName = ts.isPropertyAccessExpression(left) ? left.name

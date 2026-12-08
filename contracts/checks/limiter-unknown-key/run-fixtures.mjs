@@ -84,6 +84,19 @@ export function make(h: Headers) {
 }
 `];
 
+const LIMIT_WITH_FILE = ['lib/limitwith.ts', `import { consumeRateLimit } from '@/lib/limiter';
+export function limitWith(x: { key: string }) {
+  return consumeRateLimit({ now: new Date() }, x.key, 1, 1);
+}
+`];
+const orphan = (property) => `import { consumeRateLimit } from '@/lib/limiter';
+export interface Deps { ${property}: string }
+export function run(deps: Deps) {
+  return consumeRateLimit({ now: new Date() }, deps.${property}, 1, 1);
+}
+`;
+const SUPPORTER_PATH = 'lib/supporter-registration-handler.ts';
+
 // [name, expected exit, route body, helper override, extra [path, content] files]
 const CASES = [
   ['ok-direct-const-template-property-wrapper', 0, GOOD],
@@ -133,6 +146,37 @@ const CASES = [
   ['ok-verified-session-uid', 0, `const { getAuth } = await import('@/lib/firebase-admin/auth');
   const decoded = await getAuth().verifyIdToken('t', true);
   consumeRateLimit({ now }, \`event-submit:\${decoded.uid}\`, 1, 1);`, undefined, [UID_FILE]],
+  ['bad-unannotated-helper-object', 1, `const { limitWith } = await import('@/lib/limitwith');
+  const input = { key: rateLimitKeyFromHeaders(h) ?? 'unknown' };
+  limitWith(input);`, undefined, [LIMIT_WITH_FILE]],
+  ['ok-unannotated-helper-object', 0, `const { limitWith } = await import('@/lib/limitwith');
+  const input = { key: rateLimitKeyOrUnknown(h, 'a') };
+  limitWith(input);`, undefined, [LIMIT_WITH_FILE]],
+  ['bad-req-json-cast-property', 1, `const body = (await request.json()) as { key: string };
+  consumeRateLimit({ now }, body.key, 1, 1);`],
+  ['bad-req-json-cast-beside-good-writer', 1, `const good = { key: rateLimitKeyOrUnknown(h, 'a') };
+  const body = (await request.json()) as { key: string };
+  consumeRateLimit({ now }, body.key, 1, 1);
+  consumeRateLimit({ now }, good.key, 1, 1);`],
+  ['bad-req-json-cast-inline', 1, `consumeRateLimit({ now }, ((await request.json()) as { key: string }).key, 1, 1);`],
+  ['bad-spread-with-bad-key', 1, `const opts = { key: rateLimitKeyFromHeaders(h) ?? 'unknown' };
+  await consumeDurableRateLimit({ ...opts, scope: 'a', maxAttempts: 5, windowMs: 3600000 });`],
+  ['ok-spread-with-good-key', 0, `const opts = { key: rateLimitKeyOrUnknown(h, 'a') };
+  await consumeDurableRateLimit({ ...opts, scope: 'a', maxAttempts: 1, windowMs: 1 });`],
+  ['bad-spread-of-parameter', 1, `async function limit(opts: { key: string }) {
+    return consumeDurableRateLimit({ ...opts, scope: 'a', maxAttempts: 1, windowMs: 1 });
+  }
+  await limit({ key: 'x' });`],
+  ['bad-spread-after-good-key', 1, `const opts = { key: 'unknown' };
+  await consumeDurableRateLimit({ key: rateLimitKeyOrUnknown(h, 'a'), ...opts, scope: 'a', maxAttempts: 1, windowMs: 1 });`],
+  ['ok-direct-key-overrides-spread', 0, `const opts = { key: 'unknown' };
+  await consumeDurableRateLimit({ ...opts, key: rateLimitKeyOrUnknown(h, 'a'), scope: 'a', maxAttempts: 1, windowMs: 1 });`],
+  ['bad-property-with-no-writer', 1, `const { run } = await import('@/lib/orphan');
+  void run;`, undefined, [['lib/orphan.ts', orphan('rateLimitKey')]]],
+  ['ok-named-exemption-handler-never-called', 0, GOOD, undefined, [[SUPPORTER_PATH, orphan('rateLimitKey')]]],
+  ['bad-exemption-covers-only-rateLimitKey', 1, GOOD, undefined, [[SUPPORTER_PATH, orphan('key')]]],
+  ['bad-exempt-handler-gets-bad-writer', 1, `const { run } = await import('@/lib/supporter-registration-handler');
+  run({ rateLimitKey: rateLimitKeyFromHeaders(h) ?? 'unknown' });`, undefined, [[SUPPORTER_PATH, orphan('rateLimitKey')]]],
 ];
 
 function runCase([name, expected, body, helperOverride, extraFiles = []]) {

@@ -458,7 +458,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       '@/lib/request-guards': {
         readJsonBodyWithinLimit: async (request) => ({ ok: true, value: await request.json() }),
       },
-      '@/lib/client-ip': { rateLimitKeyFromHeaders: () => 'ip' },
+      '@/lib/client-ip': { rateLimitKeyFromHeaders: () => 'ip', rateLimitKeyOrUnknown: () => 'ip' },
       '@/lib/newsletter-rate-limit': { consumeRateLimit: () => ({ allowed: true }) },
       '@/lib/newsletter-rate-store': { createAttemptStore: noop, scopeAttemptsToRequest: noop },
       // live-beta-split F4: the real (pure, import-free) mode rules; the request is served from the beta host.
