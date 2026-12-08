@@ -24,7 +24,7 @@
 // This script must NOT also red the gate for the same reason -- it exists
 // to catch a *present but corrupt/mis-named* file, not a missing one.
 //
-// Usage: node check-logo-source-resolution.mjs <pngPath>
+// Usage: node check-logo-file-integrity.mjs <pngPath>
 
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, basename } from 'node:path';
@@ -32,7 +32,7 @@ import { dirname, basename } from 'node:path';
 const [, , pngPath] = process.argv;
 
 if (!pngPath) {
-  console.error('usage: check-logo-source-resolution.mjs <pngPath>');
+  console.error('usage: check-logo-file-integrity.mjs <pngPath>');
   process.exit(2);
 }
 

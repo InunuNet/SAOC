@@ -1,0 +1,1 @@
+Live references to the old name: none after the change (history records under archive/, needs-human.md, goldens keep it as the record).

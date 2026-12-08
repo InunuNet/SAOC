@@ -524,7 +524,7 @@ assertions:
         complementary, not redundant: A12 diagnoses the file at rest, A20
         proves the fully-wired page actually serves and decodes it.
       command: >-
-        node contracts/checks/menu-system-layout4-f8/check-logo-source-resolution.mjs
+        node contracts/checks/menu-system-layout4-f8/check-logo-file-integrity.mjs
         public/images/nos-2027-logo-full-colour-vertical.png
       required: true
 
@@ -719,7 +719,7 @@ assertions:
         fourth pass was run to chase an unqualified PASS verdict; this
         file's Codex verdict stands as FAIL with this one finding declined
         on record, the same treatment given to the declined
-        check-logo-source-resolution.mjs findings earlier this session (see
+        check-logo-file-integrity.mjs findings earlier this session (see
         f8-lead-logo.json `acceptedLimitations`). An honest FAIL-with-
         declination is the accurate state to record.
         WHAT THIS CLOSES THAT A12 CANNOT (A12 is a gate-time, pre-DOM IHDR

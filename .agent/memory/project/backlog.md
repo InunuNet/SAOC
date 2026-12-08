@@ -68,8 +68,6 @@ Do not scope work from an entry that contradicts it.
 
 - [ ] **[P3] A15 assertion-shape audit** (site-content-alignment, 2026-09-10) — check … → [details](data/p3-a15-assertion-shape-audit-site-conten.md)
 
-- [ ] **[P3] Rename `contracts/checks/menu-system-layout4-f8/check-logo-source-resolut… → [details](data/p3-rename-contracts-checks-menu-system-l.md)
-
 - [ ] **[P3] Dead `GOLD_BONE`/`GOLD_BLURB` residue in `e2e/mega-menu-layout4-visual-fidelity.spec.ts`**
   (menu-system-layout4 F8, 2026-09-21) — confirmed dead (`GOLD_BLURB` isn't even a colour;
   it's old CTA copy). Two eslint warnings. Trivial cleanup.

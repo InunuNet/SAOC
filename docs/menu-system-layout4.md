@@ -642,7 +642,7 @@ not inferred from ink-hex contrast alone.
 
 ### A12 — file-integrity checks, re-grounded after the width floor was withdrawn
 
-A12 (`contracts/checks/menu-system-layout4-f8/check-logo-source-resolution.mjs`)
+A12 (`contracts/checks/menu-system-layout4-f8/check-logo-file-integrity.mjs`)
 originally enforced NOS Design ruling R22 — a raster lockup rendered at
 200 CSS px needs a source ≥400px wide (Retina 2x density), derived from the
 3272×2876px master, never from another derivative. **That width floor is now

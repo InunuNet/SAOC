@@ -1,0 +1,26 @@
+schema: athanor.contract/v1
+slug: logo-check-rename
+goal: Rename the F8 logo check file to match its re-grounded purpose, with every live reference updated.
+created_at: "2026-12-09"
+autonomy: high
+features:
+  - id: F1
+    name: Rename check-logo-source-resolution.mjs to check-logo-file-integrity.mjs
+    status: pending
+goldens:
+  - .agent/memory/project/specs/logo-check-rename/goldens/refs.txt
+assertions:
+  phase: 4
+  checks:
+    - id: A1
+      description: New file exists
+      command: test -f contracts/checks/menu-system-layout4-f8/check-logo-file-integrity.mjs
+    - id: A2
+      description: Old file name is gone
+      command: test ! -e contracts/checks/menu-system-layout4-f8/check-logo-source-resolution.mjs
+    - id: A3
+      description: Contract A12 command points at the new name
+      command: grep -q "check-logo-file-integrity.mjs" .agent/memory/project/specs/menu-system-layout4/contract-f8.yaml
+    - id: A4
+      description: The renamed check still runs and passes on the shipped lockup
+      command: node contracts/checks/menu-system-layout4-f8/check-logo-file-integrity.mjs public/images/nos-2027-logo-full-colour-vertical.png
