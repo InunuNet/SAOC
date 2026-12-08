@@ -142,13 +142,17 @@ export const UNKNOWN_RATE_LIMIT_KEY = 'unknown';
 export function rateLimitKeyOrUnknown(headers: HeaderReader, scope: string): string {
   const key = rateLimitKeyFromHeaders(headers);
   if (key !== null) return key;
-  console.warn(
-    JSON.stringify({
-      event: 'rate_limit_key_unknown',
-      scope,
-      hasFahClientIp: headers.get(FAH_CLIENT_IP_HEADER) !== null,
-      hasXForwardedFor: headers.get('x-forwarded-for') !== null,
-    }),
-  );
+  try {
+    console.warn(
+      JSON.stringify({
+        event: 'rate_limit_key_unknown',
+        scope,
+        hasFahClientIp: headers.get(FAH_CLIENT_IP_HEADER) !== null,
+        hasXForwardedFor: headers.get('x-forwarded-for') !== null,
+      }),
+    );
+  } catch {
+    // Logging is observability only: a failing logger must never fail the request or change the key.
+  }
   return UNKNOWN_RATE_LIMIT_KEY;
 }

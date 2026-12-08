@@ -75,14 +75,14 @@ const modes: Record<string, () => Promise<void> | void> = {
     ];
     for (const route of routes) {
       const source = code(route);
-      mustMatch(`${route} uses helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders)\(/);
+      mustMatch(`${route} uses helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders|rateLimitKeyOrUnknown)\(/);
       mustNotMatch(`${route} first-hop read`, source, /split\(','\)\[0\]/);
     }
     const listing = clientHeaderLines();
     for (const line of listing) {
       const text = line.slice(line.indexOf(':', line.indexOf(':') + 1) + 1);
       if (/^\s*(\*|\/\/|\/\*)/.test(text)) continue;
-      if (!/(?:clientIpFromHeaders|rateLimitKeyFromHeaders)/.test(text)) fail(`direct client-address header read: ${line.trim()}`);
+      if (!/(?:clientIpFromHeaders|rateLimitKeyFromHeaders|rateLimitKeyOrUnknown)/.test(text)) fail(`direct client-address header read: ${line.trim()}`);
     }
   },
   // M1/M3: shared limiter constants and behaviour
@@ -271,7 +271,7 @@ const modes: Record<string, () => Promise<void> | void> = {
   formwiring() {
     for (const [route, key] of [['app/api/contact/route.ts', 'contact:'], ['app/api/vendors/apply/route.ts', 'vendor-apply:']] as const) {
       const source = code(route);
-      mustMatch(`${route} ip helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders)\(/);
+      mustMatch(`${route} ip helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders|rateLimitKeyOrUnknown)\(/);
       mustMatch(`${route} store`, source, /createAttemptStore\(/);
       mustMatch(`${route} per-request scope`, source, /scopeAttemptsToRequest\(/);
       mustMatch(`${route} limiter`, source, /consumeRateLimit\(/);

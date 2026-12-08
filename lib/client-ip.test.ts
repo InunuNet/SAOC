@@ -161,3 +161,15 @@ test('rateLimitKeyOrUnknown warning reports header presence but never header val
   assert.equal(parsed.scope, 'ticket-pdf');
   assert.ok(!(lines[0] ?? '').includes('secret-value'));
 });
+
+test('rateLimitKeyOrUnknown still returns unknown when the logger throws', () => {
+  const original = console.warn;
+  console.warn = () => {
+    throw new Error('logger down');
+  };
+  try {
+    assert.equal(rateLimitKeyOrUnknown(headersOf({}), 'contact'), UNKNOWN_RATE_LIMIT_KEY);
+  } finally {
+    console.warn = original;
+  }
+});

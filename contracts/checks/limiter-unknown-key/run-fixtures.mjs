@@ -1,0 +1,140 @@
+// Proves check-no-bare-unknown.mjs rejects every known way round it. Builds one small project per
+// case in a temp directory, runs the check on it, and compares the exit code. Serial; never starts
+// a build or a server. Exit 0 when every case behaves as expected, 1 otherwise.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const CHECK = join(dirname(fileURLToPath(import.meta.url)), 'check-no-bare-unknown.mjs');
+const TIMEOUT_MS = 120_000;
+
+const helper = (warn) => `export interface HeaderReader { get(name: string): string | null }
+export const FAH_CLIENT_IP_HEADER = 'x-fah-client-ip';
+export function rateLimitKeyFromHeaders(h: HeaderReader): string | null {
+  return h.get(FAH_CLIENT_IP_HEADER);
+}
+export function rateLimitKeyOrUnknown(h: HeaderReader, scope: string): string {
+  const key = rateLimitKeyFromHeaders(h);
+  if (key !== null) return key;
+  ${warn}
+  return 'unknown';
+}
+`;
+const WARN_IN_TRY = `try {
+    console.warn(JSON.stringify({ event: 'rate_limit_key_unknown', scope }));
+  } catch {
+    // observability only
+  }`;
+const LIMITER = `export function consumeRateLimit(deps: { now: Date }, key: string, max: number, windowMs: number) {
+  return { allowed: key.length + max + windowMs > 0 && deps.now !== null };
+}
+export async function consumeDurableRateLimit(input: { scope: string; key: string; maxAttempts: number; windowMs: number }) {
+  return { state: input.key };
+}
+export function handle(input: { rateLimitKey: string }) {
+  return input.rateLimitKey;
+}
+export const store = {
+  getPriorAttempts: (key: string) => [key],
+  recordAttempt: (key: string, at: Date) => [key, at],
+};
+`;
+const WRAP = `import { consumeRateLimit } from '@/lib/limiter';
+export function limitFor(key: string) {
+  return consumeRateLimit({ now: new Date() }, key, 1, 1);
+}
+`;
+const route = (body) => `import { rateLimitKeyFromHeaders, rateLimitKeyOrUnknown } from '@/lib/client-ip';
+import { consumeDurableRateLimit, consumeRateLimit, handle, store } from '@/lib/limiter';
+import { limitFor } from '@/lib/wrap';
+export async function POST(request: Request) {
+  const h = request.headers;
+  const now = new Date();
+  ${body}
+  return [rateLimitKeyFromHeaders, rateLimitKeyOrUnknown, consumeDurableRateLimit,
+    consumeRateLimit, handle, store, limitFor, now];
+}
+`;
+
+const GOOD = `const ip = rateLimitKeyOrUnknown(h, 'a');
+  consumeRateLimit({ now }, \`a:\${ip}\`, 1, 1);
+  await consumeDurableRateLimit({ scope: 'a', key: ip, maxAttempts: 1, windowMs: 1 });
+  handle({ rateLimitKey: \`a:\${ip}\` });
+  const rateLimitKey = ip;
+  handle({ rateLimitKey });
+  store.recordAttempt(ip, now);
+  limitFor(ip);`;
+const DERIVE = `function derive(headers: Headers): string {
+    const ip = rateLimitKeyOrUnknown(headers, 'a');
+    return \`k:\${ip}\`;
+  }
+  consumeRateLimit({ now }, derive(h), 1, 1);`;
+const NEEDS_FALLBACK = `const raw = rateLimitKeyFromHeaders(h);`;
+
+// [name, expected exit, route body, helper override]
+const CASES = [
+  ['ok-direct-const-template-property-wrapper', 0, GOOD],
+  ['ok-key-function-returning-helper-key', 0, DERIVE],
+  ['bad-or-unknown-fallback', 1, `const ip = rateLimitKeyFromHeaders(h) || 'unknown';
+  consumeRateLimit({ now }, ip, 1, 1);`],
+  ['bad-nullish-unknown-fallback', 1, `const ip = rateLimitKeyFromHeaders(h) ?? 'unknown';
+  consumeRateLimit({ now }, ip, 1, 1);`],
+  ['bad-ternary-fallback', 1, `${NEEDS_FALLBACK}
+  const ip = raw ? raw : 'unknown';
+  consumeRateLimit({ now }, ip, 1, 1);`],
+  ['bad-other-literal', 1, `const ip = rateLimitKeyFromHeaders(h) ?? 'anon';
+  consumeRateLimit({ now }, \`a:\${ip}\`, 1, 1);`],
+  ['bad-helper-key-with-extra-fallback', 1, `const ip = rateLimitKeyOrUnknown(h, 'a') || 'anon';
+  consumeRateLimit({ now }, ip, 1, 1);`],
+  ['bad-direct-x-forwarded-for', 1, `consumeRateLimit({ now }, h.get('x-forwarded-for') ?? 'x', 1, 1);`],
+  ['bad-direct-x-fah-client-ip', 1, `consumeRateLimit({ now }, h.get('x-fah-client-ip') ?? 'x', 1, 1);`],
+  ['bad-direct-header-via-constant', 1, `const { FAH_CLIENT_IP_HEADER } = await import('@/lib/client-ip');
+  consumeRateLimit({ now }, h.get(FAH_CLIENT_IP_HEADER) ?? 'x', 1, 1);`],
+  ['bad-durable-key-from-headers', 1, `await consumeDurableRateLimit({ scope: 'a', key: rateLimitKeyFromHeaders(h) ?? 'unknown', maxAttempts: 1, windowMs: 1 });`],
+  ['bad-handler-rateLimitKey-property', 1, `handle({ rateLimitKey: rateLimitKeyFromHeaders(h) ?? 'unknown' });`],
+  ['bad-handler-rateLimitKey-shorthand', 1, `const rateLimitKey = 'unknown';
+  handle({ rateLimitKey });`],
+  ['bad-wrapper-called-with-fallback', 1, `limitFor(rateLimitKeyFromHeaders(h) ?? 'unknown');`],
+  ['bad-constant-key', 1, `consumeRateLimit({ now }, 'shared', 1, 1);`],
+  ['bad-derive-function-reads-other-header', 1, `function derive(headers: Headers): string {
+    return \`k:\${headers.get('x-real-ip')}\`;
+  }
+  consumeRateLimit({ now }, derive(h), 1, 1);`],
+  ['bad-store-key-not-helper', 1, `store.recordAttempt(h.get('x-real-ip') ?? 'u', now);`],
+  ['bad-two-helper-calls-one-function', 1, `consumeRateLimit({ now }, rateLimitKeyOrUnknown(h, 'a'), 1, 1);
+  await consumeDurableRateLimit({ scope: 'a', key: rateLimitKeyOrUnknown(h, 'a'), maxAttempts: 1, windowMs: 1 });`],
+  ['bad-logger-outside-try', 1, `const ip = rateLimitKeyOrUnknown(h, 'a');
+  consumeRateLimit({ now }, ip, 1, 1);`, helper(`console.warn(JSON.stringify({ event: 'rate_limit_key_unknown', scope }));`)],
+  ['bad-helper-no-longer-logs', 1, `const ip = rateLimitKeyOrUnknown(h, 'a');
+  consumeRateLimit({ now }, ip, 1, 1);`, helper('')],
+];
+
+function runCase([name, expected, body, helperOverride]) {
+  const dir = mkdtempSync(join(tmpdir(), `limiter-fixture-${name}-`));
+  try {
+    mkdirSync(join(dir, 'lib'));
+    mkdirSync(join(dir, 'app', 'api', 'x'), { recursive: true });
+    writeFileSync(join(dir, 'lib', 'client-ip.ts'), helperOverride ?? helper(WARN_IN_TRY));
+    writeFileSync(join(dir, 'lib', 'limiter.ts'), LIMITER);
+    writeFileSync(join(dir, 'lib', 'wrap.ts'), WRAP);
+    writeFileSync(join(dir, 'app', 'api', 'x', 'route.ts'), route(body));
+    const result = spawnSync(process.execPath, [CHECK, dir], {
+      encoding: 'utf8',
+      timeout: TIMEOUT_MS,
+      killSignal: 'SIGKILL',
+    });
+    const ok = result.status === expected;
+    const detail = ok ? '' : `\n${result.stdout}${result.stderr}`;
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: exit ${result.status} (want ${expected})${detail}`);
+    return ok;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const results = CASES.map(runCase);
+const failed = results.filter((ok) => !ok).length;
+console.log(`${results.length - failed}/${results.length} fixture cases behaved as expected`);
+process.exit(failed === 0 ? 0 : 1);
