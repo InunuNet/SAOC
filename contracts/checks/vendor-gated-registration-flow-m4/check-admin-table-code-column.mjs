@@ -9,6 +9,11 @@
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import React from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime.js';
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from 'next/dist/shared/lib/hooks-client-context.shared-runtime.js';
 
 import { VendorApplicationReviewTable } from '../../../components/admin/VendorApplicationReviewTable.tsx';
 
@@ -25,8 +30,34 @@ const BASE = {
   submittedAt: new Date('2027-01-01T00:00:00Z'),
 };
 
+// The table calls useRouter()/useSearchParams()/usePathname() (next/navigation), which throw or
+// return null unless an app router is mounted. Provide the REAL contexts with an inert router, an
+// empty query string (no drawer open) and a fixed path, so the real component renders unchanged;
+// nothing is navigated during a static render.
+const inertRouter = {
+  push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}, forward() {}, hmrRefresh() {},
+};
+
+// The code is shown in the record drawer ("Registration code" under Stand), which the page opens
+// from `?view=<id>`. Each case therefore renders with its own row open, via the real search-param
+// context the component reads through useDrawerParam.
 function render(applications) {
-  return renderToStaticMarkup(React.createElement(VendorApplicationReviewTable, { applications }));
+  const openId = applications[0].id;
+  return renderToStaticMarkup(
+    React.createElement(
+      AppRouterContext.Provider,
+      { value: inertRouter },
+      React.createElement(
+        PathnameContext.Provider,
+        { value: '/admin/vendors/applications' },
+        React.createElement(
+          SearchParamsContext.Provider,
+          { value: new URLSearchParams({ view: openId }) },
+          React.createElement(VendorApplicationReviewTable, { applications }),
+        ),
+      ),
+    ),
+  );
 }
 
 // --- Approved, unlocked: code renders, no locked marker ----------------------------------------
@@ -112,7 +143,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'PASS: VendorApplicationReviewTable renders the Code column populated only for approved ' +
+  'PASS: VendorApplicationReviewTable renders the "Registration code" detail (record drawer) populated only for approved ' +
     'applications (never for pending/declined, even with a stale registrationCodeId present), ' +
     'and a locked marker gated on registrationCodeLockedAt.',
 );

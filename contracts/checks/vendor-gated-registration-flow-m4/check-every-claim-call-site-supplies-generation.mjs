@@ -10,7 +10,7 @@
 // Rather than hardcoding "app/api/vendors/register/route.ts must pass expectedGeneration"
 // (satisfied today, but blind to a second call site added tomorrow), this scans every
 // `claimRegistrationToken(` CALL EXPRESSION in the tracked source tree (excluding the module
-// that defines it, and this checks/ directory's own fixtures) and asserts EACH one supplies
+// that defines it, this checks/ directory's own fixtures and *.test.ts(x) unit tests) and asserts EACH one supplies
 // `expectedGeneration` in its options argument. Also asserts the scan is not vacuous -- it must
 // find at least one real call site, or this check would pass by finding nothing to check
 // (the same "vacuous scan" trap A42's own header calls out).
@@ -54,7 +54,10 @@ const candidateFiles = grepOutput
   // declaration/JSDoc, not a call site) and every contracts/checks/** fixture (this file and
   // its siblings intentionally exercise pre-generation and omitted-option call shapes as
   // deliberate test cases, not production call sites).
-  .filter((f) => f !== DEFINING_MODULE && !f.startsWith('contracts/checks/'));
+  .filter((f) => f !== DEFINING_MODULE && !f.startsWith('contracts/checks/'))
+  // Unit tests (*.test.ts / *.test.tsx) call the function with deliberately minimal arguments to
+  // exercise other behaviour; they are not production call sites. Every lib and app file stays strict.
+  .filter((f) => !/\.test\.tsx?$/.test(f));
 
 let totalCallSites = 0;
 

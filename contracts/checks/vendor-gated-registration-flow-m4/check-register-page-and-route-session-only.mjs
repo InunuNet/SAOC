@@ -8,7 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 
-const PAGE = 'app/(marketing)/national-show/vendors/register/page.tsx';
+const PAGE = 'app/(nos)/national-show/vendors/register/page.tsx';
 const ROUTE = 'app/api/vendors/register/route.ts';
 const failures = [];
 
