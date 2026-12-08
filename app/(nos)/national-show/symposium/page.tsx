@@ -77,6 +77,7 @@ export default async function SymposiumPage() {
                 <div className="nk-grid">
                   <div className="nk-wrap">
                     <TicketCard
+                      photoPriority="normal"
                       headingLevel="p"
                       productId="symposium"
                       vm={card}

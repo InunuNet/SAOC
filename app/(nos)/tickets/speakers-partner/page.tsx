@@ -54,7 +54,7 @@ export default async function SpeakersPartnerPage() {
   if (!hasAccess) {
     return (
       <>
-        <NosHero route={SPEAKERS_PARTNER_ROUTE} title={PAGE_TITLE} lede={GATE_LEDE} crumbs={crumbs} />
+        <NosHero route={SPEAKERS_PARTNER_ROUTE} title={PAGE_TITLE} lede={GATE_LEDE} crumbs={crumbs} priority />
         <div data-nos-wrap data-ticket-body className="pb-12 pt-10 md:pt-16">
           <SpeakersPartnerGate />
         </div>
@@ -120,6 +120,7 @@ export default async function SpeakersPartnerPage() {
         title={ticketType.name}
         lede={ticketType.description}
         crumbs={crumbs}
+        priority
       />
       <div data-nos-wrap data-ticket-body className="pb-12 pt-10 md:pt-16">
         <div className="lg:max-w-4xl">

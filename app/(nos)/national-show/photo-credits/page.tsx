@@ -18,6 +18,7 @@ export default function NosPhotoCreditsPage() {
         route="/national-show/photo-credits"
         title="Photo credits"
         crumbLabel="Photo credits"
+        priority
       />
       <DocumentLayout>
         <PhotoCreditsBody own="nos" />

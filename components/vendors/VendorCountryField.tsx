@@ -2,7 +2,13 @@
 
 import { SearchableCombobox } from '@/components/forms/SearchableCombobox';
 import { COUNTRIES_DISPLAY_ORDER, filterCountries } from '@/lib/countries';
-import { vendorFieldInputClass, vendorFieldLabelClass } from './VendorFormField';
+import { useVendorFieldError } from './VendorFieldErrorsContext';
+import {
+  vendorFieldErrorClass,
+  vendorFieldInputClass,
+  vendorFieldInputErrorClass,
+  vendorFieldLabelClass,
+} from './VendorFormField';
 
 // Searchable country dropdown. The stored value is always an exact name from lib/countries.ts or
 // '' -- the server accepts nothing else. The combobox behaviour lives in
@@ -28,13 +34,16 @@ export function VendorCountryField({
   disabled,
   placeholder,
 }: VendorCountryFieldProps) {
-  return (
+  const error = useVendorFieldError(fieldKey);
+  const id = `vendor-register-${fieldKey}`;
+  const errorId = `${id}-error`;
+  const combobox = (
     <SearchableCombobox
-      id={`vendor-register-${fieldKey}`}
+      id={id}
       name={fieldKey}
       label={label}
       labelClass={vendorFieldLabelClass}
-      inputClass={`${vendorFieldInputClass} w-full`}
+      inputClass={`${vendorFieldInputClass} ${error ? `${vendorFieldInputErrorClass} ` : ''}w-full`}
       options={COUNTRIES_DISPLAY_ORDER}
       filter={filterCountries}
       value={value}
@@ -42,6 +51,17 @@ export function VendorCountryField({
       disabled={disabled}
       placeholder={placeholder}
       nouns={COUNTRY_NOUNS}
+      invalid={Boolean(error)}
+      describedBy={error ? errorId : undefined}
     />
+  );
+  if (!error) return combobox;
+  return (
+    <div className="space-y-1.5">
+      {combobox}
+      <p id={errorId} className={vendorFieldErrorClass}>
+        {error}
+      </p>
+    </div>
   );
 }

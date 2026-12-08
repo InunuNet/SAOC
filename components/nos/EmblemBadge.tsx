@@ -23,6 +23,7 @@ export function EmblemBadge({ size = 64, className = '' }: NosEmblemBadgeProps) 
       width={size}
       height={Math.round((size * 848) / 1264)}
       className={className}
+      fetchPriority="low"
     />
   );
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { validateContactInput } from '@/lib/contact-input';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -35,6 +36,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Request body too large.' }, { status: 413 });
   }
   const ip = rateLimitKeyFromHeaders(request.headers);
+  const durable = await consumeDurableRateLimit({
+    scope: 'contact',
+    key: ip ?? 'unknown',
+    maxAttempts: PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
+  });
+  if (durable.state === 'denied') {
+    return NextResponse.json(
+      { error: 'Too many attempts. Please try again later.' },
+      { status: HTTP_TOO_MANY_REQUESTS, headers: { 'Retry-After': String(durable.retryAfterSeconds) } },
+    );
+  }
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
     `contact:${ip ?? 'unknown'}`,

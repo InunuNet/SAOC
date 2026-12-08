@@ -17,6 +17,8 @@ const LEDE_BARS = (
   </>
 );
 
+// No `priority` here: this fallback's route has no hero setting, so it would preload the wrong
+// default hero image at high priority; the fallback hero is not the page's LCP image.
 export default function Loading() {
   return (
     <NosHero

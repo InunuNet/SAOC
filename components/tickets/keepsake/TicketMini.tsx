@@ -13,9 +13,11 @@ export interface TicketMiniProps {
   productId: TicketProductId;
   vm: KeepsakeCardVm;
   name?: string | null;
+  /** 'high' for the one fan ticket that is the page's LCP photograph; the others load at normal priority. */
+  photoPriority?: 'high' | 'normal';
 }
 
-export function TicketMini({ productId, vm, name: nameProp }: TicketMiniProps) {
+export function TicketMini({ productId, vm, name: nameProp, photoPriority = 'normal' }: TicketMiniProps) {
   const product = TICKET_PRODUCTS[productId];
   const name = nameProp ?? vm.name ?? product.name;
   const muted = vm.state === 'soldOut' || vm.state === 'earlyBirdSoldOut';
@@ -30,6 +32,7 @@ export function TicketMini({ productId, vm, name: nameProp }: TicketMiniProps) {
         caption={product.caption}
         admit={TICKET_COPY.admit}
         soldOut={vm.state === 'soldOut'}
+        photoPriority={photoPriority}
       />
       <span className="nk-perf" aria-hidden="true" />
       <div className="nk-main">

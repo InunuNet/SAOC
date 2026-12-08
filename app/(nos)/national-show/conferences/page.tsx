@@ -123,6 +123,7 @@ export default async function ConferencesTicketsPage() {
                         <div className="nk-grid">
                           <div className="nk-wrap">
                             <TicketCard
+                              photoPriority="normal"
                               headingLevel="p"
                               productId={row.id}
                               vm={vm}

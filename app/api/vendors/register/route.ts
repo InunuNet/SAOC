@@ -6,6 +6,7 @@ import { cookies } from 'next/headers';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
@@ -21,7 +22,11 @@ import {
   handleVendorRegistration,
   type VendorRegistrationHandlerResult,
 } from '@/lib/vendor-registration-handler';
-import { createInMemoryVendorRegistrationRateLimitStore } from '@/lib/vendor-registration-rate-limit';
+import {
+  createInMemoryVendorRegistrationRateLimitStore,
+  VENDOR_REGISTER_RATE_LIMIT_MAX_ATTEMPTS,
+  VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS,
+} from '@/lib/vendor-registration-rate-limit';
 import { sendVendorRegistrationConfirmationEmail } from '@/lib/vendor-registration-confirmation';
 import { sendVendorSubmissionAdminNoticeEmail } from '@/lib/vendor-submission-admin-notice';
 import { mailOriginsFor } from '@/lib/mail-origins';
@@ -113,6 +118,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // an unknown environment writes and mails nothing and never burns the vendor's one-time link.
   const formEnv = formEnvOfRequest(request.headers);
   if (!formEnv) return unknownEnvironmentResponse();
+  const durable = await consumeDurableRateLimit({
+    scope: 'vendor-register',
+    key: rateLimitKeyFromHeaders(request.headers) ?? 'unknown',
+    maxAttempts: VENDOR_REGISTER_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS,
+  });
+  if (durable.state === 'denied') {
+    return NextResponse.json(
+      {
+        error: 'Too many vendor registration attempts. Please try again later.',
+        retryAfterMs: durable.retryAfterSeconds * 1000,
+      },
+      { status: 429, headers: { 'Retry-After': String(durable.retryAfterSeconds) } },
+    );
+  }
   const parsed = await readJsonBodyWithinLimit(request, MAX_BODY_BYTES);
   if (!parsed.ok) {
     return parsed.reason === 'too-large'
