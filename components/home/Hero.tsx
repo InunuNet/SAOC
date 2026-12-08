@@ -147,6 +147,7 @@ export function Hero({ show, societyCount, studioSlides = null }: HeroProps) {
                     src={slide.src}
                     className="home-hero-img"
                     priority={i === 0}
+                    deferred={i !== 0}
                     sizes={`(max-width: 1023px) max(100vw, ${Math.ceil(STACKED_BOX_HEIGHT * aspect)}px), max(100vw, calc(${DESKTOP_HEIGHT_VW}vw * ${aspect}))`}
                   />
                 )}

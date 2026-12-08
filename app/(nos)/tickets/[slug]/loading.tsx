@@ -25,6 +25,7 @@ export default function Loading() {
       titleAs="p"
       crumbs={<TicketBuyCrumbs />}
       lede={LEDE_BARS}
+      priority
     />
   );
 }

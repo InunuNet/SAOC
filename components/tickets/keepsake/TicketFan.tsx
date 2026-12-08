@@ -8,6 +8,9 @@ import { FanLink } from './FanLink';
 import { TicketMini, fanLinkLabel } from './TicketMini';
 import type { KeepsakeCardVm } from './types';
 
+// The fan ticket whose photograph is the tickets page's LCP element (measured on a 412px phone, Lighthouse).
+const LCP_FAN_PRODUCT: TicketProductId = 'sunset';
+
 export interface TicketFanProps {
   cards: Partial<Record<TicketProductId, KeepsakeCardVm>>;
   // CMS ticket-type names by product; they win over the card's own name.
@@ -23,7 +26,12 @@ export function TicketFan({ cards, names }: TicketFanProps) {
         return (
           <div key={id} className="nk-wrap">
             <FanLink targetId={`ticket-${id}`} label={fanLinkLabel(id, vm, names?.[id])}>
-              <TicketMini productId={id} vm={vm} name={names?.[id]} />
+              <TicketMini
+                productId={id}
+                vm={vm}
+                name={names?.[id]}
+                photoPriority={id === LCP_FAN_PRODUCT ? 'high' : 'normal'}
+              />
             </FanLink>
           </div>
         );
