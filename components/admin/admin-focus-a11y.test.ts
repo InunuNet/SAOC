@@ -313,3 +313,39 @@ test('tickets table: a void left running across close and reopen does not leave 
     assert.equal(buttonByText(container, 'Void'), undefined, 'no active Void button on a voided ticket');
   });
 });
+
+test('tickets table: an alreadyVoided answer is not treated as this void and focus stays in the drawer', async () => {
+  const baseRow: TicketRow = {
+    id: 'row-1',
+    bookingRef: 'SAOC-TEST',
+    attendeeName: 'Test Attendee',
+    attendeeEmail: 'attendee@example.test',
+    ticketType: 'Day Visitor',
+    status: 'paid',
+    displayState: 'paid',
+    displayLabel: 'Paid',
+    displayReason: null,
+    purchasedAt: null,
+  };
+  function Harness() {
+    const [voidedAt, setVoidedAt] = useState<string | null>(null);
+    const router = { ...ROUTER_STUB, refresh: () => setVoidedAt('2026-12-08T10:00:00.000Z') };
+    return createElement(
+      AppRouterContext.Provider,
+      { value: router },
+      createElement(TicketsTable, { tickets: [{ ...baseRow, voidedAt }], canVoid: true }),
+    );
+  }
+  await withDom(createElement(Harness), async (container, dom) => {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ success: true, alreadyVoided: true }), { status: 200 });
+    await click(dom, container.querySelector('tbody tr'));
+    await click(dom, buttonByText(container, 'Void'));
+    await click(dom, buttonByText(container, 'Void'));
+    assert.equal(container.querySelector('[role="status"]'), null, 'no void control for a ticket voided elsewhere');
+    assert.equal(buttonByText(container, 'Void'), undefined);
+    const active = dom.window.document.activeElement;
+    assert.notEqual(active, dom.window.document.body, 'focus did not drop to body');
+    assert.ok(container.querySelector('[role="dialog"]')?.contains(active), 'focus is inside the drawer');
+  });
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { NOT_PAID_STATE } from '@/lib/admin-ticket-status';
@@ -151,6 +151,15 @@ export function TicketsTable({ tickets, canVoid = false, canResend = false }: Ti
   }
 
   const opened = openId ? (tickets.find((row) => row.id === openId) ?? null) : null;
+
+  // A ticket voided elsewhere: after the refresh the footer (and the control holding focus) is
+  // gone, so focus goes to the drawer itself instead of dropping to <body>.
+  const openedVoidedElsewhere = opened !== null && Boolean(opened.voidedAt) && opened.id !== voidedHereId;
+  useEffect(() => {
+    if (!openedVoidedElsewhere) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>('[role="dialog"]')?.focus();
+  }, [openedVoidedElsewhere, openId]);
 
   function drawerFooter(row: TicketRow | null): React.ReactNode {
     if (!row) return undefined;

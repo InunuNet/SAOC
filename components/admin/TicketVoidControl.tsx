@@ -83,7 +83,9 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
       return;
     }
     setVoided(true);
-    if (mounted.current) onVoided?.();
+    // Only a void this request made keeps the control on screen through the refresh; a ticket
+    // voided elsewhere shows "Voided" briefly, then the footer goes, as before.
+    if (outcome === 'voided' && mounted.current) onVoided?.();
     router.refresh();
   }
 
