@@ -92,9 +92,29 @@ export function VendorPaymentLinkRevokeControl({
     </p>
   );
 
+  // The alert node stays mounted (empty) from the first render, first in the wrapper in every
+  // state, so the failure text is announced when injected. It takes no space while empty.
+  const alertNode = (
+    <p
+      role="alert"
+      className={
+        error === ''
+          ? 'sr-only'
+          : 'border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink'
+      }
+    >
+      {error}
+    </p>
+  );
+
+  const stepping = !done && confirming;
+
   return (
     <>
-      {done ? null : confirming ? confirmStep() : openStep()}
+      <div className={stepping ? 'flex w-full flex-col gap-2' : 'contents'}>
+        {alertNode}
+        {done ? null : confirming ? confirmStep() : openStep()}
+      </div>
       {statusNode}
     </>
   );
@@ -105,7 +125,10 @@ export function VendorPaymentLinkRevokeControl({
         ref={openerRef}
         type="button"
         disabled={disabled}
-        onClick={() => setConfirming(true)}
+        onClick={() => {
+          setError('');
+          setConfirming(true);
+        }}
         className={BUTTON_SECONDARY}
       >
         {OPEN_LABEL}
@@ -115,17 +138,7 @@ export function VendorPaymentLinkRevokeControl({
 
   function confirmStep() {
     return (
-      <div className="flex w-full flex-col gap-2">
-        <p
-          role="alert"
-          className={
-            error === ''
-              ? 'sr-only'
-              : 'border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink'
-          }
-        >
-          {error}
-        </p>
+      <>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -140,6 +153,7 @@ export function VendorPaymentLinkRevokeControl({
             type="button"
             onClick={() => {
               returnFocus.current = true;
+              setError('');
               setConfirming(false);
             }}
             disabled={disabled || busy}
@@ -148,7 +162,7 @@ export function VendorPaymentLinkRevokeControl({
             {CANCEL_LABEL}
           </button>
         </div>
-      </div>
+      </>
     );
   }
 }

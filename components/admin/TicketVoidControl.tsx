@@ -44,6 +44,15 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
   const openerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const statusRef = useRef<HTMLSpanElement>(null);
+  const mounted = useRef(false);
+
+  // An unmounted control (drawer closed mid-request) must not report back to the table.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // The "Voided" status takes focus: the confirm button that held it has just unmounted.
   useEffect(() => {
@@ -74,7 +83,7 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
       return;
     }
     setVoided(true);
-    onVoided?.();
+    if (mounted.current) onVoided?.();
     router.refresh();
   }
 
@@ -91,9 +100,29 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
     </span>
   );
 
+  // The alert node stays mounted (empty) from the first render, first in the wrapper in every
+  // state, so the failure text is announced when injected. It takes no space while empty.
+  const alertNode = (
+    <p
+      role="alert"
+      className={
+        error === ''
+          ? 'sr-only'
+          : 'border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink'
+      }
+    >
+      {error}
+    </p>
+  );
+
+  const stepping = !voided && confirming;
+
   return (
     <>
-      {voided ? null : confirming ? confirmStep() : openStep()}
+      <div className={stepping ? 'flex w-full flex-col gap-3' : 'contents'}>
+        {alertNode}
+        {voided ? null : confirming ? confirmStep() : openStep()}
+      </div>
       {statusNode}
     </>
   );
@@ -103,7 +132,10 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
       <button
         ref={openerRef}
         type="button"
-        onClick={() => setConfirming(true)}
+        onClick={() => {
+          setError('');
+          setConfirming(true);
+        }}
         className={BUTTON_SECONDARY}
       >
         {VOID_ACTION_LABEL}
@@ -113,17 +145,7 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
 
   function confirmStep() {
     return (
-      <div className="flex w-full flex-col gap-3">
-        <p
-          role="alert"
-          className={
-            error === ''
-              ? 'sr-only'
-              : 'border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink'
-          }
-        >
-          {error}
-        </p>
+      <>
         <label className="flex flex-col gap-1">
           <span className={FIELD_LABEL_CLASS}>{VOID_REASON_LABEL}</span>
           <input
@@ -150,6 +172,7 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
             type="button"
             onClick={() => {
               returnFocus.current = true;
+              setError('');
               setConfirming(false);
             }}
             disabled={busy}
@@ -158,7 +181,7 @@ export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlPro
             {CANCEL_LABEL}
           </button>
         </div>
-      </div>
+      </>
     );
   }
 }

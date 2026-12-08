@@ -241,3 +241,75 @@ test('tickets table: the void status stays mounted and focused after the refresh
     assert.ok(container.querySelector('[role="status"]') === status, 'not remounted by the refresh');
   });
 });
+
+test('both controls: the alert exists at first render and a stale error is cleared on cancel and reopen', async () => {
+  const revoke = createElement(VendorPaymentLinkRevokeControl, {
+    disabled: false,
+    onRevoke: async () => false,
+  });
+  const voidControl = createElement(
+    AppRouterContext.Provider,
+    { value: ROUTER_STUB },
+    createElement(TicketVoidControl, { bookingRef: 'SAOC-TEST' }),
+  );
+  for (const [element, openLabel, confirmIndex] of [
+    [revoke, 'Disable payment link', 0],
+    [voidControl, 'Void', 0],
+  ] as const) {
+    await withDom(element, async (container, dom) => {
+      globalThis.fetch = async () => new Response('{}', { status: 500 });
+      const alert = container.querySelector('[role="alert"]');
+      assert.ok(alert, 'alert region exists before anything is opened');
+      assert.equal(alert.textContent, '');
+      assert.ok(alert.classList.contains('sr-only'));
+      await click(dom, buttonByText(container, openLabel));
+      await click(dom, container.querySelectorAll('button')[confirmIndex]);
+      assert.equal(container.querySelector('[role="alert"]'), alert, 'same node');
+      assert.notEqual(alert.textContent, '');
+      await click(dom, buttonByText(container, 'Cancel'));
+      assert.equal(alert.textContent, '', 'cleared on cancel');
+      await click(dom, buttonByText(container, openLabel));
+      assert.equal(container.querySelector('[role="alert"]')?.textContent, '');
+    });
+  }
+});
+
+test('tickets table: a void left running across close and reopen does not leave an active Void button', async () => {
+  const baseRow: TicketRow = {
+    id: 'row-1',
+    bookingRef: 'SAOC-TEST',
+    attendeeName: 'Test Attendee',
+    attendeeEmail: 'attendee@example.test',
+    ticketType: 'Day Visitor',
+    status: 'paid',
+    displayState: 'paid',
+    displayLabel: 'Paid',
+    displayReason: null,
+    purchasedAt: null,
+  };
+  function Harness() {
+    const [voidedAt, setVoidedAt] = useState<string | null>(null);
+    const router = { ...ROUTER_STUB, refresh: () => setVoidedAt('2026-12-08T10:00:00.000Z') };
+    return createElement(
+      AppRouterContext.Provider,
+      { value: router },
+      createElement(TicketsTable, { tickets: [{ ...baseRow, voidedAt }], canVoid: true }),
+    );
+  }
+  await withDom(createElement(Harness), async (container, dom) => {
+    let release: () => void = () => undefined;
+    globalThis.fetch = () =>
+      new Promise<Response>((resolve) => {
+        release = () => resolve(new Response('{}', { status: 200 }));
+      });
+    await click(dom, container.querySelector('tbody tr'));
+    await click(dom, buttonByText(container, 'Void'));
+    await click(dom, buttonByText(container, 'Void'));
+    await click(dom, container.querySelector('button[aria-label="Close"]'));
+    await click(dom, container.querySelector('tbody tr'));
+    await act(async () => {
+      release();
+    });
+    assert.equal(buttonByText(container, 'Void'), undefined, 'no active Void button on a voided ticket');
+  });
+});
