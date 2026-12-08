@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { getSecret } from '@/lib/secrets';
 import { authoriseVendorUpload } from '@/lib/vendor-upload-gate';
 import { vendorUploadSink } from '@/lib/vendor-upload-io';
@@ -52,8 +52,8 @@ const rateLimitStore = createInMemoryProofOfPaymentRateLimitStore();
  *  not a security boundary. Mirrors F5's deriveRateLimitKey() exactly; see that route's own
  *  golden README for why lib/payfast.ts's getClientIp() is not reused here. */
 function deriveRateLimitKey(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `vendor-proof-of-payment-ip:${ip ?? 'unknown'}`;
+  const ip = rateLimitKeyOrUnknown(request.headers, 'vendor-proof-of-payment-ip');
+  return `vendor-proof-of-payment-ip:${ip}`;
 }
 
 function toResponse(result: ProofOfPaymentHandlerResult): NextResponse {

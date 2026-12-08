@@ -3,7 +3,7 @@ import {
   recordCheckinAttempt,
   type AppendOnlyCheckinAttemptsStore,
 } from './checkin-audit';
-import { rateLimitKeyFromHeaders } from './client-ip';
+import { rateLimitKeyOrUnknown } from './client-ip';
 import { consumeRateLimit } from './newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest, type AttemptStore } from './newsletter-rate-store';
 
@@ -40,10 +40,10 @@ export interface AuditNotAuthorizedInput {
  *  was attempted. Never throws. */
 export async function auditNotAuthorizedAttempt(input: AuditNotAuthorizedInput): Promise<boolean> {
   const now = input.now ?? new Date();
-  const ip = rateLimitKeyFromHeaders(input.headers);
+  const ip = rateLimitKeyOrUnknown(input.headers, 'checkin-not-authorized');
   const limit = consumeRateLimit(
     { now, ...scopeAttemptsToRequest(input.attempts ?? defaultAttempts) },
-    `checkin-not-authorized:${ip ?? 'unknown'}`,
+    `checkin-not-authorized:${ip}`,
     CHECKIN_UNAUTH_AUDIT_MAX_ATTEMPTS,
     CHECKIN_UNAUTH_AUDIT_WINDOW_MS,
   );

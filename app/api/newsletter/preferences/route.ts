@@ -3,7 +3,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import {
@@ -32,8 +32,8 @@ function logError(message: string, context: Record<string, string>): void {
 }
 
 function rateLimitKeyFor(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `newsletter-preferences:${ip ?? 'unknown'}`;
+  const ip = rateLimitKeyOrUnknown(request.headers, 'newsletter-preferences');
+  return `newsletter-preferences:${ip}`;
 }
 
 // Cap on the request body, counted as it streams in (the Content-Length header is not trusted).

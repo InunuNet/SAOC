@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -147,10 +147,10 @@ const INITIATE_RATE_LIMIT_WINDOW_MS = 10 * 60_000;
 const initiateAttempts = createAttemptStore(INITIATE_RATE_LIMIT_WINDOW_MS);
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const ip = rateLimitKeyFromHeaders(request.headers);
+  const ip = rateLimitKeyOrUnknown(request.headers, 'vendor-stand-initiate');
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(initiateAttempts) },
-    `vendor-stand-initiate:${ip ?? 'unknown'}`,
+    `vendor-stand-initiate:${ip}`,
     INITIATE_RATE_LIMIT_MAX_ATTEMPTS,
     INITIATE_RATE_LIMIT_WINDOW_MS,
   );

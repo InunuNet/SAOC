@@ -6,7 +6,7 @@ import { createClient } from '@sanity/client';
 
 import { classifyRefusal, isAdminToken } from '@/lib/admin-auth';
 import { adminHasCapability } from '@/lib/admin-capability-gate';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -130,17 +130,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // bound a caller who registers new accounts. Only a verified submitter with a valid body
   // counts, so unauthenticated or malformed requests cannot use up the allowance of real users
   // behind a shared address.
-  const ip = rateLimitKeyFromHeaders(req.headers);
+  const ip = rateLimitKeyOrUnknown(req.headers, 'event-submit-ip');
   const durableIp = await consumeDurableRateLimit({
     scope: 'event-submit-ip',
-    key: ip ?? 'unknown',
+    key: ip,
     maxAttempts: PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
     windowMs: PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
   });
   if (durableIp.state === 'denied') return tooManyAttempts(durableIp.retryAfterSeconds);
   const ipLimit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
-    `event-submit-ip:${ip ?? 'unknown'}`,
+    `event-submit-ip:${ip}`,
     PUBLIC_FORM_RATE_LIMIT_MAX_ATTEMPTS,
     PUBLIC_FORM_RATE_LIMIT_WINDOW_MS,
   );

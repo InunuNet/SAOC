@@ -6,7 +6,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { cookies } from 'next/headers';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import {
@@ -49,8 +49,8 @@ const rateLimitStore = createInMemoryVendorRegistrationCodeVerifyRateLimitStore(
  * (`vendor-register-ip:*`).
  */
 function deriveRateLimitKey(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `vendor-register-code-verify-ip:${ip ?? 'unknown'}`;
+  const ip = rateLimitKeyOrUnknown(request.headers, 'vendor-register-code-verify-ip');
+  return `vendor-register-code-verify-ip:${ip}`;
 }
 
 /**

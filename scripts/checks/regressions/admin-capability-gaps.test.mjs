@@ -63,7 +63,7 @@ function loadEventsSubmit(token) {
       readJsonBodyWithinLimit: async () => ({ ok: true, value: { title: 'Show' } }),
     },
     '@sanity/client': { createClient: () => ({ createIfNotExists: async (doc) => created.push(doc) }) },
-    '@/lib/client-ip': { rateLimitKeyFromHeaders: () => 'ip' },
+    '@/lib/client-ip': { rateLimitKeyFromHeaders: () => 'ip', rateLimitKeyOrUnknown: () => 'ip' },
     '@/lib/form-env': { formEnvOfRequest: () => ({ env: 'live', deployEnv: 'live' }), unknownEnvironmentResponse: () => new Response('x', { status: 400 }) },
     '@/lib/firebase-admin': { initAdmin: () => ({}) },
     '@/lib/event-submission-guard': {

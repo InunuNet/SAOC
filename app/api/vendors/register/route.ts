@@ -5,7 +5,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { cookies } from 'next/headers';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -86,17 +86,13 @@ const rateLimitStore = createInMemoryVendorRegistrationRateLimitStore();
 
 const GENERIC_INVALID_TOKEN_MESSAGE = 'This registration link is no longer valid.';
 
-/**
- * Rate-limit key derived from the request's `x-forwarded-for` header -- a documented
- * best-effort abuse deterrent, not a security boundary. This route has zero auth by design, so
- * there is no stable per-caller identity besides network origin. The leading hops of
- * `x-forwarded-for` are client-supplied and spoofable, so the address comes from
- * rateLimitKeyFromHeaders() (lib/client-ip.ts), which reads the hop Google's front end appended.
+/*
+ * The in-memory rate-limit key is derived from the client address -- a documented best-effort
+ * abuse deterrent, not a security boundary. This route has zero auth by design, so there is no
+ * stable per-caller identity besides network origin. The leading hops of `x-forwarded-for` are
+ * client-supplied and spoofable, so the address comes from rateLimitKeyOrUnknown()
+ * (lib/client-ip.ts), which reads the hop Google's front end appended.
  */
-function deriveRateLimitKey(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `vendor-register-ip:${ip ?? 'unknown'}`;
-}
 
 function toResponse(result: VendorRegistrationHandlerResult): NextResponse {
   const response = NextResponse.json(result.body, { status: result.status });
@@ -118,9 +114,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // an unknown environment writes and mails nothing and never burns the vendor's one-time link.
   const formEnv = formEnvOfRequest(request.headers);
   if (!formEnv) return unknownEnvironmentResponse();
+  // Resolved once per request so the unknown-key warning fires at most once.
+  const clientKey = rateLimitKeyOrUnknown(request.headers, 'vendor-register');
   const durable = await consumeDurableRateLimit({
     scope: 'vendor-register',
-    key: rateLimitKeyFromHeaders(request.headers) ?? 'unknown',
+    key: clientKey,
     maxAttempts: VENDOR_REGISTER_RATE_LIMIT_MAX_ATTEMPTS,
     windowMs: VENDOR_REGISTER_RATE_LIMIT_WINDOW_MS,
   });
@@ -203,7 +201,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const result = await handleVendorRegistration(vendorSubmissionInput, {
     now,
-    rateLimitKey: deriveRateLimitKey(request),
+    rateLimitKey: `vendor-register-ip:${clientKey}`,
     getPriorAttempts: (key) => rateLimitStore.getPriorAttempts(key),
     recordAttempt: (key, at) => rateLimitStore.recordAttempt(key, at),
     write: async (doc) => {

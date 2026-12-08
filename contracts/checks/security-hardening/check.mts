@@ -40,16 +40,26 @@ const mustNotMatch = (label: string, source: string, pattern: RegExp): void => {
 };
 const code = (path: string): string => strip(read(path));
 
-/** Grep hits for any client-address header named under app/ (routes must use lib/client-ip.ts). */
+/**
+ * Grep hits for a client-address header named outside lib/client-ip.ts: app/ (any of the three
+ * headers) and lib/ (the two headers the limiter key derives from; the payment providers keep a
+ * documented x-real-ip fallback; lib/ test files are skipped).
+ */
 function clientHeaderLines(): string[] {
-  const args = ['-rniI', '--include=*.ts', '--include=*.tsx', '-e', 'x-forwarded-for', '-e', 'x-fah-client-ip', '-e', 'x-real-ip', `${ROOT}app`];
-  try {
-    return execFileSync('grep', args, { encoding: 'utf8' }).split('\n').filter(Boolean);
-  } catch (error) {
-    // grep exits 1 when nothing matches, which is the clean outcome
-    if ((error as { status?: number }).status === 1) return [];
-    throw error;
-  }
+  const common = ['-rniI', '--include=*.ts', '--include=*.tsx'];
+  const scans = [
+    [...common, '-e', 'x-forwarded-for', '-e', 'x-fah-client-ip', '-e', 'x-real-ip', `${ROOT}app`],
+    [...common, '--exclude=client-ip.ts', '--exclude=*.test.ts', '--exclude=*.test.tsx', '-e', 'x-forwarded-for', '-e', 'x-fah-client-ip', `${ROOT}lib`],
+  ];
+  return scans.flatMap((args) => {
+    try {
+      return execFileSync('grep', args, { encoding: 'utf8' }).split('\n').filter(Boolean);
+    } catch (error) {
+      // grep exits 1 when nothing matches, which is the clean outcome
+      if ((error as { status?: number }).status === 1) return [];
+      throw error;
+    }
+  });
 }
 
 const modes: Record<string, () => Promise<void> | void> = {
@@ -75,14 +85,14 @@ const modes: Record<string, () => Promise<void> | void> = {
     ];
     for (const route of routes) {
       const source = code(route);
-      mustMatch(`${route} uses helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders)\(/);
+      mustMatch(`${route} uses helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders|rateLimitKeyOrUnknown)\(/);
       mustNotMatch(`${route} first-hop read`, source, /split\(','\)\[0\]/);
     }
     const listing = clientHeaderLines();
     for (const line of listing) {
       const text = line.slice(line.indexOf(':', line.indexOf(':') + 1) + 1);
       if (/^\s*(\*|\/\/|\/\*)/.test(text)) continue;
-      if (!/(?:clientIpFromHeaders|rateLimitKeyFromHeaders)/.test(text)) fail(`direct client-address header read: ${line.trim()}`);
+      fail(`direct client-address header read: ${line.trim()}`);
     }
   },
   // M1/M3: shared limiter constants and behaviour
@@ -271,7 +281,7 @@ const modes: Record<string, () => Promise<void> | void> = {
   formwiring() {
     for (const [route, key] of [['app/api/contact/route.ts', 'contact:'], ['app/api/vendors/apply/route.ts', 'vendor-apply:']] as const) {
       const source = code(route);
-      mustMatch(`${route} ip helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders)\(/);
+      mustMatch(`${route} ip helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders|rateLimitKeyOrUnknown)\(/);
       mustMatch(`${route} store`, source, /createAttemptStore\(/);
       mustMatch(`${route} per-request scope`, source, /scopeAttemptsToRequest\(/);
       mustMatch(`${route} limiter`, source, /consumeRateLimit\(/);

@@ -1,4 +1,4 @@
-import { rateLimitKeyFromHeaders } from './client-ip.ts';
+import { rateLimitKeyOrUnknown } from './client-ip.ts';
 import type { RateLimitDeps } from './newsletter-rate-limit.ts';
 import { scopeAttemptsToRequest, type AttemptStore } from './newsletter-rate-store.ts';
 import {
@@ -182,10 +182,10 @@ export async function handlePlantEntrySubmit(
   if (!isDeclaredLengthWithinLimit(request.headers.get('content-length'), PLANT_ENTRY_MAX_BODY_BYTES)) {
     return json({ error: ERROR_TOO_LARGE }, HTTP_PAYLOAD_TOO_LARGE);
   }
-  const ip = rateLimitKeyFromHeaders(request.headers);
+  const ip = rateLimitKeyOrUnknown(request.headers, 'plant-entry');
   const limit = deps.consumeRateLimit(
     { now: deps.now(), ...scopeAttemptsToRequest(deps.attempts) },
-    `plant-entry:${ip ?? 'unknown'}`,
+    `plant-entry:${ip}`,
     PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS,
     PLANT_ENTRY_RATE_LIMIT_WINDOW_MS,
   );

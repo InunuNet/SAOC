@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 
-import { rateLimitKeyFromHeaders } from './client-ip';
+import { rateLimitKeyOrUnknown } from './client-ip';
 import { NEWSLETTER_RATE_LIMIT_WINDOW_MS } from './newsletter-handler';
 import { type AttemptStore, createAttemptStore } from './newsletter-rate-store';
 
@@ -18,6 +18,6 @@ export function sharedNewsletterAttempts(): AttemptStore {
 }
 
 export function sharedNewsletterRateLimitKey(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `newsletter-public-form:${ip ?? 'unknown'}`;
+  const ip = rateLimitKeyOrUnknown(request.headers, 'newsletter-public-form');
+  return `newsletter-public-form:${ip}`;
 }

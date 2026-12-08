@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { getConfirmedOrderForDisplay } from '@/lib/orders';
@@ -42,10 +42,10 @@ function notFound(): NextResponse {
  * reference is required, and `position` can only select one of that order's own positions.
  */
 export async function GET(request: Request): Promise<NextResponse> {
-  const ip = rateLimitKeyFromHeaders(request.headers);
+  const ip = rateLimitKeyOrUnknown(request.headers, 'ticket-pdf');
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(attempts) },
-    `ticket-pdf:${ip ?? 'unknown'}`,
+    `ticket-pdf:${ip}`,
     PDF_RATE_LIMIT_MAX_ATTEMPTS,
     PDF_RATE_LIMIT_WINDOW_MS,
   );

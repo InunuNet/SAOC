@@ -1,7 +1,7 @@
 import { getSecret, secretsEnv } from '@/lib/secrets';
 import { NextRequest, NextResponse } from 'next/server';
 import { isDeclaredLengthWithinLimit, readJsonBodyWithinLimit } from '@/lib/request-guards';
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyFromHeaders, rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -534,7 +534,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const ip = rateLimitKeyFromHeaders(request.headers);
   const limit = consumeRateLimit(
     { now: new Date(), ...scopeAttemptsToRequest(checkoutAttempts) },
-    `ticket-checkout:${ip ?? 'unknown'}`,
+    `ticket-checkout:${rateLimitKeyOrUnknown(request.headers, 'ticket-checkout')}`,
     CHECKOUT_RATE_LIMIT_MAX_ATTEMPTS,
     CHECKOUT_RATE_LIMIT_WINDOW_MS
   );

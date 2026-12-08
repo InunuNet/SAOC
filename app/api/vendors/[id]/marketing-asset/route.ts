@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getFirestore } from 'firebase-admin/firestore';
 
-import { rateLimitKeyFromHeaders } from '@/lib/client-ip';
+import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import { getSecret } from '@/lib/secrets';
 import { authoriseVendorUpload } from '@/lib/vendor-upload-gate';
 import { vendorUploadSink } from '@/lib/vendor-upload-io';
@@ -42,8 +42,8 @@ const rateLimitStore = createInMemoryMarketingAssetRateLimitStore();
 
 /** Mirrors app/api/vendors/[id]/proof-of-payment/route.ts's deriveRateLimitKey() exactly. */
 function deriveRateLimitKey(request: NextRequest): string {
-  const ip = rateLimitKeyFromHeaders(request.headers);
-  return `vendor-marketing-ip:${ip ?? 'unknown'}`;
+  const ip = rateLimitKeyOrUnknown(request.headers, 'vendor-marketing-ip');
+  return `vendor-marketing-ip:${ip}`;
 }
 
 function toResponse(result: MarketingAssetHandlerResult): NextResponse {
