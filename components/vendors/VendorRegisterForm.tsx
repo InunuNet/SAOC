@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import {
   buildVendorRegistrationPayload,
@@ -13,7 +13,12 @@ import {
 } from '@/lib/vendor-register-response';
 import { LeadEvent } from '@/components/analytics/FunnelEvents';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
+import {
+  placeVendorRegisterErrors,
+  withoutEditedFields,
+} from '@/lib/vendor-register-field-errors';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
+import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorContactFieldset } from './VendorContactFieldset';
 import { VendorCategoryFieldset } from './VendorCategoryFieldset';
 import { VendorBoothFieldset } from './VendorBoothFieldset';
@@ -35,6 +40,9 @@ type Status = 'idle' | 'submitting' | 'success' | 'error';
 // body field the browser controls.
 const subscribeNever = () => () => {};
 
+const NO_FIELD_ERRORS: ReadonlyMap<string, string> = new Map();
+const NO_EDITED_KEYS: ReadonlySet<string> = new Set();
+
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 interface VendorRegisterFormProps {
@@ -55,6 +63,26 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
   // submit can never fall through to a native form submission.
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
 
+  // Fields edited since the current error list arrived. Tied to that list, so every new submit
+  // result starts with nothing edited.
+  const [edited, setEdited] = useState<{
+    for: VendorRegisterResponseDescription | null;
+    keys: ReadonlySet<string>;
+  }>({ for: null, keys: NO_EDITED_KEYS });
+
+  // A field is marked while the current error list reports it and the vendor has not edited it
+  // since; the summary keeps listing the error until the next submit.
+  const fieldErrors = useMemo(
+    () =>
+      descriptor?.kind === 'validation-error'
+        ? withoutEditedFields(
+            placeVendorRegisterErrors(descriptor.fieldErrors).placed,
+            edited.for === descriptor ? edited.keys : NO_EDITED_KEYS,
+          )
+        : NO_FIELD_ERRORS,
+    [descriptor, edited],
+  );
+
   // The form runs to 30+ fields -- long enough that a banner rendered above the fieldsets is
   // off-screen for anyone submitting from the bottom. Without this, a real validation error
   // (or network failure) reads as "the button did nothing."
@@ -71,6 +99,11 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
 
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
     setState((prev) => ({ ...prev, [key]: value }));
+    setEdited((prev) => {
+      const keys = new Set(prev.for === descriptor ? prev.keys : NO_EDITED_KEYS);
+      keys.add(key);
+      return { for: descriptor, keys };
+    });
   };
 
   async function handleSubmit(e: React.FormEvent) {
@@ -132,14 +165,16 @@ export function VendorRegisterForm({ initialBusinessName }: VendorRegisterFormPr
         </div>
       ) : null}
 
-      <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorBoothFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorPaymentFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      <VendorDeclarationFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+      <VendorFieldErrorsContext.Provider value={fieldErrors}>
+        <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorBoothFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorPaymentFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+        <VendorDeclarationFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
+      </VendorFieldErrorsContext.Provider>
 
       {/* Honeypot -- visually hidden, tab-unreachable, aria-hidden. Mirrors ContactForm.tsx. */}
       <div className="hidden" aria-hidden="true">

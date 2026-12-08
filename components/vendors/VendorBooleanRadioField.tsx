@@ -2,6 +2,8 @@
 // string '' | 'true' | 'false' -- coercion to a real boolean happens only in
 // buildVendorRegistrationPayload(). id contract: outer <fieldset id="vendor-register-<key>">
 // + <legend>, each option <input id="vendor-register-<key>-<optionValue>">.
+import { useVendorFieldError } from './VendorFieldErrorsContext';
+
 interface VendorBooleanRadioOption {
   value: string;
   label: string;
@@ -33,8 +35,9 @@ export function VendorBooleanRadioField({
   onChange,
   disabled,
   required,
-  error,
+  error: errorProp,
 }: VendorBooleanRadioFieldProps) {
+  const error = useVendorFieldError(fieldKey, errorProp);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
 

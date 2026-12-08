@@ -110,7 +110,7 @@ test('V3 wiring: the door refuses a voided ticket with code void after test_tick
   const voided = source.indexOf("refuse('void')");
   const dayRules = source.indexOf('decideDayAdmission({');
   assert.ok(testTicket > 0 && voided > testTicket && dayRules > voided);
-  assert.match(source, /void: \{ httpStatus: 403, error: 'This ticket has not been paid for\.' \}/);
+  assert.match(source, /void: \{ httpStatus: 403, error: 'This ticket was refunded and is no longer valid\.' \}/);
   assert.match(read('app/api/admin/checkin/route.ts'), /void: 'void'/);
 });
 

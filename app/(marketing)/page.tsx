@@ -11,7 +11,6 @@ import {
   YearbookStrip,
   PartnersSection,
 } from '@/components/home';
-import { JsonLd, organizationJsonLd } from '@/components/seo/JsonLd';
 import { HOME_HERO_SLIDES } from '@/lib/data/home-hero-slides';
 import { studioHomeSlides } from '@/lib/hero-studio';
 import { saocOrigin } from '@/lib/site-hosts';
@@ -85,7 +84,6 @@ export default async function HomePage() {
 
   return (
     <>
-      <JsonLd data={organizationJsonLd()} />
       <Hero
         images={home?.heroImages}
         show={show}
