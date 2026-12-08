@@ -22,6 +22,28 @@ export function simulateTransactionRetries(count) {
   pendingRetryCount = count;
 }
 
+// stand-link-sec22 (SEC-22) -- the real Admin SDK refuses `undefined` anywhere in a write ("Cannot use
+// \"undefined\" as a Firestore value") unless ignoreUndefinedProperties is set, which this repo never
+// does. This fixture used to store it silently, so a builder that leaked undefined passed here and
+// threw in production. Every set/update, transactional or not, is now checked the same way.
+function assertNoUndefined(value, path) {
+  if (value === undefined) {
+    throw new Error(`Cannot use "undefined" as a Firestore value (found in field "${path}")`);
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertNoUndefined(item, `${path}[${index}]`));
+    return;
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    for (const [key, inner] of Object.entries(value)) assertNoUndefined(inner, path ? `${path}.${key}` : key);
+  }
+}
+
+function checkedWrite(data) {
+  assertNoUndefined(data, '');
+  return data;
+}
+
 function applyPatch(map, id, patch) {
   const current = map.get(id);
   if (!current) throw new Error(`no such doc: ${id}`);
@@ -54,9 +76,9 @@ function docRef(collectionName, id) {
     __collection: collectionName,
     get: async () => snapshotOf(map, id),
     set: async (data) => {
-      map.set(id, { ...data });
+      map.set(id, { ...checkedWrite(data) });
     },
-    update: async (patch) => applyPatch(map, id, patch),
+    update: async (patch) => applyPatch(map, id, checkedWrite(patch)),
   };
 }
 
@@ -78,6 +100,48 @@ function collection(collectionName) {
   return query;
 }
 
+// stand-link-sec22 (SEC-22) -- optimistic concurrency, as real Firestore does it: a transaction
+// stages its writes and, at commit, any document it read that another write changed since makes
+// the whole callback run again on fresh reads (up to MAX_TRANSACTION_ATTEMPTS, then it fails).
+// Before this, two interleaved transactions both committed on stale reads, so a check could pass
+// on an interleaving production never allows (two concurrent initiates both succeeding).
+const MAX_TRANSACTION_ATTEMPTS = 5;
+
+function docKey(ref) {
+  return `${ref.__collection}/${ref.id}`;
+}
+
+function storedState(ref) {
+  const map = getCollectionMap(ref.__collection);
+  return map.has(ref.id) ? JSON.stringify(map.get(ref.id)) : null;
+}
+
+function stagingTransaction(reads, writes) {
+  return {
+    get: async (ref) => {
+      if (!reads.has(docKey(ref))) reads.set(docKey(ref), { ref, state: storedState(ref) });
+      return snapshotOf(getCollectionMap(ref.__collection), ref.id);
+    },
+    set: (ref, data) => {
+      writes.push(() => getCollectionMap(ref.__collection).set(ref.id, { ...data }));
+      checkedWrite(data);
+    },
+    update: (ref, patch) => {
+      writes.push(() => applyPatch(getCollectionMap(ref.__collection), ref.id, patch));
+      checkedWrite(patch);
+    },
+  };
+}
+
+/** Synchronous, so no other transaction can interleave between the conflict check and the apply. */
+function tryCommit(reads, writes) {
+  for (const { ref, state } of reads.values()) {
+    if (storedState(ref) !== state) return false;
+  }
+  for (const write of writes) write();
+  return true;
+}
+
 export function getFirestore() {
   return {
     collection,
@@ -92,21 +156,17 @@ export function getFirestore() {
         // call, a console.error, a closure over an outer `let` the production handler resets
         // per-attempt) still runs for real -- Firestore's retry machinery has no way to undo
         // those, which is precisely the property this simulation exists to exercise.
-        await fn({
-          get: async (ref) => snapshotOf(getCollectionMap(ref.__collection), ref.id),
-          set: () => {},
-          update: () => {},
-        });
+        await fn(stagingTransaction(new Map(), []));
       }
 
-      // The FINAL, committing attempt -- writes applied exactly as the pre-F6 fixture always did.
-      return fn({
-        get: async (ref) => snapshotOf(getCollectionMap(ref.__collection), ref.id),
-        set: (ref, data) => {
-          getCollectionMap(ref.__collection).set(ref.id, { ...data });
-        },
-        update: (ref, patch) => applyPatch(getCollectionMap(ref.__collection), ref.id, patch),
-      });
+      // The committing attempt(s): writes land only if nothing this attempt read has changed.
+      for (let attempt = 0; attempt < MAX_TRANSACTION_ATTEMPTS; attempt++) {
+        const reads = new Map();
+        const writes = [];
+        const result = await fn(stagingTransaction(reads, writes));
+        if (tryCommit(reads, writes)) return result;
+      }
+      throw new Error(`transaction aborted: contention persisted over ${MAX_TRANSACTION_ATTEMPTS} attempts`);
     },
   };
 }

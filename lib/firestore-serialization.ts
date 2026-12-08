@@ -90,6 +90,11 @@ export function serializeVendorSubmission(
   id: string,
   data: Record<string, unknown>,
 ): VendorSubmission {
-  const converted = deepConvertTimestamps(data) as Record<string, unknown>;
+  // SEC-22: the stand-payment link record holds the current link nonce. It is server-only, so it
+  // is dropped here and never reaches a client component; the admin detail page derives its
+  // state from the raw document with standPaymentLinkAdminView.
+  const { standPaymentLink: _standPaymentLink, ...withoutLink } = data;
+  void _standPaymentLink;
+  const converted = deepConvertTimestamps(withoutLink) as Record<string, unknown>;
   return { id, ...converted } as unknown as VendorSubmission;
 }

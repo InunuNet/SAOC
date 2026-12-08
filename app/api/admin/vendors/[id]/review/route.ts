@@ -13,6 +13,7 @@ import { decideVendorStatusTransition, type VendorReviewAction } from '@/lib/ven
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { sendVendorApprovalConfirmationEmail } from '@/lib/vendor-approval-confirmation';
 import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import { buildStandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
 import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-notice';
 import type { VendorSubmissionStatus } from '@/types/index';
 import { mailOriginsFor } from '@/lib/mail-origins';
@@ -166,11 +167,22 @@ export async function POST(
         );
       } else {
         await deliverConfirmationEmailAfterCommit(
-          () => {
-            const { token } = mintVendorStandPaymentToken({
+          async () => {
+            const { token, nonce, expiresAt } = mintVendorStandPaymentToken({
               vendorSubmissionId: id,
               secret: paymentTokenSecret,
               now,
+            });
+            // SEC-22 (D1): record the link before it is emailed; it supersedes any link minted
+            // earlier. A failed write rejects here, so no email goes and the admin is told to use
+            // "Get new payment link".
+            await ref.update({
+              standPaymentLink: buildStandPaymentLinkRecord({
+                nonce,
+                issuedAt: now,
+                expiresAt,
+                issuedBy: reviewerEmail,
+              }),
             });
             return sendVendorStandPaymentNoticeEmail({
               env: hostContextOfHeaders(request.headers).env,

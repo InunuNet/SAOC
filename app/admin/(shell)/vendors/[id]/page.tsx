@@ -13,7 +13,12 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import { serializeVendorSubmission } from '@/lib/firestore-serialization';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
-import { VendorSubmissionDetail } from '@/components/admin/VendorSubmissionDetail';
+import {
+  VendorSubmissionDetail,
+  type StandPaymentFacts,
+} from '@/components/admin/VendorSubmissionDetail';
+import { standPaymentLinkAdminView } from '@/lib/vendor-stand-payment-link';
+import { readStandPaymentExceptionOverflow } from '@/lib/vendor-stand-attempts';
 import { BUTTON_SECONDARY } from '@/components/admin/tokens';
 import type { VendorStandOrderStatus } from '@/types/index';
 
@@ -26,6 +31,31 @@ import type { VendorStandOrderStatus } from '@/types/index';
 export const dynamic = 'force-dynamic';
 
 const STAND_ORDER_STATUSES: readonly VendorStandOrderStatus[] = ['pending', 'paid', 'failed', 'cancelled'];
+
+function asDate(value: unknown): Date | null {
+  if (value instanceof Date) return value;
+  if (typeof value !== 'object' || value === null) return null;
+  const toDate = (value as { toDate?: unknown }).toDate;
+  return typeof toDate === 'function' ? (toDate.call(value) as Date) : null; // Firestore Timestamp
+}
+
+/** Reads the stand order's paymentExceptions ledger defensively; anything malformed is skipped. */
+function readPaymentExceptions(raw: unknown): StandPaymentFacts['exceptions'] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const item = entry as Record<string, unknown>;
+    if (item.kind !== 'duplicate' && item.kind !== 'unmatched') return [];
+    return [
+      {
+        kind: item.kind,
+        gatewayPaymentId: typeof item.gatewayPaymentId === 'string' ? item.gatewayPaymentId : null,
+        grossAmountCents: typeof item.grossAmountCents === 'number' ? item.grossAmountCents : null,
+        recordedAt: asDate(item.recordedAt),
+      },
+    ];
+  });
+}
 
 export default async function VendorSubmissionDetailPage({
   params,
@@ -65,6 +95,16 @@ export default async function VendorSubmissionDetailPage({
 
   const application = await findApplicationForSubmission(db, submission);
 
+  // SEC-22: link state comes from the raw document (the serialiser drops the record); the view
+  // never carries the nonce. Ledger facts are read only when the order belongs to this environment.
+  const standOrderData = standOrderVisible ? standOrderSnapshot.data() : undefined;
+  const standPayment: StandPaymentFacts = {
+    link: standPaymentLinkAdminView(snapshot.data()?.standPaymentLink, now),
+    settledFromEarlierAttempt: standOrderData?.settledFromEarlierAttempt === true,
+    exceptions: readPaymentExceptions(standOrderData?.paymentExceptions),
+    overflowCount: readStandPaymentExceptionOverflow(standOrderData?.paymentExceptionsOverflow).count,
+  };
+
   return (
     <PageShell>
       <PageHeader
@@ -80,6 +120,7 @@ export default async function VendorSubmissionDetailPage({
         submission={submission}
         standOrderStatus={standOrderStatus}
         application={application}
+        standPayment={standPayment}
       />
     </PageShell>
   );

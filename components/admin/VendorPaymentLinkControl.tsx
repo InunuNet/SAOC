@@ -6,7 +6,11 @@ interface VendorPaymentLinkControlProps {
   isPending: boolean;
   paymentUrl: string | null;
   onRequestLink: () => void;
+  /** Copies the link already shown; never mints a new one. */
+  onCopyLink: () => void;
 }
+
+const LINK_NOTE = 'Send this link to the vendor. Their earlier link no longer works.';
 
 /**
  * Hotfix (contracts/golden/vendor-stand-payment-link-visibility, 2026-09-01) -- the
@@ -21,18 +25,19 @@ export function VendorPaymentLinkControl({
   isPending,
   paymentUrl,
   onRequestLink,
+  onCopyLink,
 }: VendorPaymentLinkControlProps) {
   return (
     <div className="flex w-full flex-col gap-1 sm:w-60">
       <button
         type="button"
         disabled={isPending}
-        onClick={onRequestLink}
-        aria-label="Get vendor stand payment link and copy it to the clipboard"
+        onClick={paymentUrl ? onCopyLink : onRequestLink}
         className={BUTTON_SECONDARY}
       >
-        {isPending ? 'Generating…' : paymentUrl ? 'Copy payment link' : 'Get payment link'}
+        {isPending ? 'Generating…' : paymentUrl ? 'Copy payment link' : 'Get new payment link'}
       </button>
+      {paymentUrl && <p className="font-sans text-[13px] text-muted">{LINK_NOTE}</p>}
       {paymentUrl && (
         <input
           type="text"

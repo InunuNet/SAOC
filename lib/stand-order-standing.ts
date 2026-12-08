@@ -1,38 +1,65 @@
 /**
+ * SEC-22 (D2): adds the in-flight attempt window to this decision. The existing outcomes, their
+ * order and their meaning are unchanged.
+ *
  * live-beta-split F4 -- the ONE decision a stand-payment initiate makes about the stand order
  * that already exists (or does not) for the vendor submission.
  *
- * Pure: (payment mode of the request, the stored order or none, now) in, one outcome out. The
- * route calls it inside its transaction on the document it read there; the early check before
- * the transaction calls the same function and answers with the identical response, so the two
- * can never disagree.
+ *   mode live     : stamp live -> own;  stamp beta -> absent; stamp unknown -> not-yours
+ *   mode sandbox  : stamp beta -> own;  stamp live -> not-yours; stamp unknown -> not-yours
  *
- * Whose order is it? The stamp is read only through envOfPaymentRecord (missing = beta; false =
- * live; true = beta; anything else = malformed = unknown).
- *
- *   mode live     : stamp live -> own;  stamp beta -> absent (a vendor who paid in sandbox pays
- *                   for real: the live write replaces the document); stamp unknown -> not-yours
- *   mode sandbox  : stamp beta -> own;  stamp live -> not-yours (never overwritten, never
- *                   described); stamp unknown -> not-yours
- *
- * 'not-yours' is the same refusal whatever the order's status: nothing is written and nothing
- * about the other environment's order (paid or not) is revealed.
+ * Own order, in this order: paid -> own-paid; pending with an active gateway-Pending hold ->
+ * own-pending-hold; pending and created less than STAND_ATTEMPT_IN_FLIGHT_MINUTES ago ->
+ * own-attempt-in-flight (SEC-22); anything else -> own-replaceable.
  */
 import { envOfPaymentRecord, type GatewayMode } from '@/lib/deploy-env';
 import { isPendingPaymentHoldActive } from '@/lib/payments/pending-hold';
 
 export type StandOrderOutcome =
-  | 'none' // no order: create
-  | 'absent' // a sandbox order seen from live: treated as not there, replaced
-  | 'own-paid' // refuse: already paid (own environment only)
-  | 'own-pending-hold' // refuse: a gateway-pending attempt is inside its hold window
-  | 'own-replaceable' // own order, open or failed or hold expired: overwrite
-  | 'not-yours'; // foreign or malformed stamp: generic refusal, nothing written
+  | 'none'
+  | 'absent'
+  | 'own-paid'
+  | 'own-pending-hold'
+  | 'own-attempt-in-flight'
+  | 'own-replaceable'
+  | 'not-yours';
+
+/** SEC-22: how long a fresh, unreported payment attempt blocks a re-initiate. Same budget as the
+ *  ticket reservation hold (RESERVATION_TTL_MINUTES, lib/tickets-constants.ts), which is the
+ *  repo's measured gateway round trip with margin; SAOC ruling N1 of 2026-10-29. */
+export const STAND_ATTEMPT_IN_FLIGHT_MINUTES = 30;
+
+const MS_PER_MINUTE = 60_000;
+/** Same tolerance as lib/payments/pending-hold.ts: a createdAt further in the future than this is
+ *  not a real recording, so it never blocks. */
+const MAX_CLOCK_SKEW_MS = 5 * MS_PER_MINUTE;
 
 export interface StoredStandOrder {
   status?: unknown;
   gatewayPending?: unknown;
   issuedInTestMode?: unknown;
+  createdAt?: unknown;
+}
+
+function millisOf(value: unknown): number | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const toMillis = (value as { toMillis?: unknown }).toMillis;
+  if (typeof toMillis !== 'function') return null;
+  const millis: unknown = toMillis.call(value);
+  return typeof millis === 'number' && Number.isFinite(millis) ? millis : null;
+}
+
+/**
+ * True iff the order is 'pending' and its createdAt (a Firestore Timestamp) lies in
+ * [now - 5 min skew ... now + 30 min). Missing, unreadable or far-future createdAt is false: a bad
+ * document must never lock a vendor out. Status other than exactly 'pending' is false.
+ */
+export function isStandAttemptInFlight(order: StoredStandOrder | undefined, now: Date): boolean {
+  if (!order || order.status !== 'pending') return false;
+  const createdMillis = millisOf(order.createdAt);
+  if (createdMillis === null) return false;
+  const elapsedMs = now.getTime() - createdMillis;
+  return elapsedMs >= -MAX_CLOCK_SKEW_MS && elapsedMs < STAND_ATTEMPT_IN_FLIGHT_MINUTES * MS_PER_MINUTE;
 }
 
 export function decideStandOrderOutcome(
@@ -52,5 +79,6 @@ export function decideStandOrderOutcome(
   if (order.status === 'pending' && isPendingPaymentHoldActive(order.gatewayPending, now)) {
     return 'own-pending-hold';
   }
+  if (isStandAttemptInFlight(order, now)) return 'own-attempt-in-flight';
   return 'own-replaceable';
 }

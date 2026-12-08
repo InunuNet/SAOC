@@ -165,9 +165,11 @@ assert(
   sentVendorPaymentConfirmations.length === 0,
   `expected ZERO vendor payment confirmation emails after a missing-suffix notification is rejected, got ${sentVendorPaymentConfirmations.length}`,
 );
+// SEC-22 (D6): the rejected payment is recorded and the admins get ONE "needs checking" notice,
+// never a "payment received" one.
 assert(
-  sentVendorPaymentAdminNotices.length === 0,
-  `expected ZERO admin payment notice emails after a missing-suffix notification is rejected, got ${sentVendorPaymentAdminNotices.length}`,
+  sentVendorPaymentAdminNotices.length === 1 && sentVendorPaymentAdminNotices[0]?.exception === 'unmatched',
+  `expected exactly ONE unmatched-payment admin notice after a missing-suffix notification is rejected, got ${JSON.stringify(sentVendorPaymentAdminNotices.map((n) => n.exception ?? null))}`,
 );
 
 // =============================================================================================
@@ -195,8 +197,8 @@ assert(
   `expected exactly 1 vendor payment confirmation once the genuine notification settles, got ${sentVendorPaymentConfirmations.length}`,
 );
 assert(
-  sentVendorPaymentAdminNotices.length === 1,
-  `expected exactly 1 admin payment notice once the genuine notification settles, got ${sentVendorPaymentAdminNotices.length}`,
+  sentVendorPaymentAdminNotices.length === 2 && !sentVendorPaymentAdminNotices[1]?.exception,
+  `expected the unmatched notice plus 1 payment-received notice once the genuine notification settles, got ${sentVendorPaymentAdminNotices.length}`,
 );
 
 if (failures.length > 0) {

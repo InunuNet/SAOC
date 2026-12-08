@@ -35,6 +35,9 @@ export class FakeTimestamp {
   toDate() {
     return this.date;
   }
+  toMillis() {
+    return this.date.getTime();
+  }
 }
 
 export const INCREMENT = Symbol('increment');

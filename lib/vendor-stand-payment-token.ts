@@ -1,3 +1,6 @@
+// SEC-22 (D5): three changes to this module -- mint returns `nonce`, verify's ok result returns
+// `nonce`, and `ttlMs` is validated and clamped. The payload shape, secret, domain separation and signature are unchanged,
+// so every link already emailed still verifies.
 import { createHmac, randomBytes } from 'node:crypto';
 
 import { constantTimeEqual, isWellFormedHexDigest } from './recovery-token';
@@ -42,8 +45,19 @@ import { constantTimeEqual, isWellFormedHexDigest } from './recovery-token';
 
 /** 30 days -- long enough for slow committee-to-vendor turnaround and a lapsed-attention
  *  vendor, unlike the registration code's tight 30-minute session. Overridable per-mint via
- *  `ttlMs`. */
+ *  `ttlMs`, never above VENDOR_STAND_PAYMENT_TOKEN_MAX_TTL_MS (SAOC ruling N3 kept 30 days). */
 export const VENDOR_STAND_PAYMENT_TOKEN_DEFAULT_TTL_MS = 1000 * 60 * 60 * 24 * 30;
+
+/** SEC-22 (spec stand-link-sec22, D5): the ceiling on any override. */
+export const VENDOR_STAND_PAYMENT_TOKEN_MAX_TTL_MS = VENDOR_STAND_PAYMENT_TOKEN_DEFAULT_TTL_MS;
+
+function resolveTtlMs(requested: number | undefined): number {
+  if (requested === undefined) return VENDOR_STAND_PAYMENT_TOKEN_DEFAULT_TTL_MS;
+  if (typeof requested !== 'number' || !Number.isFinite(requested) || requested <= 0) {
+    throw new RangeError('mintVendorStandPaymentToken: ttlMs must be a finite number above zero');
+  }
+  return Math.min(requested, VENDOR_STAND_PAYMENT_TOKEN_MAX_TTL_MS);
+}
 
 export interface MintVendorStandPaymentTokenInput {
   vendorSubmissionId: string;
@@ -55,6 +69,8 @@ export interface MintVendorStandPaymentTokenInput {
 export interface MintedVendorStandPaymentToken {
   token: string;
   expiresAt: Date;
+  /** SEC-22: the token's own `n`, written to the link record so later links supersede it. */
+  nonce: string;
 }
 
 interface VendorStandPaymentTokenPayload {
@@ -74,7 +90,7 @@ function signPayload(payloadSegment: string, secret: string): string {
 export function mintVendorStandPaymentToken(
   input: MintVendorStandPaymentTokenInput,
 ): MintedVendorStandPaymentToken {
-  const ttlMs = input.ttlMs ?? VENDOR_STAND_PAYMENT_TOKEN_DEFAULT_TTL_MS;
+  const ttlMs = resolveTtlMs(input.ttlMs);
   const expiresAtEpochMs = input.now.getTime() + ttlMs;
   const nonce = randomBytes(16).toString('hex');
   const payloadSegment = encodePayload({ s: input.vendorSubmissionId, e: expiresAtEpochMs, n: nonce });
@@ -83,11 +99,12 @@ export function mintVendorStandPaymentToken(
   return {
     token: `${payloadSegment}.${signature}`,
     expiresAt: new Date(expiresAtEpochMs),
+    nonce,
   };
 }
 
 export type VendorStandPaymentTokenVerification =
-  | { ok: true; vendorSubmissionId: string; expiresAt: Date }
+  | { ok: true; vendorSubmissionId: string; expiresAt: Date; nonce: string }
   | { ok: false; reason: 'malformed' | 'bad-signature' | 'expired' };
 
 export interface VerifyVendorStandPaymentTokenInput {
@@ -166,5 +183,5 @@ export function verifyVendorStandPaymentToken(
     return { ok: false, reason: 'expired' };
   }
 
-  return { ok: true, vendorSubmissionId: payload.s, expiresAt };
+  return { ok: true, vendorSubmissionId: payload.s, expiresAt, nonce: payload.n };
 }

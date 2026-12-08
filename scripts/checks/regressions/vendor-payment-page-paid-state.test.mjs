@@ -73,6 +73,9 @@ function loadPage({ submission, order, tokenOk = true }) {
     '@/lib/vendor-stand-payment-token': {
       verifyVendorStandPaymentToken: () => (tokenOk ? { ok: true, vendorSubmissionId: VSID } : { ok: false }),
     },
+    // SEC-22: these tests use a link record-less submission and an order outside the window.
+    '@/lib/vendor-stand-payment-link': { decideStandLinkUse: () => ({ ok: true }) },
+    '@/lib/stand-order-standing': { isStandAttemptInFlight: () => false },
     '@/lib/seo': { buildPageMetadata: (m) => m },
     '@/app/(nos)/national-show/og-image': { nosOgImage: () => 'og' },
     '@/lib/site-hosts': { saocUrl: (p) => p },

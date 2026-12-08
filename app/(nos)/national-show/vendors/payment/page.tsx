@@ -13,6 +13,8 @@ import {
   isPendingPaymentHoldActive,
 } from '@/lib/payments/pending-hold';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import { decideStandLinkUse } from '@/lib/vendor-stand-payment-link';
+import { isStandAttemptInFlight } from '@/lib/stand-order-standing';
 import {
   deriveVendorStandEarlyBirdCutoffIso,
   type VendorStandBoothSizeValue,
@@ -187,6 +189,14 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
   const data = submissionSnapshot.data();
   if (data?.status !== 'approved') return fallback;
 
+  // SEC-22 (D1): a superseded, revoked or malformed link falls back to the generic message. No
+  // record means a link emailed before link tracking, which is accepted.
+  const linkUse = decideStandLinkUse({
+    tokenNonce: verification.nonce,
+    record: data?.standPaymentLink,
+  });
+  if (!linkUse.ok) return fallback;
+
   const standOrderSnapshot = await db
     .collection(VENDOR_STAND_ORDERS_COLLECTION)
     .doc(verification.vendorSubmissionId)
@@ -196,13 +206,17 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     return { ...fallback, paid: true };
   }
 
+  const now = new Date();
   return {
     usable: true,
     paid: false,
     businessName: (data?.businessName as string | undefined) ?? '',
     registeredBoothSize: registeredBoothSizeFromStored(data?.boothSize),
-    prices: await resolveStandPrices(new Date()),
+    prices: await resolveStandPrices(now),
+    // The gateway reported Pending, or a fresh attempt is still inside the 30 minute window
+    // (SEC-22, D2): the pending notice shows instead of a form that initiate would refuse.
     awaitingConfirmation:
-      standOrder?.status === 'pending' && isPendingPaymentHoldActive(standOrder.gatewayPending),
+      (standOrder?.status === 'pending' && isPendingPaymentHoldActive(standOrder.gatewayPending)) ||
+      isStandAttemptInFlight(standOrder, now),
   };
 }
