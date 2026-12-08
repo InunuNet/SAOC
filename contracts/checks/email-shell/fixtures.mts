@@ -101,21 +101,21 @@ export const FIXTURES: Fixture[] = [
   },
   {
     name: 'VendorApplicationAdminNotice',
-    family: 'C',
+    family: 'B',
     element: h(d(VendorApplicationAdminNotice_m), {
       businessName: BIZ, contactPersonName: PERSON, applicationId: 'app-test', reviewUrl: 'https://example.com/admin',
     }),
   },
   {
     name: 'VendorSubmissionAdminNotice',
-    family: 'C',
+    family: 'B',
     element: h(d(VendorSubmissionAdminNotice_m), {
       businessName: BIZ, contactPersonName: PERSON, vendorSubmissionId: 'sub-test', reviewUrl: 'https://example.com/admin',
     }),
   },
   {
     name: 'VendorPaymentAdminNotice',
-    family: 'C',
+    family: 'B',
     element: h(d(VendorPaymentAdminNotice_m), {
       businessName: BIZ, contactPersonName: PERSON, standOrderRef: 'VSO-TEST', reviewUrl: 'https://example.com/admin',
     }),

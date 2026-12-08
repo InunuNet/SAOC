@@ -14,7 +14,7 @@ interface VendorSubmissionAdminNoticeProps {
 
 /**
  * Admin-facing notice, fired when a full vendor registration is submitted (mission
- * vendor-flow-notifications, G1). Chrome: EmailShell family C (mission email-shell). Links to
+ * vendor-flow-notifications, G1). Chrome: EmailShell family B, NOS header (mission email-shell). Links to
  * the existing flat admin list page, never a per-id detail page -- see the golden README's
  * "The review-link judgement call".
  */
@@ -25,7 +25,7 @@ export default function VendorSubmissionAdminNotice({
   reviewUrl,
 }: VendorSubmissionAdminNoticeProps) {
   return (
-    <EmailShell family="C" preview="New vendor registration submitted — SAOC">
+    <EmailShell family="B" preview="New vendor registration submitted — SAOC">
       <ShellHeading>New Vendor Registration Submitted</ShellHeading>
       <ShellText>
         <strong>{businessName}</strong> ({contactPersonName}) has submitted a full vendor

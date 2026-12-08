@@ -1,4 +1,5 @@
 import EmailShell, {
+  ShellButton,
   ShellCodeBlock,
   ShellDetailRow,
   ShellHeading,
@@ -210,6 +211,7 @@ export default function VendorApprovalConfirmation({
             code to continue. Keep this code — you (or the show office) may need to read it
             aloud.
           </ShellText>
+          <ShellButton href={registrationLink}>Continue to registration</ShellButton>
           <ShellText>
             <ShellLink href={registrationLink}>{registrationLink}</ShellLink>
           </ShellText>
