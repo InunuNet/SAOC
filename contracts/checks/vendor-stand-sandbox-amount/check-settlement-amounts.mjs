@@ -45,6 +45,8 @@ async function expectSettled(label, gateway, o, cents, realAmount) {
   expect(store.vendorStandOrders.get(o.id)?.amount === realAmount, `${label}: order.amount must remain the real price ${realAmount}.`);
   const sent = sentConfirmations.at(-1);
   expect(sent?.amount === realAmount, `${label}: receipt must show the REAL price ${realAmount}, got ${sent?.amount}.`);
+  const notice = sentAdminNotices.at(-1);
+  expect(notice && notice.amount === undefined && notice.grossAmountCents === undefined, `${label}: the paid-path admin notice must carry no amount at all (the sandbox or gateway amount must never reach it), got ${JSON.stringify(notice && { amount: notice.amount, grossAmountCents: notice.grossAmountCents })}.`);
 }
 
 // 1. Ozow test-mode order.
