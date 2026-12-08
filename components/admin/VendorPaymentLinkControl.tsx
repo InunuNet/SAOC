@@ -33,7 +33,6 @@ export function VendorPaymentLinkControl({
         type="button"
         disabled={isPending}
         onClick={paymentUrl ? onCopyLink : onRequestLink}
-        aria-label="Get vendor stand payment link and copy it to the clipboard"
         className={BUTTON_SECONDARY}
       >
         {isPending ? 'Generating…' : paymentUrl ? 'Copy payment link' : 'Get new payment link'}

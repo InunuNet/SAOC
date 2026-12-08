@@ -93,8 +93,11 @@ function button(label: string): HTMLButtonElement | null {
   const all = Array.from(document.querySelectorAll('button')) as HTMLButtonElement[];
   return all.find((b) => b.textContent?.trim() === label) ?? null;
 }
+/** The link control's button, found by its visible label in any of its three states. */
+const LINK_BUTTON_LABELS = ['Get new payment link', 'Copy payment link', 'Generating…'];
 function linkButton(): HTMLButtonElement | null {
-  return document.querySelector('button[aria-label="Get vendor stand payment link and copy it to the clipboard"]');
+  const all = Array.from(document.querySelectorAll('button')) as HTMLButtonElement[];
+  return all.find((b) => LINK_BUTTON_LABELS.includes(b.textContent?.trim() ?? '')) ?? null;
 }
 async function click(element: HTMLElement | null): Promise<void> {
   await act(async () => {

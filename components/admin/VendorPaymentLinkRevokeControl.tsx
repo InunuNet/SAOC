@@ -70,7 +70,7 @@ export function VendorPaymentLinkRevokeControl({
 
   if (done) {
     return (
-      <p role="status" className="font-sans text-[14px] text-muted">
+      <p role="status" className="flex min-h-[44px] items-center font-sans text-[14px] text-muted">
         {DONE_TEXT}
       </p>
     );
@@ -91,9 +91,9 @@ export function VendorPaymentLinkRevokeControl({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex w-full flex-col gap-2">
       {error === '' ? null : (
-        <p role="alert" className="font-sans text-[14px] text-ink">
+        <p role="alert" className="border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink">
           {error}
         </p>
       )}

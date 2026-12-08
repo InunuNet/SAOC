@@ -459,7 +459,17 @@ function exceptionRows(facts: StandPaymentFacts): DetailRow[] {
   if (facts.overflowCount > 0) {
     lines.push(`${facts.overflowCount} more not listed here: see the admin emails for each one`);
   }
-  return [row('Extra payments', lines.join('\n'))];
+  // One <li> per payment, as the Listing status row does: the shared dd collapses newlines.
+  return [
+    row(
+      'Extra payments',
+      <ul className="space-y-1">
+        {lines.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ul>,
+    ),
+  ];
 }
 
 function paymentRows(
