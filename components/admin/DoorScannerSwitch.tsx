@@ -8,8 +8,11 @@ interface DoorScannerSwitchProps {
   onChange: (next: boolean) => void;
 }
 
-/** The selected button is disabled (it is the current state) but keeps its full colour. */
-const SELECTED_FULL_COLOUR = 'disabled:cursor-default disabled:opacity-100 disabled:hover:bg-primary';
+/**
+ * The selected button is aria-disabled, not disabled (it is the current state): a disabled
+ * button drops keyboard focus to the page top. It keeps its full colour.
+ */
+const SELECTED_FULL_COLOUR = 'aria-disabled:cursor-default aria-disabled:hover:bg-primary';
 
 /**
  * The selected option takes the primary treatment, the other the outline treatment. While
@@ -20,6 +23,12 @@ function optionClass(selected: boolean, saving: boolean): string {
   return saving ? BUTTON_PRIMARY : `${BUTTON_PRIMARY} ${SELECTED_FULL_COLOUR}`;
 }
 
+/** While saving every button is really disabled; the selected one is otherwise aria-disabled. */
+function selectedProps(selected: boolean, saving: boolean) {
+  if (saving) return { disabled: true };
+  return selected ? { 'aria-disabled': true as const } : {};
+}
+
 /** On/Off buttons whose colour and aria-pressed follow the current door scanner setting. */
 export function DoorScannerSwitch({
   on,
@@ -28,13 +37,18 @@ export function DoorScannerSwitch({
   offLabel,
   onChange,
 }: DoorScannerSwitchProps) {
+  // Choosing the option that is already selected does nothing.
+  function pick(next: boolean): void {
+    if (next !== on) onChange(next);
+  }
+
   return (
     <>
       <button
         type="button"
         aria-pressed={on}
-        disabled={saving || on}
-        onClick={() => onChange(true)}
+        {...selectedProps(on, saving)}
+        onClick={() => pick(true)}
         className={optionClass(on, saving)}
       >
         {onLabel}
@@ -42,8 +56,8 @@ export function DoorScannerSwitch({
       <button
         type="button"
         aria-pressed={!on}
-        disabled={saving || !on}
-        onClick={() => onChange(false)}
+        {...selectedProps(!on, saving)}
+        onClick={() => pick(false)}
         className={optionClass(!on, saving)}
       >
         {offLabel}

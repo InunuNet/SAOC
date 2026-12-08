@@ -15,6 +15,7 @@ interface ButtonInfo {
   pressed: string;
   cls: string;
   disabled: boolean;
+  ariaDisabled: boolean;
 }
 
 function buttons(on: boolean, saving = false): ButtonInfo[] {
@@ -31,7 +32,8 @@ function buttons(on: boolean, saving = false): ButtonInfo[] {
     label: m[2],
     pressed: /aria-pressed="(true|false)"/.exec(m[1])?.[1] ?? 'missing',
     cls: /class="([^"]*)"/.exec(m[1])?.[1] ?? '',
-    disabled: /\bdisabled(=|\s|$)/.test(m[1]),
+    disabled: /(^|\s)disabled(=|\s|$)/.test(m[1]),
+    ariaDisabled: /aria-disabled="true"/.test(m[1]),
   }));
 }
 
@@ -54,16 +56,17 @@ for (const on of [true, false]) {
 for (const on of [true, false]) {
   const [onBtn, offBtn] = buttons(on);
   const [sel, other] = on ? [onBtn, offBtn] : [offBtn, onBtn];
-  expect(`on=${on}: ${sel.label} (current state) disabled`, sel.disabled);
-  expect(`on=${on}: ${other.label} enabled`, !other.disabled);
+  expect(`on=${on}: ${sel.label} (current state) aria-disabled, not disabled`,
+    sel.ariaDisabled && !sel.disabled);
+  expect(`on=${on}: ${other.label} enabled`, !other.disabled && !other.ariaDisabled);
   expect(
-    `on=${on}: ${sel.label} overrides the disabled fade`,
-    sel.cls.includes('disabled:opacity-100') && sel.cls.includes('disabled:cursor-default'),
+    `on=${on}: ${sel.label} keeps the default cursor and primary hover`,
+    sel.cls.includes('aria-disabled:cursor-default') && sel.cls.includes('aria-disabled:hover:bg-primary'),
   );
   const saving = buttons(on, true);
   const savingSel = on ? saving[0] : saving[1];
   expect(`on=${on}: ${savingSel.label} keeps the muted look while saving`,
-    !savingSel.cls.includes('disabled:opacity-100'));
+    savingSel.disabled && !savingSel.cls.includes('aria-disabled:cursor-default'));
   expect(`on=${on}: both disabled while saving`, saving.every((b) => b.disabled));
 }
 

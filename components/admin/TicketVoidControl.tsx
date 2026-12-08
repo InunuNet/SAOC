@@ -41,6 +41,12 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
   const runSingle = useRef(createSingleFlight()).current;
   const openerRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
+  const statusRef = useRef<HTMLSpanElement>(null);
+
+  // The "Voided" status takes focus: the confirm button that held it has just unmounted.
+  useEffect(() => {
+    if (voided) statusRef.current?.focus();
+  }, [voided]);
 
   // Designer F8: Cancel unmounts the confirm step, so focus goes back to the control that opened it.
   useEffect(() => {
@@ -69,11 +75,22 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
     router.refresh();
   }
 
-  if (voided) {
-    return <StatusPill status="cancelled" label={VOIDED_LABEL} />;
-  }
+  // The status node stays mounted (empty) from the first render, in the same tree position in
+  // every state, so assistive tech announces the pill when it is injected.
+  const statusNode = (
+    <span ref={statusRef} role="status" tabIndex={-1}>
+      {voided ? <StatusPill status="cancelled" label={VOIDED_LABEL} /> : null}
+    </span>
+  );
 
-  if (!confirming) {
+  return (
+    <>
+      {voided ? null : confirming ? confirmStep() : openStep()}
+      {statusNode}
+    </>
+  );
+
+  function openStep() {
     return (
       <button
         ref={openerRef}
@@ -86,37 +103,54 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
     );
   }
 
-  return (
-    <div className="flex w-full flex-col gap-3">
-      {error === '' ? null : (
-        <p role="alert" className="border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink">
+  function confirmStep() {
+    return (
+      <div className="flex w-full flex-col gap-3">
+        <p
+          role="alert"
+          className={
+            error === ''
+              ? 'sr-only'
+              : 'border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink'
+          }
+        >
           {error}
         </p>
-      )}
-      <label className="flex flex-col gap-1">
-        <span className={FIELD_LABEL_CLASS}>{VOID_REASON_LABEL}</span>
-        <input
-          type="text"
-          autoFocus
-          value={reason}
-          maxLength={REASON_MAX_LENGTH}
-          onChange={(event) => setReason(event.target.value)}
-          disabled={busy}
-          className={FIELD_CLASS}
-        />
-      </label>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void submit()} disabled={busy} aria-busy={busy} className={BUTTON_PRIMARY}>
-          {VOID_ACTION_LABEL}
-        </button>
-        <button type="button" onClick={() => {
-            returnFocus.current = true;
-            setConfirming(false);
-          }}
-          disabled={busy} className={BUTTON_SECONDARY}>
-          {CANCEL_LABEL}
-        </button>
+        <label className="flex flex-col gap-1">
+          <span className={FIELD_LABEL_CLASS}>{VOID_REASON_LABEL}</span>
+          <input
+            type="text"
+            autoFocus
+            value={reason}
+            maxLength={REASON_MAX_LENGTH}
+            onChange={(event) => setReason(event.target.value)}
+            disabled={busy}
+            className={FIELD_CLASS}
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={busy}
+            aria-busy={busy}
+            className={BUTTON_PRIMARY}
+          >
+            {VOID_ACTION_LABEL}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              returnFocus.current = true;
+              setConfirming(false);
+            }}
+            disabled={busy}
+            className={BUTTON_SECONDARY}
+          >
+            {CANCEL_LABEL}
+          </button>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
 }
