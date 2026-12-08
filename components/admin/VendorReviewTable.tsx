@@ -14,6 +14,7 @@ import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
 import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
+import { PAID_SIZE_MISMATCH_MARKER, PAID_SIZE_MISMATCH_TITLE } from '@/lib/vendor-stand-paid-size';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
@@ -74,6 +75,8 @@ interface VendorReviewTableProps {
   submissions: VendorSubmission[];
   /** F32 — keyed by vendorSubmissionId; a submission absent from this map is "not started". */
   standPaymentStatusById?: Record<string, VendorStandOrderStatus>;
+  /** Submission ids whose paid booth size differs from the registered size. */
+  sizeMismatchById?: Record<string, boolean>;
 }
 
 // Product photos are optional, like the logo (Brad, 4 Dec 2026): the committee sees how many of
@@ -83,7 +86,11 @@ function countUploadedProductPhotos(row: VendorSubmission): number {
   return countProductPhotoPaths([row.productPhoto1Path, row.productPhoto2Path, row.productPhoto3Path]);
 }
 
-export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: VendorReviewTableProps) {
+export function VendorReviewTable({
+  submissions,
+  standPaymentStatusById = {},
+  sizeMismatchById = {},
+}: VendorReviewTableProps) {
   const [rows, setRows] = useState(submissions);
   // Per vendor, never table-wide (QA r3): one vendor's action finishing must not re-enable
   // another vendor's controls while that vendor's own request is still in flight.
@@ -359,6 +366,14 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     return standPaymentStatusById[id] ?? 'not-started';
   }
 
+  function sizeMismatchMarker(): React.ReactNode {
+    return (
+      <span title={PAID_SIZE_MISMATCH_TITLE} className="text-[12px] font-medium text-[var(--status-warning)]">
+        {PAID_SIZE_MISMATCH_MARKER}
+      </span>
+    );
+  }
+
   function renderCell(columnId: string, row: VendorSubmission): React.ReactNode {
     switch (columnId) {
       case 'business':
@@ -378,7 +393,12 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
         return <StatusPill status={row.status} />;
       case 'standPayment': {
         const payment = standPaymentOf(row.id);
-        return <StatusPill status={payment} label={STAND_PAYMENT_LABELS[payment]} tone={STAND_PAYMENT_TONES[payment]} />;
+        return (
+          <span className="inline-flex max-w-full items-center gap-2">
+            <StatusPill status={payment} label={STAND_PAYMENT_LABELS[payment]} tone={STAND_PAYMENT_TONES[payment]} />
+            {sizeMismatchById[row.id] ? sizeMismatchMarker() : null}
+          </span>
+        );
       }
       case 'view':
         return (
@@ -531,7 +551,15 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
         <DetailSection
           title="Stand"
           items={[
-            { label: 'Booth size', value: row.boothSize ?? row.boothCount ?? NOT_PROVIDED },
+            {
+              label: 'Booth size',
+              value: (
+                <span className="inline-flex max-w-full items-center gap-2">
+                  {row.boothSize ?? row.boothCount ?? NOT_PROVIDED}
+                  {sizeMismatchById[row.id] ? sizeMismatchMarker() : null}
+                </span>
+              ),
+            },
             { label: 'Booth number', value: row.boothNumber || NOT_PROVIDED },
           ]}
         />
@@ -557,7 +585,10 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
             {
               label: 'Stand payment',
               value: (
-                <StatusPill status={payment} label={STAND_PAYMENT_LABELS[payment]} tone={STAND_PAYMENT_TONES[payment]} />
+                <span className="inline-flex max-w-full items-center gap-2">
+                  <StatusPill status={payment} label={STAND_PAYMENT_LABELS[payment]} tone={STAND_PAYMENT_TONES[payment]} />
+                  {sizeMismatchById[row.id] ? sizeMismatchMarker() : null}
+                </span>
               ),
             },
             { label: 'Office payment', value: row.paymentReceived ? 'Received' : 'Not received' },
@@ -611,7 +642,12 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
           fields: [
             { label: 'Contact', value: row.contactPersonName },
             { label: 'Submitted', value: formatAdminDate(row.submittedAt) },
-            { label: 'Stand payment', value: STAND_PAYMENT_LABELS[standPaymentOf(row.id)] },
+            {
+              label: 'Stand payment',
+              value: sizeMismatchById[row.id]
+                ? `${STAND_PAYMENT_LABELS[standPaymentOf(row.id)]} · ${PAID_SIZE_MISMATCH_MARKER}`
+                : STAND_PAYMENT_LABELS[standPaymentOf(row.id)],
+            },
           ],
         })}
       />

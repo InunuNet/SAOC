@@ -17,6 +17,7 @@ import {
   VendorSubmissionDetail,
   type StandPaymentFacts,
 } from '@/components/admin/VendorSubmissionDetail';
+import { loadStandPaidSizeView } from '@/lib/vendor-stand-paid-size';
 import { standPaymentLinkAdminView } from '@/lib/vendor-stand-payment-link';
 import { readStandPaymentExceptionOverflow } from '@/lib/vendor-stand-attempts';
 import { BUTTON_SECONDARY } from '@/components/admin/tokens';
@@ -119,6 +120,11 @@ export default async function VendorSubmissionDetailPage({
       <VendorSubmissionDetail
         submission={submission}
         standOrderStatus={standOrderStatus}
+        standOrderSize={await loadStandPaidSizeView(
+          async () => (standOrderSnapshot.exists ? standOrderSnapshot.data() : undefined),
+          id,
+          env,
+        )}
         application={application}
         standPayment={standPayment}
       />
