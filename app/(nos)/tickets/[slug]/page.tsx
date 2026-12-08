@@ -212,6 +212,7 @@ export default async function TicketBuyPage({ params, searchParams }: Props) {
           {purchasable && productId ? (
             <div className="nk-wrap nk-checkout-summary lg:max-w-[560px]">
               <TicketCard
+                photoPriority="normal"
                 productId={productId}
                 variant="summary"
                 headingLevel="p"

@@ -211,6 +211,7 @@ export default async function TicketOrderPage({ searchParams }: Props) {
     summaries[line.doc.slug] = (
       <div key={line.doc.slug} className="nk-wrap nk-checkout-summary lg:max-w-[560px]">
         <TicketCard
+          photoPriority="normal"
           productId={productId}
           variant="summary"
           headingLevel="p"
