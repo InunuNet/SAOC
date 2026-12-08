@@ -6,6 +6,7 @@ import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
 import { listingStatusLines } from '@/lib/vendor-listing-status';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
+import { compareStandSize, type StandOrderSizeFacts } from '@/lib/vendor-stand-paid-size';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import type { StandLinkAdminState, StandLinkAdminView } from '@/lib/vendor-stand-payment-link';
 import { CARD_CLASS } from './tokens';
@@ -20,6 +21,8 @@ interface VendorSubmissionDetailProps {
   submission: VendorSubmission;
   /** Status of the vendorStandOrders doc with the same id; null when none exists. */
   standOrderStatus: VendorStandOrderStatus | null;
+  /** Size and price on the stand order, for the paid-versus-registered comparison; null when none. */
+  standOrderSize: StandOrderSizeFacts | null;
   /** Best-effort match (business name and email); null when zero or several rows match. */
   application: VendorApplication | null;
   /** SEC-22: link state and ledger facts, derived server-side; never carries a link nonce. */
@@ -315,12 +318,25 @@ function foodRows(s: VendorSubmission): DetailRow[] {
   ];
 }
 
-function boothRows(s: VendorSubmission): DetailRow[] {
+function paidSizeRows(s: VendorSubmission, order: StandOrderSizeFacts | null): DetailRow[] {
+  const result = compareStandSize(s, order);
+  if (result.sizeLabel === null) return [];
+  return [
+    row(result.sizeLabel, result.sizeText),
+    ...(result.amountText !== null ? [row('Amount paid', result.amountText)] : []),
+    ...(result.notice !== null
+      ? [row('Check', <span className="text-[var(--status-warning)]">{result.notice}</span>)]
+      : []),
+  ];
+}
+
+function boothRows(s: VendorSubmission, order: StandOrderSizeFacts | null): DetailRow[] {
   const size = labelled(s.boothSize, BOOTH_SIZE_LABELS);
   return [
     size !== null
       ? row('Booth size', size)
       : row('Booth count (legacy)', text(s.boothCount)),
+    ...paidSizeRows(s, order),
     row('Booth position', getBoothTypeLabel(text(s.boothType)) ?? labelled(s.boothType, {})),
     row('Tables', text(s.tableCount)),
     row('Chairs', text(s.chairCount)),
@@ -520,6 +536,7 @@ function applicationRows(application: VendorApplication): DetailRow[] {
 export function VendorSubmissionDetail({
   submission,
   standOrderStatus,
+  standOrderSize,
   application,
   standPayment,
 }: VendorSubmissionDetailProps) {
@@ -530,7 +547,7 @@ export function VendorSubmissionDetail({
       <Section title="Emergency contact" rows={emergencyRows(submission)} />
       <Section title="Products and permits" rows={productRows(submission)} />
       <Section title="Food" rows={foodRows(submission)} />
-      <Section title="Booth" rows={boothRows(submission)} />
+      <Section title="Booth" rows={boothRows(submission, standOrderSize)} />
       <Section title="Electrical and water" rows={electricalRows(submission)} />
       <Section title="Gas and heat" rows={gasRows(submission)} />
       <Section title="Staff and vehicles" rows={staffRows(submission)} />

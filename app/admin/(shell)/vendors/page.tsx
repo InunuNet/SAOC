@@ -5,6 +5,11 @@ import { initAdmin } from '@/lib/firebase-admin';
 import { requestHostContext } from '@/lib/request-deploy-env';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
+import {
+  hasPaidSizeMismatch,
+  readStandOrderSizeFacts,
+  type StandOrderSizeFacts,
+} from '@/lib/vendor-stand-paid-size';
 import { serializeVendorSubmission } from '@/lib/firestore-serialization';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { VendorReviewTable } from '@/components/admin/VendorReviewTable';
@@ -29,15 +34,26 @@ export const dynamic = 'force-dynamic';
 export default async function VendorsAdminPage() {
   await requireAdminPage('review-vendor-applications');
   const { env } = await requestHostContext();
-  const [submissions, standPaymentStatusById] = await Promise.all([
+  const [submissions, standOrders] = await Promise.all([
     fetchVendorSubmissions(env),
-    fetchStandPaymentStatusById(env),
+    fetchStandOrders(env),
   ]);
+  const standPaymentStatusById = standOrders.statusById;
+  const sizeMismatchById: Record<string, boolean> = {};
+  for (const submission of submissions) {
+    if (hasPaidSizeMismatch(submission, standOrders.sizeById[submission.id] ?? null)) {
+      sizeMismatchById[submission.id] = true;
+    }
+  }
 
   return (
     <PageShell>
       <PageHeader title="Vendors" />
-      <VendorReviewTable submissions={submissions} standPaymentStatusById={standPaymentStatusById} />
+      <VendorReviewTable
+        submissions={submissions}
+        standPaymentStatusById={standPaymentStatusById}
+        sizeMismatchById={sizeMismatchById}
+      />
     </PageShell>
   );
 }
@@ -62,17 +78,20 @@ async function fetchVendorSubmissions(env: DeployEnv): Promise<VendorSubmission[
  * page never writes to vendorStandOrders; only lib/vendor-stand-payment-notification.ts (F31's
  * settlement handler) may set its `status` to 'paid'.
  */
-async function fetchStandPaymentStatusById(
-  env: DeployEnv,
-): Promise<Record<string, VendorStandOrderStatus>> {
+async function fetchStandOrders(env: DeployEnv): Promise<{
+  statusById: Record<string, VendorStandOrderStatus>;
+  sizeById: Record<string, StandOrderSizeFacts | null>;
+}> {
   const db = getFirestore(initAdmin());
   const snapshot = await db.collection(VENDOR_STAND_ORDERS_COLLECTION).get();
 
   const statusById: Record<string, VendorStandOrderStatus> = {};
+  const sizeById: Record<string, StandOrderSizeFacts | null> = {};
   for (const doc of snapshot.docs) {
     // DR3: a stand order of the other environment is hidden, so the row reads "not started".
     if (!paymentRecordVisibleIn(env, doc.data().issuedInTestMode)) continue;
     statusById[doc.id] = doc.data().status as VendorStandOrderStatus;
+    sizeById[doc.id] = readStandOrderSizeFacts(doc.data());
   }
-  return statusById;
+  return { statusById, sizeById };
 }
