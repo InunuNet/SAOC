@@ -110,6 +110,7 @@ export default async function WosaConferencePage() {
                 <div className="nk-grid">
                   <div className="nk-wrap">
                     <TicketCard
+                      photoPriority="normal"
                       headingLevel="p"
                       productId="wosa"
                       vm={card}

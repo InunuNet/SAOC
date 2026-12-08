@@ -84,6 +84,7 @@ export default async function WorkshopsPage() {
                 <div className="nk-grid">
                   <div className="nk-wrap">
                     <TicketCard
+                      photoPriority="normal"
                       headingLevel="p"
                       productId="workshops"
                       vm={card}

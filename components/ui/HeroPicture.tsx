@@ -28,13 +28,15 @@ interface HeroPictureProps {
   style?: CSSProperties;
   /** The page's LCP image: high fetch priority, eager, preloaded. Exactly one per page. */
   priority?: boolean;
+  /** A picture the page shows later (a carousel slide after the first): fetched at low priority. */
+  deferred?: boolean;
 }
 
 // The width the <img> src falls back to when a browser reads neither srcset: the first variant at or above it.
 const FALLBACK_WIDTH = 1200;
 const FILL_CLASS = 'absolute inset-0 h-full w-full';
 
-export function HeroPicture({ src, sizes, className, style, priority = false }: HeroPictureProps) {
+export function HeroPicture({ src, sizes, className, style, priority = false, deferred = false }: HeroPictureProps) {
   const avifSet = heroVariantSrcSet(src, 'avif');
   const webpSet = heroVariantSrcSet(src, 'webp');
   if (avifSet === null || webpSet === null) {
@@ -63,7 +65,7 @@ export function HeroPicture({ src, sizes, className, style, priority = false }: 
         aria-hidden="true"
         decoding="async"
         loading={priority ? 'eager' : 'lazy'}
-        fetchPriority={priority ? 'high' : undefined}
+        fetchPriority={priority ? 'high' : deferred ? 'low' : undefined}
         className={`${FILL_CLASS} ${className ?? ''}`.trim()}
         style={style}
       />

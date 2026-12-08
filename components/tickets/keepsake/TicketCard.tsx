@@ -45,6 +45,8 @@ export interface TicketCardProps {
   provisionalPrice?: boolean;
   /** Name element; card lists under a section h2 keep the default h3, the checkout summary opts into p (its name repeats the page h1, r18). */
   headingLevel?: 'h3' | 'p';
+  /** 'normal' loads the stub photograph eagerly, for a card in the first view; left out it is lazy. */
+  photoPriority?: 'normal';
 }
 
 interface DayPickerProps {
@@ -109,6 +111,7 @@ export function TicketCard({
   day: summaryDay = null,
   provisionalPrice = false,
   headingLevel = 'h3',
+  photoPriority,
 }: TicketCardProps) {
   const NameHeading = headingLevel;
   const product = TICKET_PRODUCTS[productId];
@@ -162,6 +165,7 @@ export function TicketCard({
           caption={caption}
           admit={TICKET_COPY.admit}
           soldOut={vm.state === 'soldOut'}
+          photoPriority={photoPriority}
         />
         <span className="nk-perf" aria-hidden="true" />
         <div data-ticket-body="" className="nk-main">
