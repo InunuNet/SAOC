@@ -85,7 +85,9 @@ function countUploadedProductPhotos(row: VendorSubmission): number {
 
 export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: VendorReviewTableProps) {
   const [rows, setRows] = useState(submissions);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  // Per vendor, never table-wide (QA r3): one vendor's action finishing must not re-enable
+  // another vendor's controls while that vendor's own request is still in flight.
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   // Hotfix (contracts/golden/vendor-stand-payment-link-visibility) -- fetched links, keyed by
@@ -97,17 +99,33 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   // link remounts it: a stale "Payment link disabled." never sits beside a live link.
   const [linkMintsById, setLinkMintsById] = useState<Record<string, number>>({});
   // SEC-22: "Get new payment link" and "Disable link" for one vendor never run at once, so a late
-  // response can never overwrite the newer state. A ref, not state: it is checked synchronously.
+  // response can never overwrite the newer state. The ref is the guard (checked synchronously);
+  // linkBusyIds mirrors it so the same per-vendor record also disables that vendor's controls.
   const linkActionInFlight = useRef(new Set<string>());
+  const [linkBusyIds, setLinkBusyIds] = useState<ReadonlySet<string>>(() => new Set());
 
   function claimLinkAction(id: string): boolean {
     if (linkActionInFlight.current.has(id)) return false;
     linkActionInFlight.current.add(id);
+    setLinkBusyIds(new Set(linkActionInFlight.current));
     return true;
   }
 
   function releaseLinkAction(id: string): void {
     linkActionInFlight.current.delete(id);
+    setLinkBusyIds(new Set(linkActionInFlight.current));
+  }
+
+  function markPending(id: string): void {
+    setPendingIds((current) => new Set(current).add(id));
+  }
+
+  function clearPending(id: string): void {
+    setPendingIds((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
   }
   // F30 -- per-row result of the last Publish to listing click ('Published' / 'Already listed').
   const [listingStateById, setListingStateById] = useState<Record<string, string>>({});
@@ -118,13 +136,12 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);
 
-  // Hotfix (contracts/golden/vendor-stand-payment-link-visibility, 2026-09-01) -- reuses the
-  // same pendingId/error state as handleAction above (no second loading/error mechanism). The
+  // Hotfix (contracts/golden/vendor-stand-payment-link-visibility, 2026-09-01) -- shares the
+  // error banner with handleAction above; its busy state is the per-vendor link guard. The
   // route ALWAYS mints a fresh token per call ("reissue, not unlock"), so re-clicking after a
   // successful fetch is expected and re-copies a new, still-valid link.
   async function handleResendPaymentLink(id: string) {
     if (!claimLinkAction(id)) return;
-    setPendingId(id);
     setError(null);
 
     try {
@@ -152,7 +169,6 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
       setError('Failed to reach the server. Please try again.');
     } finally {
       releaseLinkAction(id);
-      setPendingId(null);
     }
   }
 
@@ -168,10 +184,10 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
   }
 
   // SEC-22 (D4): disables every payment link for the vendor; the row stops showing the old one.
-  // Same pendingId as the other row actions, so no second action starts while it is in flight.
-  async function handleRevokePaymentLink(id: string): Promise<boolean> {
-    if (!claimLinkAction(id)) return false;
-    setPendingId(id);
+  // Resolves null, not false, when another link action for this vendor is still in flight: nothing
+  // was sent, so the control shows no failure.
+  async function handleRevokePaymentLink(id: string): Promise<boolean | null> {
+    if (!claimLinkAction(id)) return null;
     try {
       const res = await fetch(`/api/admin/vendors/${id}/revoke-payment-link`, { method: 'POST' });
       if (!res.ok) return false;
@@ -179,7 +195,6 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
       return false;
     } finally {
       releaseLinkAction(id);
-      setPendingId(null);
     }
     setPaymentUrlById((current) => {
       const { [id]: _shown, ...rest } = current;
@@ -189,10 +204,10 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     return true;
   }
 
-  // Same pendingId/error state and copy-with-visible-fallback behaviour as the payment link.
+  // Same per-vendor pending and error state, and copy-with-visible-fallback, as the payment link.
   // The route ALWAYS mints a fresh link and sends no email.
   async function handleGetPhotoLink(id: string) {
-    setPendingId(id);
+    markPending(id);
     setError(null);
 
     try {
@@ -217,7 +232,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     } catch {
       setError('Failed to reach the server. Please try again.');
     } finally {
-      setPendingId(null);
+      clearPending(id);
     }
   }
 
@@ -228,7 +243,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     acknowledgeNoConsent = false,
     mode: 'publish' | 'refresh' = 'publish',
   ) {
-    setPendingId(id);
+    markPending(id);
     setError(null);
 
     try {
@@ -275,12 +290,12 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     } catch {
       setError('Publish failed');
     } finally {
-      setPendingId(null);
+      clearPending(id);
     }
   }
 
   async function handleAction(id: string, action: VendorReviewAction) {
-    setPendingId(id);
+    markPending(id);
     setError(null);
 
     try {
@@ -315,7 +330,7 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     } catch {
       setError('Failed to reach the server. Please try again.');
     } finally {
-      setPendingId(null);
+      clearPending(id);
     }
   }
 
@@ -406,7 +421,8 @@ export function VendorReviewTable({ submissions, standPaymentStatusById = {} }: 
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
     const showListingControls = isVendorListingCandidate(row);
     const listingLines = listingStatusLines(row);
-    const busy = pendingId === row.id;
+    // The same per-vendor records the guards use: this row's own actions only.
+    const busy = pendingIds.has(row.id) || linkBusyIds.has(row.id);
 
     return (
       <div>

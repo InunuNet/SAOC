@@ -105,3 +105,6 @@ assertions:
     - id: A24
       description: QA r1 finding 8. A link revoked or replaced while initiate is in flight is refused inside the transaction with the generic 403, with no order written and no gateway call
       command: NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-routes.mjs --case link-race
+    - id: A25
+      description: QA r3. Rendering the real VendorReviewTable in jsdom, vendor A's Get new payment link held in flight while vendor B's link action completes leaves A's Get new payment link and Disable payment link disabled, sends no revoke and shows no failure; once A's request finishes A's revoke is sent once; a guard refusal shown by the revoke control is neither a failure nor a success
+      command: npx tsx .agent/memory/project/specs/stand-link-sec22/checks/check-sec22-two-vendor.mts

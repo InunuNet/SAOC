@@ -15,8 +15,9 @@ const FAILURE_TEXT = NEWSLETTER_COPY.genericError;
 interface VendorPaymentLinkRevokeControlProps {
   /** True while another payment-link action for this vendor is in flight: every button is off. */
   disabled: boolean;
-  /** Sends the revoke request (owned by the table); resolves true when the server confirmed. */
-  onRevoke: () => Promise<boolean>;
+  /** Sends the revoke request (owned by the table); resolves true when the server confirmed,
+   *  false when it failed, and null when nothing was sent (another link action is in flight). */
+  onRevoke: () => Promise<boolean | null>;
 }
 
 /**
@@ -57,6 +58,7 @@ export function VendorPaymentLinkRevokeControl({
         setBusy(false);
       }
     });
+    // null: a guard refused (this control's or the table's); nothing was sent, so nothing to report.
     if (revoked === null) return;
     if (!revoked) {
       setError(FAILURE_TEXT);
