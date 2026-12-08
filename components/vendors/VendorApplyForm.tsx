@@ -338,6 +338,7 @@ export function VendorApplyForm() {
       <VendorFormField
         fieldKey="indicativeBoothCount"
         label="Indicative number of booths"
+        hint="One booth is 2.5m x 3m."
         htmlType="number"
         value={state.indicativeBoothCount}
         onChange={(value) => handleChange('indicativeBoothCount', value)}
