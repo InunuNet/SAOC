@@ -56,7 +56,9 @@ assertions:
         pure, form renders the existing OzowSandboxTestModeBanner with no second copy of its text,
         banner text unchanged, ticket and PayFast files and the toggle helpers byte-identical to
         base a42694dc.
-      command: node contracts/checks/vendor-stand-sandbox-amount/check-static-wiring.mjs
+      command: >-
+        node contracts/checks/vendor-stand-sandbox-amount/check-static-wiring.mjs && NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx
+        contracts/checks/vendor-stand-sandbox-amount/check-settlement-amounts.mjs
     - id: B5
       description: Type check passes with the helper, route, handler and form changes.
       command: node_modules/.bin/tsc --noEmit

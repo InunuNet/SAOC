@@ -24,7 +24,12 @@ const REVIEW = '../../../app/api/admin/vendors/applications/[id]/review/route.ts
 const REISSUE = '../../../app/api/admin/vendors/applications/[id]/reissue-code/route.ts';
 const VERIFY = '../../../app/api/vendors/register/verify-code/route.ts';
 
-const STALE_CODE = '1111';
+// A mint is a random 4-digit code, so it can legitimately equal the stale code seeded into the
+// record. That is a valid outcome of the route, not a defect, and "old code refused" is
+// meaningless when old === new. The scenario is therefore re-run with the next stale code whenever
+// the route's own mint equals the one seeded (bounded); the assertions are never loosened.
+const STALE_CODES = ['1111', '2222', '3333', '4444', '5555', '6666'];
+let STALE_CODE = STALE_CODES[0];
 const NAME = 'Fynbos Pottery';
 const failures = [];
 const check = (cond, msg) => { if (!cond) failures.push(msg); };
@@ -86,26 +91,44 @@ async function assertRedeemsAndRevokes(label, issued, stored, ipBase) {
 }
 
 // Approval of an application that already carries a stale code and a full lockout.
-{
+// Returns false when the route's own mint collided with the seeded stale code (re-run needed).
+async function approvalScenario() {
   seedLocked('app-approve', 'pending');
   const res = await reviewPost(new Request('http://localhost/api/admin/vendors/applications/review', { method: 'POST', headers: { 'content-type': 'application/json', host: 'beta.saoc.co.za' }, body: JSON.stringify({ action: 'approve' }) }), { params: Promise.resolve({ id: 'app-approve' }) });
+  if (sentEmails[0]?.registrationCode === STALE_CODE) return false;
   check(res.status === 200, `approve: HTTP ${res.status}, expected 200.`);
   const stored = applications.get('app-approve');
   check(sentEmails.length === 1, `approve: expected exactly 1 approval email, got ${sentEmails.length}.`);
   assertLockCleared('approve', stored);
   await assertRedeemsAndRevokes('approve', sentEmails[0]?.registrationCode, stored, '203.0.113');
+  return true;
 }
 
 // Reissue on an approved, locked application.
-{
+async function reissueScenario() {
   seedLocked('app-reissue', 'approved');
   const res = await reissuePost(new Request('http://localhost/api/admin/vendors/applications/reissue-code', { method: 'POST', headers: { host: 'beta.saoc.co.za' } }), { params: Promise.resolve({ id: 'app-reissue' }) });
   const body = await res.json();
+  if (body?.registrationCodeId === STALE_CODE) return false;
   check(res.status === 200, `reissue: HTTP ${res.status}, expected 200.`);
   const stored = applications.get('app-reissue');
   assertLockCleared('reissue', stored);
   await assertRedeemsAndRevokes('reissue', body?.registrationCodeId, stored, '198.51.100');
+  return true;
 }
+
+// Runs a scenario, advancing the stale code on a mint collision. Each attempt uses a fresh
+// store, so a discarded attempt leaves nothing behind.
+async function withFreshStale(name, scenario) {
+  for (const stale of STALE_CODES) {
+    STALE_CODE = stale;
+    if (await scenario()) return;
+  }
+  failures.push(`${name}: the route minted the seeded stale code on every one of ${STALE_CODES.length} attempts -- the generator is not random.`);
+}
+
+await withFreshStale('approve', approvalScenario);
+await withFreshStale('reissue', reissueScenario);
 
 if (failures.length > 0) {
   failures.forEach((f) => console.error(`FAIL: ${f}`));
