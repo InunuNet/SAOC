@@ -53,7 +53,7 @@ function seedApprovedUnpaid(id) {
 }
 
 async function callResend(id) {
-  const res = await resendPost({}, { params: Promise.resolve({ id }) });
+  const res = await resendPost(new Request('http://localhost/api/admin/vendors/resend-payment-link', { method: 'POST', headers: { host: 'localhost:3002' } }), { params: Promise.resolve({ id }) });
   const text = await res.text();
   let body;
   try {

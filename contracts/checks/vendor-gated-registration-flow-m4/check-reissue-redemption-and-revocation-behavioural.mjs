@@ -62,7 +62,7 @@ function seed(id, businessName, overrides = {}) {
 }
 
 async function reissue(id) {
-  const res = await reissuePost({}, { params: Promise.resolve({ id }) });
+  const res = await reissuePost(new Request('http://localhost/api/admin/vendors/applications/reissue-code', { method: 'POST', headers: { host: 'beta.saoc.co.za' } }), { params: Promise.resolve({ id }) });
   return { status: res.status, body: await res.json() };
 }
 
@@ -70,7 +70,7 @@ async function verify(businessName, codeId, forwardedFor) {
   // A real Request: the route reads the body as a stream (readJsonBodyWithinLimit), not json().
   const res = await verifyPost(new Request('http://localhost/api/vendors/register/verify-code', {
     method: 'POST',
-    headers: { 'x-forwarded-for': forwardedFor, 'content-type': 'application/json' },
+    headers: { 'x-forwarded-for': forwardedFor, 'content-type': 'application/json', host: 'beta.saoc.co.za' },
     body: JSON.stringify({ businessName, codeId }),
   }));
   return { status: res.status, body: await res.json() };
