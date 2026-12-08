@@ -50,9 +50,9 @@ if (vso.ok) checkFields('vendor-stand', vso.fields);
 // /tickets/cancelled?ref=<22 chars> template (63 on prod) must keep working, untouched.
 const TICKET_ROUTE = 'app/api/tickets/checkout/route.ts';
 const routeSrc = existsSync(TICKET_ROUTE) ? readFileSync(TICKET_ROUTE, 'utf8') : '';
-// Since the NOS site split (commit 774029a3) the route builds these as nosUrl(`/tickets/...`),
-// i.e. the template is a bare path that nosUrl() prefixes with the NOS origin.
-const tmpl = (key) => new RegExp(`${key}:\\s*nosUrl\\(\`([^\`]*)\`\\)`).exec(routeSrc)?.[1];
+// Since the live/beta split (F5) the route builds these as `${orderOrigins.nos}/tickets/...`, i.e.
+// the template is a bare path prefixed with the order's own NOS origin (earlier: nosUrl(`/tickets/...`)).
+const tmpl = (key) => new RegExp(`${key}:\\s*\`\\$\\{orderOrigins\\.nos\\}([^\`]*)\``).exec(routeSrc)?.[1];
 const ticketReturnT = tmpl('returnUrl');
 const ticketCancelT = tmpl('cancelUrl');
 expect(Boolean(ticketReturnT && ticketCancelT), 'could not extract ticket checkout returnUrl/cancelUrl templates.');

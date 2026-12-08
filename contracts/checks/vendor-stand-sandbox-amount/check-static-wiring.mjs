@@ -48,7 +48,13 @@ if (notifRaw) {
   expect(/vendorStandOrderAmountMatches/.test(notif) && /from '@\/lib\/vendor-stand-order-amount'/.test(notif), 'handler must import vendorStandOrderAmountMatches from @/lib/vendor-stand-order-amount.');
   expect((notif.match(/vendorStandOrderAmountMatches\(/g) ?? []).length >= 2, 'BOTH amount guards (pre-read and in-transaction) must call vendorStandOrderAmountMatches.');
   expect(!/grossAmountCents\s*!==\s*(pre)?[oO]rderAmountCents/.test(notif), 'no raw `grossAmountCents !== orderAmountCents` comparison may remain.');
-  expect(/amount:\s*orderAmount\b/.test(notif) && /order\?\.amount as number/.test(notif), 'receipt/admin notice must keep sourcing the REAL order.amount.');
+  // Since SEC-22 the settle path reads the amount off the TERMS of the attempt the vendor paid:
+  // the order itself, or a superseded entry's own recorded price. Both are the REAL price, never
+  // the gateway-reported (possibly R0.01) amount. check-settlement-amounts.mjs proves the receipt
+  // carries the real price behaviourally; this pins the wiring that makes it so.
+  expect(/const terms = action\.source === 'superseded' \? action\.entry : order;/.test(notif), 'the receipt terms must be the paid attempt\'s own entry or the order, nothing derived from the notification.');
+  expect(/const termsAmount = terms\.amount;/.test(notif) && /\bamount:\s*termsAmount\s*,/.test(notif), 'receipt/admin notice must keep sourcing the REAL order amount (terms.amount).');
+  expect(!/\bamount:\s*(notification\.|gross|[a-zA-Z]*Cents)/.test(notif), 'the receipt/admin notice amount must never come from the notification or a cents value.');
   expect(!/['"`]0\.01['"`]|\b0\.01\b/.test(notif), 'no literal 0.01 in the handler.');
   const confirmAt = notif.indexOf('confirmNotification(');
   const firstGuardAt = notif.indexOf('vendorStandOrderAmountMatches(');
@@ -82,11 +88,21 @@ const shared = read('lib/ozow-sandbox-test-mode-shared.ts');
 // directly below; files that have not drifted stay byte-pinned to BASE.
 const MUST_NOT_CHANGE = [
   'lib/vendor-stand-orders.ts',
-  'lib/vendor-stand-payment-token.ts',
 ];
 for (const f of MUST_NOT_CHANGE) {
   try { execFileSync('git', ['diff', '--quiet', BASE, '--', f], { stdio: 'ignore' }); }
   catch { failures.push(`${f} must be byte-identical to base ${BASE}.`); }
+}
+
+// lib/vendor-stand-payment-token.ts is re-pinned (2026-12-08) to the content of origin/main
+// 0a781085d, pinned by hash so a squash merge cannot orphan it. Reviewed diff BASE..0a781085d: SEC-22
+// #379 (D5) made mint return a `nonce`, verify return it, and clamped `ttlMs` to the 30-day ceiling.
+// No amount, sandbox or gateway logic is in this module. A later change fails here on purpose.
+const TOKEN_REVIEWED_SHA256 = '5146031780f7ed6231a49001e4d886e90b14b2c31fe6c09043415a2e4557c079';
+const tokenSrc = read('lib/vendor-stand-payment-token.ts');
+if (tokenSrc !== null) {
+  const actual = createHash('sha256').update(tokenSrc).digest('hex');
+  expect(actual === TOKEN_REVIEWED_SHA256, `lib/vendor-stand-payment-token.ts changed since it was reviewed (sha256 ${actual}); review the diff for amount/sandbox logic, then advance TOKEN_REVIEWED_SHA256.`);
 }
 
 // lib/ozow-sandbox-test-mode-shared.ts (the home of the R0.01 helpers) is re-pinned to the content

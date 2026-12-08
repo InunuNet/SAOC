@@ -29,6 +29,8 @@
 
 import { readFileSync } from 'node:fs';
 import { render } from '@react-email/components';
+import { runWithOrigins } from '../../../emails/_shared/email-origins.tsx';
+import { mailOriginsFor } from '../../../lib/mail-origins.ts';
 import { sendVendorApprovalConfirmationEmail } from '../../../lib/vendor-approval-confirmation.ts';
 
 const ROUTE = 'app/api/admin/vendors/applications/[id]/review/route.ts';
@@ -48,41 +50,52 @@ if (/mintVendorRegistrationToken/.test(source)) {
   failures.push(`${ROUTE}: still calls the retired mintVendorRegistrationToken -- F24 requires it be replaced outright, not run alongside.`);
 }
 
+// Since Round 2 BUG 17 the route has no ref.update(): the whole decision is built inside the
+// callback handed to commitReviewTransition(), whose single transaction.update(ref, patch) is the
+// only write. The same two invariants hold on that path: the code is generated BEFORE the commit
+// (so a generation throw can never leave an approved application with no code), and the decision
+// patch and the code fields land in ONE patch.
 const generateAt = source.indexOf('generateVendorRegistrationCodeId(');
-const updateCalls = [...source.matchAll(/ref\.update\(/g)].map((m) => m.index);
+const commitAt = source.indexOf('commitReviewTransition(');
+const commitCalls = [...source.matchAll(/commitReviewTransition\s*\(/g)].length;
 
 if (generateAt === -1) {
   failures.push(`${ROUTE}: no generateVendorRegistrationCodeId() call found.`);
 }
-if (updateCalls.length === 0) {
-  failures.push(`${ROUTE}: no ref.update(...) call found.`);
-} else if (updateCalls.length > 1) {
+if (commitCalls !== 1) {
   failures.push(
-    `${ROUTE}: found ${updateCalls.length} ref.update() call sites -- F5's decision patch and F24's ` +
-      `code fields must land in a SINGLE update, never a separate/laggable second write.`,
+    `${ROUTE}: expected exactly one commitReviewTransition() call (the only write path), found ${commitCalls} -- ` +
+      `F5's decision patch and F24's code fields must land in a SINGLE write, never a separate/laggable second one.`,
   );
 }
-
-if (generateAt !== -1 && updateCalls.length >= 1 && generateAt > updateCalls[0]) {
+if (/\bref\.(update|set)\(/.test(source)) {
+  failures.push(`${ROUTE}: writes the application directly with ref.update()/ref.set() outside commitReviewTransition's single patch.`);
+}
+if (generateAt !== -1 && commitAt !== -1 && generateAt > commitAt) {
   failures.push(
-    `${ROUTE}: the code is generated AFTER ref.update() -- an approval can commit and then fail to ` +
+    `${ROUTE}: the code is generated AFTER commitReviewTransition() -- an approval can commit and then fail to ` +
       `generate a code, leaving the application terminally approved with no code issued.`,
   );
 }
 
-// The single update call's argument must actually combine the decision patch with the code
-// fields (not merely be the only call site by coincidence) -- both identifiers must appear
-// within that one call's argument list.
-if (updateCalls.length === 1) {
-  const afterUpdate = source.slice(updateCalls[0]);
-  const closeParenAt = afterUpdate.indexOf('\n}');
-  const updateArgs = afterUpdate.slice(0, closeParenAt === -1 ? undefined : closeParenAt);
-  if (!/decision\.patch/.test(updateArgs)) {
-    failures.push(`${ROUTE}: the single ref.update() call does not spread decision.patch -- the F2 status transition may be written separately.`);
+// The single patch must combine the decision patch with the code fields (not merely be the only
+// write by coincidence) -- both must appear inside the one transactional callback.
+if (commitCalls === 1) {
+  const afterCommit = source.slice(commitAt);
+  const callbackEnd = afterCommit.indexOf('\n    });');
+  const callback = afterCommit.slice(0, callbackEnd === -1 ? undefined : callbackEnd);
+  if (!/\.\.\.\s*freshDecision\.patch/.test(callback)) {
+    failures.push(`${ROUTE}: the transactional patch does not spread freshDecision.patch -- the F2 status transition may be written separately.`);
   }
-  if (!/registrationCodeId/.test(updateArgs)) {
-    failures.push(`${ROUTE}: the single ref.update() call does not include registrationCodeId -- the code may be written separately from the decision.`);
+  if (!/\bregistrationCodeId\s*:\s*minted\.codeId\b/.test(callback)) {
+    failures.push(`${ROUTE}: the transactional patch does not include registrationCodeId -- the code may be written separately from the decision.`);
   }
+}
+
+// The one write must really be transaction.update(ref, decision.patch), untouched.
+const commitLib = readFileSync(new URL('../../../lib/admin-review-transaction.ts', import.meta.url), 'utf8');
+if ([...commitLib.matchAll(/transaction\.update\(\s*ref\s*,\s*decision\.patch\s*\)/g)].length !== 1) {
+  failures.push('lib/admin-review-transaction.ts: expected exactly one transaction.update(ref, decision.patch).');
 }
 
 // The generation-failure path must refuse rather than commit (mirrors A20's own check).
@@ -108,7 +121,11 @@ async function capture(input) {
     mailer: { send: async (args) => { captured = args; } },
   });
   if (!captured) throw new Error('the fixture mailer was never called');
-  return { text: await render(captured.react, { plainText: true }) };
+  // Templates read the origins bound for the render (no default origin, split F5): bind them
+  // exactly as sendEmail does, for the live environment, around the render only.
+  return {
+    text: await runWithOrigins(mailOriginsFor('live'), () => render(captured.react, { plainText: true })),
+  };
 }
 
 const { text } = await capture({

@@ -9,6 +9,7 @@
 // Run as: node contracts/checks/vendor-stand-return-url/check-static-wiring.mjs
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -116,10 +117,7 @@ if (m4) expect(new RegExp(`'${SLUG}':\\s*\\{[^}]*listed:\\s*false[^}]*indexable:
 // app/ and lib/ (including both of those files). The settlement and token modules and the vendor
 // ITN routes have not drifted, so they stay byte-pinned to BASE.
 const MUST_NOT_CHANGE = [
-  'lib/vendor-stand-payment-token.ts',
   'lib/vendor-stand-orders.ts',
-  'app/api/vendors/stand-payment/payfast-itn/route.ts',
-  'app/api/vendors/stand-payment/ozow-itn/route.ts',
 ];
 for (const f of MUST_NOT_CHANGE) {
   try {
@@ -127,6 +125,25 @@ for (const f of MUST_NOT_CHANGE) {
   } catch {
     failures.push(`${f} must be byte-identical to base ${BASE}.`);
   }
+}
+// Re-pinned 2026-12-08 to the content of origin/main 0a781085d (after SEC-22 #379 and split F4).
+// Reviewed diff a42694dc..0a781085d for these files: the PayFast and Ozow ITN routes now names its provider
+// by id (NOTIFY_PROVIDER_ID) and lets the handler pick the key mode (split F4); the token module mints
+// and verifies a `nonce` and clamps `ttlMs` to the 30-day ceiling (SEC-22 D5). The payload shape,
+// secret, signature and every gateway return/cancel URL are untouched, so neither change can put a
+// token or paid flag into a gateway URL, which is what this section protects. Pinned by content hash
+// (not a commit) so a squash merge cannot orphan it. A later change fails here on purpose: re-read the
+// diff for return-URL and token-in-URL logic, then advance the hash.
+const REVIEWED_SHA256 = {
+  'lib/vendor-stand-payment-token.ts': '5146031780f7ed6231a49001e4d886e90b14b2c31fe6c09043415a2e4557c079',
+  'app/api/vendors/stand-payment/ozow-itn/route.ts': '3f75f35c2b2930f622d36762b8bde6a74111dbcea917fa3ed200974f28bb2082',
+  'app/api/vendors/stand-payment/payfast-itn/route.ts': '9027626383b508bfdcce9089a665f4a40f1fcae06be5567047fcf2329398b447',
+};
+for (const [f, expected] of Object.entries(REVIEWED_SHA256)) {
+  const src = read(f);
+  if (src === null) continue;
+  const actual = createHash('sha256').update(src).digest('hex');
+  expect(actual === expected, `${f} changed since it was reviewed (sha256 ${actual}); review the diff for return-URL and token-in-URL logic, then advance REVIEWED_SHA256.`);
 }
 const paymentPage = read('app/(nos)/national-show/vendors/payment/page.tsx');
 if (paymentPage) expect(!/\b(returnUrl|cancelUrl)\s*:[^\n]*token/i.test(strip(paymentPage)), 'the vendor payment page must not put a token in a gateway URL.');

@@ -36,7 +36,7 @@
 //       return` or inline `if (!getSecret('NAME')) { ... return`). For each such NAME the
 //       approval route's 'approve' block must contain a matching refusal that reads the secret
 //       the SAME way (a bundle value wins over process.env in getSecret, so the two accessors
-//       can disagree), before its ref.update() call. Comments and string literals are masked
+//       can disagree), before its commit call. Comments and string literals are masked
 //       first, and the approve block is bounded by its matching closing brace. A mention of
 //       the name, or a log-only guard, does not count. Control flow proper (`if (false)
 //       return`) is out of reach of a regex; check-approval-redemption-behavioural.mjs proves
@@ -47,7 +47,7 @@
 //       not vendor-input-derived and is excluded). For each such `field`, the approval route
 //       must (1) write that same field name in its approval patch, and (2) guard the exact
 //       expression it writes for that field with an `if (!expr)`-shaped truthiness refusal
-//       before its ref.update() call -- catching the empty-slug dead end (a business name that
+//       before its commit call -- catching the empty-slug dead end (a business name that
 //       normalises to '' can never be matched by any vendor-typed input) the same way it would
 //       catch a future field added to the same query.
 //
@@ -149,8 +149,10 @@ function matchingBrace(masked, open) {
 }
 
 // The approval route's 'approve' branch, bounded to the block itself (matching closing brace)
-// and to the first ref.update() after it opens: everything this check requires must sit inside
-// the approve block, strictly before the single commit.
+// and to the first commit call after it opens: everything this check requires must sit inside
+// the approve block, strictly before the single commit. Since the review route writes once
+// through commitReviewTransition(db, ref, ...), that call is the commit; a direct ref.update()
+// is also accepted so a future revert of the transactional write is still bounded.
 const approveHeadPattern = /if\s*\(\s*body\.action\s*===\s*'approve'\s*\)\s*\{/g;
 let approveOpenAt = -1;
 for (const m of approvalSource.matchAll(approveHeadPattern)) {
@@ -164,11 +166,14 @@ if (approveOpenAt === -1) {
   failures.push(`${APPROVAL_ROUTE}: could not locate the 'approve' action branch (if (body.action === 'approve') { not found) -- extraction below cannot run.`);
 } else {
   const closeAt = matchingBrace(approval.masked, approveOpenAt);
-  const updateAt = approval.masked.indexOf('ref.update(', approveOpenAt);
+  const commitCalls = ['commitReviewTransition(', 'ref.update(']
+    .map((call) => approval.masked.indexOf(call, approveOpenAt))
+    .filter((at) => at !== -1);
+  const updateAt = commitCalls.length > 0 ? Math.min(...commitCalls) : -1;
   if (closeAt === -1) {
     failures.push(`${APPROVAL_ROUTE}: the 'approve' block has no matching closing brace.`);
   } else if (updateAt === -1) {
-    failures.push(`${APPROVAL_ROUTE}: no ref.update(...) call found after the 'approve' branch -- cannot bound "before the commit".`);
+    failures.push(`${APPROVAL_ROUTE}: no commitReviewTransition(...) or ref.update(...) call found after the 'approve' branch -- cannot bound "before the commit".`);
   } else {
     approveRange = [approveOpenAt, Math.min(closeAt, updateAt)];
   }

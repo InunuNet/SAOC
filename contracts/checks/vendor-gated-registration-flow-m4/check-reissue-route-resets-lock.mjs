@@ -61,16 +61,29 @@ if (/registrationCodeLockedAt[\s\S]{0,80}(&&|return|if\s*\()/.test(source) && /i
   failures.push(`${ROUTE}: gated on registrationCodeLockedAt -- reissue must be available any time an application is approved, not only when locked.`);
 }
 
-// 3. A single additive ref.update() patch resetting counters and writing a FRESH code.
-const updateCalls = [...source.matchAll(/ref\.update\(/g)].map((m) => m.index);
-if (updateCalls.length === 0) {
-  failures.push(`${ROUTE}: no ref.update(...) call found.`);
-} else if (updateCalls.length > 1) {
-  failures.push(`${ROUTE}: found ${updateCalls.length} ref.update() call sites -- the reset must be a single additive patch.`);
+// 3. ONE additive patch resetting counters and writing a FRESH code. Since the Round 2 BUG 6
+//    rework the route no longer calls ref.update() itself: the patch is handed to
+//    decideReissue() inside commitReviewTransition(), whose single transaction.update(ref, patch)
+//    is the only write. Assert the same fields on that path, and that no other write path exists.
+const commitCalls = [...source.matchAll(/commitReviewTransition\s*\(/g)].length;
+if (commitCalls !== 1) {
+  failures.push(`${ROUTE}: expected exactly one commitReviewTransition() call (the only write path), found ${commitCalls}.`);
+}
+if (/\bref\.(update|set)\(|\.(update|set)\(\s*ref\b/.test(source)) {
+  failures.push(`${ROUTE}: writes the application directly; the reset must go only through commitReviewTransition's single patch.`);
+}
+const decideAt = source.search(/decideReissue\s*\(\s*fresh\s*,\s*\{/);
+if (decideAt === -1) {
+  failures.push(`${ROUTE}: no decideReissue(fresh, { ...patch }) call found -- the reset patch is not built on the transactional path.`);
 } else {
-  const afterUpdate = source.slice(updateCalls[0]);
-  const closeAt = afterUpdate.indexOf('\n  }');
-  const updateArgs = afterUpdate.slice(0, closeAt === -1 ? undefined : closeAt);
+  const open = source.indexOf('{', decideAt);
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') { depth -= 1; if (depth === 0) { end = i; break; } }
+  }
+  const updateArgs = end === -1 ? source.slice(open) : source.slice(open, end + 1);
   for (const [field, expected] of [
     ['registrationCodeFailedAttempts', /registrationCodeFailedAttempts\s*:\s*0/],
     ['registrationCodeLockedAt', /registrationCodeLockedAt\s*:\s*null/],
@@ -82,9 +95,27 @@ if (updateCalls.length === 0) {
     ['registrationCodeGeneration (incremented)', /registrationCodeGeneration\s*:\s*[\w.]*(?:increment\(|FieldValue\.increment\(|\+\s*1\b)/],
   ]) {
     if (!expected.test(updateArgs)) {
-      failures.push(`${ROUTE}: the update patch does not reset/write ${field} as expected (${expected}).`);
+      failures.push(`${ROUTE}: the reissue patch does not reset/write ${field} as expected (${expected}).`);
     }
   }
+}
+
+// The patch must really reach Firestore as one transaction.update(ref, patch), untouched.
+const LIB_DECIDE = 'lib/vendor-code-reissue.ts';
+const LIB_COMMIT = 'lib/admin-review-transaction.ts';
+const readLib = (rel) => {
+  try { return readFileSync(new URL(`../../../${rel}`, import.meta.url), 'utf8'); }
+  catch { failures.push(`${rel} does not exist.`); return ''; }
+};
+const decideSrc = readLib(LIB_DECIDE);
+if (decideSrc && !/return\s*\{\s*ok:\s*true\s*,\s*patch\s*\}/.test(decideSrc)) {
+  failures.push(`${LIB_DECIDE}: decideReissue no longer returns the caller's patch unchanged on success.`);
+}
+const commitSrc = readLib(LIB_COMMIT);
+if (commitSrc) {
+  const updates = [...commitSrc.matchAll(/transaction\.update\(\s*ref\s*,\s*decision\.patch\s*\)/g)].length;
+  if (updates !== 1) failures.push(`${LIB_COMMIT}: expected exactly one transaction.update(ref, decision.patch), found ${updates}.`);
+  if (/transaction\.set\(/.test(commitSrc)) failures.push(`${LIB_COMMIT}: contains a transaction.set() -- risks a full-document overwrite.`);
 }
 
 if (/ref\.set\(/.test(source) && !/ref\.set\([^)]*\{\s*merge:\s*true/.test(source)) {

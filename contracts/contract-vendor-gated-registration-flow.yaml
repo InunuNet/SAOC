@@ -1457,7 +1457,7 @@ assertions:
         an empty-slug business name, or a successfully-approved code that the real verify-code
         route refuses to redeem.
       command: >-
-        npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-approval-mints-code-atomically.mjs && node contracts/checks/vendor-gated-registration-flow-m4/check-redemption-preconditions-verified-before-approval-commits.mjs && NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-approval-redemption-behavioural.mjs
+        npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-approval-mints-code-atomically.mjs && node contracts/checks/vendor-gated-registration-flow-m4/check-redemption-preconditions-verified-before-approval-commits.mjs && NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-approval-redemption-behavioural.mjs && NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-code-minting-and-lock-reset-behavioural.mjs
 
     # --- F25: admin visibility + reissue ---
     - id: A51
@@ -1512,7 +1512,7 @@ assertions:
         SUPERSEDED code still successfully verifies (proving the generation bump is decorative,
         not enforced).
       command: >-
-        node contracts/checks/vendor-gated-registration-flow-m4/check-reissue-route-resets-lock.mjs && NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-reissue-redemption-and-revocation-behavioural.mjs
+        node contracts/checks/vendor-gated-registration-flow-m4/check-reissue-route-resets-lock.mjs && NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-reissue-redemption-and-revocation-behavioural.mjs && NODE_OPTIONS="--require $PWD/contracts/harness/route-runner/preload.cjs" npx tsx contracts/checks/vendor-gated-registration-flow-m4/check-code-minting-and-lock-reset-behavioural.mjs
     - id: A52
       description: >-
         PROMOTED to phase 4 2026-09-01 (architect pass 3) -- F25 is now implemented. Behavioural
