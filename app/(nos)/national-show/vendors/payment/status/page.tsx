@@ -18,9 +18,9 @@ import { nosOgImage } from '@/app/(nos)/national-show/og-image';
  * writes nothing and never redirects: the outcome comes solely from the stored order's status.
  */
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Vendor booth payment',
-  image: nosOgImage('Vendor booth payment — National Orchid Show'),
-  description: 'Payment status for your 2027 National Orchid Show vendor booth.',
+  title: 'Vendor stand payment',
+  image: nosOgImage('Vendor stand payment — National Orchid Show'),
+  description: 'Payment status for your 2027 National Orchid Show vendor stand.',
   path: '/national-show/vendors/payment/status',
   noIndex: true,
 });
@@ -34,8 +34,8 @@ interface VendorStandPaymentStatusPageProps {
 
 const COPY: Record<VendorStandReturnState, { heading: string; body: string }> = {
   paid: {
-    heading: 'Booth Payment Confirmed',
-    body: 'Your booth payment for the National Orchid Show has been received.',
+    heading: 'Stand Payment Confirmed',
+    body: 'Your stand payment for the National Orchid Show has been received.',
   },
   pending: {
     heading: 'Payment Not Yet Confirmed',
@@ -63,8 +63,8 @@ export default async function VendorStandPaymentStatusPage({
     <>
       <NosHero
         route="/national-show/vendors/payment/status"
-        title="Vendor booth payment"
-        lede="Payment status for your 2027 National Orchid Show vendor booth."
+        title="Vendor stand payment"
+        lede="Payment status for your 2027 National Orchid Show vendor stand."
         priority
       />
 

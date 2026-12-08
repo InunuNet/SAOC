@@ -45,9 +45,9 @@ import { SiteLink } from '@/components/ui/SiteLink';
 // markup here either — the stand fee is a gated B2B transaction, not a public ticket sale
 // (M6/B8c).
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Vendor booth payment',
-  image: nosOgImage('Vendor booth payment — National Orchid Show'),
-  description: 'Select your booth size and complete payment for the 2027 National Orchid Show.',
+  title: 'Vendor stand payment',
+  image: nosOgImage('Vendor stand payment — National Orchid Show'),
+  description: 'Select your stand size and complete payment for the 2027 National Orchid Show.',
   path: '/national-show/vendors/payment',
   noIndex: true,
 });
@@ -62,7 +62,7 @@ interface VendorStandPaymentPageProps {
 }
 
 /** Same sentence the initiate route (app/api/vendors/stand-payment/initiate/route.ts) answers with. */
-const ALREADY_PAID_MESSAGE = 'This booth has already been paid for.';
+const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
 
 interface UsabilityResult {
   usable: boolean;
@@ -113,8 +113,8 @@ export default async function VendorStandPaymentPage({
           VendorStandPaymentForm is SAOC-owned and untouched. */}
       <NosHero
         route="/national-show/vendors/payment"
-        title="Vendor booth payment"
-        lede="Select your booth size and complete payment for the 2027 National Orchid Show."
+        title="Vendor stand payment"
+        lede="Select your stand size and complete payment for the 2027 National Orchid Show."
         priority
       />
 

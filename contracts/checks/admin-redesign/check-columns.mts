@@ -3,8 +3,8 @@ import { TICKET_COLUMNS, APPLICATION_COLUMNS, VENDOR_COLUMNS } from '../../../co
 
 const EXPECTED: Record<string, string[]> = {
   TICKET_COLUMNS: ['Booking ref', 'Name', 'Email', 'Ticket type', 'Purchased', 'Status'],
-  APPLICATION_COLUMNS: ['Business', 'Category', 'Booth', 'Submitted', 'Status', 'View'],
-  VENDOR_COLUMNS: ['Business', 'Category', 'Submitted', 'Status', 'Booth payment', 'View'],
+  APPLICATION_COLUMNS: ['Business', 'Category', 'Stand', 'Submitted', 'Status', 'View'],
+  VENDOR_COLUMNS: ['Business', 'Category', 'Submitted', 'Status', 'Stand payment', 'View'],
 };
 const ACTUAL: Record<string, { label: string; priority: number }[]> = {
   TICKET_COLUMNS, APPLICATION_COLUMNS, VENDOR_COLUMNS,

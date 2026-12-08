@@ -33,5 +33,5 @@ for (const good of ['1', '2', '3', ' 3 ']) {
 }
 
 test('apply form: the stand count error reads as a plain instruction', () => {
-  assert.equal(humaniseVendorApplyError(BOOTH_ERROR), 'Choose 1, 2 or 3 booths.');
+  assert.equal(humaniseVendorApplyError(BOOTH_ERROR), 'Choose 1, 2 or 3 stands.');
 });

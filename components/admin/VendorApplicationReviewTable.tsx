@@ -294,7 +294,7 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
           status: <StatusPill status={row.status} />,
           fields: [
             { label: 'Contact', value: row.contactPersonName },
-            { label: 'Booth', value: String(row.indicativeBoothCount) },
+            { label: 'Stand', value: String(row.indicativeBoothCount) },
             { label: 'Submitted', value: formatAdminDate(row.submittedAt) },
           ],
         })}
@@ -371,9 +371,9 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
               ]}
             />
             <DetailSection
-              title="Booth"
+              title="Stand"
               items={[
-                { label: 'Indicative booths', value: selected.indicativeBoothCount },
+                { label: 'Indicative stands', value: selected.indicativeBoothCount },
                 {
                   label: 'Registration code',
                   value:

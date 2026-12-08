@@ -50,7 +50,7 @@ const LINK_STATE_LABELS: Record<StandLinkAdminState, string> = {
   malformed: 'Needs a new link',
 };
 const EXCEPTION_KIND_LABELS = {
-  duplicate: 'Second payment on a paid booth',
+  duplicate: 'Second payment on a paid stand',
   unmatched: 'Payment not matched to an open attempt',
 } as const;
 const CENTS_PER_RAND = 100;
@@ -508,7 +508,7 @@ function paymentRows(
       ? STAND_PAYMENT_LABELS['not-started']
       : (STAND_PAYMENT_LABELS[standOrderStatus] ?? humanise(String(standOrderStatus)));
   return [
-    row('Booth payment (gateway)', stand),
+    row('Stand payment (gateway)', stand),
     ...(facts.settledFromEarlierAttempt ? [row('Settled from an earlier attempt', 'Yes')] : []),
     linkRow(facts.link),
     ...exceptionRows(facts),
@@ -534,7 +534,7 @@ function declarationRows(s: VendorSubmission): DetailRow[] {
 
 function applicationRows(application: VendorApplication): DetailRow[] {
   return [
-    row('Indicative number of booths', text(application.indicativeBoothCount)),
+    row('Indicative number of stands', text(application.indicativeBoothCount)),
     row('Category', categoryList(application.vendorCategory)),
     row('Status', labelled(application.status, {})),
     row('Submitted', when(application.submittedAt)),

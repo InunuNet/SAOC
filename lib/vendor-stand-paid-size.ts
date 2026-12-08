@@ -93,7 +93,7 @@ export function compareStandSize(
   return {
     sizeLabel: paid ? 'Booth size paid' : 'Booth size selected',
     sizeKey: paidWord,
-    statusNote: paid ? null : `booth payment ${order.status ?? 'status unknown'}`,
+    statusNote: paid ? null : `stand payment ${order.status ?? 'status unknown'}`,
     amountText,
     mismatch,
     notice:

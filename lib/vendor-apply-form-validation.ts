@@ -108,10 +108,10 @@ const VENDOR_APPLY_FIELD_LABELS: Record<VendorApplyFieldKey, string> = {
   contactEmail: 'Contact email',
   contactCellPhone: 'Contact cell phone',
   vendorCategory: 'Vendor category & products',
-  indicativeBoothCount: 'Indicative number of booths',
+  indicativeBoothCount: 'Indicative number of stands',
 };
 
-const BOOTH_COUNT_MESSAGE = 'Choose 1, 2 or 3 booths.';
+const BOOTH_COUNT_MESSAGE = 'Choose 1, 2 or 3 stands.';
 const VENDOR_APPLY_GENERIC_ERROR = 'Please check the highlighted fields.';
 
 /**

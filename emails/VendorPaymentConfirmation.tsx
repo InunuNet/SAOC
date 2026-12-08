@@ -28,17 +28,17 @@ export default function VendorPaymentConfirmation({
   showDetailsUrl,
 }: VendorPaymentConfirmationProps) {
   return (
-    <EmailShell family="A" preview="Your National Orchid Show booth payment is confirmed">
-      <ShellHeading>Booth payment confirmed</ShellHeading>
+    <EmailShell family="A" preview="Your National Orchid Show stand payment is confirmed">
+      <ShellHeading>Stand payment confirmed</ShellHeading>
       <ShellText>
-        Thank you — <strong>{businessName}</strong>&rsquo;s booth payment for the National Orchid Show has been received.
+        Thank you — <strong>{businessName}</strong>&rsquo;s stand payment for the National Orchid Show has been received.
       </ShellText>
       <ShellDetailRow label="Booth size:">{boothSize}</ShellDetailRow>
       <ShellDetailRow label="Amount paid:">R{amount.toFixed(2)}</ShellDetailRow>
       <div style={{ height: '16px' }} />
       <ShellCodeBlock label="Booking reference">{standOrderRef}</ShellCodeBlock>
       <ShellText size="small">
-        Please quote this reference if you contact the show office about your booth.
+        Please quote this reference if you contact the show office about your stand.
       </ShellText>
       <ShellButton href={showDetailsUrl}>View the National Orchid Show</ShellButton>
     </EmailShell>
