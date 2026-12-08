@@ -157,6 +157,10 @@ export async function POST(paymentProvider, request, deps) {
 // one opaque token, and every rule reads whole TOP-LEVEL statements of the block it inspects. Text
 // in a comment or string never becomes a token, and a call nested in an `if`, another block or
 // another function is never a top-level statement, so none of them can satisfy a rule.
+//
+// Scope: this is a backstop against an ACCIDENTAL refactor that drops or reorders the gate. The
+// runtime proof is A3/A4/A5 (route-runner). Rounds 7 and 8 of Codex QA are covered as fixtures;
+// it is deliberately not hardened against code written to fool it.
 
 const PUNCTUATORS = [
   '>>>=', '...', '===', '!==', '**=', '<<=', '>>=', '>>>', '&&=', '||=', '??=',
@@ -167,6 +171,7 @@ const REGEX_AFTER_KEYWORDS = new Set([
   'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do',
   'else', 'yield', 'await',
 ]);
+const CONTROL_HEADS = new Set(['if', 'while', 'for', 'with']);
 const OPENERS = new Set(['(', '[', '{']);
 const CLOSERS = new Set([')', ']', '}']);
 const BLOCK_STATEMENT_STARTS = new Set(['if', 'for', 'while', 'function', 'try', 'switch', 'class', '{']);
@@ -213,6 +218,9 @@ function regexAllowed(tokens) {
   if (!prev) return true;
   if (prev.type === 'ident') return REGEX_AFTER_KEYWORDS.has(prev.value);
   if (prev.type !== 'punct') return false;
+  // `if (x) /re/.test(s)`: a `)` closing a control-statement head starts a statement, so a `/`
+  // after it opens a regex; after any other `)`, `]` or `}` it is division.
+  if (prev.closesControlHead) return true;
   return !CLOSERS.has(prev.value);
 }
 
@@ -220,6 +228,8 @@ function regexAllowed(tokens) {
 function scan(src, start, stopAtClose, out) {
   let depth = 0;
   let i = start;
+  // One entry per open `(`: true when it opens an if/while/for/with head.
+  const parens = [];
   while (i < src.length) {
     const c = src[i];
     const next = src[i + 1];
@@ -259,7 +269,14 @@ function scan(src, start, stopAtClose, out) {
         depth -= 1;
       }
       const punct = PUNCTUATORS.find((p) => src.startsWith(p, i)) ?? c;
-      out.push({ type: 'punct', value: punct });
+      const token = { type: 'punct', value: punct };
+      if (punct === '(') {
+        const prev = out[out.length - 1];
+        parens.push(prev?.type === 'ident' && CONTROL_HEADS.has(prev.value));
+      } else if (punct === ')') {
+        token.closesControlHead = parens.pop() === true;
+      }
+      out.push(token);
       i += punct.length;
     }
   }
@@ -339,9 +356,20 @@ function isReturningGate(statement, variable) {
   const head = ['if', '(', '!', variable, '.', 'confirmed', ')'];
   if (!head.every((value, i) => is(statement[i], value))) return false;
   const rest = statement.slice(head.length);
+  // The rejection branch may log, set plain locals and return; it may not write (Codex r8).
+  if (writes(rest)) return false;
   if (is(rest[0], 'return')) return true;
   if (!is(rest[0], '{')) return false;
   return blockStatements(rest, 0).some((inner) => is(inner[0], 'return'));
+}
+
+/** True when `paymentProvider` appears other than as `paymentProvider.<member>`: a const, let or
+ *  var, a parameter, a destructuring or a shorthand property all bind or pass the name, and a local
+ *  binding could stand in for the gateway's provider (Codex r8). Kept simple on purpose. */
+function rebindsPaymentProvider(tokens) {
+  return tokens.some(
+    (t, i) => t.type === 'ident' && t.value === 'paymentProvider' && !is(tokens[i - 1], '.') && !is(tokens[i + 1], '.'),
+  );
 }
 
 /** A Firestore write or transaction anywhere in the statement: `.update(`, `.set(`, ... */
@@ -438,7 +466,11 @@ function inlineFailures(statements, confirmAt) {
   if (writeAt < 0) {
     return ["could not locate the transaction.update(standOrderRef, { status: 'paid', ... }) write inside the 'paid' branch"];
   }
-  return orderingFailures(statements, confirmAt, writeAt, "the order is already written 'paid'");
+  const failures = orderingFailures(statements, confirmAt, writeAt, "the order is already written 'paid'");
+  if (rebindsPaymentProvider(statements.flat())) {
+    failures.push("the 'paid' branch declares or rebinds paymentProvider -- failing closed");
+  }
+  return failures;
 }
 
 /** The SEC-22 shape: the paid block hands over to one same-file function, which must confirm,
@@ -452,16 +484,24 @@ function delegatedFailures(tokens, statements) {
   }
   const name = delegateCallName(statements[callAt]);
   const failures = [];
-  if (statements.slice(0, callAt).some(writes)) {
-    failures.push(`the 'paid' branch writes before it calls ${name}() -- that write is not gated by confirmation`);
-  }
-  if (statements.slice(0, callAt).some(isExit)) {
-    failures.push(`the 'paid' branch returns before it calls ${name}()`);
+  // Exactly `await name();`, optionally followed by `return;`. The delegate's early return on an
+  // unconfirmed result only leaves the delegate, so any statement after the call would still run
+  // (Codex r8), and any statement before it would run unconfirmed.
+  const onlyReturnAfter = statements.length === 2 && statements[1].length === 2 && is(statements[1][0], 'return');
+  if (callAt !== 0 || statements[callAt].length !== 5 || (statements.length !== 1 && !onlyReturnAfter)) {
+    failures.push(
+      `the 'paid' branch must be exactly \`await ${name}();\`, optionally followed by \`return;\` -- any other statement before or after the call is not gated by confirmation`,
+    );
   }
   const body = functionBodyOf(tokens, name);
   if (!body) {
     failures.push(`the 'paid' branch calls ${name}(), which is not one function declared in this file -- failing closed`);
     return failures;
+  }
+  if (rebindsPaymentProvider(tokens.slice(body.open, closeOf(tokens, body.open) + 1))) {
+    failures.push(
+      `${name}() declares or rebinds paymentProvider, so its confirmNotification() may not be the gateway's -- failing closed`,
+    );
   }
   const inner = blockStatements(tokens, body.open);
   const confirmAt = inner.findIndex((s) => confirmVariable(s) !== null);
@@ -690,6 +730,108 @@ ${DELEGATED_TRANSACTION}`,
     delegatedFixture({ paidBlock: 'if (false) await settlePaid();\n      return;' }),
     false,
   ],
+  // Codex r8 #1 (after_delegate_write): a paid write after the call runs even when settlePaid
+  // returned early on an unconfirmed result.
+  DELEGATED_WRITE_AFTER_CALL: [
+    delegatedFixture({
+      paidBlock: "await settlePaid();\n      await standOrderRef.update({ status: 'paid' });\n      return;",
+    }),
+    false,
+  ],
+  // Codex r8 #2 (reject_branch_write): the rejection branch writes before it returns.
+  DELEGATED_GATE_WRITES_BEFORE_RETURN: [
+    delegatedFixture({
+      settlePaidBody: `${DELEGATED_CONFIRM.replace('    return;', "    await standOrderRef.update({ status: 'paid' });\n    return;")}\n${DELEGATED_TRANSACTION}`,
+    }),
+    false,
+  ],
+  // Codex r8 #3 (shadowed_provider): a local provider that always confirms.
+  DELEGATED_SHADOWED_PROVIDER: [
+    delegatedFixture({
+      settlePaidBody: `  const paymentProvider = { confirmNotification: async () => ({ confirmed: true }) };\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    false,
+  ],
+  // Codex r8: confirm in an arrow function assigned but never called (confirm_in_arrow).
+  DELEGATED_CONFIRM_IN_ARROW: [
+    delegatedFixture({
+      settlePaidBody: `  const unused = async () => {\n${DELEGATED_CONFIRM}\n  };\n${DELEGATED_TRANSACTION}`,
+    }),
+    false,
+  ],
+  // Codex r8: confirm after a throw (confirm_after_throw).
+  DELEGATED_CONFIRM_AFTER_THROW: [
+    delegatedFixture({
+      settlePaidBody: `  throw new Error('stop');\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    false,
+  ],
+  // Codex r8: confirm in a try whose catch swallows a rejected confirmation (confirm_try_swallow).
+  DELEGATED_CONFIRM_TRY_SWALLOW: [
+    delegatedFixture({
+      settlePaidBody: `  try {\n${DELEGATED_CONFIRM}\n  } catch (error) { /* swallowed */ }\n${DELEGATED_TRANSACTION}`,
+    }),
+    false,
+  ],
+  // Codex r8: a gate that returns on one branch only (gate_partial_return).
+  DELEGATED_GATE_PARTIAL_RETURN: [
+    delegatedFixture({
+      settlePaidBody: `
+  const confirmation = await paymentProvider.confirmNotification(notification);
+  if (!confirmation.confirmed) {
+    if (Math.random()) return;
+  }
+${DELEGATED_TRANSACTION}`,
+    }),
+    false,
+  ],
+  // Valid source the lexer must read, each placed before the confirm call: ACCEPTED.
+  // Codex r8 #4 (regex_after_if_condition): a regex right after an if condition's `)`.
+  LEXER_REGEX_AFTER_IF_CONDITION: [
+    delegatedFixture({
+      settlePaidBody: `  if (true) /\\{/.test('x');\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  LEXER_REGEX_BEFORE_CONFIRM: [
+    delegatedFixture({
+      settlePaidBody: `  const regex = /\\/\\/ \\{ \\} "test"/;\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  LEXER_DIVISION_BEFORE_CONFIRM: [
+    delegatedFixture({
+      settlePaidBody: `  const ratio = (8) / 2 / ratioBase;\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  LEXER_NESTED_TEMPLATE_BEFORE_CONFIRM: [
+    delegatedFixture({
+      settlePaidBody: `  const label = \`first \${\`second \${String({ x: 1 })}\`}\`;\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  LEXER_ESCAPED_QUOTE_BEFORE_CONFIRM: [
+    delegatedFixture({
+      settlePaidBody: `  const label = 'an \\'escaped\\' quote';\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  LEXER_SLASH_SLASH_IN_STRING: [
+    delegatedFixture({
+      settlePaidBody: `  const label = 'https://example.test/path';\n${DELEGATED_CONFIRM}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
+  LEXER_COMMENT_INSIDE_CONFIRM: [
+    delegatedFixture({
+      settlePaidBody: `${DELEGATED_CONFIRM.replace(
+        'await paymentProvider.confirmNotification(notification)',
+        'await paymentProvider/* note */.confirmNotification(/* note */notification)',
+      )}\n${DELEGATED_TRANSACTION}`,
+    }),
+    true,
+  ],
 };
 
 const ALL_FIXTURES = {
@@ -729,7 +871,7 @@ if (targetFlag >= 0) {
 }
 
 // Self-test: the discriminator must reject every known-bad fixture (the three inline ones and the
-// delegated negatives) and accept both positive controls.
+// delegated negatives) and accept every positive control and every valid lexer fixture.
 for (const [name, [fixture, expected]] of Object.entries(ALL_FIXTURES)) {
   const selfTest = isGated(fixture);
   if (selfTest.gated !== expected) {
@@ -761,7 +903,7 @@ console.log(
   "PASS: the 'paid' branch of lib/vendor-stand-payment-notification.ts calls " +
     'paymentProvider.confirmNotification(notification) (itself or through its same-file delegate) ' +
     'as a top-level statement before the order is written paid, and an unconfirmed result returns ' +
-    'before that write; the discriminator rejects every known-bad fixture and accepts both ' +
-    `positive controls (${Object.keys(ALL_FIXTURES).length} fixtures).`,
+    'before that write; the discriminator rejects every known-bad fixture and accepts every ' +
+    `valid one (${Object.keys(ALL_FIXTURES).length} fixtures).`,
 );
 process.exit(0);
