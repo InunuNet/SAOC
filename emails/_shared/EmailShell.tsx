@@ -12,7 +12,9 @@ import { useEmailOrigins } from '@/emails/_shared/email-origins';
  *
  *   A  Show transactional   NOS    royal header + footer with the reversed-gold logos
  *   B  Show message         NOS    same chrome as A
- *   C  Admin notice         NOS-light   4px royal top rule, no logo band, no <img>
+ *   C  Admin notice         NOS-light   4px royal top rule, no logo band, no <img>; used by the
+ *                           SAOC-side and ticket admin notices (contact, event, sponsor, plant
+ *                           entry, ticket sale, reconciliation). The vendor admin notices use B.
  *   D  Council              SAOC   held for a follow-up (contract-f2); not themed here yet
  */
 export type EmailShellFamily = 'A' | 'B' | 'C';
@@ -591,10 +593,26 @@ export function ShellButton({ href, children }: { href: string; children: ReactN
   );
 }
 
-export function ShellLink({ href, children }: { href: string; children: ReactNode }) {
+/** `breakLong` lets a long unbroken URL wrap inside the card (same pattern as ShellCodeBlock). */
+export function ShellLink({
+  href,
+  children,
+  breakLong = false,
+}: {
+  href: string;
+  children: ReactNode;
+  breakLong?: boolean;
+}) {
   const t = NOS_THEME;
   return (
-    <a href={href} style={{ color: t.accent, textDecoration: 'underline' }}>
+    <a
+      href={href}
+      style={{
+        color: t.accent,
+        textDecoration: 'underline',
+        ...(breakLong ? { wordBreak: 'break-all', overflowWrap: 'anywhere' } : {}),
+      }}
+    >
       {children}
     </a>
   );

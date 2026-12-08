@@ -47,6 +47,8 @@ describe('vendor approval email registration button', () => {
     const fallback = anchors.filter((a) => a.includes(`>${REGISTER_URL.replace(/&/g, '&amp;')}<`));
     assert.equal(button.length, 1, 'one button anchor');
     assert.equal(fallback.length, 1, 'one plain-text fallback anchor');
+    assert.match(fallback[0], /word-break:break-all/, 'fallback link can wrap');
+    assert.match(fallback[0], /overflow-wrap:anywhere/, 'fallback link can wrap');
     assert.ok(markup.indexOf(button[0]) < markup.indexOf(fallback[0]), 'button sits above link');
   });
 

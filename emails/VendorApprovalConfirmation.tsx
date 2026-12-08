@@ -213,7 +213,7 @@ export default function VendorApprovalConfirmation({
           </ShellText>
           <ShellButton href={registrationLink}>Continue to registration</ShellButton>
           <ShellText>
-            <ShellLink href={registrationLink}>{registrationLink}</ShellLink>
+            <ShellLink href={registrationLink} breakLong>{registrationLink}</ShellLink>
           </ShellText>
         </>
       ) : (
