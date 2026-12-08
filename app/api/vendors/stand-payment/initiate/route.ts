@@ -65,9 +65,9 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
  * route ignoring a client-sent providerId).
  */
 const GENERIC_TOKEN_MESSAGE = 'This payment link is no longer valid.';
-const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
+const ALREADY_PAID_MESSAGE = 'This booth has already been paid for.';
 const PRICING_NOT_CONFIRMED_MESSAGE =
-  'Stand pricing has not yet been confirmed by the Show Organising Committee. Payment is not available yet.';
+  'Booth pricing has not yet been confirmed by the Show Organising Committee. Payment is not available yet.';
 const GATEWAY_NOT_CONFIGURED_MESSAGE = 'Payment gateway is not configured. Please try again later.';
 
 /** Each provider's own NotifyUrl path for THIS payment surface -- deliberately distinct from
@@ -420,7 +420,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     reference: attemptReference,
     amountFormatted: resolveOzowInitiateAmount(expectedGatewayAmount, amount.toFixed(2)),
     itemName: clampToMaxLength(
-      `National Orchid Show — Vendor Stand (${submissionData.businessName ?? ''})`,
+      `National Orchid Show — Vendor Booth (${submissionData.businessName ?? ''})`,
       PAYFAST_FIELD_MAX_LENGTH.item_name,
     ),
     returnUrl: buildVendorStandReturnUrl(orderOrigins.nos, attemptId),

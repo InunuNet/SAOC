@@ -337,7 +337,7 @@ export function VendorApplyForm() {
 
       <VendorFormField
         fieldKey="indicativeBoothCount"
-        label="Indicative number of stands"
+        label="Indicative number of booths"
         htmlType="number"
         value={state.indicativeBoothCount}
         onChange={(value) => handleChange('indicativeBoothCount', value)}

@@ -149,14 +149,14 @@ const tableEnd = closed.indexOf('</table>');
 const tableHtml = closed.slice(tableStart, tableEnd);
 const outsideTable = closed.slice(tableEnd);
 expect(tableStart >= 0 && count(tableHtml, MARKER) === 1, 'desktop table cell must render the marker exactly once.');
-expect(text(outsideTable).includes('Stand payment Paid · ' + MARKER), 'mobile card must render "Paid · Booth size differs".');
+expect(text(outsideTable).includes('Booth payment Paid · ' + MARKER), 'mobile card must render "Paid · Booth size differs".');
 expect(count(text(closed), MARKER) === 2, 'closed list must show the marker in the table and the card only.');
 // List open: the drawer Stand section and Payment section, each separately.
 const opened = renderTable(true, true);
 const drawerStart = opened.indexOf('role="dialog"');
 const drawer = drawerStart >= 0 ? opened.slice(drawerStart) : '';
 const standSection = drawer.slice(drawer.indexOf('Booth size</dt>'), drawer.indexOf('Booth number'));
-const paymentSection = drawer.slice(drawer.indexOf('Stand payment</dt>'), drawer.indexOf('Office payment'));
+const paymentSection = drawer.slice(drawer.indexOf('Booth payment</dt>'), drawer.indexOf('Office payment'));
 expect(drawer.length > 0 && count(standSection, MARKER) === 1, 'drawer Stand section must render the marker beside the booth size.');
 expect(drawer.length > 0 && count(paymentSection, MARKER) === 1, 'drawer Payment section must render the marker beside the stand payment status.');
 // No mismatch: no marker anywhere.
@@ -167,7 +167,7 @@ let d = text(renderDetail(order('paid', 3)));
 expect(d.includes('Booth size paid 3 Booths (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple booth/.test(d), 'detail must show the paid size by its label, the real amount and the notice.');
 expect(!d.includes('0.01'), 'detail must not show the gateway amount.');
 d = text(renderDetail(order('pending', 3)));
-expect(d.includes('Booth size selected 3 Booths (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid'), 'unpaid detail must show the labelled size with a pending note and no amount.');
+expect(d.includes('Booth size selected 3 Booths (Triple) — 7m x 3m (booth payment pending)') && !d.includes('Amount paid'), 'unpaid detail must show the labelled size with a pending note and no amount.');
 d = text(renderDetail(order('paid', undefined, 1500)));
 expect(d.includes('Amount paid R1500.00') && !d.includes('Booth size paid'), 'paid order without a size must still show the amount.');
 d = text(renderDetail(null));
@@ -222,7 +222,7 @@ expect(d.includes('Booth size paid 2 Booths (Double)') && d.includes('Amount pai
 // Detail: an unpaid order shows the selected size and no amount.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ status: 'pending', boothSize: 3 }) });
 d = text(page.html);
-expect(d.includes('Booth size selected 3 Booths (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid') && !/Check Paid for a/.test(d), 'detail page: an unpaid order must show the selected size, no amount, no notice.');
+expect(d.includes('Booth size selected 3 Booths (Triple) — 7m x 3m (booth payment pending)') && !d.includes('Amount paid') && !/Check Paid for a/.test(d), 'detail page: an unpaid order must show the selected size, no amount, no notice.');
 // Detail: environment filter, both directions.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ issuedInTestMode: true }) });
 expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amount paid'), 'detail page: a beta order must not show on live.');

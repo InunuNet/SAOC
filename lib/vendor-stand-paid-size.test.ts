@@ -59,7 +59,7 @@ test('unpaid order shows the selected size with status, no amount, no mismatch',
   const result = compareStandSize({ boothSize: 'double' }, pending);
   assert.equal(result.sizeLabel, 'Booth size selected');
   assert.equal(result.sizeKey, 'triple');
-  assert.equal(result.statusNote, 'stand payment pending');
+  assert.equal(result.statusNote, 'booth payment pending');
   assert.equal(result.amountText, null);
   assert.equal(result.mismatch, null);
 });

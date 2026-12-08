@@ -74,7 +74,7 @@ export async function POST(
   const standOrderSnapshot = await db.collection(VENDOR_STAND_ORDERS_COLLECTION).doc(id).get();
   if (standOrderSnapshot.exists && standOrderSnapshot.data()?.status === 'paid') {
     return NextResponse.json(
-      { error: 'Cannot resend a payment link: this stand has already been paid for.' },
+      { error: 'Cannot resend a payment link: this booth has already been paid for.' },
       { status: 409 },
     );
   }

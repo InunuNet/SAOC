@@ -28,12 +28,14 @@ const REWORDED_SINCE_GOLDEN = new Map([
   // 9d16cf96 (page titles follow their h1) dropped " Status" from the metadata title; 29c50aad
   // (sentence case) then made it 'Vendor stand payment', matching the hero title. The metadata
   // title string itself only exists in its current form since 29c50aad.
-  ['Vendor Stand Payment Status — National Show', "title: 'Vendor stand payment',"],
+  ['Vendor Stand Payment Status — National Show', "title: 'Vendor booth payment',"],
   // 091b8ce5 (F17 naming sweep): "SAOC National Show" became "National Orchid Show".
-  ['Payment status for your 2027 SAOC National Show vendor stand.', 'Payment status for your 2027 National Orchid Show vendor stand.'],
-  ['Your stand payment for the SAOC National Show has been received.', 'Your stand payment for the National Orchid Show has been received.'],
+  ['Payment status for your 2027 SAOC National Show vendor stand.', 'Payment status for your 2027 National Orchid Show vendor booth.'],
+  ['Your stand payment for the SAOC National Show has been received.', 'Your booth payment for the National Orchid Show has been received.'],
   // 29c50aad (sentence case on NOS headings and titles).
-  ['title="Vendor Stand Payment"', 'title="Vendor stand payment"'],
+  ['title="Vendor Stand Payment"', 'title="Vendor booth payment"'],
+  // Brad 8 Dec 2026: vendor spaces are "booths" everywhere, matching Lee-Ann's vendor form copy.
+  ['Stand Payment Confirmed', 'Booth Payment Confirmed'],
 ]);
 
 for (const { file: goldenFile, text: goldenText } of golden.strings) {

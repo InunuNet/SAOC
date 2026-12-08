@@ -1,5 +1,5 @@
 // Regression test (round2 BUG 13): a vendor who has already paid and reopens the emailed payment
-// link must see "This stand has already been paid for." (the sentence the initiate route uses),
+// link must see "This booth has already been paid for." (the sentence the initiate route uses),
 // not the invalid-link text. Every other unusable case keeps the invalid-link text, and a usable
 // link still renders the payment form. Real page module, stubbed data layer; no network.
 //   node --test scripts/checks/regressions/vendor-payment-page-paid-state.test.mjs
@@ -14,7 +14,7 @@ import ts from 'typescript';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const FILE = 'app/(nos)/national-show/vendors/payment/page.tsx';
 const VSID = 'sub-1';
-const PAID_SENTENCE = 'This stand has already been paid for.';
+const PAID_SENTENCE = 'This booth has already been paid for.';
 const INVALID_TEXT = 'This payment link is no longer valid.';
 const noop = () => undefined;
 

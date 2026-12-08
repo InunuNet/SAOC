@@ -26,7 +26,7 @@ const TITLES: Readonly<Record<string, string>> = {
   'vendors-hub': 'Vendors',
   'vendor-apply': 'Vendor application',
   'vendor-register': 'Vendor registration',
-  'vendor-payment': 'Vendor stand payment',
+  'vendor-payment': 'Vendor booth payment',
   'vendor-payment-status': 'Vendor payment status',
   'vendor-photos': 'Vendor photo upload',
   'vendors-other': 'Vendors page',

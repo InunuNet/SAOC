@@ -18,14 +18,14 @@ export default function VendorStandPaymentReady({
   paymentUrl,
 }: VendorStandPaymentReadyProps) {
   return (
-    <EmailShell family="B" preview="Pay for your National Orchid Show stand">
-      <ShellHeading>Time to pay for your stand</ShellHeading>
+    <EmailShell family="B" preview="Pay for your National Orchid Show booth">
+      <ShellHeading>Time to pay for your booth</ShellHeading>
       <ShellText>Dear {contactPersonName},</ShellText>
       <ShellText>
-        <strong>{businessName}</strong>&rsquo;s vendor registration for the National Orchid Show has been approved. The next step is to select your stand size and complete
+        <strong>{businessName}</strong>&rsquo;s vendor registration for the National Orchid Show has been approved. The next step is to select your booth size and complete
         payment.
       </ShellText>
-      <ShellButton href={paymentUrl}>Select your stand and pay</ShellButton>
+      <ShellButton href={paymentUrl}>Select your booth and pay</ShellButton>
     </EmailShell>
   );
 }

@@ -549,7 +549,7 @@ export function VendorReviewTable({
           ]}
         />
         <DetailSection
-          title="Stand"
+          title="Booth"
           items={[
             {
               label: 'Booth size',
@@ -583,7 +583,7 @@ export function VendorReviewTable({
           title="Payment"
           items={[
             {
-              label: 'Stand payment',
+              label: 'Booth payment',
               value: (
                 <span className="inline-flex max-w-full items-center gap-2">
                   <StatusPill status={payment} label={STAND_PAYMENT_LABELS[payment]} tone={STAND_PAYMENT_TONES[payment]} />
@@ -643,7 +643,7 @@ export function VendorReviewTable({
             { label: 'Contact', value: row.contactPersonName },
             { label: 'Submitted', value: formatAdminDate(row.submittedAt) },
             {
-              label: 'Stand payment',
+              label: 'Booth payment',
               value: sizeMismatchById[row.id]
                 ? `${STAND_PAYMENT_LABELS[standPaymentOf(row.id)]} · ${PAID_SIZE_MISMATCH_MARKER}`
                 : STAND_PAYMENT_LABELS[standPaymentOf(row.id)],

@@ -40,7 +40,7 @@ interface SendPick {
 const PICKS: Record<string, SendPick> = {
   A: {
     fixtureName: 'VendorPaymentConfirmation',
-    subject: 'Your National Orchid Show stand payment is confirmed',
+    subject: 'Your National Orchid Show booth payment is confirmed',
     from: FORMS_FROM_ADDRESS,
   },
   B: {

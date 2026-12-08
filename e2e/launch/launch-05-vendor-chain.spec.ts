@@ -83,7 +83,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   expect(reviewed.status()).toBeLessThan(300);
 
   // 5. Payment link by email -> Ozow sandbox -> relay to the stand-payment notify route.
-  const payMail = await waitForMail(vendorEmail, /pay for your national orchid show stand/i);
+  const payMail = await waitForMail(vendorEmail, /pay for your national orchid show booth/i);
   const payLink = PAYMENT_LINK.exec(payMail.text)?.[0];
   expect(payLink, 'payment link in email').toBeTruthy();
   await page.goto(requireLocalLink(decodeLink(payLink ?? '')), { waitUntil: 'domcontentloaded' });
@@ -93,7 +93,7 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   const status = await relayToLocalNotify(request, nosOrigin(), STAND_NOTIFY_PATH, fields);
   expect(status).toBeLessThan(300);
   await expect(page.getByText(/paid|confirmed/i).first()).toBeVisible({ timeout: 60_000 });
-  await waitForMail(vendorEmail, /stand payment is confirmed/i);
+  await waitForMail(vendorEmail, /booth payment is confirmed/i);
   await admin.close();
 });
 

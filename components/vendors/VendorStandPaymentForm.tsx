@@ -130,12 +130,12 @@ export function VendorStandPaymentForm({
     // method="post" and no action: a pre-hydration submit can never rewrite the URL and drop `?token=`.
     <form method="post" className="space-y-8" onSubmit={handleSubmit}>
       <p className="font-sans text-[15px] text-ink">
-        Stand payment for <strong>{businessName}</strong>.
+        Booth payment for <strong>{businessName}</strong>.
       </p>
 
       <fieldset className="space-y-3">
         <legend className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
-          Stand size
+          Booth size
         </legend>
         {VENDOR_STAND_BOOTH_SIZES.map((size) => {
           const quote = quoteFor(size);

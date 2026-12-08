@@ -6,8 +6,8 @@ import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-r
 import VendorPaymentAdminNotice from '@/emails/VendorPaymentAdminNotice';
 import type { VendorPaymentExceptionKind } from '@/emails/VendorPaymentAdminNotice';
 
-export const VENDOR_PAYMENT_EXCEPTION_SUBJECT = 'Vendor stand payment needs checking — SAOC';
-export const VENDOR_PAYMENT_RECEIVED_SUBJECT = 'Vendor stand payment received — SAOC';
+export const VENDOR_PAYMENT_EXCEPTION_SUBJECT = 'Vendor booth payment needs checking — SAOC';
+export const VENDOR_PAYMENT_RECEIVED_SUBJECT = 'Vendor booth payment received — SAOC';
 
 /**
  * G1 (vendor-flow-notifications) -- admin notice fired when a vendor's stand payment settles as

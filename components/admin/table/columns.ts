@@ -27,7 +27,7 @@ export const TICKET_COLUMNS: readonly ColumnDef[] = [
 export const APPLICATION_COLUMNS: readonly ColumnDef[] = [
   { id: 'business', label: 'Business', width: '32%', priority: 1, align: 'left' },
   { id: 'category', label: 'Category', width: '20%', priority: 3, align: 'left' },
-  { id: 'stands', label: 'Stand', width: '10%', priority: 2, align: 'right' },
+  { id: 'stands', label: 'Booth', width: '10%', priority: 2, align: 'right' },
   { id: 'submitted', label: 'Submitted', width: '14%', priority: 2, align: 'right' },
   { id: 'status', label: 'Status', width: '14%', priority: 1, align: 'left' },
   { id: 'view', label: 'View', width: '10%', priority: 1, align: 'right' },
@@ -54,6 +54,6 @@ export const VENDOR_COLUMNS: readonly ColumnDef[] = [
   { id: 'category', label: 'Category', width: '18%', priority: 3, align: 'left' },
   { id: 'submitted', label: 'Submitted', width: '14%', priority: 2, align: 'right' },
   { id: 'status', label: 'Status', width: '14%', priority: 1, align: 'left' },
-  { id: 'standPayment', label: 'Stand payment', width: '16%', priority: 2, align: 'left' },
+  { id: 'standPayment', label: 'Booth payment', width: '16%', priority: 2, align: 'left' },
   { id: 'view', label: 'View', width: '8%', priority: 1, align: 'right' },
 ];

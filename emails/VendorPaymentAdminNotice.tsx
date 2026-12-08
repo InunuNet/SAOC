@@ -45,25 +45,25 @@ export default function VendorPaymentAdminNotice({
   if (exception) {
     const dashboard = gatewayName ?? 'payment gateway';
     return (
-      <EmailShell family="C" preview="Vendor stand payment needs checking — SAOC">
-        <ShellHeading>Vendor Stand Payment Needs Checking</ShellHeading>
+      <EmailShell family="C" preview="Vendor booth payment needs checking — SAOC">
+        <ShellHeading>Vendor Booth Payment Needs Checking</ShellHeading>
         <ShellText>
           {exception === 'duplicate' ? (
             <>
               <strong>{businessName}</strong> ({contactPersonName}) has made a second payment for a
-              stand that is already paid.
+              booth that is already paid.
             </>
           ) : (
             <>
               <strong>{businessName}</strong> ({contactPersonName}) has a payment that did not
-              match an open payment attempt, so it was not applied to their stand.
+              match an open payment attempt, so it was not applied to their booth.
             </>
           )}
         </ShellText>
         <ShellText>
           Check it in the {dashboard} merchant dashboard. Refunds are made by hand.
         </ShellText>
-        <ShellDetailRow label="Stand order reference:">{standOrderRef}</ShellDetailRow>
+        <ShellDetailRow label="Booth order reference:">{standOrderRef}</ShellDetailRow>
         {gatewayPaymentId ? (
           <ShellDetailRow label="Gateway transaction:">{gatewayPaymentId}</ShellDetailRow>
         ) : null}
@@ -76,13 +76,13 @@ export default function VendorPaymentAdminNotice({
     );
   }
   return (
-    <EmailShell family="C" preview="Vendor stand payment received — SAOC">
-      <ShellHeading>Vendor Stand Payment Received</ShellHeading>
+    <EmailShell family="C" preview="Vendor booth payment received — SAOC">
+      <ShellHeading>Vendor Booth Payment Received</ShellHeading>
       <ShellText>
-        <strong>{businessName}</strong> ({contactPersonName}) has paid for their stand at the
+        <strong>{businessName}</strong> ({contactPersonName}) has paid for their booth at the
         National Orchid Show.
       </ShellText>
-      <ShellDetailRow label="Stand order reference:">{standOrderRef}</ShellDetailRow>
+      <ShellDetailRow label="Booth order reference:">{standOrderRef}</ShellDetailRow>
       <div style={{ height: '24px' }} />
       <ShellButton href={reviewUrl}>Review vendors</ShellButton>
     </EmailShell>
