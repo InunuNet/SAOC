@@ -24,6 +24,8 @@ const FIELD_CLASS = `h-11 w-full rounded-[2px] border border-rule bg-ivory px-3 
 
 interface TicketVoidControlProps {
   bookingRef: string;
+  /** Called once the void succeeded, before the refresh that marks the row voided. */
+  onVoided?: () => void;
 }
 
 /**
@@ -31,7 +33,7 @@ interface TicketVoidControlProps {
  * and the confirming control, the second sends the request. Same drawer-footer pattern as the
  * newsletter unsubscribe action (primary button plus Cancel); no window.confirm.
  */
-export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
+export function TicketVoidControl({ bookingRef, onVoided }: TicketVoidControlProps) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
@@ -72,6 +74,7 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
       return;
     }
     setVoided(true);
+    onVoided?.();
     router.refresh();
   }
 
@@ -82,7 +85,7 @@ export function TicketVoidControl({ bookingRef }: TicketVoidControlProps) {
       ref={statusRef}
       role="status"
       tabIndex={-1}
-      className={voided ? `flex flex-col ${FOCUS_RING}` : 'sr-only'}
+      className={voided ? `inline-flex ${FOCUS_RING}` : 'sr-only'}
     >
       {voided ? <StatusPill status="cancelled" label={VOIDED_LABEL} /> : null}
     </span>

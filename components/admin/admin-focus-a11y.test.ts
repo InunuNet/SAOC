@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { JSDOM } from 'jsdom';
-import { act, createElement, type ReactElement } from 'react';
+import { act, createElement, useState, type ReactElement } from 'react';
 
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 
 import { DoorScannerSwitch } from './DoorScannerSwitch';
+import { TicketsTable, type TicketRow } from './TicketsTable';
 import { TicketVoidControl } from './TicketVoidControl';
 import { VendorPaymentLinkControl } from './VendorPaymentLinkControl';
 import { VendorPaymentLinkRevokeControl } from './VendorPaymentLinkRevokeControl';
@@ -41,10 +42,13 @@ async function withDom(
 ): Promise<void> {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/' });
   const domWindow = dom.window as unknown as Record<string, unknown>;
+  domWindow.matchMedia = () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
   for (const key of DOM_GLOBALS) {
     Object.defineProperty(globalThis, key, { value: domWindow[key], configurable: true, writable: true });
   }
   Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true, writable: true });
+  // jsdom has no CSS.escape; DetailDrawer uses it to find the row's View control.
+  Object.defineProperty(globalThis, 'CSS', { value: { escape: (v: string) => v }, configurable: true, writable: true });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ success: true }), { status: 200 });
   const { createRoot } = await import('react-dom/client');
@@ -60,6 +64,7 @@ async function withDom(
     dom.window.close();
     for (const key of DOM_GLOBALS) Reflect.deleteProperty(globalThis, key);
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+    Reflect.deleteProperty(globalThis, 'CSS');
   }
 }
 
@@ -201,4 +206,38 @@ test('payment link control: the button name is its visible text (label in name)'
       assert.ok(label === null || label.startsWith(text));
     });
   }
+});
+
+test('tickets table: the void status stays mounted and focused after the refresh sets voidedAt', async () => {
+  const baseRow: TicketRow = {
+    id: 'row-1',
+    bookingRef: 'SAOC-TEST',
+    attendeeName: 'Test Attendee',
+    attendeeEmail: 'attendee@example.test',
+    ticketType: 'Day Visitor',
+    status: 'paid',
+    displayState: 'paid',
+    displayLabel: 'Paid',
+    displayReason: null,
+    purchasedAt: null,
+  };
+  function Harness() {
+    const [voidedAt, setVoidedAt] = useState<string | null>(null);
+    const router = { ...ROUTER_STUB, refresh: () => setVoidedAt('2026-12-08T10:00:00.000Z') };
+    return createElement(
+      AppRouterContext.Provider,
+      { value: router },
+      createElement(TicketsTable, { tickets: [{ ...baseRow, voidedAt }], canVoid: true }),
+    );
+  }
+  await withDom(createElement(Harness), async (container, dom) => {
+    await click(dom, container.querySelector('tbody tr'));
+    await click(dom, buttonByText(container, 'Void'));
+    await click(dom, buttonByText(container, 'Void'));
+    const status = container.querySelector('[role="status"]');
+    assert.ok(status);
+    assert.equal(status.textContent, 'Voided');
+    assert.equal(dom.window.document.activeElement, status);
+    assert.ok(container.querySelector('[role="status"]') === status, 'not remounted by the refresh');
+  });
 });
