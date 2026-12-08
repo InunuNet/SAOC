@@ -119,6 +119,7 @@ export function PhoneField({
         value={dialLabel}
         onChange={handleDialChange}
         disabled={disabled}
+        invalid={invalid}
         nouns={['country code', 'country codes']}
         wrapperClass="relative w-24 shrink-0"
         listClass={PICKER_LIST_CLASS}

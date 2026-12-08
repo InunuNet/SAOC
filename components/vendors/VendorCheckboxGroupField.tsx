@@ -5,6 +5,8 @@
 // Opt-in accessibility props (VendorApplyForm uses them; other callers do not, so their legends
 // do not change): `showRequirement` swaps the legend to the shared `.nos-form-label` class (R82: no visible suffix), `error` renders a linked
 // inline message. A fieldset takes no required-state ARIA attribute, so the requirement is stated in the legend.
+import { useVendorFieldError } from './VendorFieldErrorsContext';
+
 interface VendorCheckboxGroupOption {
   value: string;
   label: string;
@@ -38,8 +40,9 @@ export function VendorCheckboxGroupField({
   onChange,
   disabled,
   showRequirement = false,
-  error,
+  error: errorProp,
 }: VendorCheckboxGroupFieldProps) {
+  const error = useVendorFieldError(fieldKey, errorProp);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
 

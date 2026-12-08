@@ -1,3 +1,5 @@
+import { useVendorFieldError } from './VendorFieldErrorsContext';
+
 // Generic single checkbox (termsAccepted). id contract: id="vendor-register-<key>" +
 // <label htmlFor="vendor-register-<key>">.
 interface VendorCheckboxFieldProps {
@@ -31,9 +33,10 @@ export function VendorCheckboxField({
   onChange,
   disabled,
   required,
-  error,
+  error: errorProp,
   alignTop = false,
 }: VendorCheckboxFieldProps) {
+  const error = useVendorFieldError(fieldKey, errorProp);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
 
