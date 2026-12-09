@@ -108,6 +108,9 @@ jobs:
       - name: Vendor registration steps (steps, draft, order summary, stepped form)
         run: pnpm exec tsx --test lib/vendor-register-steps.test.ts lib/vendor-register-draft.test.ts lib/vendor-order-summary.test.ts components/vendors/VendorRegisterForm.steps.test.ts components/vendors/VendorOrderSummary.bar.test.ts lib/vendor-register-focus-clearance.test.ts
 
+      - name: Vendor application stand size (apply form, validation)
+        run: pnpm exec tsx --test lib/vendor-apply-form-validation.test.ts lib/vendor-input-validation.test.ts components/vendors/VendorApplyForm.standSize.test.ts
+
       # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
       # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
       # contracts/checks/{public-endpoint-hardening 7, ticket-path-hardening 8, settlement-flags 2,

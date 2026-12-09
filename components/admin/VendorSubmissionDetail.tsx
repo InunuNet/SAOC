@@ -4,6 +4,7 @@ import type { VendorApplication, VendorStandOrderStatus, VendorSubmission } from
 import { formatAdminDateTime } from '@/lib/admin-format';
 import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
 import { listingStatusLines } from '@/lib/vendor-listing-status';
+import { vendorApplicationStandSizeLabel } from '@/lib/vendor-application-stand-size-label';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
 import { compareStandSize, type StandOrderSizeFacts } from '@/lib/vendor-stand-paid-size';
@@ -534,7 +535,10 @@ function declarationRows(s: VendorSubmission): DetailRow[] {
 
 function applicationRows(application: VendorApplication): DetailRow[] {
   return [
-    row('Indicative number of stands', text(application.indicativeBoothCount)),
+    row(
+      'Stand size',
+      text(vendorApplicationStandSizeLabel(application.indicativeBoothCount)),
+    ),
     row('Category', categoryList(application.vendorCategory)),
     row('Status', labelled(application.status, {})),
     row('Submitted', when(application.submittedAt)),
