@@ -12,6 +12,13 @@ import {
 import { listingStatusLines } from '@/lib/vendor-listing-status';
 import { vendorApplicationStandSizeLabel } from '@/lib/vendor-application-stand-size-label';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
+import {
+  ENTITY_TYPE_LABELS,
+  FOOD_CERTIFICATION_LABELS,
+  humanise,
+  PAYMENT_METHOD_LABELS,
+  WASTE_TYPE_LABELS,
+} from '@/lib/vendor-submission-labels';
 import { setupSlotLabel, VENDOR_SETUP_DAYS } from '@/lib/vendor-setup-slots';
 import { formatVehicleForDisplay, vehiclesForDisplay } from '@/lib/vendor-vehicles';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
@@ -72,36 +79,6 @@ const BOOTH_SIZE_LABELS: Record<string, string> = {
   double: '2 Stands (Double) — 5m x 3m',
   triple: '3 Stands (Triple) — 7m x 3m',
 };
-const ENTITY_TYPE_LABELS: Record<string, string> = {
-  company: 'Company',
-  'close-corporation': 'Close Corporation',
-  'sole-proprietor': 'Sole Proprietor',
-  partnership: 'Partnership',
-  individual: 'Individual',
-  other: 'Other',
-};
-const WASTE_TYPE_LABELS: Record<string, string> = {
-  general: 'General waste',
-  'cardboard-packaging': 'Cardboard / packaging',
-  'plant-material': 'Plant material',
-  'food-waste': 'Food Waste',
-  wastewater: 'Wastewater',
-  other: 'Other',
-};
-const FOOD_CERTIFICATION_LABELS: Record<string, string> = {
-  'mobile-coa': 'Mobile certificate of acceptability',
-  'perishable-foodstuff-licence': 'Perishable Foodstuff Licence',
-  'hawker-informal-trading-permit': 'Hawker/Informal Trading Permit',
-  'mobile-gas-compliance-certificate': 'Mobile gas certificate of compliance',
-  'fire-safety-compliance': 'Fire safety compliance',
-  'vehicle-fitness-certificate': 'Certificate of fitness for vehicles',
-};
-const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  eft: 'EFT',
-  'not-applicable': 'Not applicable',
-};
 const SOCIAL_FIELDS: ReadonlyArray<readonly [string, keyof VendorSubmission]> = [
   ['Facebook', 'facebookHandle'],
   ['Instagram', 'instagramHandle'],
@@ -122,17 +99,12 @@ function yesNo(value: unknown): string | null {
   return null;
 }
 
-function humanise(slug: string): string {
-  const spaced = slug.replace(/-/g, ' ');
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
-function labelled(value: unknown, labels: Record<string, string>): string | null {
+function labelled(value: unknown, labels: Readonly<Record<string, string>>): string | null {
   const slug = text(value);
   return slug === null ? null : (labels[slug] ?? humanise(slug));
 }
 
-function labelledList(value: unknown, labels: Record<string, string>): string | null {
+function labelledList(value: unknown, labels: Readonly<Record<string, string>>): string | null {
   if (!Array.isArray(value)) return null;
   const items = value
     .map((entry) => labelled(entry, labels))
