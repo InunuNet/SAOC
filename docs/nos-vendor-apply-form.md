@@ -15,7 +15,7 @@ Codi reviewed `/national-show/vendors/apply` at 1280 on beta (2026-10-22). The s
   section's default top padding (`clamp(72px, 9vw, 120px)`). The apply page's `NosSection` now sets
   `paddingBlockStart: var(--space-7)` (48px) inline. It is inline because the section padding is unlayered and would
   beat a Tailwind utility. The subnav-to-text gap is about 48px at every width. No other page changes.
-- **Stands field width.** "Indicative number of stands" holds a short number but ran the full 672px. `VendorFormField`
-  takes an optional `inputClassName`, and the apply form passes `max-w-[12ch]` to that field only.
+- **Stands field.** Superseded by vendor-register-round1 F3: the number box is now a Single/Double/Triple radio group
+  with a price at each option. See `vendor-registration-round1-f3.md`.
 
 No new tokens, colours or copy. Checks: `.agent/memory/project/specs/nos-vendor-apply-form/` (contract A1–A7).
