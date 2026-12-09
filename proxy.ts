@@ -72,6 +72,23 @@ export function isExemptPath(pathname: string): boolean {
   return EXEMPT_PATHS.has(pathname);
 }
 
+// Email logos: Gmail's image proxy fetches them unauthenticated, so a mail sent from beta
+// (whose logo URLs are built from beta's own origin, emails/_shared/EmailShell.tsx) shows a broken
+// image behind the Basic-auth wall. The same files are already public on live, so exposing them
+// on beta reveals nothing new. Matched strictly against the pathname: one flat file directly under
+// /images/email/, an image extension, nothing else. Encoded dots or slashes (%2e, %2f) contain
+// '%', double slashes and '..' contain characters outside the class, and the query string is not
+// part of the pathname, so none of them can widen the match. GET and HEAD only.
+const PUBLIC_EMAIL_LOGO = /^\/images\/email\/[A-Za-z0-9._-]+\.(png|jpe?g|webp|gif|svg)$/;
+const PUBLIC_EMAIL_LOGO_METHODS = new Set<string>(['GET', 'HEAD']);
+
+export function isPublicEmailLogo(pathname: string, method: string | undefined): boolean {
+  if (method === undefined || !PUBLIC_EMAIL_LOGO_METHODS.has(method)) return false;
+  // '..' inside a file name is never a real logo; refuse it rather than reason about clients.
+  if (pathname.includes('..')) return false;
+  return PUBLIC_EMAIL_LOGO.test(pathname);
+}
+
 // Firebase App Hosting puts Cloud CDN in front of this server, and a CDN hit never
 // reaches proxy() at all. So while the wall is up, no response may be storable by
 // a shared cache — otherwise one authenticated load of an ISR page (which Next
@@ -149,6 +166,8 @@ export async function constantTimeEqual(a: string, b: string): Promise<boolean> 
 
 export type AuthDecisionInput = {
   pathname: string;
+  // Request method; only GET/HEAD on a public email logo path pass without credentials.
+  method?: string;
   authorizationHeader: string | null;
   expectedUser: string | undefined;
   expectedPassword: string | undefined;
@@ -181,6 +200,7 @@ export async function decideBasicAuth(input: AuthDecisionInput): Promise<boolean
   if (isExemptPath(input.pathname)) return true;
   if (input.acceptCredentials === false) return false;
   if (input.publiclyLaunched) return true;
+  if (isPublicEmailLogo(input.pathname, input.method)) return true;
 
   const credentialsConfigured = isBetaWallConfigured(input.expectedUser, input.expectedPassword);
   if (!credentialsConfigured) {
@@ -478,6 +498,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
 
   const allowed = await decideBasicAuth({
     pathname,
+    method: request.method,
     authorizationHeader: request.headers.get('authorization'),
     expectedUser: getSecret('BETA_BASIC_AUTH_USER'),
     expectedPassword: getSecret('BETA_BASIC_AUTH_PASSWORD'),

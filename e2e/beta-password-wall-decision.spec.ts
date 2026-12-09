@@ -28,6 +28,7 @@ import {
   constantTimeEqual,
   decideBasicAuth,
   isExemptPath,
+  isPublicEmailLogo,
   proxy,
 } from '../proxy';
 
@@ -422,5 +423,106 @@ test.describe('proxy() end-to-end response shape', () => {
     expect(response.status).toBe(401);
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(response.headers.get('Cache-Control')).toBe(WALL_CACHE_CONTROL);
+  });
+});
+
+test.describe('proxy.ts public email logos past the beta wall', () => {
+  const ORIGINAL_ENV = { ...process.env };
+
+  test.afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  const ALLOWED = [
+    '/images/email/nos-ink-purple-vertical-96h.png',
+    '/images/email/logo.jpeg',
+    '/images/email/a-b_c.1.svg',
+    '/images/email/x.webp',
+  ];
+  const DENIED = [
+    '/images/email',
+    '/images/email/',
+    '/images/email/nested/logo.png',
+    '/images/email/../admin/x.png',
+    '/images/email/%2e%2e/x.png',
+    '/images/email/%2e%2e%2fx.png',
+    '/images/email/..%2fx.png',
+    '/images/email/logo.png/',
+    '/images/email/logo.txt',
+    '/images/email/logo.html',
+    '/images/email/..png',
+    '//images/email/logo.png',
+    '/images/emailx/logo.png',
+    '/images/other/logo.png',
+    '/images/email/.png',
+    '/admin',
+    '/',
+  ];
+  const baseInput = {
+    authorizationHeader: null as string | null,
+    expectedUser: 'councilbeta',
+    expectedPassword: 's3cr3t-value',
+    isProduction: true,
+    publiclyLaunched: false,
+  };
+
+  for (const path of ALLOWED) {
+    test(`${path} passes on GET and HEAD without credentials`, async () => {
+      expect(isPublicEmailLogo(path, 'GET')).toBe(true);
+      for (const method of ['GET', 'HEAD']) {
+        expect(await decideBasicAuth({ ...baseInput, pathname: path, method })).toBe(true);
+      }
+    });
+  }
+
+  for (const path of DENIED) {
+    test(`${path} stays walled`, async () => {
+      expect(isPublicEmailLogo(path, 'GET')).toBe(false);
+      expect(await decideBasicAuth({ ...baseInput, pathname: path, method: 'GET' })).toBe(false);
+    });
+  }
+
+  test('other methods and a missing method stay walled', async () => {
+    const pathname = '/images/email/logo.png';
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'get', undefined]) {
+      expect(await decideBasicAuth({ ...baseInput, pathname, method })).toBe(false);
+    }
+  });
+
+  test('an unknown host never accepts the logo path', async () => {
+    const allowed = await decideBasicAuth({
+      ...baseInput,
+      pathname: '/images/email/logo.png',
+      method: 'GET',
+      acceptCredentials: false,
+    });
+    expect(allowed).toBe(false);
+  });
+
+  function betaRequest(path: string, method = 'GET'): NextRequest {
+    const headers = new Headers({ host: 'beta.saoc.co.za' });
+    return new NextRequest(`https://beta.saoc.co.za${path}`, { method, headers });
+  }
+
+  test('proxy(): beta logo is 200, everything else is 401', async () => {
+    delete process.env.SITE_PUBLIC_LAUNCH;
+    Object.defineProperty(process.env, 'NODE_ENV', {
+      value: 'production',
+      configurable: true,
+      writable: true,
+      enumerable: true,
+    });
+    process.env.BETA_BASIC_AUTH_USER = 'councilbeta';
+    process.env.BETA_BASIC_AUTH_PASSWORD = 's3cr3t-value';
+
+    const ok = await proxy(betaRequest('/images/email/nos-ink-purple-vertical-96h.png?x=1'));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+
+    const walled = ['/images/email/%2e%2e/admin', '/images/email/x.txt', '/images/other/x.png', '/'];
+    for (const path of walled) {
+      expect((await proxy(betaRequest(path))).status).toBe(401);
+    }
+    expect((await proxy(betaRequest('/images/email/logo.png', 'POST'))).status).toBe(401);
   });
 });
