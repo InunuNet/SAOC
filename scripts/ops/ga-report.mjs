@@ -2,7 +2,9 @@
 // One-command GA4 traffic report. Keyless: impersonates ga-reader via gcloud.
 // The access token is held in memory only and is never printed or written.
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PROPERTY_ID = "540706122";
@@ -66,6 +68,9 @@ export function parseArgs(argv) {
       );
     }
     opts[key.slice(2)] = value;
+  }
+  if (opts.out !== null && (opts.out.trim() === "" || opts.out.startsWith("--"))) {
+    throw new GaReportError("--out needs a file path (got an empty value or another flag).");
   }
   const dateOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   if (!dateOk(opts.from) || (opts.to !== "today" && !dateOk(opts.to))) {
@@ -140,25 +145,13 @@ const gaDate = (d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
 
 export function table(headers, rows) {
   if (rows.length === 0) return "_No data in this range._\n";
-  const line = (cells) => `| ${cells.join(" | ")} |`;
+  const esc = (c) => String(c).replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|");
+  const line = (cells) => `| ${cells.map(esc).join(" | ")} |`;
   return [
     line(headers),
     line(headers.map(() => "---")),
     ...rows.map(line),
   ].join("\n") + "\n";
-}
-
-function aggregateLanding(rows) {
-  const totals = new Map();
-  for (const [path, sessions, users] of rows) {
-    const key = stripQuery(path);
-    const cur = totals.get(key) ?? [0, 0];
-    totals.set(key, [cur[0] + Number(sessions), cur[1] + Number(users)]);
-  }
-  return [...totals.entries()]
-    .sort((a, b) => b[1][0] - a[1][0])
-    .slice(0, ROW_LIMIT)
-    .map(([p, [s, u]]) => [p, num(s), num(u)]);
 }
 
 export async function collect(fetchImpl, token, opts) {
@@ -193,9 +186,8 @@ export async function collect(fetchImpl, token, opts) {
       orderBys: byMetric("screenPageViews"),
       limit: TOP_PAGES,
     }),
-    landing: await run(["landingPagePlusQueryString"], ["sessions", "activeUsers"], {
+    landing: await run(["landingPage"], ["sessions", "activeUsers"], {
       orderBys: byMetric("sessions"),
-      limit: 500,
     }),
     referrers: await run(["sessionSource", "sessionMedium"], ["sessions", "activeUsers"], {
       orderBys: byMetric("sessions"),
@@ -250,7 +242,10 @@ export function renderMarkdown(data, opts, generatedAt = new Date()) {
         data.pages.map(([host, p, v, u]) => [host, stripQuery(p), num(v), num(u)]),
       ),
     `## Landing pages (query strings removed)\n` +
-      table(["Landing page", "Sessions", "Users"], aggregateLanding(data.landing)),
+      table(
+        ["Landing page", "Sessions", "Users"],
+        data.landing.map(([p, s, u]) => [stripQuery(p), num(s), num(u)]),
+      ),
     `## Referrers\n` +
       table(
         ["Source / medium", "Sessions", "Users"],
@@ -273,16 +268,71 @@ export function renderMarkdown(data, opts, generatedAt = new Date()) {
   return sections.join("\n\n") + "\n";
 }
 
+function repoScratchRoots() {
+  try {
+    const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return [join(dirname(common), ".agent", "memory", "scratch")];
+  } catch {
+    return [];
+  }
+}
+
+function defaultAllowedRoots() {
+  return [...repoScratchRoots(), tmpdir(), "/tmp", "/private/tmp"];
+}
+
+function gitTracks(file) {
+  try {
+    execFileSync("git", ["ls-files", "--error-unmatch", basename(file)], {
+      cwd: dirname(file),
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const real = (p) => (existsSync(p) ? realpathSync(p) : p);
+
+export function validateOutPath(out, allowedRoots = defaultAllowedRoots(), isTracked = gitTracks) {
+  const target = resolve(out);
+  if (!target.endsWith(".md")) {
+    throw new GaReportError("--out must be a .md file.");
+  }
+  const dir = real(dirname(target));
+  const inside = allowedRoots.some((root) => {
+    const r = real(resolve(root));
+    return dir === r || dir.startsWith(r + sep);
+  });
+  if (!inside) {
+    throw new GaReportError(
+      "--out must be inside .agent/memory/scratch/ or the OS temp directory.",
+    );
+  }
+  const finalPath = join(dir, basename(target));
+  if (isTracked(finalPath)) {
+    throw new GaReportError("--out refuses to overwrite a file tracked by git.");
+  }
+  return finalPath;
+}
+
 export async function main(argv, deps = {}) {
   const fetchImpl = deps.fetch ?? fetch;
   const tokenGetter = deps.getToken ?? getAccessToken;
   const opts = parseArgs(argv);
+  const outPath = opts.out
+    ? validateOutPath(opts.out, deps.allowedRoots, deps.isTracked)
+    : null;
   const token = tokenGetter();
   const data = await collect(fetchImpl, token, opts);
   const md = renderMarkdown(data, opts, deps.now);
-  if (opts.out) {
-    writeFileSync(opts.out, md);
-    return `Report written to ${opts.out}\n`;
+  if (outPath) {
+    writeFileSync(outPath, md);
+    return `Report written to ${outPath}\n`;
   }
   return md;
 }
