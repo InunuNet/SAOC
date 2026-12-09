@@ -99,6 +99,9 @@ jobs:
       - name: Door contract suites (day-aware, reject-test-tickets)
         run: pnpm exec tsx --test --experimental-test-module-mocks contracts/checks/door-day-aware/*.test.mjs contracts/checks/door-reject-test-tickets/*.test.mjs
 
+      - name: Door service worker suites (offline shell, account-keyed shell)
+        run: node --test contracts/checks/door-service-worker/door-sw.test.mjs contracts/checks/door-shell-account/door-sw-account.test.mjs
+
       - name: Ticket resend suites (roles, comp delivery, staff script)
         run: pnpm exec tsx --test lib/admin-role-window.test.ts lib/comp-tickets-deliver.test.ts lib/ticket-resend.test.ts lib/ticket-resend-store.test.ts && pnpm exec node --test scripts/checks/regressions/receipt-failure-admin-signal.test.mjs
 

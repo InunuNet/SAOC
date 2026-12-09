@@ -52,7 +52,7 @@ const status = (code: number) => async (): Promise<Response> => new Response('',
 
 test('the script is gone (404) on a later deployment: the worker and its caches are removed', async () => {
   const fake = fakeContainer(true);
-  const caches = fakeCaches(['door-shell-v1-aaaa', 'other-cache']);
+  const caches = fakeCaches(['door-shell-v2-aaaa', 'other-cache']);
   const result = await registerDoorShell(fake.container, true, {
     fetchFn: status(404),
     cacheStorage: caches.storage,
@@ -73,16 +73,16 @@ test('offline or a server error does not remove a worker that boots the page off
     status(200),
   ]) {
     const fake = fakeContainer(true);
-    const caches = fakeCaches(['door-shell-v1-aaaa']);
+    const caches = fakeCaches(['door-shell-v2-aaaa']);
     await registerDoorShell(fake.container, true, { fetchFn: probe, cacheStorage: caches.storage });
     assert.equal(fake.unregistered(), 0);
-    assert.ok(caches.names().includes('door-shell-v1-aaaa'));
+    assert.ok(caches.names().includes('door-shell-v2-aaaa'));
   }
 });
 
 test('registration disabled (not a production build): any installed worker is removed, none registered', async () => {
   const fake = fakeContainer(false);
-  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const caches = fakeCaches(['door-shell-v2-aaaa']);
   const result = await registerDoorShell(fake.container, false, { cacheStorage: caches.storage });
   assert.equal(result, null);
   assert.equal(fake.registerCalls(), 0);
@@ -92,11 +92,11 @@ test('registration disabled (not a production build): any installed worker is re
 
 test('a healthy registration is left alone', async () => {
   const fake = fakeContainer(false);
-  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const caches = fakeCaches(['door-shell-v2-aaaa']);
   await registerDoorShell(fake.container, true, { fetchFn: status(200), cacheStorage: caches.storage });
   assert.equal(fake.registerCalls(), 1);
   assert.equal(fake.unregistered(), 0);
-  assert.ok(caches.names().includes('door-shell-v1-aaaa'));
+  assert.ok(caches.names().includes('door-shell-v2-aaaa'));
 });
 
 interface FakeEntryCache {
@@ -110,12 +110,13 @@ function cacheWith(entries: Record<string, string>): FakeEntryCache {
 }
 
 test('status reads only the current cache: files in a half-built cache do not make it complete', async () => {
-  const manifest = JSON.stringify({ version: 1, builtAt: 5, generation: 1, purgeGen: 0, assets: ['/_next/static/a.js'] });
+  const manifest = JSON.stringify({ version: 2, builtAt: 5, generation: 1, purgeGen: 0, accountKey: 'KA', assets: ['/_next/static/a.js'] });
   const caches: Record<string, FakeEntryCache> = {
+    'door-account-marker': cacheWith({ '/door-account-marker': 'KA' }),
     // the current, complete cache lacks the script the manifest lists
-    'door-shell-v1-new': cacheWith({ '/door-shell-manifest': manifest, '/admin/door': '<html>' }),
+    'door-shell-v2-new': cacheWith({ '/door-shell-manifest': manifest, '/admin/door': '<html>' }),
     // a half-built cache (no manifest) that does hold that script
-    'door-shell-v1-half': cacheWith({ '/_next/static/a.js': 'x' }),
+    'door-shell-v2-half': cacheWith({ '/_next/static/a.js': 'x' }),
   };
   // test double: only keys, open and match are used, and match here is per cache on purpose
   const storage = {
@@ -139,7 +140,7 @@ test('status reads only the current cache: files in a half-built cache do not ma
 
 test('an installed worker whose script is now 404: unregistered and purged without relying on register()', async () => {
   const fake = fakeContainer(false); // register() resolves with the existing registration
-  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const caches = fakeCaches(['door-shell-v2-aaaa']);
   const result = await registerDoorShell(fake.container, true, {
     fetchFn: status(404),
     cacheStorage: caches.storage,
@@ -158,7 +159,7 @@ test('update() rejecting after a healthy probe re-probes: gone removes the worke
   let calls = 0;
   const goneSecond = async (): Promise<Response> => new Response('', { status: ++calls === 1 ? 200 : 404 });
   const fake = fakeContainer(false, true);
-  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const caches = fakeCaches(['door-shell-v2-aaaa']);
   const result = await registerDoorShell(fake.container, true, { fetchFn: goneSecond, cacheStorage: caches.storage });
   assert.equal(result, null);
   assert.equal(fake.unregistered(), 1);
@@ -174,11 +175,11 @@ test('update() rejecting after a healthy probe re-probes: gone removes the worke
 });
 
 test('sign-out does not wait for a lock held by a stalled build beyond the bound', async () => {
-  const caches = fakeCaches(['door-shell-v1-aaaa']);
+  const caches = fakeCaches(['door-shell-v2-aaaa']);
   const stuck = { request: () => new Promise(() => {}) } as unknown as Pick<LockManager, 'request'>; // test double: the lock never frees
   const started = Date.now();
   await purgeDoorShell(caches.storage, 5, stuck, 80);
   assert.ok(Date.now() - started < 1000);
-  assert.ok(caches.names().includes('door-shell-v1-aaaa'), 'deletion is still pending in the background');
+  assert.ok(caches.names().includes('door-shell-v2-aaaa'), 'deletion is still pending in the background');
   assert.ok(caches.names().includes('door-purge-marker'), 'but the epoch is already written');
 });

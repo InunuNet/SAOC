@@ -111,8 +111,25 @@ function makeLock() {
   };
 }
 
+// The account marker the page writes after the server confirmed a uid (door shell cache fix). The
+// suites below run as that one account; contracts/checks/door-shell-account/ covers account changes.
+const TEST_ACCOUNT_KEY = '0123456789abcdef0123456789abcdef';
+
+function seedAccountMarker(cacheStorage) {
+  if (cacheStorage.caches.has(sw.ACCOUNT_MARKER_CACHE)) return;
+  const cache = new FakeCache();
+  cache.entries.set(sw.ACCOUNT_KEY, { body: TEST_ACCOUNT_KEY, type: 'text/plain' });
+  cacheStorage.caches.set(sw.ACCOUNT_MARKER_CACHE, cache);
+}
+
+// Every cache except the account marker, which the helper above seeds into each test.
+async function shellKeys(cacheStorage) {
+  return (await cacheStorage.keys()).filter((name) => name !== sw.ACCOUNT_MARKER_CACHE);
+}
+
 function deps(extra = {}) {
   const cacheStorage = extra.cacheStorage ?? new FakeCacheStorage();
+  seedAccountMarker(cacheStorage);
   const net = extra.net ?? network();
   const waits = [];
   return {
@@ -200,7 +217,7 @@ test('handler: a request the worker does not own never reaches respondWith, the 
   }
   assert.equal(calls.respond, 0);
   assert.equal(d.log.length, 0);
-  assert.equal((await d.cacheStorage.keys()).length, 0);
+  assert.equal((await shellKeys(d.cacheStorage)).length, 0);
 });
 
 test('page reading: absolute and flight-relative references, css fonts, no duplicates', () => {
@@ -218,7 +235,7 @@ test('page reading: absolute and flight-relative references, css fonts, no dupli
 
 test('cache name follows the file list, so a new deployment gets a new cache', () => {
   const a = sw.cacheNameFor(['/_next/static/a.js']);
-  assert.match(a, /^door-shell-v1-[0-9a-f]{8}$/);
+  assert.match(a, /^door-shell-v2-[0-9a-f]{8}$/);
   assert.equal(a, sw.cacheNameFor(['/_next/static/a.js']));
   assert.notEqual(a, sw.cacheNameFor(['/_next/static/b.js']));
 });
@@ -263,7 +280,7 @@ test('install fails as a whole: one bad file leaves no cache and the previous on
     '/admin/door': () => htmlDoc(DOOR_HTML.replace('main-aaa', 'main-new')),
   });
   await assert.rejects(sw.buildShell(deps({ cacheStorage, net: broken, now: () => 2000 })));
-  assert.deepEqual(await cacheStorage.keys(), [first.name]);
+  assert.deepEqual(await shellKeys(cacheStorage), [first.name]);
   assert.equal((await sw.completeShells(cacheStorage)).length, 1);
 });
 
@@ -289,10 +306,10 @@ test('activate: keeps the two newest complete caches, deletes older and half-bui
     });
     names.push((await sw.buildShell(deps({ cacheStorage, net, now: () => i * 1000 }))).name);
   }
-  await cacheStorage.open('door-shell-v1-deadbeef'); // a half-build: no manifest
+  await cacheStorage.open('door-shell-v2-deadbeef'); // a half-build: no manifest
   await cacheStorage.open('some-other-cache');
   await sw.pruneCaches(cacheStorage);
-  assert.deepEqual((await cacheStorage.keys()).sort(), [names[1], names[2], 'some-other-cache'].sort());
+  assert.deepEqual((await shellKeys(cacheStorage)).sort(), [names[1], names[2], 'some-other-cache'].sort());
 });
 
 test('page: online serves the network page and refreshes the stored copy in the background', async () => {
@@ -580,7 +597,7 @@ test('finding 1: only the marked door page at exactly /admin/door is ever stored
   const served = await sw.respondToDocument(d);
   assert.equal(await served.text(), LOGIN_BODY);
   await Promise.all(d.waits);
-  assert.deepEqual(await d.cacheStorage.keys(), []);
+  assert.deepEqual(await shellKeys(d.cacheStorage), []);
   // right marker, wrong place or wrong shape
   assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { url: LOGIN_URL })), false);
   assert.equal(sw.isStorableDocument(htmlDoc(DOOR_HTML, { url: `${ORIGIN}/admin/door?x=1` })), false);

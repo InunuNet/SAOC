@@ -17,6 +17,10 @@ export interface SessionUidDeps {
   writeConfirmedUid: (uid: string | null) => void;
   /** Counts the clears of the confirmed uid; an answer that began before one is stale. */
   readEpoch: () => number;
+  /** The session route confirmed `uid` (after it was stored). Fire and forget. */
+  onConfirmed?: (uid: string) => void;
+  /** The session route refused (401/403) and nothing newer cleared the uid meanwhile. */
+  onRefused?: () => void;
 }
 
 export async function resolveSessionUid(deps: SessionUidDeps): Promise<string | null> {
@@ -30,7 +34,10 @@ export async function resolveSessionUid(deps: SessionUidDeps): Promise<string | 
   if (response.status >= 500) return storedUid(deps, epochAtStart);
   if (!response.ok) {
     // A delayed 401 of an earlier session must not clear the uid a later sign-in confirmed.
-    if (deps.readEpoch() === epochAtStart) deps.writeConfirmedUid(null);
+    if (deps.readEpoch() === epochAtStart) {
+      deps.writeConfirmedUid(null);
+      deps.onRefused?.();
+    }
     return null;
   }
   const body: unknown = await response.json().catch(() => null);
@@ -41,6 +48,7 @@ export async function resolveSessionUid(deps: SessionUidDeps): Promise<string | 
     const { uid } = body as { uid: unknown }; // 'uid' in body checked above
     if (typeof uid === 'string' && uid !== '') {
       deps.writeConfirmedUid(uid);
+      deps.onConfirmed?.(uid);
       return uid;
     }
   }
