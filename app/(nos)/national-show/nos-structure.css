@@ -175,6 +175,12 @@
 .nos-theme p {
   max-width: 60ch;
 }
+/* The agreement-intro and terms scroll boxes are already bounded by their column, so their
+   paragraphs use the full box width instead of leaving it empty. */
+.nos-theme [data-vendor-agreement-intro] p,
+.nos-theme [data-vendor-terms-box] p {
+  max-width: none;
+}
 /* A smaller note inside .doc-prose takes the column's 60ch, not 60ch of its own smaller font. */
 /* (the legal draft notice) */
 .nos-theme .doc-prose > p.text-muted {

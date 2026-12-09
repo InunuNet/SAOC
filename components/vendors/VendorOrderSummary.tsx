@@ -68,12 +68,12 @@ export function VendorOrderSummaryFull({ summary }: { summary: Summary }) {
     <section data-vendor-order-summary="" className="space-y-3 border border-rule bg-parchment p-5">
       <h3 className="font-serif font-normal text-[20px] text-ink">Order summary</h3>
       <Lines summary={summary} />
-      <p className="flex items-baseline justify-between gap-4 border-t border-rule pt-3 font-sans text-[16px] font-semibold text-ink">
+      <div className="flex items-baseline justify-between gap-4 border-t border-rule pt-3 font-sans text-[16px] font-semibold text-ink">
         <span>Your total</span>
         <span aria-live="polite" className="tabular-nums">
           {totalText(summary)}
         </span>
-      </p>
+      </div>
       <p className="font-sans text-[13px] leading-relaxed text-ink/70">
         {ORDER_SUMMARY_PAYMENT_NOTE}
       </p>
