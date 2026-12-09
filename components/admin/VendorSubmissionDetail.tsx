@@ -3,6 +3,12 @@ import type { ReactNode } from 'react';
 import type { VendorApplication, VendorStandOrderStatus, VendorSubmission } from '@/types/index';
 import { formatAdminDateTime } from '@/lib/admin-format';
 import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
+import {
+  AUTO_APPROVED_LABEL,
+  PAYMENT_LINK_EMAIL_NOT_SENT_LABEL,
+  isAutoApproved,
+  paymentLinkEmailNotSent,
+} from '@/lib/vendor-auto-approval';
 import { listingStatusLines } from '@/lib/vendor-listing-status';
 import { vendorApplicationStandSizeLabel } from '@/lib/vendor-application-stand-size-label';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
@@ -252,8 +258,10 @@ function businessRows(s: VendorSubmission): DetailRow[] {
     ...legacyRow('Social media handle', text(s.socialMediaHandle)),
     row('Status', labelled(s.status, {})),
     row('Submitted', when(s.submittedAt)),
-    row('Reviewed by', text(s.reviewedBy)),
-    row('Reviewed', when(s.reviewedAt)),
+    ...(isAutoApproved(s)
+      ? [row('Approval', AUTO_APPROVED_LABEL), row('Approved', when(s.approvedAt))]
+      : [row('Reviewed by', text(s.reviewedBy)), row('Reviewed', when(s.reviewedAt))]),
+    ...(paymentLinkEmailNotSent(s) ? [row('Payment link', PAYMENT_LINK_EMAIL_NOT_SENT_LABEL)] : []),
   ];
 }
 

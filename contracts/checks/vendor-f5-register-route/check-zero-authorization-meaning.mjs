@@ -73,7 +73,13 @@ for (const relativePath of SOURCE_FILES) {
     rateLimitKey: 'vendor-register-ip:203.0.113.5',
     getPriorAttempts: () => [],
     recordAttempt: () => {},
-    write: async () => ({ id: 'zero-auth-write-id' }),
+    allocateSubmissionId: () => 'zero-auth-write-id',
+    // Round 1 F2 deps: the id is allocated first, the link is minted for it, and the
+    // payment-link email plus its failure flag follow the confirmation email.
+    issuePaymentLink: async () => null,
+    sendPaymentLinkEmail: async () => {},
+    markPaymentLinkEmailFailed: async () => {},
+    write: async () => {},
     sendConfirmationEmail: async () => {},
     sendAdminNotice: async () => {},
     onEmailError: (error) => {

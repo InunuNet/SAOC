@@ -40,7 +40,7 @@ export interface AuthoriseVendorUploadInput {
 
 export interface AuthoriseVendorUploadDeps {
   /** Read only for a token already proven to belong to pathId; null when missing or not visible to this host. */
-  loadSubmission(id: string): Promise<{ status?: unknown; photoLinkGeneration?: unknown } | null>;
+  loadSubmission(id: string): Promise<{ status?: unknown; approvalSource?: unknown; photoLinkGeneration?: unknown } | null>;
 }
 
 function refused(): VendorUploadAccess {
@@ -67,7 +67,7 @@ export async function authoriseVendorUpload(
   if (!submission) return refused();
   // A link superseded by a resend is refused exactly like any other dead link.
   if (!photoLinkIsCurrent(verification.generation, submission)) return refused();
-  if (isUploadLockedStatus(submission.status)) {
+  if (isUploadLockedStatus(submission.status, submission.approvalSource)) {
     return { ok: false, status: 409, body: { error: VENDOR_UPLOAD_LOCKED_ERROR } };
   }
   return { ok: true, generation: verification.generation };

@@ -22,7 +22,7 @@ export default function VendorRegistrationConfirmation({
       <ShellText>
         Thank you for registering <strong>{businessName}</strong> as a vendor for the National Orchid Show. We have received your submission.
       </ShellText>
-      <ShellText>Our team will review your registration and be in touch.</ShellText>
+      <ShellText>We will email you a link to pay for your stand.</ShellText>
       {photoUploadUrl && (
         <ShellButton href={photoUploadUrl}>Upload your product photos</ShellButton>
       )}

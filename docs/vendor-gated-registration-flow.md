@@ -798,3 +798,7 @@ The registration form is now seven pages (previously four) with Lee-Ann's sectio
 ## Round 1 F5 note
 
 The seven vehicle registration fields, `otherVehicleDescription` and `loadInSlot` are no longer sent by the form. The Logistics page sends `setupDay`, `setupSlot` and a `vehicles` array instead; the old fields stay accepted and stored on pre-F5 documents. See [vendor-registration-round1.md](vendor-registration-round1.md#f5----vehicles-and-set-up-slots-logistics-page).
+
+## Round 1 F2: full registration auto-approves
+
+A full registration submit is now created with `status: 'approved'` and its stand payment link is minted, stored and emailed at once. Only the short application still needs admin approval. See [vendor-registration-round1.md](vendor-registration-round1.md).

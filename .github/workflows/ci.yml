@@ -106,7 +106,7 @@ jobs:
         run: pnpm exec tsx --test lib/admin-role-window.test.ts lib/comp-tickets-deliver.test.ts lib/ticket-resend.test.ts lib/ticket-resend-store.test.ts && pnpm exec node --test scripts/checks/regressions/receipt-failure-admin-signal.test.mjs
 
       - name: Vendor registration steps (steps, draft, order summary, stepped form)
-        run: pnpm exec tsx --test lib/vendor-register-steps.test.ts lib/vendor-register-draft.test.ts lib/vendor-order-summary.test.ts lib/vendor-order-pricing.test.ts lib/vendor-order-charge.test.ts components/vendors/VendorRegisterForm.steps.test.ts components/vendors/VendorOrderSummary.bar.test.ts lib/vendor-register-focus-clearance.test.ts
+        run: pnpm exec tsx --test lib/vendor-register-steps.test.ts lib/vendor-register-draft.test.ts lib/vendor-order-summary.test.ts lib/vendor-order-pricing.test.ts lib/vendor-order-charge.test.ts components/vendors/VendorRegisterForm.steps.test.ts components/vendors/VendorOrderSummary.bar.test.ts lib/vendor-register-focus-clearance.test.ts lib/vendor-registration-handler.test.ts lib/vendor-review-email-notice.test.ts lib/vendor-register-response.test.ts lib/vendor-upload-lock.test.ts
 
       - name: Vendor application stand size (apply form, validation)
         run: pnpm exec tsx --test lib/vendor-apply-form-validation.test.ts lib/vendor-input-validation.test.ts components/vendors/VendorApplyForm.standSize.test.ts

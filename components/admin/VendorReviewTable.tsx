@@ -23,6 +23,13 @@ import { TableToolbar, type FilterOption } from './table/TableToolbar';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 import { useDrawerParam } from './useDrawerParam';
 import { VendorPaymentLinkControl } from './VendorPaymentLinkControl';
+import {
+  AUTO_APPROVED_LABEL,
+  PAYMENT_LINK_EMAIL_NOT_SENT_LABEL,
+  isAutoApproved,
+  paymentLinkEmailNotSent,
+  withPaymentLinkEmailCleared,
+} from '@/lib/vendor-auto-approval';
 import { VendorPaymentLinkRevokeControl } from './VendorPaymentLinkRevokeControl';
 import { VendorPhotoLinkControl } from './VendorPhotoLinkControl';
 
@@ -163,6 +170,8 @@ export function VendorReviewTable({
       const paymentUrl = body.paymentUrl;
       setPaymentUrlById((current) => ({ ...current, [id]: paymentUrl }));
       setLinkMintsById((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
+      // The route clears standPaymentLinkEmailFailedAt on success; mirror it so the label goes.
+      setRows((current) => current.map((row) => withPaymentLinkEmailCleared(row, id)));
 
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {
@@ -390,7 +399,14 @@ export function VendorReviewTable({
       case 'submitted':
         return formatAdminDate(row.submittedAt);
       case 'status':
-        return <StatusPill status={row.status} />;
+        return (
+          <span className="inline-flex max-w-full flex-wrap items-center gap-2">
+            <StatusPill status={row.status} />
+            {isAutoApproved(row) && (
+              <span className="text-[12px] text-muted">{AUTO_APPROVED_LABEL}</span>
+            )}
+          </span>
+        );
       case 'standPayment': {
         const payment = standPaymentOf(row.id);
         return (
@@ -436,6 +452,7 @@ export function VendorReviewTable({
     const uploadedProductPhotoCount = countUploadedProductPhotos(row);
     const showPhotoLink = decidePhotoLink({
       status: row.status,
+      approvalSource: row.approvalSource,
       uploadedProductPhotoCount,
     }).ok;
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
@@ -469,6 +486,14 @@ export function VendorReviewTable({
               onRequestLink={() => handleResendPaymentLink(row.id)}
               onCopyLink={() => handleCopyPaymentLink(row.id)}
             />
+          )}
+          {paymentLinkEmailNotSent(row) && standPaymentStatus !== 'paid' && (
+            <span
+              data-payment-link-email-not-sent=""
+              className="self-center text-[13px] font-medium text-[var(--status-warning)]"
+            >
+              {PAYMENT_LINK_EMAIL_NOT_SENT_LABEL}
+            </span>
           )}
           {row.status === 'approved' && standPaymentStatus !== 'paid' && (
             <VendorPaymentLinkRevokeControl
@@ -535,6 +560,7 @@ export function VendorReviewTable({
             { label: 'Trading name', value: row.tradingName || NOT_PROVIDED },
             { label: 'Category', value: vendorCategoryLabels(row.vendorCategory) },
             { label: 'Status', value: <StatusPill status={row.status} /> },
+            ...(isAutoApproved(row) ? [{ label: 'Approval', value: AUTO_APPROVED_LABEL }] : []),
             { label: 'Submitted', value: formatAdminDateTime(row.submittedAt) },
           ]}
         />

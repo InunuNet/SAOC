@@ -39,7 +39,7 @@ export function vendorUploadSink(request: Request, tokenGeneration: number): Ver
           if (
             !snapshot.exists ||
             !formRecordVisibleToRequest(request, data) ||
-            isUploadLockedStatus(data?.status) ||
+            isUploadLockedStatus(data?.status, data?.approvalSource) ||
             !photoLinkIsCurrent(tokenGeneration, data)
           ) {
             return { committed: false } as const;

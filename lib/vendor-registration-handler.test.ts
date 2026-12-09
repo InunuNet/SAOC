@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import {
+  handleVendorRegistration,
+  type IssuedPaymentLink,
+  type VendorRegistrationDocument,
+  type VendorRegistrationHandlerDeps,
+} from './vendor-registration-handler.ts';
+import { buildStandPaymentLinkRecord } from './vendor-stand-payment-link.ts';
+
+const NOW = new Date('2026-12-09T10:00:00+02:00');
+const ID = 'Sub0000000000000000A';
+const LINK_EXPIRY = new Date('2027-12-01T00:00:00Z');
+const PAYMENT_URL = 'https://nos.example/pay?token=x';
+
+const VALID_INPUT = {
+  businessName: 'Cape Orchids',
+  contactPersonName: 'Jo Grower',
+  contactCellPhone: '+27821234567',
+  contactEmail: 'jo@example.com',
+  productDescription: 'Cattleya hybrids',
+  physicalAddress: '1 Orchid Road, Stellenbosch',
+  emergencyContactName: 'Sam Grower',
+  emergencyContactCellPhone: '+27831234567',
+  vendorCategory: ['orchids'],
+  boothSize: 'single',
+  powerRequired: false,
+  paymentMethodsAccepted: [],
+  wasteTypes: [],
+  termsAccepted: true,
+  storageRiskAcknowledged: false,
+  tradingNameSameAsBusiness: false,
+  postalAddressSameAsPhysical: false,
+};
+
+type DepName = keyof VendorRegistrationHandlerDeps;
+
+interface Harness {
+  deps: VendorRegistrationHandlerDeps;
+  order: DepName[];
+  written: Array<{ id: string; doc: VendorRegistrationDocument }>;
+  marked: string[];
+  errors: unknown[];
+  link: IssuedPaymentLink;
+}
+
+function harness(overrides: Partial<VendorRegistrationHandlerDeps> = {}): Harness {
+  const order: DepName[] = [];
+  const written: Harness['written'] = [];
+  const marked: string[] = [];
+  const errors: unknown[] = [];
+  const link: IssuedPaymentLink = {
+    record: buildStandPaymentLinkRecord({
+      nonce: 'n'.repeat(32),
+      issuedAt: NOW,
+      expiresAt: LINK_EXPIRY,
+      issuedBy: null,
+    }),
+    paymentUrl: PAYMENT_URL,
+  };
+  const deps: VendorRegistrationHandlerDeps = {
+    now: NOW,
+    rateLimitKey: 'k',
+    getPriorAttempts: () => [],
+    recordAttempt: () => {},
+    allocateSubmissionId: () => {
+      order.push('allocateSubmissionId');
+      return ID;
+    },
+    issuePaymentLink: async () => {
+      order.push('issuePaymentLink');
+      return link;
+    },
+    write: async (id, doc) => {
+      order.push('write');
+      written.push({ id, doc });
+    },
+    sendConfirmationEmail: async () => {
+      order.push('sendConfirmationEmail');
+    },
+    sendPaymentLinkEmail: async () => {
+      order.push('sendPaymentLinkEmail');
+    },
+    markPaymentLinkEmailFailed: async (id) => {
+      order.push('markPaymentLinkEmailFailed');
+      marked.push(id);
+    },
+    sendAdminNotice: async () => {
+      order.push('sendAdminNotice');
+    },
+    onEmailError: (error) => {
+      errors.push(error);
+    },
+    ...overrides,
+  };
+  return { deps, order, written, marked, errors, link };
+}
+
+/** Wraps a dep so its call is recorded in `order` before it runs a custom behaviour. */
+function recorded<K extends DepName>(
+  h: Harness,
+  name: K,
+  behaviour: VendorRegistrationHandlerDeps[K],
+): Partial<VendorRegistrationHandlerDeps> {
+  const fn = (...args: unknown[]) => {
+    h.order.push(name);
+    return (behaviour as (...a: unknown[]) => unknown)(...args);
+  };
+  return { [name]: fn } as Partial<VendorRegistrationHandlerDeps>;
+}
+
+function count(h: Harness, name: DepName): number {
+  return h.order.filter((entry) => entry === name).length;
+}
+
+describe('handleVendorRegistration: automatic payment link', () => {
+  it('L1 creates an approved submission with the link record and mails in order', async () => {
+    const h = harness();
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body, { success: true, id: ID });
+    assert.equal(h.written.length, 1);
+    assert.equal(h.written[0].id, ID);
+    const doc = h.written[0].doc;
+    assert.equal(doc.status, 'approved');
+    assert.equal(doc.approvalSource, 'automatic-on-submit');
+    assert.equal(doc.approvedAt?.getTime(), NOW.getTime());
+    assert.deepEqual(doc.standPaymentLink, h.link.record);
+    assert.deepEqual(h.order, [
+      'allocateSubmissionId',
+      'issuePaymentLink',
+      'write',
+      'sendConfirmationEmail',
+      'sendPaymentLinkEmail',
+      'sendAdminNotice',
+    ]);
+    for (const value of Object.values(doc)) assert.notEqual(value, undefined);
+    assert.equal(JSON.stringify(res.body).includes(h.link.record.nonce), false);
+    assert.equal(JSON.stringify(res.body).includes(PAYMENT_URL), false);
+  });
+
+  it('mails the vendor the URL for the contact on the submission, once', async () => {
+    const sent: unknown[] = [];
+    const h = harness({
+      sendPaymentLinkEmail: async (input) => {
+        sent.push(input);
+      },
+    });
+    await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.deepEqual(sent, [
+      {
+        businessName: 'Cape Orchids',
+        contactPersonName: 'Jo Grower',
+        contactEmail: 'jo@example.com',
+        paymentUrl: PAYMENT_URL,
+      },
+    ]);
+  });
+
+  it('L2 a failed payment-link email still returns 201, flags the row and notifies admin', async () => {
+    const boom = new Error('mail down');
+    const h = harness();
+    Object.assign(h.deps, recorded(h, 'sendPaymentLinkEmail', async () => { throw boom; }));
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.deepEqual(h.marked, [ID]);
+    assert.equal(count(h, 'sendAdminNotice'), 1);
+    assert.ok(h.errors.includes(boom));
+  });
+
+  it('L3 an unset secret writes a null link, sends no link email and flags the row', async () => {
+    const h = harness({ issuePaymentLink: async () => null });
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.equal(h.written[0].doc.standPaymentLink, null);
+    assert.equal(count(h, 'sendPaymentLinkEmail'), 0);
+    assert.deepEqual(h.marked, [ID]);
+  });
+
+  it('L4 a throwing mint behaves like no secret', async () => {
+    const h = harness({
+      issuePaymentLink: async () => {
+        throw new Error('mint');
+      },
+    });
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.equal(h.written[0].doc.standPaymentLink, null);
+    assert.equal(count(h, 'sendPaymentLinkEmail'), 0);
+    assert.deepEqual(h.marked, [ID]);
+  });
+
+  it('L5 a failed write returns 500 and sends and marks nothing', async () => {
+    const h = harness({
+      write: async () => {
+        throw new Error('firestore');
+      },
+    });
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 500);
+    for (const name of [
+      'sendConfirmationEmail',
+      'sendPaymentLinkEmail',
+      'markPaymentLinkEmailFailed',
+      'sendAdminNotice',
+    ] as const) {
+      assert.equal(count(h, name), 0, name);
+    }
+  });
+
+  it('L6 invalid input returns 400 before an id is allocated or a link minted', async () => {
+    const h = harness();
+    const res = await handleVendorRegistration({ ...VALID_INPUT, businessName: '' }, h.deps);
+    assert.equal(res.status, 400);
+    assert.deepEqual(h.order, []);
+  });
+
+  it('L7 a failing mark-failed write still returns 201 and sends the admin notice', async () => {
+    const h = harness({
+      sendPaymentLinkEmail: async () => {
+        throw new Error('mail');
+      },
+      markPaymentLinkEmailFailed: async () => {
+        throw new Error('firestore');
+      },
+    });
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.equal(count(h, 'sendAdminNotice'), 1);
+  });
+
+  it('L8 a body cannot choose its status, approval fields or link record', async () => {
+    const h = harness();
+    const res = await handleVendorRegistration(
+      {
+        ...VALID_INPUT,
+        status: 'rejected',
+        approvalSource: 'x',
+        approvedAt: '2020-01-01',
+        standPaymentLink: { nonce: 'evil', revokedAt: null },
+        standPaymentLinkEmailFailedAt: '2020-01-01',
+      },
+      h.deps,
+    );
+    assert.equal(res.status, 201);
+    const doc = h.written[0].doc;
+    assert.equal(doc.status, 'approved');
+    assert.equal(doc.approvalSource, 'automatic-on-submit');
+    assert.equal(doc.approvedAt?.getTime(), NOW.getTime());
+    assert.deepEqual(doc.standPaymentLink, h.link.record);
+    assert.equal('standPaymentLinkEmailFailedAt' in doc, false);
+  });
+
+  it('a rejected confirmation email does not stop the link email', async () => {
+    const h = harness();
+    Object.assign(h.deps, recorded(h, 'sendConfirmationEmail', async () => { throw new Error('x'); }));
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.equal(count(h, 'sendPaymentLinkEmail'), 1);
+    assert.equal(h.marked.length, 0);
+  });
+
+  it('a rate-limited call allocates, mints and writes nothing', async () => {
+    const h = harness({
+      getPriorAttempts: () =>
+        Array.from({ length: 50 }, () => ({ key: 'k', at: NOW })),
+    });
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 429);
+    assert.deepEqual(h.order, []);
+  });
+});

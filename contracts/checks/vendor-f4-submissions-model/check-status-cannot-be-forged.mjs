@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// F4 (vendor-registration) — buildVendorSubmission() must ALWAYS set status:'submitted' and
+// F4 (vendor-registration) — buildVendorSubmission() must ALWAYS set status:'approved' and
 // submittedAt:now, even when a maliciously-crafted raw input object (simulated with an `as any`
 // -equivalent JS call, since a real HTTP POST body arrives as `unknown` regardless of what the
-// TypeScript signature says) contains status:'approved' and an unrelated submittedAt/id. Proves
+// TypeScript signature says) contains status:'rejected' and an unrelated submittedAt/id. Proves
 // a submitter cannot self-approve or backdate their own submission by including those keys.
 //
 // Run as: node --import tsx/esm contracts/checks/vendor-f4-submissions-model/check-status-cannot-be-forged.mjs
@@ -29,15 +29,15 @@ const MINIMAL_DRAFT = {
 // HTTP request body would look like by the time it reaches buildVendorSubmission().
 const FORGED_INPUT = {
   ...MINIMAL_DRAFT,
-  status: 'approved',
+  status: 'rejected',
   submittedAt: new Date('2020-01-01T00:00:00Z'),
   id: 'attacker-chosen-id',
 };
 
 const built = buildVendorSubmission(FORGED_INPUT, NOW);
 
-if (built.status !== 'submitted') {
-  failures.push(`status: expected "submitted" regardless of forged input, got ${JSON.stringify(built.status)}.`);
+if (built.status !== 'approved') {
+  failures.push(`status: expected "approved" (round 1 F2 auto-approval) regardless of forged input, got ${JSON.stringify(built.status)}.`);
 }
 
 if (!(built.submittedAt instanceof Date) || built.submittedAt.getTime() !== NOW.getTime()) {
@@ -61,7 +61,7 @@ if (failures.length > 0) {
 }
 
 console.log(
-  'PASS: buildVendorSubmission() always forces status:"submitted" and submittedAt:now and never ' +
+  'PASS: buildVendorSubmission() always forces status:"approved" and submittedAt:now and never ' +
     'produces an "id" field, even when the raw input object is crafted to contain status:"approved", ' +
     'a backdated submittedAt, and an attacker-chosen id.',
 );

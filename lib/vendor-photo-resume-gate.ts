@@ -51,7 +51,7 @@ export async function resolveVendorPhotoResumeState(
   const submission = await input.loadSubmission(verification.vendorSubmissionId);
   // A submission the upload endpoint would no longer store files for (approved or rejected) has
   // nothing to upload to: show the existing unusable-link state, never upload fields.
-  if (!submission || !acceptsMarketingUploads(submission.status)) return { kind: 'invalid' };
+  if (!submission || !acceptsMarketingUploads(submission.status, submission.approvalSource)) return { kind: 'invalid' };
   // vendor-upload-hardening ADR-2: a link superseded by a resend shows the same unusable-link state.
   if (!photoLinkIsCurrent(verification.generation, submission)) return { kind: 'invalid' };
 

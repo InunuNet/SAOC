@@ -249,7 +249,13 @@ const MAX_EQUIPMENT_ENTRIES = 20; // engineering ceiling against a pathologicall
 // backdated submittedAt through the type system (see A5/the golden README).
 export type VendorSubmissionDraft = Omit<
   VendorSubmission,
-  'id' | 'status' | 'submittedAt' | 'applicationId'
+  | 'id'
+  | 'status'
+  | 'submittedAt'
+  | 'applicationId'
+  | 'approvalSource'
+  | 'approvedAt'
+  | 'standPaymentLinkEmailFailedAt'
 >;
 
 /**
@@ -1070,9 +1076,10 @@ function sanitizeGasEquipmentEntries(
  * Builds a `vendorSubmissions/{id}` document (minus the Firestore-assigned `id`). Copies
  * each of the 31 form fields explicitly, field by field — never a `{ ...input }` spread —
  * so that status/submittedAt/id can never survive from a raw, type-system-bypassing input
- * (e.g. a POST body cast through `as any`). `status` is always forced to 'submitted' and
+ * (e.g. a POST body cast through `as any`). `status` is always forced to 'approved' (round 1 F2:
+ * automatic approval of the full registration, with `approvalSource` and `approvedAt`) and
  * `submittedAt` to the injected `now`, regardless of anything present on `input`: a public,
- * unauthenticated submitter must never be able to self-approve or backdate a submission.
+ * unauthenticated submitter must never choose their own status or backdate a submission.
  */
 export function buildVendorSubmission(
   input: VendorSubmissionDraft,
@@ -1218,7 +1225,11 @@ export function buildVendorSubmission(
     signatureFullName: input.signatureFullName,
 
     // Always system-set — never read from `input`, see the function doc comment above.
-    status: 'submitted',
+    // Round 1 (F2): the full registration is approved at creation; only the initial application
+    // needs an admin. approvalSource records how, approvedAt is the same instant as submittedAt.
+    status: 'approved',
+    approvalSource: 'automatic-on-submit',
+    approvedAt: now,
     submittedAt: now,
   });
 }
