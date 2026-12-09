@@ -112,6 +112,7 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'tiktokHandle',
       'youtubeHandle',
       'otherSocialMediaHandle',
+      'marketingAssets',
     ],
   },
   {

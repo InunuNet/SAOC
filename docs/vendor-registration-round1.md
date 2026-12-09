@@ -111,3 +111,39 @@ No retries happen inside the request. Recovery is the admin "Get new payment lin
 - Updated for the new handler deps and `status: 'approved'`: `vendor-f4-submissions-model/check-full-round-trip.mjs`, `check-status-cannot-be-forged.mjs`; `vendor-f5-register-route/check-commit-before-email.mjs`, `check-no-pii-in-logs.mjs`, `check-rate-limit-shields-write.mjs`, `check-zero-authorization-meaning.mjs`; `vendor-gated-registration-flow-m2/check-vendor-category-other-not-persisted.mjs` (also repaired its stale phone fixtures); `vendor-photo-resume/check-static-wiring.mjs`.
 - Not run (needs a dev server or browser): `vendor-form-client-validation-gate-f1/check-valid-submit-posts.mjs` and `vendor-f5-register-route/check-env-scrub-effective.mjs`.
 - Known failing before this change and out of F2's scope: `vendor-photos-optional/check-photo-count-rule.mjs` (its fixture paths are not owned-path shaped).
+
+## F6 -- logo and photos uploaded on the Marketing page
+
+The optional logo and up to three product photos are now chosen on the Marketing page, before
+the form is submitted, instead of on the thank-you page afterwards.
+
+- **Staging.** `POST /api/vendors/register/marketing-asset` stores one file under
+  `vendor-marketing-staging/<applicationId>/<slot>.<32 hex>.<ext>` and returns `{ ref }`, the
+  last path segment only. The vendor must hold the HttpOnly `vendor_registration_session` cookie
+  for an approved, unconsumed application of the same code generation and environment; every
+  failure is the same generic 403. Guard order: environment, durable rate limit (30 an hour),
+  bounded body, session, application, type/size/content sniff, 24-object cap per application,
+  create-only write (`ifGenerationMatch: 0`). The extension comes from the sniffed MIME type,
+  never from the file name.
+- **Promotion (ADR-4).** The form posts `marketingAssets: { slot: ref }`. Refs are validated
+  against `^(logo|product-photo-[123])\.[0-9a-f]{32}\.(jpg|png|webp)$` and their slot prefix
+  before anything is read. The register handler allocates the submission id, copies each staged
+  object to `vendor-marketing/<submissionId>/<ref>` (create-only), merges the path and
+  `uploadedAt` fields into the single submission document, and writes once. If the write fails,
+  the promoted copies are deleted. The staging prefix is cleared after a 201.
+- **Draft.** The local draft keeps `{ ref, fileName }` per slot and re-checks both on restore.
+- **Removed from the post-submit flow.** The thank-you page has no uploads, the 201 carries no
+  `resumeToken`, and the confirmation email has no "Upload your product photos" button. The
+  legacy `/national-show/vendors/photos` resume page and its routes are untouched (F8).
+- **Component.** `VendorStagedMarketingAssetField` is a new component; `VendorMarketingUploadField`
+  stays because the legacy resume page still uses it.
+
+### Checks changed or retired
+
+- `vendor-register-p2-f1/check-completion-state.mjs`: slot assertions now read the Marketing
+  fieldset (the slots moved there); still asserts no completion gate.
+- `vendor-photo-resume/check-static-wiring.mjs` section 4: inverted, the email and sender must
+  no longer mint or carry a photo link.
+- `live-beta-split/review-fixes.test.ts`: the two photo-link host tests are replaced by one
+  asserting the confirmation email carries no photo link.
+- `email-shell/fixtures.mts`: dropped the removed `photoUploadUrl` prop.

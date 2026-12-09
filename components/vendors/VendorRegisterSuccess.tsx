@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'react';
 
 import { Card } from '@/components/nos/Card';
 import type { VendorRegisterResponseDescription } from '@/lib/vendor-register-response';
-import { VendorMarketingUploadField } from './VendorMarketingUploadField';
 
 // Replaces the form (not a modal) once the submission succeeds. Displays the returned
 // confirmation id so a submitter has a reference number to quote if they need to follow up.
@@ -14,19 +13,8 @@ interface VendorRegisterSuccessProps {
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
-const UPLOAD_SLOTS = [
-  { assetSlot: 'logo', label: 'Logo' },
-  { assetSlot: 'product-photo-1', label: 'Product photo 1' },
-  { assetSlot: 'product-photo-2', label: 'Product photo 2' },
-  { assetSlot: 'product-photo-3', label: 'Product photo 3' },
-] as const;
-
-// M2 F18 (vendor-gated-registration-flow) -- logo/product-photo uploads happen here, not in
-// the register form itself: descriptor.id is the first point in the flow where a real
-// submission id exists to upload against, mirroring F7's proof-of-payment out-of-band posture.
-// The register 201 also carries descriptor.resumeToken, the vendor's photo link token, which the
-// upload API requires for this submission id. Brad, 4 Dec 2026: the logo and the 3 photo slots
-// are all optional and none gates registration.
+// Logo and product-photo uploads moved onto the Marketing page (round 1 F6): they are staged
+// before submission and promoted in the register create, so nothing is uploaded from here.
 export function VendorRegisterSuccess({ descriptor }: VendorRegisterSuccessProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -64,24 +52,6 @@ export function VendorRegisterSuccess({ descriptor }: VendorRegisterSuccessProps
       <p className="font-sans text-[15px] leading-relaxed text-ink/80">
         We will email you a link to pay for your stand.
       </p>
-
-      <div className="space-y-4 border-t border-rule pt-6">
-        <h3 className="font-serif font-normal text-[20px] text-ink">Logo and product photos</h3>
-        <p className="font-sans text-[14px] text-ink/80">
-          Optional: upload your logo and up to three product photos.
-        </p>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
-          {UPLOAD_SLOTS.map(({ assetSlot, label }) => (
-            <VendorMarketingUploadField
-              key={assetSlot}
-              submissionId={descriptor.id}
-              resumeToken={descriptor.resumeToken ?? ''}
-              assetSlot={assetSlot}
-              label={label}
-            />
-          ))}
-        </div>
-      </div>
     </Card>
     </div>
   );

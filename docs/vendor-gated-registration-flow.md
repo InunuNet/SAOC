@@ -802,3 +802,10 @@ The seven vehicle registration fields, `otherVehicleDescription` and `loadInSlot
 ## Round 1 F2: full registration auto-approves
 
 A full registration submit is now created with `status: 'approved'` and its stand payment link is minted, stored and emailed at once. Only the short application still needs admin approval. See [vendor-registration-round1.md](vendor-registration-round1.md).
+
+## Round 1 F6: uploads staged before submit
+
+Logo and product photos are staged by `POST /api/vendors/register/marketing-asset` (session
+cookie required) and promoted inside the register create; the success response no longer carries
+a `resumeToken`. The pre-F6 post-submit upload flow remains only for the legacy resume page until
+F8. Details: [vendor-registration-round1.md, F6](vendor-registration-round1.md#f6----logo-and-photos-uploaded-on-the-marketing-page).

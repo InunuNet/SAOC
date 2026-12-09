@@ -6,6 +6,7 @@
 import { INITIAL_STATE } from './vendor-register-form-initial-state';
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 import { LAST_VENDOR_REGISTER_STEP_INDEX } from './vendor-register-steps';
+import { STAGED_ASSET_REF_PATTERN } from './vendor-staged-marketing-assets';
 
 export const VENDOR_REGISTER_DRAFT_PREFIX = 'saoc:vendor-register-draft:';
 
@@ -43,6 +44,32 @@ function isVehicleRows(stored: unknown): boolean {
   );
 }
 
+const MARKETING_SLOTS = Object.keys(INITIAL_STATE.marketingAssets);
+const MAX_STORED_FILE_NAME_LENGTH = 255;
+
+/**
+ * A stored marketingAssets value keeps only slots whose ref still matches the strict pattern for
+ * that slot; anything else resets that slot to empty. No bytes or blob URLs are ever stored.
+ */
+function restoreMarketingAssets(stored: unknown): VendorRegisterFormState['marketingAssets'] {
+  const restored: VendorRegisterFormState['marketingAssets'] = { ...INITIAL_STATE.marketingAssets };
+  if (!isRecord(stored)) return restored;
+  for (const slot of MARKETING_SLOTS) {
+    const entry = stored[slot];
+    if (
+      isRecord(entry) &&
+      typeof entry.ref === 'string' &&
+      typeof entry.fileName === 'string' &&
+      entry.fileName.length <= MAX_STORED_FILE_NAME_LENGTH &&
+      entry.ref.startsWith(`${slot}.`) &&
+      STAGED_ASSET_REF_PATTERN.test(entry.ref)
+    ) {
+      restored[slot as keyof typeof restored] = { ref: entry.ref, fileName: entry.fileName };
+    }
+  }
+  return restored;
+}
+
 /** True when the stored value has the same shape as the initial value for that field. */
 function sameShape(initial: unknown, stored: unknown): boolean {
   if (Array.isArray(initial)) return Array.isArray(stored);
@@ -57,6 +84,10 @@ function restoreState(stored: unknown): VendorRegisterFormState {
       const value = stored[key];
       if (value === undefined || !sameShape(initial, value)) continue;
       if (key === 'vehicles' && !isVehicleRows(value)) continue;
+      if (key === 'marketingAssets') {
+        restored[key] = restoreMarketingAssets(value);
+        continue;
+      }
       restored[key] = value;
     }
   }

@@ -104,3 +104,33 @@ test('missing or throwing storage never throws', () => {
   saveVendorRegisterDraft(broken, KEY, { step: 0, state: INITIAL_STATE });
   clearVendorRegisterDraft(broken, KEY);
 });
+
+const REV = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+
+test('staged logo and photo references survive a reload', () => {
+  const storage = memoryStorage();
+  const marketingAssets = {
+    ...INITIAL_STATE.marketingAssets,
+    logo: { ref: `logo.${REV}.png`, fileName: 'logo.png' },
+  };
+  saveVendorRegisterDraft(storage, KEY, { step: 3, state: { ...INITIAL_STATE, marketingAssets } });
+  const draft = loadVendorRegisterDraft(storage, KEY);
+  assert.deepEqual(draft?.state.marketingAssets.logo, marketingAssets.logo);
+  assert.equal(draft?.state.marketingAssets['product-photo-1'], null);
+});
+
+test('a tampered stored reference is dropped on restore', () => {
+  const storage = memoryStorage();
+  const bad = {
+    logo: { ref: `product-photo-1.${REV}.png`, fileName: 'a.png' },
+    'product-photo-1': { ref: '../../etc/passwd', fileName: 'b.png' },
+    'product-photo-2': { ref: `product-photo-2.${REV}.png`, fileName: 'x'.repeat(5000) },
+    'product-photo-3': 'nope',
+  };
+  saveVendorRegisterDraft(storage, KEY, {
+    step: 3,
+    state: { ...INITIAL_STATE, marketingAssets: bad as unknown as typeof INITIAL_STATE.marketingAssets },
+  });
+  const draft = loadVendorRegisterDraft(storage, KEY);
+  assert.deepEqual(draft?.state.marketingAssets, INITIAL_STATE.marketingAssets);
+});

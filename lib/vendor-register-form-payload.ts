@@ -35,6 +35,17 @@ export interface VendorGasEquipmentEntryFormRow {
   cylinderCount: string;
 }
 
+/** Round 1 F6: one staged upload; fileName is for display only and is never sent. */
+export interface VendorMarketingAssetFormValue {
+  ref: string;
+  fileName: string;
+}
+
+export type VendorMarketingAssetsFormState = Record<
+  'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3',
+  VendorMarketingAssetFormValue | null
+>;
+
 /**
  * Controlled-input-friendly state for the public vendor registration form
  * (app/(nos)/national-show/vendors/register). Every value is a string, string[], or
@@ -134,11 +145,12 @@ export interface VendorRegisterFormState {
   loadOutSlot: string;
   bio: string;
 
-  // M2 F14/F18 -- marketing permission radio. Logo/product-photo uploads are handled by their
-  // own dedicated upload widgets (VendorMarketingUploadField), not this string/boolean/array
-  // state shape -- they POST directly to /api/vendors/[id]/marketing-asset once a submission
-  // id exists, mirroring the F7 proof-of-payment upload's own out-of-band posture.
+  // M2 F14/F18 -- marketing permission radio.
   marketingPermission: string;
+
+  // Round 1 F6 -- the optional logo and product photos, uploaded on the Marketing page and held
+  // here as the staged ref the server returned (never bytes). The register create promotes them.
+  marketingAssets: VendorMarketingAssetsFormState;
 
   // M2 F14/F19 -- two new insurance policy-number fields, alongside the unmodified M1
   // hasPublicLiabilityInsurance/productLiabilityInsuranceStatus fields (not yet rendered by any
@@ -173,7 +185,8 @@ export type VendorRegisterFieldChangeHandler = (
     | boolean
     | VendorElectricalEquipmentEntryFormRow[]
     | VendorGasEquipmentEntryFormRow[]
-    | VendorVehicleFormRow[],
+    | VendorVehicleFormRow[]
+    | VendorMarketingAssetsFormState,
 ) => void;
 
 function omitBlank(value: string): string | undefined {
@@ -407,6 +420,7 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     loadOutSlot: omitBlank(state.loadOutSlot),
     bio: omitBlank(state.bio),
     marketingPermission: omitBlank(state.marketingPermission) as VendorMarketingPermission | undefined,
+    marketingAssets: buildMarketingAssetRefs(state.marketingAssets),
     publicLiabilityInsurancePolicyNumber: omitBlank(state.publicLiabilityInsurancePolicyNumber),
     productLiabilityInsurancePolicyNumber: omitBlank(state.productLiabilityInsurancePolicyNumber),
     paymentMethodsAccepted: state.paymentMethodsAccepted as VendorPaymentMethod[],
@@ -419,6 +433,15 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
       : undefined,
     storageRiskAcknowledged: state.storageRiskAcknowledged,
   };
+}
+
+/** Round 1 F6: `{slot: ref}` for the slots that hold an upload; undefined when none does. */
+function buildMarketingAssetRefs(assets: VendorMarketingAssetsFormState): Record<string, string> | undefined {
+  const refs: Record<string, string> = {};
+  for (const [slot, value] of Object.entries(assets)) {
+    if (value !== null) refs[slot] = value.ref;
+  }
+  return Object.keys(refs).length > 0 ? refs : undefined;
 }
 
 /**

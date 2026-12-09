@@ -126,18 +126,16 @@ if (tableRaw) {
 // --- 4. Confirmation email carries the link ---------------------------------------------------
 const handler = strip(read('lib/vendor-registration-handler.ts') ?? '');
 expect(/sendConfirmationEmail\(\{[\s\S]*?vendorSubmissionId:\s*submissionId/.test(handler), 'handler must pass vendorSubmissionId: submissionId into sendConfirmationEmail.');
+// Round 1 F6 retired the emailed photo link: logo and photos are uploaded on the Marketing page,
+// so the confirmation email must no longer mint or carry one.
 const confirmationRaw = read('lib/vendor-registration-confirmation.ts');
 if (confirmationRaw) {
-  expect(/mintVendorPhotoUploadUrl/.test(strip(confirmationRaw)), 'confirmation sender must mint the link via mintVendorPhotoUploadUrl().');
-  expect(/photoUploadUrl/.test(strip(confirmationRaw)), 'confirmation sender must pass photoUploadUrl to the email.');
-  expect(/VENDOR_STAND_PAYMENT_TOKEN_SECRET/.test(strip(confirmationRaw)), 'confirmation sender must use VENDOR_STAND_PAYMENT_TOKEN_SECRET (no new secret).');
+  expect(!/mintVendorPhotoUploadUrl|photoUploadUrl/.test(strip(confirmationRaw)), 'confirmation sender must no longer mint or pass a photo link (round 1 F6).');
   expect(!/console\./.test(strip(confirmationRaw)), 'confirmation sender must keep its no-logging-call guarantee (PII).');
 }
 const emailRaw = read('emails/VendorRegistrationConfirmation.tsx');
 if (emailRaw) {
-  expect(/photoUploadUrl\?:\s*string/.test(emailRaw), 'email must take an OPTIONAL photoUploadUrl prop.');
-  expect(/href=\{photoUploadUrl\}/.test(emailRaw), 'email must link to photoUploadUrl.');
-  expect(/photoUploadUrl\s*(\?|&&)/.test(emailRaw), 'email must render the photo block only when photoUploadUrl is present.');
+  expect(!/photoUploadUrl/.test(emailRaw), 'email must no longer take or render a photo link (round 1 F6).');
 }
 
 // --- 5. Route registries ---------------------------------------------------------------------

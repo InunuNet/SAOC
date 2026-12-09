@@ -75,6 +75,12 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   bio: '',
 
   marketingPermission: '',
+  marketingAssets: {
+    logo: null,
+    'product-photo-1': null,
+    'product-photo-2': null,
+    'product-photo-3': null,
+  },
 
   publicLiabilityInsurancePolicyNumber: '',
   productLiabilityInsurancePolicyNumber: '',

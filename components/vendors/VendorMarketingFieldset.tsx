@@ -9,20 +9,28 @@ import {
   countBioWords,
   isBioWordCountInBounds,
 } from '@/lib/vendor-bio';
+import { useVendorFieldError } from './VendorFieldErrorsContext';
 import { VendorFormField } from './VendorFormField';
+import { VendorStagedMarketingAssetField } from './VendorStagedMarketingAssetField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 
 // Lee-Ann's 26 Aug source form, "MARKETING" section. M2 F18 (vendor-gated-registration-flow)
 // -- bio gets a live word-count indicator (20-100 words, mirrors the server-side
 // validateBioWordCount() bounds in lib/vendor-submissions.ts); marketingPermission is a new
-// 2-option radio. Logo/product-photo upload widgets are rendered separately from
-// VendorRegisterSuccess.tsx, not here -- see that file's own comment for why (no submission id
-// exists yet at this point in the flow).
+// 2-option radio. Round 1 F6: the optional logo and product-photo uploads sit here, staged under
+// the verified application and promoted when the registration is created.
 interface VendorMarketingFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
   disabled: boolean;
 }
+
+const UPLOAD_SLOTS = [
+  { assetSlot: 'logo', label: 'Logo' },
+  { assetSlot: 'product-photo-1', label: 'Product photo 1' },
+  { assetSlot: 'product-photo-2', label: 'Product photo 2' },
+  { assetSlot: 'product-photo-3', label: 'Product photo 3' },
+] as const;
 
 const MARKETING_PERMISSION_OPTIONS = [
   {
@@ -39,6 +47,7 @@ const MARKETING_PERMISSION_OPTIONS = [
 export function VendorMarketingFieldset({ state, onFieldChange, disabled }: VendorMarketingFieldsetProps) {
   const bioWordCount = countBioWords(state.bio);
   const bioInBounds = isBioWordCountInBounds(state.bio);
+  const assetsError = useVendorFieldError('marketingAssets');
 
   return (
     <div className="space-y-5">
@@ -68,6 +77,42 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
       >
         {bioWordCount} word{bioWordCount === 1 ? '' : 's'} (needs {BIO_MIN_WORDS}–{BIO_MAX_WORDS})
       </p>
+
+      <div
+        id="vendor-register-marketingAssets"
+        role="group"
+        aria-labelledby="vendor-register-marketingAssets-heading"
+        className="space-y-4"
+      >
+        <h3
+          id="vendor-register-marketingAssets-heading"
+          className="font-serif font-normal text-[20px] text-ink"
+        >
+          Logo and product photos
+        </h3>
+        <p className="font-sans text-[14px] text-ink/80">
+          Optional: upload your logo and up to three product photos.
+        </p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
+          {UPLOAD_SLOTS.map(({ assetSlot, label }) => (
+            <VendorStagedMarketingAssetField
+              key={assetSlot}
+              assetSlot={assetSlot}
+              label={label}
+              value={state.marketingAssets[assetSlot]}
+              onChange={(value) =>
+                onFieldChange('marketingAssets', { ...state.marketingAssets, [assetSlot]: value })
+              }
+              disabled={disabled}
+            />
+          ))}
+        </div>
+        {assetsError ? (
+          <p role="alert" className="font-sans text-[14px] text-[var(--status-error)]">
+            {assetsError}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

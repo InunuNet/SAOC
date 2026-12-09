@@ -10,6 +10,10 @@ import {
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import type { VendorRegistrationConfirmationInput } from '@/lib/vendor-registration-confirmation';
 import type { StandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
+import {
+  parseMarketingAssetRefs,
+  type MarketingAssetRefs,
+} from '@/lib/vendor-staged-marketing-assets';
 import type { VendorSubmission } from '@/types/index';
 
 /**
@@ -45,6 +49,18 @@ export interface VendorRegistrationHandlerDeps {
   /** Mints the token and builds the SEC-22 record and URL for this id. Null when the signing
    *  secret is unset. A rejection is treated as null: the submission is never refused for it. */
   issuePaymentLink(submissionId: string): Promise<IssuedPaymentLink | null>;
+  /** Round 1 F6: promotes the staged logo and photos to this submission's own folder and returns
+   *  the path fields to merge into the one create, plus the promoted paths for cleanup if the
+   *  write then fails. Called only with refs that matched the strict ref pattern. */
+  attachMarketingAssets(
+    submissionId: string,
+    refs: MarketingAssetRefs,
+  ): Promise<
+    | { ok: true; patch: Record<string, string | Date>; promotedPaths: string[] }
+    | { ok: false; error: string }
+  >;
+  /** Best-effort delete of promoted copies when the create fails. Must not throw. */
+  discardPromotedAssets(paths: string[]): Promise<void>;
   /** Creates the document under the allocated id (route: ref.create(), never set/add). */
   write(submissionId: string, doc: VendorRegistrationDocument): Promise<void>;
   sendConfirmationEmail(input: Omit<VendorRegistrationConfirmationInput, 'env'>): Promise<void>;
@@ -102,6 +118,23 @@ export async function handleVendorRegistration(
     };
   }
 
+  // 3a. Round 1 F6: the staged-asset refs are checked against the strict pattern before anything
+  // else touches them; an invalid ref is a 400 and nothing is copied.
+  const rawAssets =
+    typeof rawInput === 'object' && rawInput !== null
+      ? (rawInput as Record<string, unknown>)['marketingAssets']
+      : undefined;
+  const parsedRefs = parseMarketingAssetRefs(rawAssets);
+  if (!parsedRefs.ok) {
+    return {
+      status: 400,
+      body: {
+        error: 'Invalid vendor registration submission.',
+        fieldErrors: [`marketingAssets ${parsedRefs.error}`],
+      },
+    };
+  }
+
   // 4. The REAL F4 validator -- never a second, hand-written validation routine.
   const validation = validateVendorSubmissionInput(rawInput);
   if (!validation.valid) {
@@ -125,8 +158,27 @@ export async function handleVendorRegistration(
   } catch (error) {
     deps.onEmailError(error);
   }
+  // Round 1 F6: promote the staged files under this submission id. A failure refuses the
+  // submission before anything is written, so the vendor can retry.
+  let assetPatch: Record<string, string | Date> = {};
+  let promotedPaths: string[] = [];
+  if (Object.keys(parsedRefs.refs).length > 0) {
+    const attached = await deps.attachMarketingAssets(submissionId, parsedRefs.refs);
+    if (!attached.ok) {
+      return {
+        status: 400,
+        body: {
+          error: 'Invalid vendor registration submission.',
+          fieldErrors: [`marketingAssets ${attached.error}`],
+        },
+      };
+    }
+    assetPatch = attached.patch;
+    promotedPaths = attached.promotedPaths;
+  }
   const document: VendorRegistrationDocument = {
     ...built,
+    ...assetPatch,
     standPaymentLink: link === null ? null : link.record,
   };
 
@@ -134,6 +186,7 @@ export async function handleVendorRegistration(
   try {
     await deps.write(submissionId, document);
   } catch {
+    if (promotedPaths.length > 0) await deps.discardPromotedAssets(promotedPaths);
     return { status: 500, body: { error: 'Failed to save vendor registration. Please try again.' } };
   }
 

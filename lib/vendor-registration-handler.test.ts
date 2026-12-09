@@ -72,6 +72,13 @@ function harness(overrides: Partial<VendorRegistrationHandlerDeps> = {}): Harnes
       order.push('issuePaymentLink');
       return link;
     },
+    attachMarketingAssets: async () => {
+      order.push('attachMarketingAssets');
+      return { ok: true, patch: {}, promotedPaths: [] };
+    },
+    discardPromotedAssets: async () => {
+      order.push('discardPromotedAssets');
+    },
     write: async (id, doc) => {
       order.push('write');
       written.push({ id, doc });
@@ -269,5 +276,98 @@ describe('handleVendorRegistration: automatic payment link', () => {
     const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
     assert.equal(res.status, 429);
     assert.deepEqual(h.order, []);
+  });
+});
+
+describe('handleVendorRegistration: staged marketing assets (round 1 F6)', () => {
+  const LOGO_REF = `logo.${'a'.repeat(32)}.png`;
+
+  it('merges the attach patch into the one create, after allocation and before write', async () => {
+    const h = harness({
+      attachMarketingAssets: async (id, refs) => {
+        h.order.push('attachMarketingAssets');
+        assert.equal(id, ID);
+        assert.deepEqual(refs, { logo: LOGO_REF });
+        return {
+          ok: true,
+          patch: { logoPath: `vendor-marketing/${ID}/${LOGO_REF}`, logoUploadedAt: NOW },
+          promotedPaths: [`vendor-marketing/${ID}/${LOGO_REF}`],
+        };
+      },
+    });
+    const res = await handleVendorRegistration(
+      { ...VALID_INPUT, marketingAssets: { logo: LOGO_REF } },
+      h.deps,
+    );
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body, { success: true, id: ID });
+    assert.equal(h.written.length, 1);
+    assert.equal(h.written[0].doc.logoPath, `vendor-marketing/${ID}/${LOGO_REF}`);
+    const order = h.order.filter((n) => n !== 'attachMarketingAssets');
+    assert.ok(h.order.indexOf('attachMarketingAssets') > h.order.indexOf('allocateSubmissionId'));
+    assert.ok(h.order.indexOf('attachMarketingAssets') < h.order.indexOf('write'));
+    assert.ok(order.includes('write'));
+  });
+
+  it('no refs: attach is not called and no asset fields are written', async () => {
+    const h = harness();
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.equal(count(h, 'attachMarketingAssets'), 0);
+    assert.equal('logoPath' in h.written[0].doc, false);
+  });
+
+  it('an invalid ref is a 400 and attach is never called', async () => {
+    const h = harness();
+    for (const bad of [
+      { logo: '../x.png' },
+      { logo: `product-photo-1.${'a'.repeat(32)}.png` },
+      { logo: 'vendor-marketing/other/logo.png' },
+      { unknown: LOGO_REF },
+      [LOGO_REF],
+      'logo',
+    ]) {
+      const res = await handleVendorRegistration({ ...VALID_INPUT, marketingAssets: bad }, h.deps);
+      assert.equal(res.status, 400);
+    }
+    assert.equal(count(h, 'attachMarketingAssets'), 0);
+    assert.equal(h.written.length, 0);
+  });
+
+  it('an attach failure is a 400 and nothing is written or mailed', async () => {
+    const h = harness({
+      attachMarketingAssets: async () => ({ ok: false, error: 'file missing' }),
+    });
+    const res = await handleVendorRegistration(
+      { ...VALID_INPUT, marketingAssets: { logo: LOGO_REF } },
+      h.deps,
+    );
+    assert.equal(res.status, 400);
+    assert.deepEqual((res.body as { fieldErrors?: string[] }).fieldErrors, ['marketingAssets file missing']);
+    assert.equal(h.written.length, 0);
+    assert.equal(count(h, 'sendConfirmationEmail'), 0);
+  });
+
+  it('a failed write deletes the promoted copies', async () => {
+    const discarded: string[][] = [];
+    const h = harness({
+      attachMarketingAssets: async () => ({
+        ok: true,
+        patch: { logoPath: 'p' },
+        promotedPaths: ['p'],
+      }),
+      write: async () => {
+        throw new Error('boom');
+      },
+      discardPromotedAssets: async (paths) => {
+        discarded.push(paths);
+      },
+    });
+    const res = await handleVendorRegistration(
+      { ...VALID_INPUT, marketingAssets: { logo: LOGO_REF } },
+      h.deps,
+    );
+    assert.equal(res.status, 500);
+    assert.deepEqual(discarded, [['p']]);
   });
 });
