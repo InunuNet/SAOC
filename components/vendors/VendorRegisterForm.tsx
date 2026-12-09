@@ -53,6 +53,9 @@ const subscribeNever = () => () => {};
 const NO_FIELD_ERRORS: ReadonlyMap<string, string> = new Map();
 const NO_EDITED_KEYS: ReadonlySet<string> = new Set();
 
+// A focused control scrolls into view clear of the sticky total bar (WCAG 2.4.11).
+const CLEAR_OF_TOTAL_BAR_CLASS = '[&_:is(input,select,textarea,button,a,summary)]:scroll-mb-[86px]';
+
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 interface VendorRegisterFormProps {
@@ -262,7 +265,12 @@ export function VendorRegisterForm({
           <VendorRegisterSuccess descriptor={descriptor} />
         </>
       ) : (
-        <form method="post" onSubmit={handleSubmit} className="space-y-8" noValidate>
+        <form
+          method="post"
+          onSubmit={handleSubmit}
+          className={`space-y-8 ${CLEAR_OF_TOTAL_BAR_CLASS}`}
+          noValidate
+        >
           <VendorRegisterProgress steps={VENDOR_REGISTER_STEPS} currentIndex={step} />
 
           <VendorFieldErrorsContext.Provider value={fieldErrors}>

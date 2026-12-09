@@ -16,8 +16,7 @@ interface VendorCheckboxFieldProps {
   /** Optional linked inline message (aria-describedby + aria-invalid on the checkbox). */
   error?: string;
   /**
-   * Opt-in, default off: top-align the box with the label's first line (long wrapping labels), keep
-   * the box from shrinking, and take the row's baseline from the label text, not the box, so a
+   * Opt-in, default off: top-align the box with the label's first line (long wrapping labels) and take the row's baseline from the label text, not the box, so a
    * list number beside the row lines up with the first line of text.
    */
   alignTop?: boolean;
@@ -57,7 +56,7 @@ export function VendorCheckboxField({
         disabled={disabled}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className={`${checkboxClass}${alignTop ? ` ${checkboxNoShrinkClass}` : ''} mt-0.5`}
+        className={`${checkboxClass} ${checkboxNoShrinkClass} mt-0.5`}
       />
       <span className={alignTop ? 'self-baseline' : undefined}>
         {labelContent ?? label}

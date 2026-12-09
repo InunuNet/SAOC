@@ -1,3 +1,8 @@
+'use client';
+
+import { ChevronDown } from 'lucide-react';
+import { useRef, type FocusEvent } from 'react';
+
 import { formatRand } from '@/components/nos/cheapest-admission';
 import type { VendorOrderLine, VendorOrderSummary as Summary } from '@/lib/vendor-order-summary';
 
@@ -31,13 +36,13 @@ function LineItem({ line }: { line: VendorOrderLine }) {
   return (
     <li
       data-line={line.key}
-      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 font-sans text-[15px] text-ink"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 font-sans text-[15px] text-ink"
     >
       <span>
         {line.label}
         {line.key === 'stand' ? '' : ` × ${line.quantity}`}
       </span>
-      <span className="text-right">
+      <span className="text-right whitespace-nowrap">
         {line.lineAmountCents === null ? (
           <span className="text-muted">Rate to be confirmed</span>
         ) : (
@@ -86,18 +91,38 @@ export function VendorOrderSummaryFull({ summary }: { summary: Summary }) {
 
 /** Steps 1 to 3: a sticky, collapsible bar that keeps the running total in view. */
 export function VendorOrderSummaryBar({ summary }: { summary: Summary }) {
+  const barRef = useRef<HTMLDetailsElement>(null);
+
+  // Focus moving out of the open bar (into a field, say) closes it, so it never covers the field.
+  function handleBlur(e: FocusEvent<HTMLDetailsElement>) {
+    const bar = barRef.current;
+    if (!bar || !bar.open) return;
+    // A focus event's relatedTarget is a Node (or null) in every browser; the DOM lib types it
+    // as the wider EventTarget.
+    if (bar.contains(e.relatedTarget as Node | null)) return;
+    bar.open = false;
+  }
+
   return (
     <details
+      ref={barRef}
+      onBlur={handleBlur}
       data-vendor-order-summary-bar=""
-      className="sticky bottom-0 z-10 border border-rule bg-parchment p-3"
+      className="group sticky bottom-0 z-10 border border-rule bg-parchment p-3"
     >
       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-4 font-sans text-[15px] font-semibold text-ink">
         <span>Your total</span>
-        <span aria-live="polite" className="tabular-nums">
-          {totalText(summary)}
+        <span className="flex items-center gap-2">
+          <span aria-live="polite" className="tabular-nums">
+            {totalText(summary)}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-5 shrink-0 transition-transform group-open:rotate-180"
+          />
         </span>
       </summary>
-      <div className="space-y-3 pt-3">
+      <div className="max-h-[40vh] space-y-3 overflow-y-auto pt-3">
         <Lines summary={summary} />
         {hasUnpricedExtras(summary) ? (
           <p className="font-sans text-[13px] leading-relaxed text-ink/70">{UNPRICED_NOTE}</p>

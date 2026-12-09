@@ -266,7 +266,8 @@
 }
 /* The page heading takes programmatic focus after a client-side navigation (tabindex -1). It is a
    landing, not a control, so it keeps no ring; the extra element and attribute out-rank the reset above. */
-.nos-theme h1[tabindex="-1"]:focus {
+.nos-theme h1[tabindex="-1"]:focus,
+.nos-theme h2[tabindex="-1"]:focus {
   outline: none;
 }
 
