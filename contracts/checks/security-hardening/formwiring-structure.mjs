@@ -19,8 +19,6 @@ const isFunctionLike = (node) =>
   ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node)
   || ts.isMethodDeclaration(node);
 
-const isExported = (node) => (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export) !== 0;
-
 /** Strip only await and parentheses: nothing else may wrap the limiter call. */
 function stripAwait(expr) {
   let node = expr;
@@ -80,7 +78,7 @@ function bindingsOf(root, name, except) {
 function limiterImport(sf) {
   const specs = [];
   for (const stmt of sf.statements) {
-    if (!ts.isImportDeclaration(stmt) || !stmt.importClause?.namedBindings) continue;
+    if (!ts.isImportDeclaration(stmt) || !stmt.importClause?.namedBindings || stmt.importClause.isTypeOnly) continue;
     if (!ts.isNamedImports(stmt.importClause.namedBindings)) continue;
     if (!ts.isStringLiteral(stmt.moduleSpecifier) || stmt.moduleSpecifier.text !== LIMITER_MODULE) continue;
     for (const spec of stmt.importClause.namedBindings.elements) {
@@ -100,21 +98,38 @@ function usesArguments(fn) {
   return found;
 }
 
+/** The handler must be exactly `export async function POST(request ...)`, declared once. */
 function findHandler(sf) {
-  const found = [];
-  for (const stmt of sf.statements) {
-    if (ts.isFunctionDeclaration(stmt) && stmt.name?.text === HANDLER && stmt.body) {
-      found.push({ fn: stmt, exported: isExported(stmt) });
-    } else if (ts.isVariableStatement(stmt)) {
-      for (const decl of stmt.declarationList.declarations) {
-        const init = decl.initializer;
-        if (ts.isIdentifier(decl.name) && decl.name.text === HANDLER && init
-          && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) {
-          found.push({ fn: init, exported: isExported(stmt) });
-        }
-      }
-    }
-  }
+  const decls = sf.statements.filter((s) => ts.isFunctionDeclaration(s) && s.name?.text === HANDLER);
+  if (decls.length !== 1 || !decls[0].body) return null;
+  const fn = decls[0];
+  const flags = ts.getCombinedModifierFlags(fn);
+  const plain = (flags & ts.ModifierFlags.Export) !== 0 && (flags & ts.ModifierFlags.Async) !== 0
+    && (flags & ts.ModifierFlags.Default) === 0 && !fn.asteriskToken;
+  if (!plain) return null;
+  // Any other binding, assignment or export specifier named POST could rebind the handler.
+  if (bindingsOf(sf, HANDLER, fn).length > 0) return null;
+  return fn;
+}
+
+const exportsHandlerByName = (sf) => {
+  let found = false;
+  const visit = (node) => {
+    if (ts.isExportSpecifier(node) && (node.name.text === HANDLER || node.propertyName?.text === HANDLER)) found = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+};
+
+/** Function declarations are hoisted, so none may sit anywhere inside POST. */
+function hasNestedFunctionDeclaration(fn) {
+  let found = false;
+  const visit = (node) => {
+    if (ts.isFunctionDeclaration(node)) found = true;
+    ts.forEachChild(node, visit);
+  };
+  fn.body.statements.forEach(visit);
   return found;
 }
 
@@ -153,9 +168,11 @@ function callsIn(stmts) {
  */
 export function checkLimiterBeforeBodyRead(sourceText) {
   const sf = ts.createSourceFile('route.ts', sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const handlers = findHandler(sf);
-  if (handlers.length !== 1 || !handlers[0].exported) return fail(`no single exported ${HANDLER} handler`);
-  const { fn } = handlers[0];
+  const fn = findHandler(sf);
+  if (!fn || exportsHandlerByName(sf)) {
+    return fail(`${HANDLER} must be exactly one \`export async function ${HANDLER}\`, never rebound or re-exported`);
+  }
+  if (hasNestedFunctionDeclaration(fn)) return fail(`${HANDLER} must not contain a function declaration`);
   if (fn.parameters.length !== 1) return fail(`${HANDLER} must take exactly one parameter`);
   const param = fn.parameters[0];
   if (!ts.isIdentifier(param.name) || param.name.text !== REQUEST || param.initializer || param.dotDotDotToken) {

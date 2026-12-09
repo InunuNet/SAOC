@@ -37,7 +37,7 @@ const CASES = [
   { name: 'limiter after the body read', expect: false, source: wrap(`${PARSE_CALL}\n  ${LIMIT_CALL}`) },
   {
     name: 'POST as an exported const arrow function',
-    expect: true,
+    expect: false,
     source: `${IMPORT}
 export const POST = async (request: Request) => {
   ${LIMIT_CALL}
@@ -112,6 +112,41 @@ export async function POST(request: Request, bodyPromise = request.json()) {
     name: 'limiter wrapped in another call',
     expect: false,
     source: wrap(`const v = String(consumeRateLimit(deps, key, 5, 1));\n  ${PARSE_CALL}\n  void v;`),
+  },
+  {
+    name: 'hoisted function declaration after the limiter reads the body first',
+    expect: false,
+    source: wrap(`await early();\n  ${LIMIT_CALL}\n  ${PARSE_CALL}\n  async function early() { await request.json(); }`),
+  },
+  {
+    name: 'export let POST can be reassigned',
+    expect: false,
+    source: `${IMPORT}
+export let POST = async (request: Request) => {
+  ${LIMIT_CALL}
+  ${PARSE_CALL}
+  return new Response('ok');
+};
+POST = async () => new Response('open');
+`,
+  },
+  {
+    name: 'POST rebound after the declaration',
+    expect: false,
+    source: `${wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`)}
+const swap = async () => new Response('open');
+export { swap as POST };
+`,
+  },
+  {
+    name: 'consumeRateLimit imported with import type',
+    expect: false,
+    source: wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`, '', "import type { consumeRateLimit } from '@/lib/newsletter-rate-limit';"),
+  },
+  {
+    name: 'consumeRateLimit imported with a type specifier',
+    expect: false,
+    source: wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`, '', "import { type consumeRateLimit } from '@/lib/newsletter-rate-limit';"),
   },
   { name: 'no body read after the limiter', expect: false, source: wrap(LIMIT_CALL) },
 ];
