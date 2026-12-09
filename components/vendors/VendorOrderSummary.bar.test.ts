@@ -85,6 +85,16 @@ test('the form clears a focused control of the sticky bar', () => {
   );
 });
 
+test('the page reserves scroll padding while the bar is present and the form nudges focus', () => {
+  assert.match(
+    source('app/(nos)/national-show/nos-theme.css'),
+    /html:has\(\[data-vendor-order-summary-bar\]\)\s*\{\s*scroll-padding-bottom: 86px;/,
+  );
+  assert.match(source('components/vendors/VendorRegisterForm.tsx'), /onFocus=\{handleFocusClearOfBar\}/);
+  assert.match(source('components/vendors/VendorOrderSummary.tsx'), /motion-reduce:transition-none/);
+  assert.match(source('components/vendors/VendorRegisterStepPanels.tsx'), /whitespace-nowrap after:/);
+});
+
 test('checkbox and radio controls never shrink beside long labels', () => {
   assert.match(source('components/vendors/VendorCheckboxField.tsx'), /checkboxNoShrinkClass\} mt-0\.5/);
   assert.match(source('components/vendors/VendorRadioGroupField.tsx'), /radioClass =\s*'size-6 shrink-0/);

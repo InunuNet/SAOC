@@ -54,7 +54,7 @@ function TermsCheckbox({
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Terms and Conditions (opens in a new tab)"
-            className="underline underline-offset-4 text-primary-800 after:ml-1 after:inline-block after:no-underline after:content-['↗']"
+            className="underline underline-offset-4 text-primary-800 whitespace-nowrap after:ml-1 after:inline-block after:no-underline after:content-['↗']"
           >
             Terms and Conditions
           </a>

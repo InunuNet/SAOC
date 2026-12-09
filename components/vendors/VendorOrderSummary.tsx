@@ -118,7 +118,7 @@ export function VendorOrderSummaryBar({ summary }: { summary: Summary }) {
           </span>
           <ChevronDown
             aria-hidden="true"
-            className="size-5 shrink-0 transition-transform group-open:rotate-180"
+            className="size-5 shrink-0 transition-transform motion-reduce:transition-none group-open:rotate-180"
           />
         </span>
       </summary>

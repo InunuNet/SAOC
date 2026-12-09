@@ -31,6 +31,7 @@ import {
   validateVendorRegisterStep,
   VENDOR_REGISTER_STEPS,
 } from '@/lib/vendor-register-steps';
+import { needsScrollClearOfBar } from '@/lib/vendor-register-focus-clearance';
 import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
@@ -188,6 +189,18 @@ export function VendorRegisterForm({
     goToStep(step + 1);
   }
 
+  // Chromium skips scrolling a field that is already partly in view, so nudge one that the
+  // sticky total bar would cover.
+  function handleFocusClearOfBar(e: React.FocusEvent<HTMLFormElement>) {
+    const bar = document.querySelector('[data-vendor-order-summary-bar]');
+    const control = e.target;
+    if (!bar || bar.contains(control)) return;
+    const barTop = bar.getBoundingClientRect().top;
+    if (!needsScrollClearOfBar(control.getBoundingClientRect(), barTop)) return;
+    const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
+    control.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === 'submitting') return;
@@ -268,6 +281,7 @@ export function VendorRegisterForm({
         <form
           method="post"
           onSubmit={handleSubmit}
+          onFocus={handleFocusClearOfBar}
           className={`space-y-8 ${CLEAR_OF_TOTAL_BAR_CLASS}`}
           noValidate
         >
