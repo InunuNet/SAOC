@@ -156,7 +156,6 @@ test('no mail builder defaults to a build-time origin', () => {
     'app/api/vendors/register/route.ts',
     'app/api/admin/vendors/[id]/review/route.ts',
     'app/api/admin/vendors/[id]/resend-payment-link/route.ts',
-    'app/api/admin/vendors/[id]/resend-photo-link/route.ts',
     'app/api/admin/vendors/applications/[id]/review/route.ts',
     'app/api/admin/vendors/applications/[id]/reissue-code/route.ts',
   ];

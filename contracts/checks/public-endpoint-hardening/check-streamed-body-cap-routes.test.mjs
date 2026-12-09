@@ -43,15 +43,10 @@ mock.module(new URL('../../../sanity/lib/client.ts', import.meta.url).href, {
   },
 });
 
-const { planMarketingAssetUpload } = await import('../../../lib/vendor-marketing-upload.ts');
-const { planProofOfPaymentUpload } = await import('../../../lib/vendor-payment.ts');
 const checkout = await import('../../../app/api/tickets/checkout/route.ts');
 const unsubscribe = await import('../../../app/api/newsletter/unsubscribe/route.ts');
-const marketing = await import('../../../app/api/vendors/[id]/marketing-asset/route.ts');
-const proof = await import('../../../app/api/vendors/[id]/proof-of-payment/route.ts');
 
 const KEY = '3f2b8c1e-9d4a-4e6b-8a57-bbbbbbbbbbbb';
-const REAL_ID = 'aB3dE5gH7jK9mN1pQ3rS';
 const encoder = new TextEncoder();
 let ipCounter = 0;
 const freshIp = () => `203.0.113.${++ipCounter}`;
@@ -143,16 +138,11 @@ async function call(post, url, headers, body, id) {
 }
 
 const checkoutUrl = 'http://localhost/api/tickets/checkout';
-const marketingUrl = `http://localhost/api/vendors/${REAL_ID}/marketing-asset`;
-const proofUrl = `http://localhost/api/vendors/${REAL_ID}/proof-of-payment`;
 const checkoutHeaders = () => ({ 'x-forwarded-for': freshIp(), 'idempotency-key': KEY });
-const uploadHeaders = () => ({ 'x-forwarded-for': freshIp() });
 
-test('a JSON null body is the route own 400 on checkout and both vendor uploads', async () => {
+test('a JSON null body is the route own 400 on checkout', async () => {
   for (const [post, url, headers, id] of [
     [checkout.POST, checkoutUrl, checkoutHeaders(), undefined],
-    [marketing.POST, marketingUrl, uploadHeaders(), REAL_ID],
-    [proof.POST, proofUrl, uploadHeaders(), REAL_ID],
   ]) {
     const res = await call(post, url, headers, 'null', id);
     assert.equal(res.status, 400, url);
@@ -168,26 +158,5 @@ test('checkout: [] and 7 fall through to the field validation, as on main', asyn
     const res = await call(checkout.POST, checkoutUrl, checkoutHeaders(), body);
     assert.equal(res.status, 400, body);
     assert.deepEqual(await res.json(), { error: expected }, body);
-  }
-});
-
-test('vendor uploads: [] and 7 fall through to the handler field validation, as on main', async () => {
-  // The routes default every non-string field to '' (and sizeBytes to -1) before the handler.
-  const cases = [
-    [marketing.POST, marketingUrl, planMarketingAssetUpload({
-      submissionId: REAL_ID, assetSlot: '', fileName: '', mimeType: '', sizeBytes: -1,
-    })],
-    [proof.POST, proofUrl, planProofOfPaymentUpload({
-      submissionId: REAL_ID, fileName: '', mimeType: '', sizeBytes: -1,
-    })],
-  ];
-  for (const [post, url, plan] of cases) {
-    assert.equal(plan.ok, false, 'the empty input must be a validation failure');
-    for (const body of ['[]', '7']) {
-      const res = await call(post, url, uploadHeaders(), body, REAL_ID);
-      assert.equal(res.status, 400, `${url} ${body}`);
-      assert.deepEqual(await res.json(), { error: plan.error }, `${url} ${body}`);
-      assert.notEqual(plan.error, INVALID_BODY.error);
-    }
   }
 });

@@ -15,7 +15,7 @@ export const HUB_ROUTE = '/national-show';
 export const TICKETS_ROUTE = '/national-show/tickets';
 export const NO_SUBNAV_ROUTES = [HUB_ROUTE, TICKETS_ROUTE]; // R27: no sub-nav on the hub or on tickets
 // Public sub-routes of the vendors flow that render without a token (the payment pages are token-gated and unspecified here).
-export const VENDOR_SUBROUTES = ['/national-show/vendors/apply', '/national-show/vendors/register', '/national-show/vendors/photos'];
+export const VENDOR_SUBROUTES = ['/national-show/vendors/apply', '/national-show/vendors/register'];
 
 // ---- nav-config as the single source of group membership and labels (R27: labels verbatim from nav-config) ----
 const mega = NAV.find((n) => n.type === 'mega');

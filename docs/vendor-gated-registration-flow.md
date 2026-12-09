@@ -675,7 +675,7 @@ Full ledger: `contracts/golden/vendor-gated-registration-flow-m2/removed-field-l
 - `lib/vendor-marketing-upload-handler.ts` — Pure orchestrator: `handleMarketingAssetUpload()` implements rate-limit-first, non-enumerable-existence, overwrite-not-refuse semantics. Fully injectable (no Firebase imports), proven without Firestore/Storage.
 - `lib/vendor-marketing-upload-rate-limit.ts` — Rate-limit state and `decideMarketingAssetRateLimit()` decision logic.
 
-**New route:**
+**Retired route (round 1 F8; uploads now use the staged `POST /api/vendors/register/marketing-asset`):**
 
 - `POST /api/vendors/[id]/marketing-asset` — Public, rate-limited, and requires the vendor's photo link token as the body field `resumeToken` (403 without a valid one for this id; see [vendor-flow-fixes.md](vendor-flow-fixes.md#upload-apis-require-the-photo-link)), rate-limited (5 uploads per day per IP). Accepts one slot per request (`slot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3'`); a second upload to the same slot replaces the first (the latest upload wins) without refusal.
 
@@ -729,21 +729,13 @@ The full registration form now renders:
 
 ---
 
-## Photo-resume link and `/register` completion (vendor-flow-fixes)
+## Photo-resume link (retired, round 1 F8)
 
-The 3 product photos are uploaded after the registration code is spent, so a vendor who left before
-uploading them had no route back. `vendor-flow-fixes` adds a signed, single-purpose photo-resume link
-at `/national-show/vendors/photos?token=…`. It is sent in the registration-received email and can be
-re-issued by an admin. It authorises that page only, for one submission id, and it does not reopen the
-single-use registration code. An admin resend bumps `photoLinkGeneration` and so revokes every earlier
-link (vendor-upload-hardening).
-
-- Token: `lib/vendor-photo-resume-token.ts`. It is HMAC-signed with `VENDOR_STAND_PAYMENT_TOKEN_SECRET`
-  under the domain prefix `vendor-photo-resume:v1:`, valid for 30 days, and not single-use.
-- Page: `app/(marketing)/national-show/vendors/photos/page.tsx`, resolved by `lib/vendor-photo-resume-gate.ts`.
-- Admin re-issue: `POST /api/admin/vendors/[id]/resend-photo-link`, gated by `review-vendor-applications`.
-  It returns a fresh `photoUrl`, sends no email and writes only the `photoLinkGeneration` bump, in a transaction.
-- Live count on the page: `lib/vendor-photo-resume-progress.ts` and `components/vendors/VendorPhotoResumeUploads.tsx`.
+The signed photo-resume link, its page (`/national-show/vendors/photos`), the admin
+`resend-photo-link` route and the live-count component were removed in round 1 F8: vendors now
+choose their photos on the Marketing page of the registration form, and the confirmation email
+carries no link. See [vendor-registration-round1.md](vendor-registration-round1.md#f8----the-post-submit-photo-page-and-its-link-email-are-retired).
+The text below about that flow is history.
 
 `/register` also shows "All 3 required product photos have been uploaded. Your registration is complete."
 once all 3 succeed (the logo does not count). `VendorRegisterForm` uses `method="post"` and keeps submit

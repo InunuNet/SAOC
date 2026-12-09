@@ -826,11 +826,10 @@ export interface VendorSubmission {
   otherVehicleRegistrationNumber?: string;
   otherVehicleDescription?: string;
 
-  // Marketing uploads -- set ONLY by the PUBLIC marketing-asset upload route
-  // (app/api/vendors/[id]/marketing-asset/route.ts) via lib/vendor-marketing-upload-handler.ts,
-  // mirroring proofOfPaymentPath/proofOfPaymentUploadedAt's shape and posture exactly (F7).
-  // Never written by buildVendorSubmission from the main registration submission -- see the
-  // golden README's "Why three fields, not an array" for logoPath/productPhoto1-3Path.
+  // Marketing uploads -- logoPath/productPhoto1-3Path. The post-submit [id] upload route that
+  // used to set them is retired (round 1 F8); uploads now arrive through the staged
+  // marketing-asset route (app/api/vendors/register/marketing-asset/route.ts). See the golden
+  // README's "Why three fields, not an array".
   logoPath?: string | null;
   logoUploadedAt?: Date | null;
   productPhoto1Path?: string | null;
@@ -875,8 +874,8 @@ export interface VendorSubmission {
   standPaymentLinkEmailFailedAt?: Date | null;
 
   // F7 (vendor-registration) — booth fee payment path, additive-only. proofOfPaymentPath/
-  // proofOfPaymentUploadedAt are set by the PUBLIC proof-of-payment upload route
-  // (app/api/vendors/[id]/proof-of-payment/route.ts) via lib/vendor-proof-of-payment-handler.ts.
+  // proofOfPaymentUploadedAt were set by the public proof-of-payment upload route,
+  // retired in round 1 F8 (kept on the type for records written before).
   // boothNumber/paymentReceived/paymentConfirmedBy/paymentConfirmedAt are office-use fields,
   // set ONLY by the capability-gated admin payment route
   // (app/api/admin/vendors/[id]/payment/route.ts) via lib/vendor-payment.ts's

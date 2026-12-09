@@ -62,14 +62,6 @@
    "id": "A1"
   },
   {
-   "contract": ".agent/memory/project/specs/vendor-flow-fixes/contract-f2.yaml",
-   "id": "A3"
-  },
-  {
-   "contract": ".agent/memory/project/specs/vendor-flow-fixes/contract-f2.yaml",
-   "id": "A2"
-  },
-  {
    "contract": ".agent/memory/project/specs/launch-weekend/contract-f8.yaml",
    "id": "F8-A8"
   },
@@ -688,10 +680,6 @@
   {
    "contract": ".agent/memory/project/specs/nos-site-split/contract.yaml",
    "id": "A13"
-  },
-  {
-   "contract": ".agent/memory/project/specs/nos-site-split/contract.yaml",
-   "id": "A14"
   },
   {
    "contract": ".agent/memory/project/specs/nos-site-split/contract.yaml",
@@ -1387,10 +1375,6 @@
   },
   {
    "contract": "contracts/contract-vendor-f7-payment-path.yaml",
-   "id": "A11"
-  },
-  {
-   "contract": "contracts/contract-vendor-f7-payment-path.yaml",
    "id": "A4"
   },
   {
@@ -1428,10 +1412,6 @@
   {
    "contract": "contracts/contract-vendor-gated-registration-flow.yaml",
    "id": "A33"
-  },
-  {
-   "contract": "contracts/contract-vendor-gated-registration-flow.yaml",
-   "id": "A34"
   },
   {
    "contract": "contracts/contract-vendor-gated-registration-flow.yaml",

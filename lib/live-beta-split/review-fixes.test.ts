@@ -249,7 +249,11 @@ test('vendor registration confirmation: carries no photo-upload link on beta or 
   await withEnv({}, async () => {
     for (const env of ['beta', 'live'] as const) {
       const props = await vendorConfirmationProps(env);
-      assert.equal('photoUploadUrl' in props, false, env);
+      assert.deepEqual(
+        Object.keys(props).filter((key) => /photo.*url/i.test(key)),
+        [],
+        env,
+      );
     }
   });
 });

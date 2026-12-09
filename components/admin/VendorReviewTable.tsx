@@ -12,7 +12,6 @@ import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
-import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import { PAID_SIZE_MISMATCH_MARKER, PAID_SIZE_MISMATCH_TITLE } from '@/lib/vendor-stand-paid-size';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
@@ -31,7 +30,6 @@ import {
   withPaymentLinkEmailCleared,
 } from '@/lib/vendor-auto-approval';
 import { VendorPaymentLinkRevokeControl } from './VendorPaymentLinkRevokeControl';
-import { VendorPhotoLinkControl } from './VendorPhotoLinkControl';
 
 // Stand-payment pill tones reuse StatusPill's existing styles: in-flight reads as "in progress",
 // paid as "settled", anything else as neutral.
@@ -107,8 +105,6 @@ export function VendorReviewTable({
   // Hotfix (contracts/golden/vendor-stand-payment-link-visibility) -- fetched links, keyed by
   // vendorSubmissionId, so the manual-copy fallback stays visible after a successful fetch.
   const [paymentUrlById, setPaymentUrlById] = useState<Record<string, string>>({});
-  // Photo-resume links (vendor-flow-fixes F2), keyed by vendorSubmissionId, same fallback role.
-  const [photoUrlById, setPhotoUrlById] = useState<Record<string, string>>({});
   // SEC-22: how many links each row has minted here. Part of the revoke control's key, so a new
   // link remounts it: a stale "Payment link disabled." never sits beside a live link.
   const [linkMintsById, setLinkMintsById] = useState<Record<string, number>>({});
@@ -218,38 +214,6 @@ export function VendorReviewTable({
       return rest;
     });
     return true;
-  }
-
-  // Same per-vendor pending and error state, and copy-with-visible-fallback, as the payment link.
-  // The route ALWAYS mints a fresh link and sends no email.
-  async function handleGetPhotoLink(id: string) {
-    markPending(id);
-    setError(null);
-
-    try {
-      const res = await fetch(`/api/admin/vendors/${id}/resend-photo-link`, { method: 'POST' });
-      const body = await readAdminResponseBody<{ success?: boolean; photoUrl?: string; error?: string }>(res);
-
-      if (!res.ok || !body.success || !body.photoUrl) {
-        setError(body.error ?? 'Failed to generate the photo upload link.');
-        return;
-      }
-
-      const photoUrl = body.photoUrl;
-      setPhotoUrlById((current) => ({ ...current, [id]: photoUrl }));
-
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        try {
-          await navigator.clipboard.writeText(photoUrl);
-        } catch {
-          // Clipboard write blocked -- the URL stays visible inline as a manual-copy fallback.
-        }
-      }
-    } catch {
-      setError('Failed to reach the server. Please try again.');
-    } finally {
-      clearPending(id);
-    }
   }
 
   // F30 -- publishes the allowlisted projection to the public listing. A 'consent-missing'
@@ -449,12 +413,6 @@ export function VendorReviewTable({
   function renderFooter(row: VendorSubmission): React.ReactNode {
     const actions = AVAILABLE_ACTIONS[row.status] ?? [];
     const standPaymentStatus = standPaymentOf(row.id);
-    const uploadedProductPhotoCount = countUploadedProductPhotos(row);
-    const showPhotoLink = decidePhotoLink({
-      status: row.status,
-      approvalSource: row.approvalSource,
-      uploadedProductPhotoCount,
-    }).ok;
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
     const showListingControls = isVendorListingCandidate(row);
     const listingLines = listingStatusLines(row);
@@ -525,13 +483,6 @@ export function VendorReviewTable({
                 {busy ? 'Saving…' : 'Publish to listing'}
               </button>
             ))}
-          {showPhotoLink && (
-            <VendorPhotoLinkControl
-              isPending={busy}
-              photoUrl={photoUrlById[row.id] ?? null}
-              onRequestLink={() => handleGetPhotoLink(row.id)}
-            />
-          )}
         </div>
         <ul className="mt-3 space-y-1 font-sans text-[13px]" data-listing-status="">
           {listingLines.map((line) => (

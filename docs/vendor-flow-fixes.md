@@ -161,6 +161,13 @@ Checks: `contracts/checks/vendor-stand-sandbox-amount/` (`check-amount-match.mjs
 
 ## Vendor photo-resume link (F2)
 
+> **Retired 2026-12-10 (vendor registration round 1, F8).** The photo-resume link, its page,
+> the upload-token gate on the `[id]` upload routes, `resend-photo-link` and the live count were
+> removed; photos are chosen on the Marketing page instead. The checks under
+> `contracts/checks/vendor-photo-resume/` and F2 A1-A4 and A6 are retired. See
+> [vendor-registration-round1.md](vendor-registration-round1.md). The text below is history.
+
+
 ### Why
 
 A vendor could leave before uploading all 3 product photos. The registration code is single-use and

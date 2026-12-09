@@ -79,7 +79,6 @@ const BY_ID_ROUTES: ByIdRoute[] = [
   { name: 'vendors/[id]/review (approve)', file: 'app/api/admin/vendors/[id]/review/route', collection: 'vendorSubmissions', record: SUBMISSION, body: { action: 'approve' } },
   { name: 'vendors/[id]/payment', file: 'app/api/admin/vendors/[id]/payment/route', collection: 'vendorSubmissions', record: { ...SUBMISSION, status: 'approved' }, body: { paymentReceived: true, boothNumber: 'A1' } },
   { name: 'vendors/[id]/resend-payment-link', file: 'app/api/admin/vendors/[id]/resend-payment-link/route', collection: 'vendorSubmissions', record: { ...SUBMISSION, status: 'approved' }, body: {} },
-  { name: 'vendors/[id]/resend-photo-link', file: 'app/api/admin/vendors/[id]/resend-photo-link/route', collection: 'vendorSubmissions', record: { ...SUBMISSION, status: 'submitted' }, body: {} },
   { name: 'vendors/[id]/publish-listing', file: 'app/api/admin/vendors/[id]/publish-listing/route', collection: 'vendorSubmissions', record: { ...SUBMISSION, status: 'approved' }, body: { acknowledgeNoConsent: true } },
   { name: 'vendors/applications/[id]/review (approve)', file: 'app/api/admin/vendors/applications/[id]/review/route', collection: 'vendorApplications', record: APPLICATION, body: { action: 'approve' } },
   { name: 'vendors/applications/[id]/reissue-code', file: 'app/api/admin/vendors/applications/[id]/reissue-code/route', collection: 'vendorApplications', record: { ...APPLICATION, status: 'approved' }, body: {} },

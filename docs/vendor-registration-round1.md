@@ -134,9 +134,9 @@ the form is submitted, instead of on the thank-you page afterwards.
 - **Draft.** The local draft keeps `{ ref, fileName }` per slot and re-checks both on restore.
 - **Removed from the post-submit flow.** The thank-you page has no uploads, the 201 carries no
   `resumeToken`, and the confirmation email has no "Upload your product photos" button. The
-  legacy `/national-show/vendors/photos` resume page and its routes are untouched (F8).
+  legacy `/national-show/vendors/photos` resume page and its routes were removed in F8 (below).
 - **Component.** `VendorStagedMarketingAssetField` is a new component; `VendorMarketingUploadField`
-  stays because the legacy resume page still uses it.
+  was deleted in F8 with the resume page that used it.
 
 ### Checks changed or retired
 
@@ -147,3 +147,46 @@ the form is submitted, instead of on the thank-you page afterwards.
 - `live-beta-split/review-fixes.test.ts`: the two photo-link host tests are replaced by one
   asserting the confirmation email carries no photo link.
 - `email-shell/fixtures.mts`: dropped the removed `photoUploadUrl` prop.
+
+## F8 -- the post-submit photo page and its link email are retired
+
+Photos are chosen on the Marketing page (F6), so nothing is uploaded after submit any more.
+F8 removes the page, the routes, the link and the admin control built for that flow.
+
+### Deleted
+
+- Page and routes: `/national-show/vendors/photos`, `POST /api/vendors/[id]/marketing-asset`,
+  `POST /api/vendors/[id]/proof-of-payment`, `POST /api/admin/vendors/[id]/resend-photo-link`.
+  The staged route `POST /api/vendors/register/marketing-asset` (F6) is the only upload route left.
+- Libraries: `vendor-photo-resume-{token,link,gate,progress}`, `vendor-photo-link-{generation,eligibility}`,
+  `vendor-upload-{gate,io,lock}`, `vendor-marketing-upload-{handler,rate-limit}`,
+  `vendor-proof-of-payment-handler`, `vendor-payment-rate-limit`.
+- Components: `VendorPhotoResumeUploads`, `VendorPhotoLinkControl` (the admin "photo link" button),
+  `VendorMarketingUploadField`. The admin review table no longer fetches or shows a photo link.
+- Route manifests and the `vendors-photos` hero entry no longer list the page.
+
+### Kept on purpose (follow-up)
+
+`lib/vendor-upload-promote.ts` (F6 uses `REVISION_PATTERN`), `planMarketingAssetUpload`,
+`planProofOfPaymentUpload` and `lib/vendor-payment.ts` have no runtime caller now but are still
+pinned by legacy checks. Removing them needs those checks retired first. Stored
+`photoLinkGeneration`, `proofOfPayment*` and path fields are untouched, so old records still read.
+
+### Checks retired (subject deleted)
+
+- `vendor-photo-resume/*` (5 scripts; `vendor-flow-fixes` F2 A1-A4 and A6).
+- `vendor-f7-payment-path`: `check-no-pii-in-logs`, `check-nonenumerable-existence`,
+  `check-overwrite-semantics`, `check-public-proof-of-payment-route-wiring`,
+  `check-rate-limit-decision-wrapper`, `check-rate-limit-shields-handler-calls` and the typecheck
+  fixture (contract A2, A10, A11, A13-A16).
+- `vendor-gated-registration-flow-m2/check-marketing-upload-handler-existence-blind.mjs` (A34),
+  `vendor-photos-optional/*`, `vendor-register-p2-f1/check-completion-state.mjs`,
+  `public-endpoint-hardening/check-vendor-upload-id-shape.test.mjs`, and the four
+  `scripts/checks/regressions/vendor-{upload-promote,photo-link-lifetime,upload-hardening-routes,upload-status-lock}`
+  tests with the `vendor-upload-hardening` and `vendor-upload-token-gate` assertions that pinned them.
+- `security-hardening` A10 (`uploadwiring`) and `nos-site-split` A14 (the confirmation email carries
+  no link, so there is nothing to check).
+- Edited, not retired: `check-streamed-body-cap*.test.mjs` and `security-hardening xffwiring` now list the
+  staged route; `token-canonicality` drops the resume token; `by-id-env.test.ts` asserts the staged route's
+  environment scoping.
+- `nos-naming-theme` allowlist gains two entries for Lee-Ann's verbatim agreement and insurance text (F4).

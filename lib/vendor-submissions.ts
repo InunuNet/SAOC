@@ -44,11 +44,6 @@ import type {
 
 export const VENDOR_SUBMISSIONS_COLLECTION = 'vendorSubmissions';
 
-// Once the committee has decided (approved or rejected), the public upload routes stop
-// replacing files. The rule lives in lib/vendor-upload-lock.ts so the admin button, the resend
-// route and the photo page share it with the endpoint.
-export { isUploadLockedStatus } from './vendor-upload-lock.ts';
-
 // M2 F13 (vendor-gated-registration-flow) — replaced (not widened) with the 26 Aug source
 // doc's 14-item list, byte-identical in value and order to VENDOR_APPLICATION_CATEGORIES in
 // lib/vendor-applications.ts -- see contracts/golden/vendor-gated-registration-flow-m2/
@@ -1197,8 +1192,8 @@ export function buildVendorSubmission(
 
     // M2 F14 (vendor-gated-registration-flow) — new fields, copied explicitly field-by-field,
     // never via a `{ ...input }` spread. logoPath/productPhoto1-3Path (+ their UploadedAt
-    // fields) are DELIBERATELY absent here -- they are set only by the separate public
-    // marketing-asset upload route (lib/vendor-marketing-upload-handler.ts), mirroring
+    // fields) are DELIBERATELY absent here -- they are set only by the register route's
+    // staged-asset attach step (lib/vendor-staged-marketing-assets.ts), mirroring
     // proofOfPaymentPath's exclusion from this function exactly. See the M2 golden README.
     facebookHandle: input.facebookHandle,
     instagramHandle: input.instagramHandle,

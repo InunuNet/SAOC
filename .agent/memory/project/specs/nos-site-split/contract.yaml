@@ -74,9 +74,7 @@ assertions:
     - id: A13
       description: F2 ticket confirmation email links come from the environment origin helper (no literal origin)
       command: node contracts/checks/nos-site-split/check-env-origin-links.mjs lib/confirmation-email.ts
-    - id: A14
-      description: F2 vendor registration confirmation links come from the environment origin helper (no literal origin)
-      command: node contracts/checks/nos-site-split/check-env-origin-links.mjs lib/vendor-registration-confirmation.ts
+    # RETIRED 2026-12-10 (round 1 F8), A14: the vendor registration confirmation mail no longer carries the photo link, so it holds no cross-site link to check
     - id: A15
       description: F2 safety, launched state pinned (go-live PR #334, Brad merges; before it, these flags had to be absent) - SITE_PUBLIC_LAUNCH and LIVE_PAYMENTS_ENABLED declared once, "true", RUNTIME only - and both public site env vars declared in apphosting.yaml
       command: bash scripts/checks/nos-split-static.sh safety

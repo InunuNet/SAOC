@@ -106,16 +106,16 @@ jobs:
         run: pnpm exec tsx --test lib/admin-role-window.test.ts lib/comp-tickets-deliver.test.ts lib/ticket-resend.test.ts lib/ticket-resend-store.test.ts && pnpm exec node --test scripts/checks/regressions/receipt-failure-admin-signal.test.mjs
 
       - name: Vendor registration steps (steps, draft, order summary, stepped form)
-        run: pnpm exec tsx --test lib/vendor-register-steps.test.ts lib/vendor-register-draft.test.ts lib/vendor-order-summary.test.ts lib/vendor-order-pricing.test.ts lib/vendor-order-charge.test.ts components/vendors/VendorRegisterForm.steps.test.ts components/vendors/VendorOrderSummary.bar.test.ts lib/vendor-register-focus-clearance.test.ts lib/vendor-registration-handler.test.ts lib/vendor-review-email-notice.test.ts lib/vendor-register-response.test.ts lib/vendor-upload-lock.test.ts lib/vendor-staged-marketing-assets.test.ts
+        run: pnpm exec tsx --test lib/vendor-register-steps.test.ts lib/vendor-register-draft.test.ts lib/vendor-order-summary.test.ts lib/vendor-order-pricing.test.ts lib/vendor-order-charge.test.ts components/vendors/VendorRegisterForm.steps.test.ts components/vendors/VendorOrderSummary.bar.test.ts lib/vendor-register-focus-clearance.test.ts lib/vendor-registration-handler.test.ts lib/vendor-review-email-notice.test.ts lib/vendor-register-response.test.ts lib/vendor-staged-marketing-assets.test.ts
 
       - name: Vendor application stand size (apply form, validation)
         run: pnpm exec tsx --test lib/vendor-apply-form-validation.test.ts lib/vendor-input-validation.test.ts components/vendors/VendorApplyForm.standSize.test.ts
 
       # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
       # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
-      # contracts/checks/{public-endpoint-hardening 7, ticket-path-hardening 8, settlement-flags 2,
+      # contracts/checks/{public-endpoint-hardening 6, ticket-path-hardening 8, settlement-flags 2,
       # vendor-code-verify-race 2, cross-site-links-new-tab 1, scripts-apply-polarity 1,
-      # stranded-alert-noise 1, vendor-photos-optional 1}. Add each by glob once proven green offline.
+      # stranded-alert-noise 1}. Add each by glob once proven green offline.
 
       # These import .ts/.tsx and mock modules, so they need tsx; plain node cannot load them.
       - name: Checkout terms consent tests
