@@ -148,6 +148,51 @@ export { swap as POST };
     expect: false,
     source: wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`, '', "import { type consumeRateLimit } from '@/lib/newsletter-rate-limit';"),
   },
+  {
+    name: 'POST rebound by array destructuring',
+    expect: false,
+    source: `${wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`)}
+declare const other: () => Promise<Response>;
+[POST] = [other];
+`,
+  },
+  {
+    name: 'POST rebound by object shorthand destructuring',
+    expect: false,
+    source: `${wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`)}
+declare const o: { POST: () => Promise<Response> };
+({ POST } = o);
+`,
+  },
+  {
+    name: 'POST rebound by renamed destructuring',
+    expect: false,
+    source: `${wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`)}
+declare const o: { a: () => Promise<Response> };
+({ a: POST } = o);
+`,
+  },
+  {
+    name: 'POST rebound by a for-of target',
+    expect: false,
+    source: `${wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`)}
+declare const list: Array<() => Promise<Response>>;
+for (POST of list) { void POST; }
+`,
+  },
+  {
+    name: 'POST named through a computed key',
+    expect: false,
+    source: `${wrap(`${LIMIT_CALL}\n  ${PARSE_CALL}`)}
+const mod: Record<string, unknown> = {};
+mod["POST"] = 1;
+`,
+  },
+  {
+    name: 'consumeRateLimit rebound by destructuring assignment',
+    expect: false,
+    source: wrap(`[consumeRateLimit] = [() => true];\n  ${LIMIT_CALL}\n  ${PARSE_CALL}`),
+  },
   { name: 'no body read after the limiter', expect: false, source: wrap(LIMIT_CALL) },
 ];
 

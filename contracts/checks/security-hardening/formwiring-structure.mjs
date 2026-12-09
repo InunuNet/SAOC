@@ -51,23 +51,15 @@ function limiterCallOf(stmt) {
   return null;
 }
 
-/** Does this identifier node declare (or assign) a binding rather than just reference one? */
-function bindsName(node) {
-  const parent = node.parent;
-  if ((ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isFunctionDeclaration(parent)
-    || ts.isFunctionExpression(parent) || ts.isClassDeclaration(parent) || ts.isBindingElement(parent)
-    || ts.isImportClause(parent) || ts.isNamespaceImport(parent)) && parent.name === node) return true;
-  if (ts.isImportSpecifier(parent)) return true;
-  return ts.isBinaryExpression(parent) && parent.left === node
-    && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
-    && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
-}
-
-/** Every identifier named `name` that declares or assigns it, outside the given node. */
-function bindingsOf(root, name, except) {
+/** Every identifier or computed-key string spelling `name`, anywhere under root. */
+function occurrences(root, name) {
   const hits = [];
   const visit = (node) => {
-    if (ts.isIdentifier(node) && node.text === name && node.parent !== except && bindsName(node)) hits.push(node);
+    if (ts.isIdentifier(node) && node.text === name) hits.push(node);
+    const computedKey = ts.isStringLiteralLike(node) && node.text === name
+      && (ts.isComputedPropertyName(node.parent)
+        || (ts.isElementAccessExpression(node.parent) && node.parent.argumentExpression === node));
+    if (computedKey) hits.push(node);
     ts.forEachChild(node, visit);
   };
   visit(root);
@@ -107,20 +99,11 @@ function findHandler(sf) {
   const plain = (flags & ts.ModifierFlags.Export) !== 0 && (flags & ts.ModifierFlags.Async) !== 0
     && (flags & ts.ModifierFlags.Default) === 0 && !fn.asteriskToken;
   if (!plain) return null;
-  // Any other binding, assignment or export specifier named POST could rebind the handler.
-  if (bindingsOf(sf, HANDLER, fn).length > 0) return null;
+  // The name POST may appear only as this declaration's name: any other spelling (assignment,
+  // destructuring, loop target, re-export, computed key) could rebind the handler.
+  if (occurrences(sf, HANDLER).some((hit) => hit !== fn.name)) return null;
   return fn;
 }
-
-const exportsHandlerByName = (sf) => {
-  let found = false;
-  const visit = (node) => {
-    if (ts.isExportSpecifier(node) && (node.name.text === HANDLER || node.propertyName?.text === HANDLER)) found = true;
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return found;
-};
 
 /** Function declarations are hoisted, so none may sit anywhere inside POST. */
 function hasNestedFunctionDeclaration(fn) {
@@ -169,7 +152,7 @@ function callsIn(stmts) {
 export function checkLimiterBeforeBodyRead(sourceText) {
   const sf = ts.createSourceFile('route.ts', sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const fn = findHandler(sf);
-  if (!fn || exportsHandlerByName(sf)) {
+  if (!fn) {
     return fail(`${HANDLER} must be exactly one \`export async function ${HANDLER}\`, never rebound or re-exported`);
   }
   if (hasNestedFunctionDeclaration(fn)) return fail(`${HANDLER} must not contain a function declaration`);
@@ -181,8 +164,10 @@ export function checkLimiterBeforeBodyRead(sourceText) {
   if (usesArguments(fn)) return fail(`${HANDLER} must not use \`arguments\``);
   const spec = limiterImport(sf);
   if (!spec) return fail(`${LIMITER} must be one named import from ${LIMITER_MODULE}`);
-  if (bindingsOf(sf, LIMITER, spec).length > 0) return fail(`${LIMITER} is declared, assigned or shadowed`);
-  if (bindingsOf(fn.body, REQUEST, null).length > 0) return fail(`${REQUEST} is redeclared inside ${HANDLER}`);
+  // consumeRateLimit may appear only as the import's name or as a direct callee.
+  const stray = occurrences(sf, LIMITER).filter((hit) => hit !== spec.name
+    && !(ts.isCallExpression(hit.parent) && hit.parent.expression === hit));
+  if (stray.length > 0) return fail(`${LIMITER} is declared, assigned, aliased or shadowed`);
 
   const stmts = [...fn.body.statements];
   const limiterIndex = stmts.findIndex((s) => limiterCallOf(s) !== null);
