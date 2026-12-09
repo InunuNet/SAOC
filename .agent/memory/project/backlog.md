@@ -212,3 +212,5 @@ Do not scope work from an entry that contradicts it.
 
 ---
 _Slimmed 2026-11-02: sections from 'Ticketing — open work' onward moved to archive; open P1 headings: P1 — F1's computed early-bird pricing engine has ZERO runtime call sites; P1 — the walkthrough exists TWICE, and the contract guards the copy Brad doesn't read; P1 — residue scanning proves a value is WRONG, never that it is VISIBLE; hydration-only; P1 — four contract families mutate LIVE data and rely on `finally`; SIGKILL skips `fina; P1 — BUILD: the visibility half of scan-dataset-residue.ts (design donated, ready to bu. Full prior text: `archive/backlog-2026-11-02-pre-slim.md` (grep-only)._
+
+- [ ] **[P1] Vendor application form: 3-4 steps, progress, saved progress, short terms summary + modal + accept checkbox** (Brad via Athanor, 2026-12-09) — form is `components/vendors/VendorApplyForm.tsx` (+ VendorTermsFieldset, VendorDeclarationFieldset, VendorPaymentFieldset). Blocked on: copy freeze (terms summary needs Lee-Ann source text, no-invention rule), which fields may be dropped (Brad/Lee-Ann), NOS Design for the stepper. Needs /spec (payments + stored data). Not started: quota at 82% halt line.
