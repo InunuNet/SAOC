@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { CircleAlert } from 'lucide-react';
 
 import { LeadEvent } from '@/components/analytics/FunnelEvents';
@@ -9,7 +9,13 @@ import { Button } from '@/components/nos/Button';
 import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
 import { VENDOR_APPLICATION_CATEGORIES } from '@/lib/vendor-applications';
-import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-pricing';
+import {
+  VENDOR_APPLY_STAND_SIZE_RADIO_OPTIONS,
+  VENDOR_STAND_SIZE_OPTIONS,
+} from '@/lib/vendor-stand-size-options';
+import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
+import { VendorRadioGroupField } from './VendorRadioGroupField';
+import { VendorStandPriceTag } from './VendorStandPriceTag';
 import {
   humaniseVendorApplyError,
   validateVendorApplyFormClientSide,
@@ -88,13 +94,30 @@ function focusField(key: VendorApplyFieldKey) {
   if (!target) return;
   const focusable =
     target instanceof HTMLFieldSetElement
-      ? target.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      ? target.querySelector<HTMLInputElement>('input[type="checkbox"], input[type="radio"]')
       : target;
   focusable?.focus();
   focusable?.scrollIntoView({ block: 'center' });
 }
 
-export function VendorApplyForm() {
+/** Price tags by option value ('1' | '2' | '3'); none when no prices were resolved. */
+function priceDetails(
+  standPrices: VendorStandPriceQuote[] | null | undefined,
+): Record<string, ReactNode> {
+  const details: Record<string, ReactNode> = {};
+  for (const { count } of VENDOR_STAND_SIZE_OPTIONS) {
+    const quote = standPrices?.find((q) => q.size === count);
+    if (quote) details[String(count)] = <VendorStandPriceTag quote={quote} />;
+  }
+  return details;
+}
+
+interface VendorApplyFormProps {
+  /** Per-size prices resolved on the server; null or absent shows the sizes without prices. */
+  standPrices?: VendorStandPriceQuote[] | null;
+}
+
+export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
   const hydrated = useHydrated();
   const [state, setState] = useState<VendorApplyFormState>(INITIAL_STATE);
   const [hp, setHp] = useState(''); // honeypot -- never sent to the API
@@ -335,21 +358,15 @@ export function VendorApplyForm() {
         error={errorFor('vendorCategory')}
       />
 
-      <VendorFormField
+      <VendorRadioGroupField
         fieldKey="indicativeBoothCount"
-        label="Indicative number of stands"
-        hint="One stand is 2.5m x 3m."
-        htmlType="number"
+        label="Stand size required"
+        options={VENDOR_APPLY_STAND_SIZE_RADIO_OPTIONS}
+        optionDetails={priceDetails(standPrices)}
         value={state.indicativeBoothCount}
         onChange={(value) => handleChange('indicativeBoothCount', value)}
         disabled={disabled}
         required
-        min={Math.min(...VENDOR_STAND_BOOTH_SIZES)}
-        max={Math.max(...VENDOR_STAND_BOOTH_SIZES)}
-        step={1}
-        inputMode="numeric"
-        inputClassName="w-40"
-        showRequirement
         error={errorFor('indicativeBoothCount')}
       />
 

@@ -92,7 +92,7 @@ export function formatRetryAfter(ms: number): string {
 const VENDOR_FIELD_LABELS: Record<string, string> = {
   businessName: 'Business name',
   tradingName: 'Trading name',
-  indicativeBoothCount: 'Indicative number of stands',
+  indicativeBoothCount: 'Stand size',
   businessEntityType: 'Business entity type',
   businessEntityTypeOther: 'Business entity type (other)',
   countryOfBusinessRegistration: 'Country of business registration',
@@ -191,7 +191,7 @@ export function humaniseFieldError(rawMessage: string): string {
   const label = VENDOR_FIELD_LABELS[key];
 
   if (key === 'indicativeBoothCount') {
-    return 'Choose 1, 2 or 3 stands.';
+    return 'Choose a stand size.';
   }
   if (rawMessage.includes('must be true')) {
     return `${label} must be accepted.`;

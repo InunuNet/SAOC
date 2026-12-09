@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { STAND_COUNT_BY_SIZE_VALUE } from '@/lib/vendor-order-summary';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
+import { VENDOR_REGISTER_STAND_SIZE_RADIO_OPTIONS } from '@/lib/vendor-stand-size-options';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 import { VendorBoothPositionFieldset } from './VendorBoothPositionFieldset';
@@ -30,12 +31,6 @@ interface VendorBoothFieldsetProps {
   /** Per-size prices resolved on the server; null or absent shows the sizes without prices. */
   standPrices?: VendorStandPriceQuote[] | null;
 }
-
-const BOOTH_SIZE_OPTIONS = [
-  { value: 'single', label: '1 Single Stand — 2.5m x 3m' },
-  { value: 'double', label: '2 Stands (Double) — 5m x 3m' },
-  { value: 'triple', label: '3 Stands (Triple) — 7m x 3m' },
-];
 
 /** Price tags by option value; empty when no prices were resolved, so no amount is guessed. */
 function priceDetails(
@@ -77,7 +72,7 @@ export function VendorBoothFieldset({
       <VendorRadioGroupField
         fieldKey="boothSize"
         label="Stand size required"
-        options={BOOTH_SIZE_OPTIONS}
+        options={VENDOR_REGISTER_STAND_SIZE_RADIO_OPTIONS}
         optionDetails={priceDetails(standPrices)}
         value={state.boothSize}
         onChange={(v) => onFieldChange('boothSize', v)}

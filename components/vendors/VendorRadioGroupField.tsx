@@ -20,6 +20,8 @@ interface VendorRadioGroupFieldProps {
   onChange: (value: string) => void;
   disabled: boolean;
   required: boolean;
+  /** Explicit error sentence; wins over the registration form's error context. */
+  error?: string;
 }
 
 const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
@@ -38,8 +40,9 @@ export function VendorRadioGroupField({
   onChange,
   disabled,
   required,
+  error: explicitError,
 }: VendorRadioGroupFieldProps) {
-  const error = useVendorFieldError(fieldKey);
+  const error = useVendorFieldError(fieldKey, explicitError);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
 
