@@ -1,10 +1,13 @@
 import {
+  buildVehicleEntries,
   isElectricalEquipmentApplicable,
   isGasEquipmentApplicable,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
 import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
 import { isValidPhone } from '@/lib/phone';
+import { setupChoiceErrors } from '@/lib/vendor-setup-slots';
+import { validateVehicleEntries } from '@/lib/vendor-vehicles';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
@@ -112,6 +115,15 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
       errors.push(`${label} must be a non-negative integer`);
     }
   }
+
+  // Round 1 F5 -- the same set-up and vehicle rules the server applies to the payload.
+  errors.push(
+    ...setupChoiceErrors(
+      state.setupDay === '' ? undefined : state.setupDay,
+      state.setupSlot === '' ? undefined : state.setupSlot,
+    ),
+  );
+  errors.push(...validateVehicleEntries(buildVehicleEntries(state.vehicles)));
 
   if (state.powerRequired === '') {
     errors.push('powerRequired is required and must be a boolean');

@@ -21,6 +21,13 @@ export interface VendorElectricalEquipmentEntryFormRow {
   runningTimePerDay: string;
 }
 
+/** Round 1 F5: one row of the repeating vehicles table; every value is a string. */
+export interface VendorVehicleFormRow {
+  registrationNumber: string;
+  vehicleType: string;
+  vehicleTypeOther: string;
+}
+
 export interface VendorGasEquipmentEntryFormRow {
   equipmentType: string;
   gasType: string;
@@ -118,18 +125,12 @@ export interface VendorRegisterFormState {
   staffCountDay3: string;
   staffCountBreakdownDay: string;
 
-  // M2 F14/F17 -- 7 discrete vehicle registration fields, replacing the single free-text
-  // vehicleRegistrations above (deprecated in place).
-  carRegistrationNumber: string;
-  suvBakkieRegistrationNumber: string;
-  panelVanRegistrationNumber: string;
-  deliveryVanRegistrationNumber: string;
-  truckRegistrationNumber: string;
-  trailerRegistrationNumber: string;
-  otherVehicleRegistrationNumber: string;
-  otherVehicleDescription: string;
-
-  loadInSlot: string;
+  // Round 1 F5 -- preferred set-up day (ISO date) and 1-hour slot start, and the repeating
+  // vehicle rows. They replace the 7 per-type registration fields and loadInSlot, which stay
+  // accepted by the server (deprecated in place) but leave the form state.
+  setupDay: string;
+  setupSlot: string;
+  vehicles: VendorVehicleFormRow[];
   loadOutSlot: string;
   bio: string;
 
@@ -171,7 +172,8 @@ export type VendorRegisterFieldChangeHandler = (
     | string[]
     | boolean
     | VendorElectricalEquipmentEntryFormRow[]
-    | VendorGasEquipmentEntryFormRow[],
+    | VendorGasEquipmentEntryFormRow[]
+    | VendorVehicleFormRow[],
 ) => void;
 
 function omitBlank(value: string): string | undefined {
@@ -399,15 +401,9 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     staffCountDay2: toOptionalInt(state.staffCountDay2),
     staffCountDay3: toOptionalInt(state.staffCountDay3),
     staffCountBreakdownDay: toOptionalInt(state.staffCountBreakdownDay),
-    carRegistrationNumber: omitBlank(state.carRegistrationNumber),
-    suvBakkieRegistrationNumber: omitBlank(state.suvBakkieRegistrationNumber),
-    panelVanRegistrationNumber: omitBlank(state.panelVanRegistrationNumber),
-    deliveryVanRegistrationNumber: omitBlank(state.deliveryVanRegistrationNumber),
-    truckRegistrationNumber: omitBlank(state.truckRegistrationNumber),
-    trailerRegistrationNumber: omitBlank(state.trailerRegistrationNumber),
-    otherVehicleRegistrationNumber: omitBlank(state.otherVehicleRegistrationNumber),
-    otherVehicleDescription: omitBlank(state.otherVehicleDescription),
-    loadInSlot: omitBlank(state.loadInSlot),
+    setupDay: omitBlank(state.setupDay),
+    setupSlot: omitBlank(state.setupSlot),
+    vehicles: buildVehicleEntries(state.vehicles),
     loadOutSlot: omitBlank(state.loadOutSlot),
     bio: omitBlank(state.bio),
     marketingPermission: omitBlank(state.marketingPermission) as VendorMarketingPermission | undefined,
@@ -447,6 +443,25 @@ function buildElectricalEquipmentEntries(
     quantity: toOptionalInt(row.quantity),
     wattage: row.wattage,
     runningTimePerDay: row.runningTimePerDay,
+  }));
+}
+
+/**
+ * Round 1 F5 -- same blank-row-dropping convention. A partly filled row goes through as typed
+ * so the validators name the missing cell; vehicleTypeOther travels only with type 'other'.
+ */
+export function buildVehicleEntries(rows: VendorVehicleFormRow[]): unknown[] | undefined {
+  const nonBlank = rows.filter(
+    (row) => row.registrationNumber.trim() !== '' || row.vehicleType !== '' ||
+      row.vehicleTypeOther.trim() !== '',
+  );
+  if (nonBlank.length === 0) {
+    return undefined;
+  }
+  return nonBlank.map((row) => ({
+    registrationNumber: row.registrationNumber.trim(),
+    vehicleType: row.vehicleType,
+    ...(row.vehicleType === 'other' ? { vehicleTypeOther: row.vehicleTypeOther.trim() } : {}),
   }));
 }
 

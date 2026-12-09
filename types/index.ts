@@ -591,6 +591,13 @@ export type VendorVehicleType =
   | 'trailer'
   | 'other';
 
+export interface VendorVehicleEntry {
+  registrationNumber: string;
+  vehicleType: VendorVehicleType;
+  /** The description when vehicleType is 'other', otherwise null. */
+  vehicleTypeOther: string | null;
+}
+
 export type VendorWasteType =
   | 'general'
   | 'cardboard-packaging'
@@ -761,6 +768,11 @@ export interface VendorSubmission {
   // vehicleRegistrations/loadInSlot/loadOutSlot stay untouched.
   vehicleType?: VendorVehicleType;
   vehicleTypeOther?: string;
+  // Round 1 F5 -- repeating vehicle rows (replace the 7 per-type registration fields, which
+  // stay readable on older documents) and the preferred set-up day and 1-hour slot start.
+  vehicles?: VendorVehicleEntry[];
+  setupDay?: string;
+  setupSlot?: string;
   vehicleHeight?: string;
   vehicleLength?: string;
   trailerAttached?: boolean;

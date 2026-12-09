@@ -51,3 +51,33 @@ Legacy checks: `check-table-chair-charge-disclosure`, `check-declaration-and-can
 `check-fieldset-render-completeness` and `check-booth-fieldset-no-invented-rand-figure` were already
 failing before F4 (stale field keys, an imported options constant, a renamed export); F4 does not
 change their result and they are left for a separate cleanup.
+
+## F5 -- vehicles and set-up slots (Logistics page)
+
+The Logistics page replaces the seven fixed registration inputs, the "other vehicle" text field and
+the load-in text field with a set-up choice and a repeating vehicle table.
+
+- **Set-up day and slot.** `setupDay` is one of Tuesday 21, Wednesday 22 or Thursday 23 September
+  2027. `setupSlot` is a one-hour slot: 09:00 to 15:00 on Tuesday and Wednesday (7 slots), 09:00 to
+  11:00 on Thursday (3 slots). Both are optional. The slot list follows the day, is disabled until a
+  day is chosen, and a slot the new day does not offer is cleared. The list lives in
+  `lib/vendor-setup-slots.ts`; `setupChoiceErrors` is shared by the client and the server.
+- **Vehicles.** Up to 10 rows of registration number (max 30), vehicle type (car, SUV / bakkie,
+  panel van, delivery van, truck, trailer, other) and, for "other", a description (max 100). The
+  form starts with one empty row; blank rows are dropped from the payload. Rules live in
+  `lib/vendor-vehicles.ts`. Validator messages start with a bare cell key (`registrationNumber`,
+  `vehicleType`, `vehicleTypeOther`) that error placement routes to the `vehicles` table.
+- **Stored shape.** `vehicles: [{ registrationNumber, vehicleType, vehicleTypeOther | null }]`,
+  plus `setupDay` and `setupSlot`. Pack-up (`loadOutSlot`) stays a text field until round 2.
+- **Legacy fields.** The seven `*RegistrationNumber` fields, `otherVehicleDescription` and
+  `loadInSlot` are deprecated in place: the server still accepts and length-checks them, but the form
+  no longer sends them. `vehiclesForDisplay()` reads `vehicles` and falls back to the legacy fields,
+  so old submissions show in the admin detail (and the CSV in F7) as rows.
+- **Draft.** Still version 2. A stored `vehicles` value must be rows of three strings, otherwise it
+  is dropped.
+
+Legacy checks touched: `check-fieldset-maxlength-values` (loadInSlot no longer a field; it was
+already failing before F4) and `check-booth-fieldset-no-invented-rand-figure` (A31, already failing
+since F4) are unchanged in result. `vendor-f4-submissions-model/check-full-round-trip` passes.
+`vendor-f8-approval-email/check-full-logistics-render` does not load in this tree
+(`lib/secrets` import) and is unchanged by F5.

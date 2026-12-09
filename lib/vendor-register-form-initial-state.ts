@@ -68,16 +68,9 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   staffCountDay3: '',
   staffCountBreakdownDay: '',
 
-  carRegistrationNumber: '',
-  suvBakkieRegistrationNumber: '',
-  panelVanRegistrationNumber: '',
-  deliveryVanRegistrationNumber: '',
-  truckRegistrationNumber: '',
-  trailerRegistrationNumber: '',
-  otherVehicleRegistrationNumber: '',
-  otherVehicleDescription: '',
-
-  loadInSlot: '',
+  setupDay: '',
+  setupSlot: '',
+  vehicles: [],
   loadOutSlot: '',
   bio: '',
 

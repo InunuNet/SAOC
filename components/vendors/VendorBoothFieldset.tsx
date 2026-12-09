@@ -9,15 +9,16 @@ import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VENDOR_REGISTER_STAND_SIZE_RADIO_OPTIONS } from '@/lib/vendor-stand-size-options';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
+import { VendorSetupSlotFields } from './VendorSetupSlotFields';
 import { VendorStandPriceTag } from './VendorStandPriceTag';
+import { VendorVehicleRows } from './VendorVehicleRows';
 
 // Lee-Ann's 26 Aug source form, "BOOTH & LOGISTICS" section. M2 F17 (vendor-gated-registration-
 // flow) -- boothSize (fixed 3-value radio: single/double/triple) replaces the deprecated-in-place
-// free-numeric boothCount input; 7 discrete vehicle registration inputs replace the single
-// vehicleRegistrations free-text field. Both must stay in THIS file -- A31/A32 grep it directly,
-// not any extracted sub-component. Round 1 F4: the file now exports two parts, the stand size
-// choice (Stand page, each size with its price) and the vehicle block (Logistics page). Position,
-// tables and chairs, utilities and staff passes live in their own fieldsets.
+// free-numeric boothCount input. Round 1 F4: the file exports two parts, the stand size choice
+// (Stand page, each size with its price) and the logistics block (Logistics page). Round 1 F5:
+// the logistics block is the set-up day and slot, the vehicle rows and the pack-up slot.
+// Position, tables and chairs, utilities and staff passes live in their own fieldsets.
 interface VendorBoothFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -40,23 +41,6 @@ function priceDetails(
   }
   return details;
 }
-
-// M2 F14/F17 -- 7 discrete vehicle registration fields, replacing the single
-// vehicleRegistrations free-text field (deprecated in place). Data-driven so the fieldKeys
-// stay literal string values (grep-visible for A32) while keeping this file under this
-// project's 150-line convention.
-const VEHICLE_REGISTRATION_FIELDS: Array<{
-  key: keyof VendorRegisterFormState;
-  label: string;
-}> = [
-  { key: 'carRegistrationNumber', label: 'Car registration number' },
-  { key: 'suvBakkieRegistrationNumber', label: 'SUV / bakkie registration number' },
-  { key: 'panelVanRegistrationNumber', label: 'Panel van registration number' },
-  { key: 'deliveryVanRegistrationNumber', label: 'Less than 1 ton Delivery Van registration Number' },
-  { key: 'truckRegistrationNumber', label: 'Above 1 ton Truck registration number' },
-  { key: 'trailerRegistrationNumber', label: 'Trailer registration number' },
-  { key: 'otherVehicleRegistrationNumber', label: 'Other vehicle registration number' },
-];
 
 export function VendorBoothFieldset({
   state,
@@ -81,44 +65,14 @@ export function VendorBoothFieldset({
 export function VendorVehicleFields({ state, onFieldChange, disabled }: VendorBoothFieldsetProps) {
   return (
     <div className="space-y-5">
-      {/* M2 F14/F17 -- 7 discrete vehicle registration inputs, replacing the single
-          vehicleRegistrations free-text field (deprecated in place). Must stay inline in this
-          file -- A32 greps VendorBoothFieldset.tsx directly. */}
-      {VEHICLE_REGISTRATION_FIELDS.map(({ key, label }) => (
-        <VendorFormField
-          key={key}
-          fieldKey={key}
-          label={label}
-          htmlType="text"
-          value={state[key] as string}
-          onChange={(v) => onFieldChange(key, v)}
-          disabled={disabled}
-          required={false}
-          placeholder="e.g. CA 123-456"
-          maxLength={30}
-        />
-      ))}
-      <VendorFormField
-        fieldKey="otherVehicleDescription"
-        label="Other vehicle description"
-        htmlType="text"
-        value={state.otherVehicleDescription}
-        onChange={(v) => onFieldChange('otherVehicleDescription', v)}
+      {/* Round 1 F5 -- the set-up day and slot and the vehicle rows replace the 7 fixed
+          registration inputs and the load-in text field. Pack-up stays a text field until
+          round 2. */}
+      <VendorSetupSlotFields state={state} onFieldChange={onFieldChange} disabled={disabled} />
+      <VendorVehicleRows
+        value={state.vehicles}
+        onChange={(rows) => onFieldChange('vehicles', rows)}
         disabled={disabled}
-        required={false}
-        maxLength={100}
-      />
-
-      <VendorFormField
-        fieldKey="loadInSlot"
-        label="Preferred load-in time slot"
-        htmlType="text"
-        value={state.loadInSlot}
-        onChange={(v) => onFieldChange('loadInSlot', v)}
-        disabled={disabled}
-        required={false}
-        placeholder="e.g. Friday 14:00–16:00"
-        maxLength={100}
       />
       <VendorFormField
         fieldKey="loadOutSlot"

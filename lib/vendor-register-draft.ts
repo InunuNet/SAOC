@@ -33,6 +33,16 @@ function clampStep(step: unknown): number {
   return Math.min(Math.max(step, 0), LAST_VENDOR_REGISTER_STEP_INDEX);
 }
 
+const VEHICLE_ROW_KEYS = ['registrationNumber', 'vehicleType', 'vehicleTypeOther'] as const;
+
+/** A stored vehicles value must be rows of three strings, or the form would read a missing cell. */
+function isVehicleRows(stored: unknown): boolean {
+  return (
+    Array.isArray(stored) &&
+    stored.every((row) => isRecord(row) && VEHICLE_ROW_KEYS.every((key) => typeof row[key] === 'string'))
+  );
+}
+
 /** True when the stored value has the same shape as the initial value for that field. */
 function sameShape(initial: unknown, stored: unknown): boolean {
   if (Array.isArray(initial)) return Array.isArray(stored);
@@ -45,7 +55,9 @@ function restoreState(stored: unknown): VendorRegisterFormState {
   if (isRecord(stored)) {
     for (const [key, initial] of Object.entries(INITIAL_STATE)) {
       const value = stored[key];
-      if (value !== undefined && sameShape(initial, value)) restored[key] = value;
+      if (value === undefined || !sameShape(initial, value)) continue;
+      if (key === 'vehicles' && !isVehicleRows(value)) continue;
+      restored[key] = value;
     }
   }
   restored.termsAccepted = false;

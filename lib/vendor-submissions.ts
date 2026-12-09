@@ -19,6 +19,8 @@ import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import { VENDOR_EXTRA_ITEM_MAX_COUNT } from './vendor-order-pricing.ts';
+import { setupChoiceErrors } from './vendor-setup-slots.ts';
+import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
 import {
   BIO_MAX_CHARACTERS,
   BIO_WORD_COUNT_ERROR,
@@ -655,6 +657,10 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.otherVehicleDescription,
   );
+  // Round 1 F5 -- the legacy vehicle and loadInSlot checks above stay so a direct legacy POST
+  // is unchanged; the form now sends the vehicle rows and the set-up choice below.
+  errors.push(...setupChoiceErrors(record.setupDay, record.setupSlot));
+  errors.push(...validateVehicleEntries(record.vehicles));
 
   validateElectricalEquipmentEntries(record.electricalEquipmentEntries, errors);
   validateGasEquipmentEntries(record.gasEquipmentEntries, errors);
@@ -1111,6 +1117,10 @@ export function buildVendorSubmission(
     staffPerDay: input.staffPerDay,
     vehicleRegistrations: input.vehicleRegistrations,
     loadInSlot: input.loadInSlot,
+    setupDay: input.setupDay,
+    setupSlot: input.setupSlot,
+    // Round 1 F5 -- row by row, never a spread; absent stays undefined and is stripped below.
+    vehicles: storedVehicleRows(input.vehicles),
     loadOutSlot: input.loadOutSlot,
     bio: typeof input.bio === 'string' && input.bio.trim() === '' ? undefined : input.bio,
     paymentMethodsAccepted: input.paymentMethodsAccepted,

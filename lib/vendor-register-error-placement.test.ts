@@ -55,6 +55,8 @@ function reportedKeys(): Set<string> {
 // for legacy fields the form no longer sends or renders, and the whole-body check.
 const SUMMARY_ONLY_KEYS = [
   'boothCount',
+  'carRegistrationNumber',
+  'deliveryVanRegistrationNumber',
   'electricalEquipmentContinuousDetails',
   'electricalEquipmentContinuousOperation',
   'electricalEquipmentList',
@@ -74,18 +76,23 @@ const SUMMARY_ONLY_KEYS = [
   'input',
   'livePlantTypes',
   'livePlantTypesOther',
+  'loadInSlot',
+  'otherVehicleDescription',
+  'otherVehicleRegistrationNumber',
+  'panelVanRegistrationNumber',
   'plantsImportedForEvent',
   'productLiabilityInsuranceStatus',
   'sellsLivePlants',
   'socialMediaHandle',
   'specialWasteRequirements',
   'staffPerDay',
+  'suvBakkieRegistrationNumber',
   'trailerAttached',
+  'trailerRegistrationNumber',
+  'truckRegistrationNumber',
   'vehicleHeight',
   'vehicleLength',
   'vehicleRegistrations',
-  'vehicleType',
-  'vehicleTypeOther',
 ];
 
 test('the enumeration finds the keys the validators produce', () => {

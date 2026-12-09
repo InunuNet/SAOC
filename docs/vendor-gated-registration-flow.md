@@ -794,3 +794,7 @@ client pre-submit validator). The "rate to be confirmed" disclosure is retired; 
 ## Round 1 F4 note
 
 The registration form is now seven pages (previously four) with Lee-Ann's section notes; see [vendor-registration-round1.md](vendor-registration-round1.md#f4----the-seven-page-registration-form). Drafts are version 2; v1 drafts reopen on page 1.
+
+## Round 1 F5 note
+
+The seven vehicle registration fields, `otherVehicleDescription` and `loadInSlot` are no longer sent by the form. The Logistics page sends `setupDay`, `setupSlot` and a `vehicles` array instead; the old fields stay accepted and stored on pre-F5 documents. See [vendor-registration-round1.md](vendor-registration-round1.md#f5----vehicles-and-set-up-slots-logistics-page).

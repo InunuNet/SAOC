@@ -93,15 +93,9 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'staffCountDay2',
       'staffCountDay3',
       'staffCountBreakdownDay',
-      'carRegistrationNumber',
-      'suvBakkieRegistrationNumber',
-      'panelVanRegistrationNumber',
-      'deliveryVanRegistrationNumber',
-      'truckRegistrationNumber',
-      'trailerRegistrationNumber',
-      'otherVehicleRegistrationNumber',
-      'otherVehicleDescription',
-      'loadInSlot',
+      'setupDay',
+      'setupSlot',
+      'vehicles',
       'loadOutSlot',
       'storageRiskAcknowledged',
     ],
@@ -145,6 +139,7 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
 export const LAST_VENDOR_REGISTER_STEP_INDEX = VENDOR_REGISTER_STEPS.length - 1;
 
 const STAND_STEP_INDEX = 2;
+const LOGISTICS_STEP_INDEX = 3;
 const COMPLIANCE_STEP_INDEX = 5;
 
 /** Row-cell keys the validators report without a table name: the electrical table is on Stand. */
@@ -152,6 +147,9 @@ const ELECTRICAL_CELL_KEYS: readonly string[] = ['equipment', 'quantity', 'watta
 
 /** Row-cell keys of the gas table, which sits on Compliance. */
 const GAS_CELL_KEYS: readonly string[] = ['equipmentType', 'gasType', 'cylinderSize', 'cylinderCount'];
+
+/** Row-cell keys of the vehicles table, which sits on Logistics. */
+const VEHICLE_CELL_KEYS: readonly string[] = ['registrationNumber', 'vehicleType', 'vehicleTypeOther'];
 
 const STEP_INDEX_BY_KEY: ReadonlyMap<string, number> = new Map(
   VENDOR_REGISTER_STEPS.flatMap((step, index) =>
@@ -165,6 +163,7 @@ export function stepIndexOfErrorKey(key: string): number {
   if (known !== undefined) return known;
   if (ELECTRICAL_CELL_KEYS.includes(key)) return STAND_STEP_INDEX;
   if (GAS_CELL_KEYS.includes(key)) return COMPLIANCE_STEP_INDEX;
+  if (VEHICLE_CELL_KEYS.includes(key)) return LOGISTICS_STEP_INDEX;
   return LAST_VENDOR_REGISTER_STEP_INDEX;
 }
 

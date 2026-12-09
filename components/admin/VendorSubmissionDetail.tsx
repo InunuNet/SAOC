@@ -6,6 +6,8 @@ import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
 import { listingStatusLines } from '@/lib/vendor-listing-status';
 import { vendorApplicationStandSizeLabel } from '@/lib/vendor-application-stand-size-label';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
+import { setupSlotLabel, VENDOR_SETUP_DAYS } from '@/lib/vendor-setup-slots';
+import { formatVehicleForDisplay, vehiclesForDisplay } from '@/lib/vendor-vehicles';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
 import { compareStandSize, type StandOrderSizeFacts } from '@/lib/vendor-stand-paid-size';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
@@ -94,15 +96,6 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   eft: 'EFT',
   'not-applicable': 'Not applicable',
 };
-const VEHICLE_REGISTRATION_FIELDS: ReadonlyArray<readonly [string, keyof VendorSubmission]> = [
-  ['Car registration', 'carRegistrationNumber'],
-  ['SUV / bakkie registration', 'suvBakkieRegistrationNumber'],
-  ['Panel van registration', 'panelVanRegistrationNumber'],
-  ['Delivery van registration', 'deliveryVanRegistrationNumber'],
-  ['Truck registration', 'truckRegistrationNumber'],
-  ['Trailer registration', 'trailerRegistrationNumber'],
-  ['Other vehicle registration', 'otherVehicleRegistrationNumber'],
-];
 const SOCIAL_FIELDS: ReadonlyArray<readonly [string, keyof VendorSubmission]> = [
   ['Facebook', 'facebookHandle'],
   ['Instagram', 'instagramHandle'],
@@ -403,6 +396,16 @@ function gasRows(s: VendorSubmission): DetailRow[] {
   ];
 }
 
+function setupDayLabel(day: unknown): string | null {
+  const value = text(day);
+  return value === null ? null : (VENDOR_SETUP_DAYS.find((d) => d.value === value)?.label ?? value);
+}
+
+function setupSlotText(slot: unknown): string | null {
+  const value = text(slot);
+  return value === null ? null : setupSlotLabel(value);
+}
+
 function staffRows(s: VendorSubmission): DetailRow[] {
   return [
     row('Staff on setup day', text(s.staffCountSetupDay)),
@@ -417,10 +420,13 @@ function staffRows(s: VendorSubmission): DetailRow[] {
     row('Vehicle height', text(s.vehicleHeight)),
     row('Vehicle length', text(s.vehicleLength)),
     row('Trailer attached', yesNo(s.trailerAttached)),
-    ...VEHICLE_REGISTRATION_FIELDS.map(([label, key]) => row(label, text(s[key]))),
-    row('Other vehicle description', text(s.otherVehicleDescription)),
+    ...vehiclesForDisplay(s).map((vehicle, index) =>
+      row(`Vehicle ${index + 1}`, formatVehicleForDisplay(vehicle)),
+    ),
     ...legacyRow('Vehicle registrations', text(s.vehicleRegistrations)),
-    row('Load-in slot', text(s.loadInSlot)),
+    row('Set-up day', setupDayLabel(s.setupDay)),
+    row('Set-up time slot', setupSlotText(s.setupSlot)),
+    ...legacyRow('Load-in slot', text(s.loadInSlot)),
     row('Load-out slot', text(s.loadOutSlot)),
   ];
 }

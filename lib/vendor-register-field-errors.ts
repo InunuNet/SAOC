@@ -19,6 +19,7 @@ export type VendorRegisterErrorTarget =
 const TABLE_CELL_KEYS: Readonly<Record<string, readonly string[]>> = {
   electricalEquipmentEntries: ['equipment', 'quantity', 'wattage', 'runningTimePerDay'],
   gasEquipmentEntries: ['equipmentType', 'gasType', 'cylinderSize', 'cylinderCount'],
+  vehicles: ['registrationNumber', 'vehicleType', 'vehicleTypeOther'],
 };
 
 const ROW_INDEX_SUFFIX = /\[\d+\]$/;
