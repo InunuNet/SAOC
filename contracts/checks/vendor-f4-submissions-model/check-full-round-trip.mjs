@@ -60,7 +60,7 @@ for (const [field, expected] of Object.entries(FULL_DRAFT)) {
   expectField(field, expected);
 }
 
-expectField('status', 'submitted');
+expectField('status', 'approved');
 expectField('submittedAt', NOW);
 
 if (failures.length > 0) {
@@ -71,6 +71,6 @@ if (failures.length > 0) {
 
 console.log(
   'PASS: buildVendorSubmission() round-trips all 31 form fields unchanged from a fully-' +
-    'populated draft, and sets status:"submitted" and submittedAt to the injected now.',
+    'populated draft, and sets status:"approved" (round 1 F2 auto-approval) and submittedAt to the injected now.',
 );
 process.exit(0);

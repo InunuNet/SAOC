@@ -853,6 +853,15 @@ export interface VendorSubmission {
   reviewedBy?: string | null;
   reviewedAt?: Date | null;
 
+  // vendor-register-round1 F2 -- a full registration is approved when it is created. Both are
+  // set by buildVendorSubmission() and absent on documents that predate round 1 (those were
+  // approved by an admin through the review route).
+  approvalSource?: 'automatic-on-submit';
+  approvedAt?: Date | null;
+  // Set (best effort, after the create) when the automatic payment-link email was not sent;
+  // cleared to null by a successful "Get new payment link". Absent on a clean submission.
+  standPaymentLinkEmailFailedAt?: Date | null;
+
   // F7 (vendor-registration) — booth fee payment path, additive-only. proofOfPaymentPath/
   // proofOfPaymentUploadedAt are set by the PUBLIC proof-of-payment upload route
   // (app/api/vendors/[id]/proof-of-payment/route.ts) via lib/vendor-proof-of-payment-handler.ts.

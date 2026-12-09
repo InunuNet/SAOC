@@ -783,3 +783,7 @@ Full detail, checks and the open Ozow item are in [vendor-flow-fixes.md](vendor-
 - `contracts/golden/vendor-gated-registration-flow-f1/README.md` — Full decision record, every judgement call, why collections are separate, why the token is stateless-with-transactional-claim
 - `contracts/contract-vendor-gated-registration-flow.yaml` — Contract spec with all features and M1-M3 breakdown
 - `.env.local.example` — Environment variable setup, including `VENDOR_REGISTRATION_TOKEN_SECRET`
+
+## Round 1 F2: full registration auto-approves
+
+A full registration submit is now created with `status: 'approved'` and its stand payment link is minted, stored and emailed at once. Only the short application still needs admin approval. See [vendor-registration-round1.md](vendor-registration-round1.md).

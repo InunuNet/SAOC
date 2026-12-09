@@ -9,6 +9,7 @@ import {
 } from '@/lib/vendor-registration-rate-limit';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import type { VendorRegistrationConfirmationInput } from '@/lib/vendor-registration-confirmation';
+import type { StandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
 import type { VendorSubmission } from '@/types/index';
 
 /**
@@ -22,17 +23,40 @@ import type { VendorSubmission } from '@/types/index';
  * offline against this function directly, never by source-grep.
  */
 
-export interface VendorRegistrationWriteResult {
-  id: string;
+/** A freshly minted stand-payment link: the SEC-22 record that is stored and the URL that is mailed. */
+export interface IssuedPaymentLink {
+  record: StandPaymentLinkRecord;
+  paymentUrl: string;
 }
+
+/** The document the route creates: the submission plus its link record (null when none minted). */
+export type VendorRegistrationDocument = Omit<VendorSubmission, 'id'> & {
+  standPaymentLink: StandPaymentLinkRecord | null;
+};
 
 export interface VendorRegistrationHandlerDeps {
   now: Date;
   rateLimitKey: string;
   getPriorAttempts(key: string): VendorRegistrationAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
-  write(doc: Omit<VendorSubmission, 'id'>): Promise<VendorRegistrationWriteResult>;
+  /** Round 1 F2: the id is allocated first so the payment link can be minted for it and stored
+   *  in the same create (route: db.collection(...).doc().id). */
+  allocateSubmissionId(): string;
+  /** Mints the token and builds the SEC-22 record and URL for this id. Null when the signing
+   *  secret is unset. A rejection is treated as null: the submission is never refused for it. */
+  issuePaymentLink(submissionId: string): Promise<IssuedPaymentLink | null>;
+  /** Creates the document under the allocated id (route: ref.create(), never set/add). */
+  write(submissionId: string, doc: VendorRegistrationDocument): Promise<void>;
   sendConfirmationEmail(input: Omit<VendorRegistrationConfirmationInput, 'env'>): Promise<void>;
+  /** Round 1 F2: the payment-link email, fired right after the confirmation email. */
+  sendPaymentLinkEmail(input: {
+    businessName: string;
+    contactPersonName: string;
+    contactEmail: string;
+    paymentUrl: string;
+  }): Promise<void>;
+  /** Flags standPaymentLinkEmailFailedAt on the stored submission (best effort). */
+  markPaymentLinkEmailFailed(submissionId: string): Promise<void>;
   /** G1 (vendor-flow-notifications) -- admin notice on full registration submitted. Fired
    *  immediately after sendConfirmationEmail, through the SAME onEmailError callback -- no new
    *  error channel. See contracts/golden/vendor-flow-notifications/README.md. */
@@ -91,10 +115,24 @@ export async function handleVendorRegistration(
   // transformed a second time here.
   const built = buildVendorSubmission(rawInput as VendorSubmissionDraft, deps.now);
 
-  // 6. On a write failure, return 500 immediately and NEVER call sendConfirmationEmail.
-  let writeResult: VendorRegistrationWriteResult;
+  // 6. Round 1 F2: allocate the id, mint the payment link for it, and store both in ONE create.
+  // A missing secret or a throwing mint yields no link (flagged below); it never refuses the
+  // submission. The link is recorded before it is emailed, so no emailed link is unrecorded.
+  const submissionId = deps.allocateSubmissionId();
+  let link: IssuedPaymentLink | null = null;
   try {
-    writeResult = await deps.write(built);
+    link = await deps.issuePaymentLink(submissionId);
+  } catch (error) {
+    deps.onEmailError(error);
+  }
+  const document: VendorRegistrationDocument = {
+    ...built,
+    standPaymentLink: link === null ? null : link.record,
+  };
+
+  // On a write failure, return 500 immediately and NEVER send any email.
+  try {
+    await deps.write(submissionId, document);
   } catch {
     return { status: 500, body: { error: 'Failed to save vendor registration. Please try again.' } };
   }
@@ -108,10 +146,32 @@ export async function handleVendorRegistration(
         businessName: built.businessName,
         contactPersonName: built.contactPersonName,
         contactEmail: built.contactEmail,
-        vendorSubmissionId: writeResult.id,
+        vendorSubmissionId: submissionId,
       }),
     deps.onEmailError,
   );
+
+  // 7a. Round 1 F2: the payment link. No link, or a link email that was not sent, flags the
+  // submission so the admin can see it and use "Get new payment link". Exactly one send, no retry.
+  let paymentLinkEmailSent = false;
+  if (link !== null) {
+    const { paymentUrl } = link;
+    await deliverConfirmationEmailAfterCommit(async () => {
+      await deps.sendPaymentLinkEmail({
+        businessName: built.businessName,
+        contactPersonName: built.contactPersonName,
+        contactEmail: built.contactEmail,
+        paymentUrl,
+      });
+      paymentLinkEmailSent = true;
+    }, deps.onEmailError);
+  }
+  if (!paymentLinkEmailSent) {
+    await deliverConfirmationEmailAfterCommit(
+      () => deps.markPaymentLinkEmailFailed(submissionId),
+      deps.onEmailError,
+    );
+  }
 
   // 7b. G1 (vendor-flow-notifications) -- a second, independent admin notice, reusing the
   // SAME injected onEmailError. A rejecting sendAdminNotice must never change the eventual
@@ -121,14 +181,14 @@ export async function handleVendorRegistration(
       deps.sendAdminNotice({
         businessName: built.businessName,
         contactPersonName: built.contactPersonName,
-        vendorSubmissionId: writeResult.id,
+        vendorSubmissionId: submissionId,
       }),
     deps.onEmailError,
   );
 
   // 8. Zero authorization meaning: exactly { success, id }, never the submitted payload
   // echoed back, never a status/roles/admin-flavoured key of any kind.
-  return { status: 201, body: { success: true, id: writeResult.id } };
+  return { status: 201, body: { success: true, id: submissionId } };
 }
 
 /** Fallback only -- decideVendorRegistrationRateLimit always returns a non-null retryAfterMs

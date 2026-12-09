@@ -125,7 +125,7 @@ if (tableRaw) {
 
 // --- 4. Confirmation email carries the link ---------------------------------------------------
 const handler = strip(read('lib/vendor-registration-handler.ts') ?? '');
-expect(/sendConfirmationEmail\(\{[\s\S]*?vendorSubmissionId:\s*writeResult\.id/.test(handler), 'handler must pass vendorSubmissionId: writeResult.id into sendConfirmationEmail.');
+expect(/sendConfirmationEmail\(\{[\s\S]*?vendorSubmissionId:\s*submissionId/.test(handler), 'handler must pass vendorSubmissionId: submissionId into sendConfirmationEmail.');
 const confirmationRaw = read('lib/vendor-registration-confirmation.ts');
 if (confirmationRaw) {
   expect(/mintVendorPhotoUploadUrl/.test(strip(confirmationRaw)), 'confirmation sender must mint the link via mintVendorPhotoUploadUrl().');

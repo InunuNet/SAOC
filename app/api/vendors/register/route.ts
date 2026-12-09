@@ -30,6 +30,10 @@ import {
 import { sendVendorRegistrationConfirmationEmail } from '@/lib/vendor-registration-confirmation';
 import { sendVendorSubmissionAdminNoticeEmail } from '@/lib/vendor-submission-admin-notice';
 import { mailOriginsFor } from '@/lib/mail-origins';
+import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import { buildStandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
+import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-notice';
+import { buildVendorStandPaymentUrl } from '@/lib/vendor-stand-payment-url';
 import { withRegistrationUploadToken } from '@/lib/vendor-upload-gate';
 
 /**
@@ -199,22 +203,47 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return invalidTokenResponse();
   }
 
+  const submissionsCollection = db.collection(VENDOR_SUBMISSIONS_COLLECTION);
   const result = await handleVendorRegistration(vendorSubmissionInput, {
     now,
     rateLimitKey: `vendor-register-ip:${clientKey}`,
     getPriorAttempts: (key) => rateLimitStore.getPriorAttempts(key),
     recordAttempt: (key, at) => rateLimitStore.recordAttempt(key, at),
-    write: async (doc) => {
-      const ref = await db
-        .collection(VENDOR_SUBMISSIONS_COLLECTION)
-        .add({
-          ...withVendorApplicationId(doc, verification.applicationId),
-          deployEnv: formEnv.deployEnv,
-          submittedAt: Timestamp.fromDate(doc.submittedAt),
-        });
-      return { id: ref.id };
+    allocateSubmissionId: () => submissionsCollection.doc().id,
+    issuePaymentLink: async (submissionId) => {
+      const paymentSecret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
+      if (!paymentSecret) {
+        console.error(
+          '[vendors/register/route] VENDOR_STAND_PAYMENT_TOKEN_SECRET is unset; payment link not issued (registration unaffected).',
+        );
+        return null;
+      }
+      const { token, nonce, expiresAt } = mintVendorStandPaymentToken({
+        vendorSubmissionId: submissionId,
+        secret: paymentSecret,
+        now,
+      });
+      return {
+        record: buildStandPaymentLinkRecord({ nonce, issuedAt: now, expiresAt, issuedBy: null }),
+        paymentUrl: buildVendorStandPaymentUrl(token, mailOriginsFor(formEnv.env)),
+      };
+    },
+    // create(), never set/add: the id was allocated above and a second write under it must fail.
+    write: async (submissionId, doc) => {
+      await submissionsCollection.doc(submissionId).create({
+        ...withVendorApplicationId(doc, verification.applicationId),
+        deployEnv: formEnv.deployEnv,
+        submittedAt: Timestamp.fromDate(doc.submittedAt),
+      });
     },
     sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail({ ...input, env: formEnv.env }),
+    sendPaymentLinkEmail: (input) =>
+      sendVendorStandPaymentNoticeEmail({ ...input, env: formEnv.env }),
+    markPaymentLinkEmailFailed: async (submissionId) => {
+      await submissionsCollection.doc(submissionId).update({
+        standPaymentLinkEmailFailedAt: Timestamp.fromDate(now),
+      });
+    },
     sendAdminNotice: (input) =>
       sendVendorSubmissionAdminNoticeEmail({
         ...input,
@@ -223,7 +252,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }),
     onEmailError: (error) => {
       console.error(
-        '[vendors/register/route] Confirmation email failed (non-fatal):',
+        '[vendors/register/route] Post-commit step failed (non-fatal):',
         error instanceof Error ? error.message : 'unknown error',
       );
     },

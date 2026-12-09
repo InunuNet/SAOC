@@ -62,7 +62,7 @@ export function VendorRegisterSuccess({ descriptor }: VendorRegisterSuccessProps
         Please quote this number in any follow-up correspondence.
       </p>
       <p className="font-sans text-[15px] leading-relaxed text-ink/80">
-        Our team will review your registration and be in touch.
+        We will email you a link to pay for your stand.
       </p>
 
       <div className="space-y-4 border-t border-rule pt-6">

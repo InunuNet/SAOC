@@ -43,9 +43,14 @@ function makeDeps(key, priorAttempts) {
     rateLimitKey: key,
     getPriorAttempts: (queriedKey) => (queriedKey === key ? priorAttempts : []),
     recordAttempt: () => {},
-    write: async (doc) => {
+    allocateSubmissionId: () => 'write-id-for-' + key,
+    // Round 1 F2 deps: the id is allocated first, the link is minted for it, and the
+    // payment-link email plus its failure flag follow the confirmation email.
+    issuePaymentLink: async () => null,
+    sendPaymentLinkEmail: async () => {},
+    markPaymentLinkEmailFailed: async () => {},
+    write: async (_id, doc) => {
       writeCalls.push(doc);
-      return { id: 'write-id-for-' + key };
     },
     sendConfirmationEmail: async (input) => {
       emailCalls.push(input);
