@@ -24,7 +24,7 @@ const CASES = [
   {
     name: 'limiter as an if-test and request.headers before it',
     expect: true,
-    source: wrap(`const h = request.headers.get('host');\n  if (!consumeRateLimit(deps, h, 5, 1).allowed) return new Response('no');\n  ${PARSE_CALL}`),
+    source: wrap(`const h = request.headers.get('host');\n  if (!consumeRateLimit(deps, h, 5, 1)) return new Response('no');\n  ${PARSE_CALL}`),
   },
   { name: 'limiter only in an unused helper', expect: false, source: wrap(PARSE_CALL, `function unused() { ${LIMIT_CALL} }`) },
   { name: 'limiter only in a comment', expect: false, source: wrap(`// ${LIMIT_CALL}\n  /* ${LIMIT_CALL} */\n  ${PARSE_CALL}`) },
@@ -80,6 +80,38 @@ export const POST = async (request: Request) => {
     name: 'request passed to a helper before the limiter',
     expect: false,
     source: wrap(`await readBody(request);\n  ${LIMIT_CALL}\n  ${PARSE_CALL}`, 'declare function readBody(r: Request): Promise<void>;'),
+  },
+  {
+    name: 'body read inside the limiter call arguments',
+    expect: false,
+    source: wrap(`consumeRateLimit(deps, String(await request.json()), 5, 1);\n  ${PARSE_CALL}`),
+  },
+  {
+    name: 'multi-declarator const runs an earlier initializer first',
+    expect: false,
+    source: wrap(`const raw = await request.json(), limit = consumeRateLimit(deps, key, 5, 1);\n  ${PARSE_CALL}\n  void raw; void limit;`),
+  },
+  {
+    name: 'arguments[0] aliases request',
+    expect: false,
+    source: wrap(`const r = arguments[0];\n  void r;\n  ${LIMIT_CALL}\n  ${PARSE_CALL}`),
+  },
+  {
+    name: 'extra parameter default reads the body',
+    expect: false,
+    source: `${IMPORT}
+export async function POST(request: Request, bodyPromise = request.json()) {
+  ${LIMIT_CALL}
+  ${PARSE_CALL}
+  void bodyPromise;
+  return new Response('ok');
+}
+`,
+  },
+  {
+    name: 'limiter wrapped in another call',
+    expect: false,
+    source: wrap(`const v = String(consumeRateLimit(deps, key, 5, 1));\n  ${PARSE_CALL}\n  void v;`),
   },
   { name: 'no body read after the limiter', expect: false, source: wrap(LIMIT_CALL) },
 ];

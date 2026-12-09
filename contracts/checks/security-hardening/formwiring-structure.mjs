@@ -1,6 +1,7 @@
 // Structural proof, built on the TypeScript AST, that a form route's exported POST handler runs
 // the rate limiter before it touches the request body. Built to fail closed: the limiter must be
-// a top-level statement of POST calling the imported consumeRateLimit directly, nothing before it
+// a single-purpose top-level statement of POST calling the imported consumeRateLimit directly,
+// POST takes exactly one plain `request` parameter, nothing before the limiter (or in its arguments)
 // may use `request` except `request.headers`, and a body read must follow it. Comments, strings,
 // helpers, conditionals and shadowed names cannot satisfy it. Shared by check.mts and
 // formwiring-fixtures.mjs.
@@ -20,31 +21,37 @@ const isFunctionLike = (node) =>
 
 const isExported = (node) => (ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export) !== 0;
 
-/** Strip wrappers that do not change which call runs: await, parentheses, `!`, `.prop`, casts. */
-function unwrap(expr) {
+/** Strip only await and parentheses: nothing else may wrap the limiter call. */
+function stripAwait(expr) {
   let node = expr;
-  for (;;) {
-    if (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)
-      || ts.isAsExpression(node) || ts.isPropertyAccessExpression(node)) node = node.expression;
-    else if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) node = node.operand;
-    else return node;
-  }
+  while (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node)) node = node.expression;
+  return node;
 }
 
-/** The expression a top-level statement evaluates first: its expression, initializer or if-test. */
-function statementExpressions(stmt) {
-  if (ts.isExpressionStatement(stmt)) return [stmt.expression];
-  if (ts.isIfStatement(stmt)) return [stmt.expression];
-  if (ts.isVariableStatement(stmt)) {
-    return stmt.declarationList.declarations.map((d) => d.initializer).filter(Boolean);
-  }
-  return [];
-}
-
-const isDirectLimiterCall = (expr) => {
-  const call = unwrap(expr);
-  return ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === LIMITER;
+const asLimiterCall = (expr) => {
+  const call = stripAwait(expr);
+  return ts.isCallExpression(call) && ts.isIdentifier(call.expression) && call.expression.text === LIMITER
+    ? call
+    : null;
 };
+
+/**
+ * The limiter call when the statement is single-purpose: `[const|let] x = [await] limiter(...)`
+ * with exactly one declarator, `[await] limiter(...);`, or `if (![await] limiter(...))`.
+ */
+function limiterCallOf(stmt) {
+  if (ts.isExpressionStatement(stmt)) return asLimiterCall(stmt.expression);
+  if (ts.isVariableStatement(stmt)) {
+    const decls = stmt.declarationList.declarations;
+    return decls.length === 1 && decls[0].initializer ? asLimiterCall(decls[0].initializer) : null;
+  }
+  if (ts.isIfStatement(stmt)) {
+    const test = stripAwait(stmt.expression);
+    const negated = ts.isPrefixUnaryExpression(test) && test.operator === ts.SyntaxKind.ExclamationToken;
+    return negated ? asLimiterCall(test.operand) : null;
+  }
+  return null;
+}
 
 /** Does this identifier node declare (or assign) a binding rather than just reference one? */
 function bindsName(node) {
@@ -83,6 +90,16 @@ function limiterImport(sf) {
   return specs.length === 1 ? specs[0] : undefined;
 }
 
+function usesArguments(fn) {
+  let found = false;
+  const visit = (node) => {
+    if (ts.isIdentifier(node) && node.text === 'arguments') found = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(fn);
+  return found;
+}
+
 function findHandler(sf) {
   const found = [];
   for (const stmt of sf.statements) {
@@ -101,8 +118,8 @@ function findHandler(sf) {
   return found;
 }
 
-/** Statements before the limiter may use `request` only as `request.headers`. */
-function misusedRequest(stmts) {
+/** Nodes that run before the limiter body may use `request` only as `request.headers`. */
+function misusedRequest(nodes) {
   let misuse = null;
   const visit = (node) => {
     if (misuse) return;
@@ -114,7 +131,7 @@ function misusedRequest(stmts) {
     }
     ts.forEachChild(node, visit);
   };
-  stmts.forEach(visit);
+  nodes.forEach(visit);
   return misuse;
 }
 
@@ -139,23 +156,26 @@ export function checkLimiterBeforeBodyRead(sourceText) {
   const handlers = findHandler(sf);
   if (handlers.length !== 1 || !handlers[0].exported) return fail(`no single exported ${HANDLER} handler`);
   const { fn } = handlers[0];
+  if (fn.parameters.length !== 1) return fail(`${HANDLER} must take exactly one parameter`);
   const param = fn.parameters[0];
-  if (!param || !ts.isIdentifier(param.name) || param.name.text !== REQUEST) {
-    return fail(`${HANDLER} must take its request as a parameter named ${REQUEST}`);
+  if (!ts.isIdentifier(param.name) || param.name.text !== REQUEST || param.initializer || param.dotDotDotToken) {
+    return fail(`${HANDLER} must take one plain parameter named ${REQUEST}, no default or rest`);
   }
+  if (usesArguments(fn)) return fail(`${HANDLER} must not use \`arguments\``);
   const spec = limiterImport(sf);
   if (!spec) return fail(`${LIMITER} must be one named import from ${LIMITER_MODULE}`);
   if (bindingsOf(sf, LIMITER, spec).length > 0) return fail(`${LIMITER} is declared, assigned or shadowed`);
   if (bindingsOf(fn.body, REQUEST, null).length > 0) return fail(`${REQUEST} is redeclared inside ${HANDLER}`);
 
   const stmts = [...fn.body.statements];
-  const limiterIndex = stmts.findIndex((s) => statementExpressions(s).some(isDirectLimiterCall));
-  if (limiterIndex < 0) return fail(`${HANDLER} has no top-level statement calling ${LIMITER} directly`);
+  const limiterIndex = stmts.findIndex((s) => limiterCallOf(s) !== null);
+  if (limiterIndex < 0) return fail(`${HANDLER} has no single-purpose top-level ${LIMITER} statement`);
   const before = stmts.slice(0, limiterIndex);
   if (before.some((s) => ts.isReturnStatement(s) || ts.isThrowStatement(s))) {
     return fail(`a top-level return or throw makes the ${LIMITER} statement unreachable`);
   }
-  const misuse = misusedRequest(before);
+  const limiterCall = limiterCallOf(stmts[limiterIndex]);
+  const misuse = misusedRequest([...before, ...limiterCall.arguments]);
   if (misuse) return fail(`${REQUEST} is used before the rate limit other than as ${REQUEST}.headers`);
 
   const afterEnd = stmts[limiterIndex].getEnd();
