@@ -17,9 +17,10 @@ export type PhotoLinkDecision =
 
 export function decidePhotoLink(input: {
   status: unknown;
+  approvalSource?: unknown;
   uploadedProductPhotoCount: number;
 }): PhotoLinkDecision {
-  if (!acceptsMarketingUploads(input.status)) return { ok: false, reason: 'locked' };
+  if (!acceptsMarketingUploads(input.status, input.approvalSource)) return { ok: false, reason: 'locked' };
   if (input.uploadedProductPhotoCount >= MAX_PRODUCT_PHOTO_COUNT) {
     return { ok: false, reason: 'full' };
   }
@@ -41,6 +42,7 @@ export function decidePhotoLinkRotation(
 ): PhotoLinkRotation {
   const decision = decidePhotoLink({
     status: submission.status,
+    approvalSource: submission.approvalSource,
     uploadedProductPhotoCount: countOwnedProductPhotoPaths(submissionId, [
       submission.productPhoto1Path,
       submission.productPhoto2Path,

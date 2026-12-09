@@ -20,6 +20,15 @@ export function isAutoApproved(submission: AutoApprovalFields): boolean {
   return submission.status === 'approved' && submission.approvalSource === 'automatic-on-submit';
 }
 
+/** The row with the failed-email flag cleared when `row.id` is `id`; any other row unchanged. */
+export function withPaymentLinkEmailCleared<T extends AutoApprovalFields & { id: string }>(
+  row: T,
+  id: string,
+): T {
+  if (row.id !== id || !row.standPaymentLinkEmailFailedAt) return row;
+  return { ...row, standPaymentLinkEmailFailedAt: null };
+}
+
 /** True when the flag is set (a Date once serialised) and the submission is still approved. */
 export function paymentLinkEmailNotSent(submission: AutoApprovalFields): boolean {
   return (
