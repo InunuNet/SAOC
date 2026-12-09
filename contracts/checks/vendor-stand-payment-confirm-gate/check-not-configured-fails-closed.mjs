@@ -107,7 +107,7 @@ setConfirmNotificationResult({ confirmed: false, reason: 'not-configured' });
 const notification = {
   reference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-not-configured-1',
 };
 

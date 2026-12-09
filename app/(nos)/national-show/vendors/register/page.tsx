@@ -67,9 +67,9 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
 
   const session = await readVendorRegistrationSession();
   // Known limitation (by design): these prices are a preview computed once per server render.
-  // A tab left open across the early-bird cutoff shows a stale bold figure. The vendor pays later,
+  // A tab left open while the prices change shows a stale bold figure. The vendor pays later,
   // after admin approval, and the payment page re-prices server-side at that moment, so a gap
-  // exists however fresh the form is. The "Early-bird Rx, then Ry" line discloses both figures.
+  // exists however fresh the form is.
   const standPrices = session.usable ? await readStandPrices() : null;
 
   return (

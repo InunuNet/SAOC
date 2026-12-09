@@ -33,11 +33,12 @@ function shownAmounts(html: string): string[] {
   return [...html.matchAll(/data-stand-price=""[^>]*>([^<]*)<\/strong>/g)].map((m) => m[1]);
 }
 
-for (const [tier, now] of [
-  ['early-bird', EARLY_BIRD_NOW],
-  ['regular', REGULAR_NOW],
+// No early-bird discount applies (Brad 9 Dec 2026): the same prices show before and after the cutoff.
+for (const [when, now] of [
+  ['before the cutoff', EARLY_BIRD_NOW],
+  ['after the cutoff', REGULAR_NOW],
 ] as const) {
-  test(`registration form shows resolveVendorStandPrice amounts, ${tier} tier`, () => {
+  test(`registration form shows resolveVendorStandPrice amounts, ${when}`, () => {
     const html = render(buildVendorStandPriceQuotes(now, CUTOFF_ISO));
     const expected = VENDOR_STAND_BOOTH_SIZES.map((size) => {
       const resolution = resolveVendorStandPrice(size, now, CUTOFF_ISO);
@@ -46,7 +47,8 @@ for (const [tier, now] of [
     });
     const shown = shownAmounts(html).map((s) => s.replace(/&nbsp;| /g, ' '));
     assert.deepEqual(shown, expected);
-    assert.equal(html.includes('Early-bird '), tier === 'early-bird');
+    assert.deepEqual(shown, ['R3500', 'R6500', 'R9680']);
+    assert.equal(html.includes('Early-bird '), false);
   });
 }
 

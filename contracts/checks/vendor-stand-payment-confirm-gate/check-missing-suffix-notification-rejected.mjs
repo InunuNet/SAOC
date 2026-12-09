@@ -145,7 +145,7 @@ assert(
 const missingSuffixAttempt = await callItn({
   reference: bareReference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-missing-suffix-1',
 });
 
@@ -180,7 +180,7 @@ assert(
 const genuine = await callItn({
   reference: realReference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-missing-suffix-genuine',
 });
 assert(genuine.status === 200, `expected the genuine notification to be acknowledged 200, got ${genuine.status}`);

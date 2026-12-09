@@ -170,7 +170,7 @@ assert(
 const genuinePaid = await callItn({
   reference: attemptBReference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-attempt-b-paid',
 });
 assert(genuinePaid.status === 200, `expected the genuine paid notification to be acknowledged 200, got ${genuinePaid.status}`);

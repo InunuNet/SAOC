@@ -151,7 +151,7 @@ setConfirmNotificationResultSequence([
 const delivery = await callItn({
   reference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-transaction-retry-1',
 });
 

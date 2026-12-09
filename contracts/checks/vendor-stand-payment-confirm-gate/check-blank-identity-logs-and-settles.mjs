@@ -125,7 +125,7 @@ try {
   itnResult = await callItn({
     reference,
     rawStatus: 'paid',
-    grossAmountCents: 145000,
+    grossAmountCents: 350000,
     gatewayPaymentId: 'pf-blank-identity-1',
   });
 } finally {
