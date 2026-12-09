@@ -42,7 +42,7 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
 
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Marketing</h2>
+      <h3 className="font-serif font-normal text-[20px] text-ink">Marketing</h3>
 
       <VendorFormField
         fieldKey="bio"

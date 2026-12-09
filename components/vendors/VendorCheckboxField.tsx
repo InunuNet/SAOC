@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { useVendorFieldError } from './VendorFieldErrorsContext';
 
 // Generic single checkbox (termsAccepted). id contract: id="vendor-register-<key>" +
@@ -5,6 +7,8 @@ import { useVendorFieldError } from './VendorFieldErrorsContext';
 interface VendorCheckboxFieldProps {
   fieldKey: string;
   label: string;
+  /** Rich label (for example one containing a link); `label` stays the plain-text name. */
+  labelContent?: ReactNode;
   value: boolean;
   onChange: (value: boolean) => void;
   disabled: boolean;
@@ -29,6 +33,7 @@ const labelTopClass = 'flex min-h-11 items-start gap-2.5 font-sans text-[15px] l
 export function VendorCheckboxField({
   fieldKey,
   label,
+  labelContent,
   value,
   onChange,
   disabled,
@@ -55,7 +60,7 @@ export function VendorCheckboxField({
         className={`${checkboxClass}${alignTop ? ` ${checkboxNoShrinkClass}` : ''} mt-0.5`}
       />
       <span className={alignTop ? 'self-baseline' : undefined}>
-        {label}
+        {labelContent ?? label}
       </span>
     </label>
   );

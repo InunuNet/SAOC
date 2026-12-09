@@ -54,7 +54,7 @@ test('editing a reported field clears its mark at once; other marks stay until r
   const name = byId('vendor-register-businessName');
   assert.equal(name.getAttribute('aria-invalid'), 'true');
   assert.ok(doc.getElementById('vendor-register-businessName-error'));
-  const other = byId('vendor-register-contactPersonName');
+  const other = byId('vendor-register-physicalAddress');
   assert.equal(other.getAttribute('aria-invalid'), 'true');
 
   await type(name, 'Cape Orchids');
@@ -63,13 +63,13 @@ test('editing a reported field clears its mark at once; other marks stay until r
   assert.equal(edited.getAttribute('aria-invalid'), null);
   assert.equal(edited.getAttribute('aria-describedby'), null);
   assert.equal(doc.getElementById('vendor-register-businessName-error'), null);
-  assert.equal(byId('vendor-register-contactPersonName').getAttribute('aria-invalid'), 'true');
+  assert.equal(byId('vendor-register-physicalAddress').getAttribute('aria-invalid'), 'true');
 
   await act(async () => {
     form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
   });
   assert.equal(byId('vendor-register-businessName').getAttribute('aria-invalid'), null);
-  assert.equal(byId('vendor-register-contactPersonName').getAttribute('aria-invalid'), 'true');
+  assert.equal(byId('vendor-register-physicalAddress').getAttribute('aria-invalid'), 'true');
 
   await act(async () => {
     root.unmount();

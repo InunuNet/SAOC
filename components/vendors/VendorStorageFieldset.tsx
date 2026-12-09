@@ -22,7 +22,7 @@ export function VendorStorageFieldset({
 }: VendorStorageFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Storage &amp; security</h2>
+      <h3 className="font-serif font-normal text-[20px] text-ink">Storage &amp; security</h3>
 
       <VendorCheckboxField
         fieldKey="storageRiskAcknowledged"

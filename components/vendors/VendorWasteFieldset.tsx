@@ -32,9 +32,9 @@ const WASTE_TYPE_OPTIONS = [
 export function VendorWasteFieldset({ state, onFieldChange, disabled }: VendorWasteFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">
+      <h3 className="font-serif font-normal text-[20px] text-ink">
         Waste, cleaning and environmental impacts
-      </h2>
+      </h3>
 
       <VendorCheckboxGroupField
         fieldKey="wasteTypes"

@@ -40,6 +40,9 @@
  */
 
 .nos-theme {
+  /* The NOS palette is light only; stop the browser darkening native controls and scrollbars. */
+  color-scheme: only light;
+
   /* ---- NOS raw palette (committee-approved + emblem-sampled; see
      .agent/memory/project/specs/nos-design-system/goldens/nos-contrast.golden.md
      for the full contrast table). Every hex below is a member of that sanctioned

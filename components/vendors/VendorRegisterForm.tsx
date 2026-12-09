@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { Button } from '@/components/nos/Button';
 import {
   buildVendorRegistrationPayload,
   type VendorRegisterFieldChangeHandler,
@@ -18,17 +19,25 @@ import {
   withoutEditedFields,
 } from '@/lib/vendor-register-field-errors';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
-import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
-import { VendorContactFieldset } from './VendorContactFieldset';
-import { VendorCategoryFieldset } from './VendorCategoryFieldset';
+import {
+  clearVendorRegisterDraft,
+  loadVendorRegisterDraft,
+  saveVendorRegisterDraft,
+} from '@/lib/vendor-register-draft';
+import {
+  errorsForStep,
+  firstStepWithErrors,
+  LAST_VENDOR_REGISTER_STEP_INDEX,
+  validateVendorRegisterStep,
+  VENDOR_REGISTER_STEPS,
+} from '@/lib/vendor-register-steps';
+import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
-import { VendorBoothFieldset } from './VendorBoothFieldset';
-import { VendorStorageFieldset } from './VendorStorageFieldset';
-import { VendorWasteFieldset } from './VendorWasteFieldset';
-import { VendorMarketingFieldset } from './VendorMarketingFieldset';
-import { VendorPaymentFieldset } from './VendorPaymentFieldset';
-import { VendorDeclarationFieldset } from './VendorDeclarationFieldset';
+import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
+import { VendorOrderSummaryBar } from './VendorOrderSummary';
+import { VendorRegisterProgress } from './VendorRegisterProgress';
 import { VendorRegisterStatusBanner } from './VendorRegisterStatusBanner';
+import { VendorRegisterStepPanels } from './VendorRegisterStepPanels';
 import { VendorRegisterSuccess } from './VendorRegisterSuccess';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
@@ -51,20 +60,35 @@ interface VendorRegisterFormProps {
   initialBusinessName?: string;
   /** Per-size stand prices resolved on the server; null or absent shows sizes without prices. */
   standPrices?: VendorStandPriceQuote[] | null;
+  /** Opaque key for this vendor's sessionStorage draft; empty keeps no draft. */
+  draftKey?: string;
+}
+
+/** sessionStorage, or null where it is missing or blocked (private mode, site data off). */
+function browserSessionStorage(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
 export function VendorRegisterForm({
   initialBusinessName,
   standPrices,
+  draftKey = '',
 }: VendorRegisterFormProps = {}) {
   const [state, setState] = useState<VendorRegisterFormState>({
     ...INITIAL_STATE,
     businessName: initialBusinessName ?? '',
   });
+  const [step, setStep] = useState(0);
+  const [restored, setRestored] = useState(false);
   const [hp, setHp] = useState(''); // honeypot -- never sent to the API
   const [status, setStatus] = useState<Status>('idle');
   const [descriptor, setDescriptor] = useState<VendorRegisterResponseDescription | null>(null);
   const bannerRef = useRef<HTMLDivElement>(null);
+  const focusStepHeading = useRef(false);
   // Submit stays disabled until React has attached the onSubmit handler, so a pre-hydration
   // submit can never fall through to a native form submission.
   const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
@@ -89,9 +113,39 @@ export function VendorRegisterForm({
     [descriptor, edited],
   );
 
-  // The form runs to 30+ fields -- long enough that a banner rendered above the fieldsets is
-  // off-screen for anyone submitting from the bottom. Without this, a real validation error
-  // (or network failure) reads as "the button did nothing."
+  const summary = useMemo(() => buildVendorOrderSummary(state, standPrices), [state, standPrices]);
+
+  // The draft is read after mount, never during render, so the server and first client render
+  // agree. The saved step and fields come back; the terms acceptance never does.
+  useEffect(() => {
+    const draft = loadVendorRegisterDraft(browserSessionStorage(), draftKey);
+    if (draft) {
+      // Restoring from sessionStorage is an external-system read that exists only after mount.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState({
+        ...draft.state,
+        businessName: draft.state.businessName || (initialBusinessName ?? ''),
+      });
+      setStep(draft.step);
+    }
+    setRestored(true);
+  }, [draftKey, initialBusinessName]);
+
+  useEffect(() => {
+    if (!restored || status === 'success') return;
+    saveVendorRegisterDraft(browserSessionStorage(), draftKey, { step, state });
+  }, [restored, status, draftKey, step, state]);
+
+  // A step change by Next or Back moves focus to the new step's heading.
+  useEffect(() => {
+    if (!focusStepHeading.current) return;
+    focusStepHeading.current = false;
+    document.getElementById(`vendor-register-step-${VENDOR_REGISTER_STEPS[step].id}-heading`)?.focus();
+  }, [step]);
+
+  // A step is long enough that a banner above its fields is off-screen for anyone submitting from
+  // the bottom. Without this, a real validation error (or network failure) reads as "the button
+  // did nothing."
   useEffect(() => {
     if (descriptor && descriptor.kind !== 'success') {
       const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
@@ -112,9 +166,33 @@ export function VendorRegisterForm({
     });
   };
 
+  function goToStep(next: number) {
+    focusStepHeading.current = true;
+    setDescriptor(null);
+    setStep(next);
+  }
+
+  function handleNext() {
+    const errors = validateVendorRegisterStep(state, step);
+    if (errors.length > 0) {
+      setDescriptor({
+        kind: 'validation-error',
+        message: 'Please check the highlighted fields.',
+        fieldErrors: errors,
+      });
+      return;
+    }
+    goToStep(step + 1);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === 'submitting') return;
+    // Enter on steps 1 to 3 is Next; only the last step sends the registration.
+    if (step < LAST_VENDOR_REGISTER_STEP_INDEX) {
+      handleNext();
+      return;
+    }
 
     if (hp.trim() !== '') {
       setStatus('error');
@@ -125,6 +203,7 @@ export function VendorRegisterForm({
     const clientErrors = validateVendorRegisterFormClientSide(state);
     if (clientErrors.length > 0) {
       setStatus('error');
+      setStep(firstStepWithErrors(clientErrors) ?? step);
       setDescriptor({
         kind: 'validation-error',
         message: 'Please check the highlighted fields.',
@@ -144,6 +223,10 @@ export function VendorRegisterForm({
       });
       const body = await res.json().catch(() => undefined);
       const result = describeVendorRegistrationResponse(res.status, body);
+      if (result.kind === 'success') clearVendorRegisterDraft(browserSessionStorage(), draftKey);
+      if (result.kind === 'validation-error') {
+        setStep(firstStepWithErrors(result.fieldErrors) ?? step);
+      }
       setDescriptor(result);
       setStatus(result.kind === 'success' ? 'success' : 'error');
     } catch {
@@ -152,63 +235,100 @@ export function VendorRegisterForm({
     }
   }
 
-  if (status === 'success' && descriptor?.kind === 'success') {
-    return (
-      <>
-        <LeadEvent form="vendor_register" />
-        <VendorRegisterSuccess descriptor={descriptor} />
-      </>
-    );
-  }
-
+  const succeeded = status === 'success' && descriptor?.kind === 'success';
   const disabled = status === 'submitting';
+  const isLastStep = step === LAST_VENDOR_REGISTER_STEP_INDEX;
+
+  // Only the current step's errors show on it; a message that is not a validation list shows as is.
+  const stepDescriptor =
+    descriptor?.kind === 'validation-error'
+      ? { ...descriptor, fieldErrors: errorsForStep(descriptor.fieldErrors, step) }
+      : descriptor;
+  const showBanner =
+    stepDescriptor !== null &&
+    stepDescriptor.kind !== 'success' &&
+    (stepDescriptor.kind !== 'validation-error' || stepDescriptor.fieldErrors.length > 0);
 
   return (
-    <form method="post" onSubmit={handleSubmit} className="space-y-10 sm:space-y-12" noValidate>
-      {descriptor ? (
-        <div ref={bannerRef} tabIndex={-1}>
-          <VendorRegisterStatusBanner descriptor={descriptor} />
-        </div>
-      ) : null}
+    <div>
+      {/* Page-level status: mounted empty, so a screen reader announces the message it receives. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {succeeded ? descriptor.message : ''}
+      </p>
 
-      <VendorFieldErrorsContext.Provider value={fieldErrors}>
-        <VendorContactFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-        <VendorCategoryFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-        <VendorBoothFieldset
-          state={state}
-          onFieldChange={handleFieldChange}
-          disabled={disabled}
-          standPrices={standPrices}
-        />
-        <VendorStorageFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-        <VendorWasteFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-        <VendorMarketingFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-        <VendorPaymentFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-        <VendorDeclarationFieldset state={state} onFieldChange={handleFieldChange} disabled={disabled} />
-      </VendorFieldErrorsContext.Provider>
+      {succeeded ? (
+        <>
+          <LeadEvent form="vendor_register" />
+          <VendorRegisterSuccess descriptor={descriptor} />
+        </>
+      ) : (
+        <form method="post" onSubmit={handleSubmit} className="space-y-8" noValidate>
+          <VendorRegisterProgress steps={VENDOR_REGISTER_STEPS} currentIndex={step} />
 
-      {/* Honeypot -- visually hidden, tab-unreachable, aria-hidden. Mirrors ContactForm.tsx. */}
-      <div className="hidden" aria-hidden="true">
-        <label>
-          Leave this field empty
-          <input
-            type="text"
-            name="_hp"
-            tabIndex={-1}
-            autoComplete="off"
-            value={hp}
-            onChange={(e) => setHp(e.target.value)}
-          />
-        </label>
-      </div>
+          <VendorFieldErrorsContext.Provider value={fieldErrors}>
+            <VendorRegisterStepPanels
+              state={state}
+              onFieldChange={handleFieldChange}
+              disabled={disabled}
+              standPrices={standPrices}
+              summary={summary}
+              currentIndex={step}
+              banner={
+                showBanner && stepDescriptor ? (
+                  <div ref={bannerRef} tabIndex={-1}>
+                    <VendorRegisterStatusBanner descriptor={stepDescriptor} />
+                  </div>
+                ) : null
+              }
+            />
+          </VendorFieldErrorsContext.Provider>
 
-      <button
-        type="submit"
-        disabled={disabled || !hydrated}
-        className="rounded-sm bg-accent px-5 py-2.5 font-sans text-[14px] font-medium text-ink hover:bg-accent-soft transition-colors disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
-      >
-        {status === 'submitting' ? 'Submitting…' : 'Submit registration'}
-      </button>
-    </form>
+          {isLastStep ? null : <VendorOrderSummaryBar summary={summary} />}
+
+          {/* Honeypot -- visually hidden, tab-unreachable, aria-hidden. Mirrors ContactForm.tsx. */}
+          <div className="hidden" aria-hidden="true">
+            <label>
+              Leave this field empty
+              <input
+                type="text"
+                name="_hp"
+                tabIndex={-1}
+                autoComplete="off"
+                value={hp}
+                onChange={(e) => setHp(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {step > 0 ? (
+              <Button
+                id="vendor-register-back"
+                type="button"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() => goToStep(step - 1)}
+              >
+                Back
+              </Button>
+            ) : null}
+            {isLastStep ? (
+              <Button
+                id="vendor-register-submit"
+                type="submit"
+                variant="primary"
+                disabled={disabled || !hydrated}
+              >
+                {status === 'submitting' ? 'Submitting…' : 'Submit registration'}
+              </Button>
+            ) : (
+              <Button id="vendor-register-next" type="submit" variant="primary" disabled={!hydrated}>
+                Next
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
