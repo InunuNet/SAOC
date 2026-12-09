@@ -42,7 +42,15 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
 
   return (
     <div className="space-y-5">
-      <h3 className="font-serif font-normal text-[20px] text-ink">Marketing</h3>
+      <VendorRadioGroupField
+        fieldKey="marketingPermission"
+        label="Marketing permission"
+        options={MARKETING_PERMISSION_OPTIONS}
+        value={state.marketingPermission}
+        onChange={(v) => onFieldChange('marketingPermission', v)}
+        disabled={disabled}
+        required={false}
+      />
 
       <VendorFormField
         fieldKey="bio"
@@ -60,16 +68,6 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
       >
         {bioWordCount} word{bioWordCount === 1 ? '' : 's'} (needs {BIO_MIN_WORDS}–{BIO_MAX_WORDS})
       </p>
-
-      <VendorRadioGroupField
-        fieldKey="marketingPermission"
-        label="Marketing permission"
-        options={MARKETING_PERMISSION_OPTIONS}
-        value={state.marketingPermission}
-        onChange={(v) => onFieldChange('marketingPermission', v)}
-        disabled={disabled}
-        required={false}
-      />
     </div>
   );
 }

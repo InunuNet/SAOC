@@ -9,25 +9,22 @@ import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VENDOR_REGISTER_STAND_SIZE_RADIO_OPTIONS } from '@/lib/vendor-stand-size-options';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
-import { VendorBoothPositionFieldset } from './VendorBoothPositionFieldset';
-import { VendorBoothUtilitiesFieldset } from './VendorBoothUtilitiesFieldset';
-import { VendorStaffPassesFieldset } from './VendorStaffPassesFieldset';
 import { VendorStandPriceTag } from './VendorStandPriceTag';
 
 // Lee-Ann's 26 Aug source form, "BOOTH & LOGISTICS" section. M2 F17 (vendor-gated-registration-
-// flow) -- boothSize (fixed 3-value radio: single/double/triple, source doc's own "1 Single
-// Booth - 2.5m x 3m" / "2 Booths (Double) - 5m x 3m" / "3 Booths (Triple) - 7m x 3m") replaces
-// the deprecated-in-place free-numeric boothCount input; 7 discrete vehicle registration inputs
-// replace the single vehicleRegistrations free-text field. Both must stay in THIS file --
-// A31/A32 grep it directly, not any extracted sub-component. Everything else (booth position,
-// table/chair, power/water/gas, load slots) is extracted into VendorBoothPositionFieldset.tsx
-// and VendorBoothUtilitiesFieldset.tsx to keep this file under this project's 150-line
-// convention. No table/chair rand rate is rendered anywhere -- the source doc's Booth Fees
-// section was removed entirely; see the M2 golden README's "Table/chair rate: council-blocked".
+// flow) -- boothSize (fixed 3-value radio: single/double/triple) replaces the deprecated-in-place
+// free-numeric boothCount input; 7 discrete vehicle registration inputs replace the single
+// vehicleRegistrations free-text field. Both must stay in THIS file -- A31/A32 grep it directly,
+// not any extracted sub-component. Round 1 F4: the file now exports two parts, the stand size
+// choice (Stand page, each size with its price) and the vehicle block (Logistics page). Position,
+// tables and chairs, utilities and staff passes live in their own fieldsets.
 interface VendorBoothFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
   disabled: boolean;
+}
+
+interface VendorBoothSizeFieldProps extends VendorBoothFieldsetProps {
   /** Per-size prices resolved on the server; null or absent shows the sizes without prices. */
   standPrices?: VendorStandPriceQuote[] | null;
 }
@@ -66,24 +63,24 @@ export function VendorBoothFieldset({
   onFieldChange,
   disabled,
   standPrices,
-}: VendorBoothFieldsetProps) {
+}: VendorBoothSizeFieldProps) {
+  return (
+    <VendorRadioGroupField
+      fieldKey="boothSize"
+      label="Stand size required"
+      options={VENDOR_REGISTER_STAND_SIZE_RADIO_OPTIONS}
+      optionDetails={priceDetails(standPrices)}
+      value={state.boothSize}
+      onChange={(v) => onFieldChange('boothSize', v)}
+      disabled={disabled}
+      required
+    />
+  );
+}
+
+export function VendorVehicleFields({ state, onFieldChange, disabled }: VendorBoothFieldsetProps) {
   return (
     <div className="space-y-5">
-      <VendorRadioGroupField
-        fieldKey="boothSize"
-        label="Stand size required"
-        options={VENDOR_REGISTER_STAND_SIZE_RADIO_OPTIONS}
-        optionDetails={priceDetails(standPrices)}
-        value={state.boothSize}
-        onChange={(v) => onFieldChange('boothSize', v)}
-        disabled={disabled}
-        required
-      />
-
-      <VendorBoothPositionFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
-      <VendorBoothUtilitiesFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
-      <VendorStaffPassesFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
-
       {/* M2 F14/F17 -- 7 discrete vehicle registration inputs, replacing the single
           vehicleRegistrations free-text field (deprecated in place). Must stay inline in this
           file -- A32 greps VendorBoothFieldset.tsx directly. */}
@@ -111,10 +108,6 @@ export function VendorBoothFieldset({
         required={false}
         maxLength={100}
       />
-
-      <p className="font-sans text-[13px] leading-relaxed text-ink/70">
-        Please note that delivery and collection time slots will be allocated a week before the set-up day. All vehicles and trailers need to be removed to the allocated parking area immediately after your delivery slot time lapses.
-      </p>
 
       <VendorFormField
         fieldKey="loadInSlot"

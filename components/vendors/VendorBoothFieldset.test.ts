@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { INITIAL_STATE } from '../../lib/vendor-register-form-initial-state';
-import { VendorBoothFieldset } from './VendorBoothFieldset';
+import { VendorVehicleFields } from './VendorBoothFieldset';
 
 const noop = () => {};
 const SERVER_OTHER_VEHICLE_MAX = 100; // lib/vendor-submissions.ts FIELD_MAX_LENGTHS
@@ -13,7 +13,7 @@ const SERVER_OTHER_VEHICLE_MAX = 100; // lib/vendor-submissions.ts FIELD_MAX_LEN
 // round2 BUG 5: the browser limit must equal the server limit.
 test('other vehicle description input stops at the server limit', () => {
   const html = renderToStaticMarkup(
-    createElement(VendorBoothFieldset, {
+    createElement(VendorVehicleFields, {
       state: INITIAL_STATE,
       onFieldChange: noop,
       disabled: false,

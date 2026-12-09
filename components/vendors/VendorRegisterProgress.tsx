@@ -1,6 +1,6 @@
 import type { VendorRegisterStepDefinition } from '@/lib/vendor-register-steps';
 
-// "Step n of 4" plus the four step titles; the current one carries aria-current="step". Plain
+// "Step n of 7" plus the seven page titles; the current one carries aria-current="step". Plain
 // markup, no client state: the form passes the current index.
 interface VendorRegisterProgressProps {
   steps: readonly VendorRegisterStepDefinition[];
@@ -13,7 +13,7 @@ export function VendorRegisterProgress({ steps, currentIndex }: VendorRegisterPr
       <p className="nos-form-label">
         Step {currentIndex + 1} of {steps.length}
       </p>
-      <ol className="grid grid-cols-2 gap-2 md:grid-cols-4">
+      <ol className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-7">
         {steps.map((step, index) => (
           <li
             key={step.id}

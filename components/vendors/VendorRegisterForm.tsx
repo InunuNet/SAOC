@@ -66,6 +66,8 @@ interface VendorRegisterFormProps {
   standPrices?: VendorStandPriceQuote[] | null;
   /** Opaque key for this vendor's sessionStorage draft; empty keeps no draft. */
   draftKey?: string;
+  /** Stand size the vendor indicated on the application (single, double or triple). */
+  initialBoothSize?: string;
 }
 
 /** sessionStorage, or null where it is missing or blocked (private mode, site data off). */
@@ -81,10 +83,12 @@ export function VendorRegisterForm({
   initialBusinessName,
   standPrices,
   draftKey = '',
+  initialBoothSize,
 }: VendorRegisterFormProps = {}) {
   const [state, setState] = useState<VendorRegisterFormState>({
     ...INITIAL_STATE,
     businessName: initialBusinessName ?? '',
+    boothSize: initialBoothSize ?? INITIAL_STATE.boothSize,
   });
   const [step, setStep] = useState(0);
   const [restored, setRestored] = useState(false);
@@ -204,7 +208,7 @@ export function VendorRegisterForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === 'submitting') return;
-    // Enter on steps 1 to 3 is Next; only the last step sends the registration.
+    // Enter on every page but the last is Next; only the last step sends the registration.
     if (step < LAST_VENDOR_REGISTER_STEP_INDEX) {
       handleNext();
       return;

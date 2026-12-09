@@ -9,12 +9,11 @@ import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 
-// Booth type/position/table/chair fields, extracted out of VendorBoothFieldset.tsx to keep
-// that component under this project's 150-line convention (see .claude/rules/coding.md) --
-// boothSize itself and the 7 vehicle registration fields must stay in VendorBoothFieldset.tsx
-// (A31/A32 grep the file directly), everything else here is free to move. M2 F17
-// (vendor-gated-registration-flow) -- tableCount/chairCount are unchanged fields. Round 1 F1:
-// Lee-Ann's 9 Dec form gives the rates (R400 per table, R80 per chair), shown as the field hint.
+// Stand position fields (Stand requirements section) and the table and chair counts (Tables,
+// chairs & display equipment section), split into two exports in round 1 F4 so each sits under
+// its own heading. boothSize and the vehicle registration fields stay in VendorBoothFieldset.tsx
+// (A31/A32 grep the file directly). Round 1 F1: Lee-Ann's 9 Dec form gives the rates (R400 per
+// table, R80 per chair), shown as the field hint.
 interface VendorBoothPositionFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -83,6 +82,17 @@ export function VendorBoothPositionFieldset({
         required={false}
         maxLength={1000}
       />
+    </>
+  );
+}
+
+export function VendorTablesChairsFields({
+  state,
+  onFieldChange,
+  disabled,
+}: VendorBoothPositionFieldsetProps) {
+  return (
+    <>
       <VendorFormField
         fieldKey="tableCount"
         label="Number of tables required"

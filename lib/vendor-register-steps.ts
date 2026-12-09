@@ -1,11 +1,18 @@
-// The four steps of the vendor registration form and where every field lives. Pure and
+// The seven steps of the vendor registration form and where every field lives. Pure and
 // client-safe: no React, no storage. The step map is checked against INITIAL_STATE in
 // lib/vendor-register-steps.test.ts, so a field added to the state without a step fails a test.
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 import { rawErrorKey } from './vendor-register-field-errors';
 import { validateVendorRegisterFormClientSide } from './vendor-register-form-validation';
 
-export type VendorRegisterStepId = 'business' | 'contacts' | 'stand' | 'terms';
+export type VendorRegisterStepId =
+  | 'business'
+  | 'contacts'
+  | 'stand'
+  | 'logistics'
+  | 'marketing'
+  | 'compliance'
+  | 'review';
 
 export interface VendorRegisterStepDefinition {
   id: VendorRegisterStepId;
@@ -31,19 +38,13 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'physicalAddress',
       'postalAddressSameAsPhysical',
       'postalAddress',
-      'website',
-      'facebookHandle',
-      'instagramHandle',
-      'tiktokHandle',
-      'youtubeHandle',
-      'otherSocialMediaHandle',
       'vendorCategory',
       'vendorCategoryOther',
       'productDescription',
       'foodItemList',
-      'bio',
-      'marketingPermission',
-      'paymentMethodsAccepted',
+      'citesListedSpecies',
+      'citesPermitNumber',
+      'phytosanitaryPermitNumber',
     ],
   },
   {
@@ -64,7 +65,7 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
   },
   {
     id: 'stand',
-    title: 'Stand & logistics',
+    title: 'Stand',
     fieldKeys: [
       'boothSize',
       'boothType',
@@ -77,11 +78,16 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'powerRequired',
       'electricalOutletsRequired',
       'electricalEquipmentEntries',
-      'gasEquipmentEntries',
       'waterRequired',
       'waterIntendedUse',
       'wastewaterDrainageRequired',
       'wastewaterDrainageDetails',
+    ],
+  },
+  {
+    id: 'logistics',
+    title: 'Logistics',
+    fieldKeys: [
       'staffCountSetupDay',
       'staffCountDay1',
       'staffCountDay2',
@@ -98,44 +104,54 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'loadInSlot',
       'loadOutSlot',
       'storageRiskAcknowledged',
-      'wasteTypes',
-      'wasteTypesOther',
     ],
   },
   {
-    id: 'terms',
-    title: 'Documents & terms',
+    id: 'marketing',
+    title: 'Marketing',
     fieldKeys: [
-      'citesListedSpecies',
-      'citesPermitNumber',
-      'phytosanitaryPermitNumber',
-      'foodHandlingCertificateNumber',
-      'foodHealthTradingDocumentation',
-      'foodVendorCertifications',
+      'marketingPermission',
+      'bio',
+      'website',
+      'facebookHandle',
+      'instagramHandle',
+      'tiktokHandle',
+      'youtubeHandle',
+      'otherSocialMediaHandle',
+    ],
+  },
+  {
+    id: 'compliance',
+    title: 'Compliance',
+    fieldKeys: [
+      'wasteTypes',
+      'wasteTypesOther',
+      'paymentMethodsAccepted',
       'publicLiabilityInsurancePolicyNumber',
       'productLiabilityInsurancePolicyNumber',
-      'paymentReference',
-      'signatureFullName',
-      'termsAccepted',
+      'foodVendorCertifications',
+      'foodHandlingCertificateNumber',
+      'foodHealthTradingDocumentation',
+      'gasEquipmentEntries',
     ],
+  },
+  {
+    id: 'review',
+    title: 'Review and terms',
+    fieldKeys: ['termsAccepted', 'signatureFullName', 'paymentReference'],
   },
 ];
 
 export const LAST_VENDOR_REGISTER_STEP_INDEX = VENDOR_REGISTER_STEPS.length - 1;
 
 const STAND_STEP_INDEX = 2;
+const COMPLIANCE_STEP_INDEX = 5;
 
-/** Row-cell keys the validators report without a table name; they belong to the stand step. */
-const TABLE_CELL_KEYS: readonly string[] = [
-  'equipment',
-  'quantity',
-  'wattage',
-  'runningTimePerDay',
-  'equipmentType',
-  'gasType',
-  'cylinderSize',
-  'cylinderCount',
-];
+/** Row-cell keys the validators report without a table name: the electrical table is on Stand. */
+const ELECTRICAL_CELL_KEYS: readonly string[] = ['equipment', 'quantity', 'wattage', 'runningTimePerDay'];
+
+/** Row-cell keys of the gas table, which sits on Compliance. */
+const GAS_CELL_KEYS: readonly string[] = ['equipmentType', 'gasType', 'cylinderSize', 'cylinderCount'];
 
 const STEP_INDEX_BY_KEY: ReadonlyMap<string, number> = new Map(
   VENDOR_REGISTER_STEPS.flatMap((step, index) =>
@@ -147,7 +163,8 @@ const STEP_INDEX_BY_KEY: ReadonlyMap<string, number> = new Map(
 export function stepIndexOfErrorKey(key: string): number {
   const known = STEP_INDEX_BY_KEY.get(key);
   if (known !== undefined) return known;
-  if (TABLE_CELL_KEYS.includes(key)) return STAND_STEP_INDEX;
+  if (ELECTRICAL_CELL_KEYS.includes(key)) return STAND_STEP_INDEX;
+  if (GAS_CELL_KEYS.includes(key)) return COMPLIANCE_STEP_INDEX;
   return LAST_VENDOR_REGISTER_STEP_INDEX;
 }
 

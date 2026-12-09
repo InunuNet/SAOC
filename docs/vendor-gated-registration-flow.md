@@ -790,3 +790,7 @@ Full detail, checks and the open Ozow item are in [vendor-flow-fixes.md](vendor-
 client pre-submit validator). The "rate to be confirmed" disclosure is retired; the inputs show
 "R400 per table" and "R80 per chair" and the order summary totals them. See
 `docs/vendor-stand-payment-settlement.md` (Vendor round 1 F1).
+
+## Round 1 F4 note
+
+The registration form is now seven pages (previously four) with Lee-Ann's section notes; see [vendor-registration-round1.md](vendor-registration-round1.md#f4----the-seven-page-registration-form). Drafts are version 2; v1 drafts reopen on page 1.

@@ -39,7 +39,7 @@ test('a saved draft comes back with its step and fields', () => {
 
 test('the terms acceptance is never stored or restored', () => {
   const storage = memoryStorage();
-  saveVendorRegisterDraft(storage, KEY, { step: 3, state: { ...INITIAL_STATE, termsAccepted: true } });
+  saveVendorRegisterDraft(storage, KEY, { step: 6, state: { ...INITIAL_STATE, termsAccepted: true } });
   const stored = storage.map.get(`${VENDOR_REGISTER_DRAFT_PREFIX}${KEY}`) ?? '';
   assert.ok(!/"termsAccepted":true/.test(stored));
   assert.equal(loadVendorRegisterDraft(storage, KEY)?.state.termsAccepted, false);
@@ -61,11 +61,21 @@ test('a corrupt, foreign-version or mistyped draft is ignored or repaired', () =
   assert.equal(loadVendorRegisterDraft(storage, KEY), null);
   storage.setItem(key, JSON.stringify({ v: 99, step: 1, state: {} }));
   assert.equal(loadVendorRegisterDraft(storage, KEY), null);
-  storage.setItem(key, JSON.stringify({ v: 1, step: 42, state: { businessName: 7, bio: 'ok' } }));
+  storage.setItem(key, JSON.stringify({ v: 2, step: 42, state: { businessName: 7, bio: 'ok' } }));
   const draft = loadVendorRegisterDraft(storage, KEY);
-  assert.equal(draft?.step, 3, 'step is clamped');
+  assert.equal(draft?.step, 6, 'step is clamped');
   assert.equal(draft?.state.businessName, INITIAL_STATE.businessName, 'mistyped value dropped');
   assert.equal(draft?.state.bio, 'ok');
+});
+
+test('a version 1 draft keeps its fields but reopens on page 1', () => {
+  const storage = memoryStorage();
+  const key = `${VENDOR_REGISTER_DRAFT_PREFIX}${KEY}`;
+  storage.setItem(key, JSON.stringify({ v: 1, step: 3, state: { businessName: 'Kept Name' } }));
+  const draft = loadVendorRegisterDraft(storage, KEY);
+  assert.equal(draft?.step, 0);
+  assert.equal(draft?.state.businessName, 'Kept Name');
+  assert.equal(draft?.state.termsAccepted, false);
 });
 
 test('clear removes the draft', () => {

@@ -19,8 +19,12 @@ export { VendorStaffPassesFieldset } from './VendorStaffPassesFieldset';
 export { VendorStorageFieldset } from './VendorStorageFieldset';
 export { VendorWasteFieldset } from './VendorWasteFieldset';
 export { VendorMarketingFieldset } from './VendorMarketingFieldset';
-export { VendorPaymentFieldset } from './VendorPaymentFieldset';
-export { VendorDeclarationFieldset } from './VendorDeclarationFieldset';
+export {
+  VendorInsuranceFields,
+  VendorPaymentMethodsField,
+  VendorPaymentReferenceField,
+} from './VendorPaymentFieldset';
+export { VendorDeclarationList, VendorSignatureBlock } from './VendorDeclarationFieldset';
 export { VendorRegisterStatusBanner } from './VendorRegisterStatusBanner';
 export { VendorRegisterSuccess } from './VendorRegisterSuccess';
 export { VendorRegisterForm } from './VendorRegisterForm';

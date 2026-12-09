@@ -93,6 +93,7 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
               initialBusinessName={session.verifiedBusinessName}
               standPrices={standPrices}
               draftKey={session.draftKey}
+              initialBoothSize={session.initialBoothSize}
             />
           ) : (
             <VendorRegistrationCodeEntryForm
@@ -116,7 +117,14 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
  */
 type VendorRegistrationSession =
   | { usable: false }
-  | { usable: true; verifiedBusinessName: string; draftKey: string };
+  | { usable: true; verifiedBusinessName: string; draftKey: string; initialBoothSize: string };
+
+/** The application's stand count (1, 2 or 3) as the registration form's size value. */
+const BOOTH_SIZE_BY_COUNT: Readonly<Record<number, string>> = {
+  1: 'single',
+  2: 'double',
+  3: 'triple',
+};
 
 const SESSION_UNUSABLE: VendorRegistrationSession = { usable: false };
 
@@ -178,6 +186,9 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     usable: true,
     verifiedBusinessName: typeof data.businessName === 'string' ? data.businessName : '',
     draftKey: vendorRegisterDraftKey(verification.applicationId, currentGeneration),
+    initialBoothSize: typeof data.indicativeBoothCount === 'number'
+      ? (BOOTH_SIZE_BY_COUNT[data.indicativeBoothCount] ?? '')
+      : '',
   };
 }
 

@@ -9,7 +9,9 @@ import { LAST_VENDOR_REGISTER_STEP_INDEX } from './vendor-register-steps';
 
 export const VENDOR_REGISTER_DRAFT_PREFIX = 'saoc:vendor-register-draft:';
 
-const DRAFT_VERSION = 1;
+const DRAFT_VERSION = 2;
+/** The four-step form's drafts: fields are kept, but its step numbers mean other pages now. */
+const LEGACY_DRAFT_VERSION = 1;
 
 export interface VendorRegisterDraft {
   step: number;
@@ -78,8 +80,12 @@ export function loadVendorRegisterDraft(
     const raw = storage.getItem(storageKey(draftKey));
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed) || parsed.v !== DRAFT_VERSION) return null;
-    return { step: clampStep(parsed.step), state: restoreState(parsed.state) };
+    if (!isRecord(parsed)) return null;
+    if (parsed.v === DRAFT_VERSION) {
+      return { step: clampStep(parsed.step), state: restoreState(parsed.state) };
+    }
+    if (parsed.v === LEGACY_DRAFT_VERSION) return { step: 0, state: restoreState(parsed.state) };
+    return null;
   } catch {
     return null;
   }

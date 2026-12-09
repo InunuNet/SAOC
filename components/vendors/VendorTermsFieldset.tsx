@@ -1,11 +1,20 @@
 // M2 F20 (vendor-gated-registration-flow) -- the 14-clause prose Terms & Conditions block,
 // verbatim from docs/leeann-source/2027-vendor-registration-form_2026-08-26.md's "TERMS AND
 // CONDITIONS" section. Extracted out of VendorDeclarationFieldset.tsx to keep that component
-// under this project's 150-line convention -- rendered inline within the "Declaration & Terms"
-// section, no own <h2>.
+// under this project's 150-line convention. Round 1 F4: the text sits in a small scroll box on
+// the review page, named by the "Terms and conditions" heading. Reading it is not required: there
+// is no scroll tracking, and the acceptance checkbox is never disabled by it.
+export const VENDOR_TERMS_HEADING_ID = 'vendor-register-terms-heading';
+
 export function VendorTermsFieldset() {
   return (
-    <div className="space-y-3 border border-rule-soft bg-parchment p-4 text-[13.5px] leading-relaxed text-ink/80">
+    <div
+      data-vendor-terms-box=""
+      role="region"
+      tabIndex={0}
+      aria-labelledby={VENDOR_TERMS_HEADING_ID}
+      className="max-h-[11rem] space-y-3 overflow-y-auto border border-rule-soft bg-parchment p-4 text-[13.5px] leading-relaxed text-ink/80 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
+    >
       <p>
         By completing and submitting this Vendor Registration Form, I/We confirm that I/We have
         read, understood and agree to the following Terms and Conditions governing
