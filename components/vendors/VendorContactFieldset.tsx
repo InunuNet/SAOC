@@ -4,7 +4,6 @@ import type {
 } from '@/lib/vendor-register-form-payload';
 import { VendorBusinessIdentityFieldset } from './VendorBusinessIdentityFieldset';
 import { VendorFormField } from './VendorFormField';
-import { VendorPrimaryContactFieldset } from './VendorPrimaryContactFieldset';
 
 // Lee-Ann's source form, section 1 ("Contact & business details"), fields 1-17 -- reordered to
 // follow the source document's own structure; see the F2 golden's "Files touched" #5 for the
@@ -22,11 +21,7 @@ interface VendorContactFieldsetProps {
 export function VendorContactFieldset({ state, onFieldChange, disabled }: VendorContactFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Contact &amp; business details</h2>
-
       <VendorBusinessIdentityFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
-
-      <VendorPrimaryContactFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
 
       <VendorFormField
         fieldKey="website"
@@ -92,43 +87,6 @@ export function VendorContactFieldset({ state, onFieldChange, disabled }: Vendor
         disabled={disabled}
         required={false}
         maxLength={200}
-      />
-
-      {/* M2 F16 -- Emergency contact fields absorbed inline (no standalone "Emergency contact"
-          <h2> section any more), matching the 26 Aug doc's fold-in. Field type/optionality is
-          unchanged from VendorEmergencyContactFieldset.tsx, now deleted. */}
-      <p className="font-sans text-[14px] text-muted">
-        The emergency contact should preferably be someone other than the primary vendor contact.
-      </p>
-      <VendorFormField
-        fieldKey="emergencyContactName"
-        label="Emergency contact full name"
-        htmlType="text"
-        value={state.emergencyContactName}
-        onChange={(v) => onFieldChange('emergencyContactName', v)}
-        disabled={disabled}
-        required
-        maxLength={150}
-      />
-      <VendorFormField
-        fieldKey="emergencyContactRelationship"
-        label="Relationship to vendor"
-        htmlType="text"
-        value={state.emergencyContactRelationship}
-        onChange={(v) => onFieldChange('emergencyContactRelationship', v)}
-        disabled={disabled}
-        required={false}
-        maxLength={100}
-      />
-      <VendorFormField
-        fieldKey="emergencyContactCellPhone"
-        label="Emergency contact cell phone number"
-        htmlType="tel"
-        value={state.emergencyContactCellPhone}
-        onChange={(v) => onFieldChange('emergencyContactCellPhone', v)}
-        disabled={disabled}
-        required
-        maxLength={30}
       />
     </div>
   );

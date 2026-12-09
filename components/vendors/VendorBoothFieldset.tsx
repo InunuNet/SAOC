@@ -4,6 +4,7 @@ import type {
 } from '@/lib/vendor-register-form-payload';
 import type { ReactNode } from 'react';
 
+import { STAND_COUNT_BY_SIZE_VALUE } from '@/lib/vendor-order-summary';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
@@ -35,12 +36,6 @@ const BOOTH_SIZE_OPTIONS = [
   { value: 'double', label: '2 Stands (Double) — 5m x 3m' },
   { value: 'triple', label: '3 Stands (Triple) — 7m x 3m' },
 ];
-
-const STAND_COUNT_BY_SIZE_VALUE: Readonly<Record<string, number>> = {
-  single: 1,
-  double: 2,
-  triple: 3,
-};
 
 /** Price tags by option value; empty when no prices were resolved, so no amount is guessed. */
 function priceDetails(
@@ -79,8 +74,6 @@ export function VendorBoothFieldset({
 }: VendorBoothFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Stand &amp; logistics</h2>
-
       <VendorRadioGroupField
         fieldKey="boothSize"
         label="Stand size required"

@@ -11,7 +11,7 @@ import { placeVendorRegisterErrors } from '../../lib/vendor-register-field-error
 import { humaniseFieldError } from '../../lib/vendor-register-response';
 import { VendorBoothFieldset } from './VendorBoothFieldset';
 import { VendorContactFieldset } from './VendorContactFieldset';
-import { VendorDeclarationFieldset } from './VendorDeclarationFieldset';
+import { VendorCheckboxField } from './VendorCheckboxField';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 
 const noop = () => {};
@@ -58,7 +58,7 @@ test('a text field shows its error, aria-invalid and aria-describedby', () => {
   assert.match(input, /aria-invalid="true"/);
   assert.match(input, /aria-describedby="vendor-register-businessName-error"/);
   assert.match(html, /<p id="vendor-register-businessName-error"[^>]*>Business name is required\.<\/p>/);
-  assert.doesNotMatch(tagFor(html, 'vendor-register-contactEmail'), /aria-invalid/);
+  assert.doesNotMatch(tagFor(html, 'vendor-register-physicalAddress'), /aria-invalid/);
 });
 
 test('the stand size radio group shows its error', () => {
@@ -73,9 +73,19 @@ test('the stand size radio group shows its error', () => {
 });
 
 test('the terms tick box shows its error', () => {
-  const html = renderWithErrors(
-    VendorDeclarationFieldset,
-    new Map([['termsAccepted', 'Terms and Conditions must be accepted.']]),
+  const html = renderToStaticMarkup(
+    createElement(
+      VendorFieldErrorsContext.Provider,
+      { value: new Map([['termsAccepted', 'Terms and Conditions must be accepted.']]) },
+      createElement(VendorCheckboxField, {
+        fieldKey: 'termsAccepted',
+        label: 'I agree to the Terms and Conditions',
+        value: false,
+        onChange: noop,
+        disabled: false,
+        required: true,
+      }),
+    ),
   );
   const box = tagFor(html, 'vendor-register-termsAccepted');
   assert.match(box, /aria-invalid="true"/);

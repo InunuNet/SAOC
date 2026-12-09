@@ -1,0 +1,98 @@
+// Draft of the vendor registration form, kept in sessionStorage so a reload on the same tab
+// does not lose the vendor's work. Pure and client-safe: the storage is injected, and every call
+// swallows a storage failure (private mode, quota, blocked site data) so the form still works.
+// Stored: the step and the field state only. Never the registration code, the honeypot, a
+// file, or the terms acceptance (the vendor re-ticks it on every visit).
+import { INITIAL_STATE } from './vendor-register-form-initial-state';
+import type { VendorRegisterFormState } from './vendor-register-form-payload';
+import { LAST_VENDOR_REGISTER_STEP_INDEX } from './vendor-register-steps';
+
+export const VENDOR_REGISTER_DRAFT_PREFIX = 'saoc:vendor-register-draft:';
+
+const DRAFT_VERSION = 1;
+
+export interface VendorRegisterDraft {
+  step: number;
+  state: VendorRegisterFormState;
+}
+
+type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function storageKey(draftKey: string): string {
+  return `${VENDOR_REGISTER_DRAFT_PREFIX}${draftKey}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function clampStep(step: unknown): number {
+  if (typeof step !== 'number' || !Number.isInteger(step)) return 0;
+  return Math.min(Math.max(step, 0), LAST_VENDOR_REGISTER_STEP_INDEX);
+}
+
+/** True when the stored value has the same shape as the initial value for that field. */
+function sameShape(initial: unknown, stored: unknown): boolean {
+  if (Array.isArray(initial)) return Array.isArray(stored);
+  return typeof initial === typeof stored;
+}
+
+/** Keeps only the known keys whose stored value has the right type; the rest stay initial. */
+function restoreState(stored: unknown): VendorRegisterFormState {
+  const restored: Record<string, unknown> = { ...INITIAL_STATE };
+  if (isRecord(stored)) {
+    for (const [key, initial] of Object.entries(INITIAL_STATE)) {
+      const value = stored[key];
+      if (value !== undefined && sameShape(initial, value)) restored[key] = value;
+    }
+  }
+  restored.termsAccepted = false;
+  // Every key came from INITIAL_STATE with a matching type, so the object has the state's shape.
+  return restored as unknown as VendorRegisterFormState;
+}
+
+export function saveVendorRegisterDraft(
+  storage: DraftStorage | null | undefined,
+  draftKey: string,
+  draft: VendorRegisterDraft,
+): void {
+  if (!storage || draftKey === '') return;
+  try {
+    // The acceptance is never stored: the vendor ticks it again on each visit.
+    const state = { ...draft.state, termsAccepted: false };
+    storage.setItem(
+      storageKey(draftKey),
+      JSON.stringify({ v: DRAFT_VERSION, step: clampStep(draft.step), state }),
+    );
+  } catch {
+    // Storage unavailable or full: the form keeps working without a draft.
+  }
+}
+
+export function loadVendorRegisterDraft(
+  storage: DraftStorage | null | undefined,
+  draftKey: string,
+): VendorRegisterDraft | null {
+  if (!storage || draftKey === '') return null;
+  try {
+    const raw = storage.getItem(storageKey(draftKey));
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || parsed.v !== DRAFT_VERSION) return null;
+    return { step: clampStep(parsed.step), state: restoreState(parsed.state) };
+  } catch {
+    return null;
+  }
+}
+
+export function clearVendorRegisterDraft(
+  storage: DraftStorage | null | undefined,
+  draftKey: string,
+): void {
+  if (!storage || draftKey === '') return;
+  try {
+    storage.removeItem(storageKey(draftKey));
+  } catch {
+    // Storage unavailable: nothing to clear.
+  }
+}

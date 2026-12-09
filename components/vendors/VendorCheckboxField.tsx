@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { useVendorFieldError } from './VendorFieldErrorsContext';
 
 // Generic single checkbox (termsAccepted). id contract: id="vendor-register-<key>" +
@@ -5,6 +7,8 @@ import { useVendorFieldError } from './VendorFieldErrorsContext';
 interface VendorCheckboxFieldProps {
   fieldKey: string;
   label: string;
+  /** Rich label (for example one containing a link); `label` stays the plain-text name. */
+  labelContent?: ReactNode;
   value: boolean;
   onChange: (value: boolean) => void;
   disabled: boolean;
@@ -12,8 +16,7 @@ interface VendorCheckboxFieldProps {
   /** Optional linked inline message (aria-describedby + aria-invalid on the checkbox). */
   error?: string;
   /**
-   * Opt-in, default off: top-align the box with the label's first line (long wrapping labels), keep
-   * the box from shrinking, and take the row's baseline from the label text, not the box, so a
+   * Opt-in, default off: top-align the box with the label's first line (long wrapping labels) and take the row's baseline from the label text, not the box, so a
    * list number beside the row lines up with the first line of text.
    */
   alignTop?: boolean;
@@ -29,6 +32,7 @@ const labelTopClass = 'flex min-h-11 items-start gap-2.5 font-sans text-[15px] l
 export function VendorCheckboxField({
   fieldKey,
   label,
+  labelContent,
   value,
   onChange,
   disabled,
@@ -52,10 +56,10 @@ export function VendorCheckboxField({
         disabled={disabled}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className={`${checkboxClass}${alignTop ? ` ${checkboxNoShrinkClass}` : ''} mt-0.5`}
+        className={`${checkboxClass} ${checkboxNoShrinkClass} mt-0.5`}
       />
       <span className={alignTop ? 'self-baseline' : undefined}>
-        {label}
+        {labelContent ?? label}
       </span>
     </label>
   );
