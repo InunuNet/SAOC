@@ -3,11 +3,11 @@
 One command that pulls the SAOC GA4 traffic report (property 540706122) as markdown.
 
 ```bash
-pnpm ga:report                                  # 2026-12-07 to today, all hosts, stdout
-pnpm ga:report --from 2026-12-07 --to today --host saoc --out report.md
+pnpm -s ga:report                               # 2026-12-07 to today, all hosts, stdout
+pnpm -s ga:report --from 2026-12-07 --to today --host saoc > .agent/memory/scratch/ga-report.md
 ```
 
-Options: `--from YYYY-MM-DD`, `--to YYYY-MM-DD|today`, `--host saoc|nos|all`, `--out <file.md>`.
+Options: `--from YYYY-MM-DD`, `--to YYYY-MM-DD|today`, `--host saoc|nos|all`. The script only writes to stdout; redirect with `>` to save it (there is no `--out`).
 
 Sections: headline, by site, by day, channels, top 20 pages, landing pages (query strings
 removed), referrers, devices, countries, cities, key events with purchase revenue, and a

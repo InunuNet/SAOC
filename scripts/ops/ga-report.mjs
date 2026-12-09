@@ -2,9 +2,6 @@
 // One-command GA4 traffic report. Keyless: impersonates ga-reader via gcloud.
 // The access token is held in memory only and is never printed or written.
 import { execFileSync } from "node:child_process";
-import { existsSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PROPERTY_ID = "540706122";
@@ -57,20 +54,19 @@ export function getAccessToken() {
 }
 
 export function parseArgs(argv) {
-  const opts = { from: DEFAULT_FROM, to: "today", host: "all", out: null };
+  const opts = { from: DEFAULT_FROM, to: "today", host: "all" };
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i];
     const value = argv[i + 1];
-    if (!["--from", "--to", "--host", "--out"].includes(key) || value === undefined) {
+    if (key === "--out") {
+      throw new GaReportError("--out is not supported: redirect stdout instead, e.g. `> report.md`.");
+    }
+    if (!["--from", "--to", "--host"].includes(key) || value === undefined) {
       throw new GaReportError(
-        "Usage: ga-report.mjs [--from YYYY-MM-DD] [--to YYYY-MM-DD|today] " +
-          "[--host saoc|nos|all] [--out file.md]",
+        "Usage: ga-report.mjs [--from YYYY-MM-DD] [--to YYYY-MM-DD|today] [--host saoc|nos|all]",
       );
     }
     opts[key.slice(2)] = value;
-  }
-  if (opts.out !== null && (opts.out.trim() === "" || opts.out.startsWith("--"))) {
-    throw new GaReportError("--out needs a file path (got an empty value or another flag).");
   }
   const dateOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   if (!dateOk(opts.from) || (opts.to !== "today" && !dateOk(opts.to))) {
@@ -268,72 +264,13 @@ export function renderMarkdown(data, opts, generatedAt = new Date()) {
   return sections.join("\n\n") + "\n";
 }
 
-function repoScratchRoots() {
-  try {
-    const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    return [join(dirname(common), ".agent", "memory", "scratch")];
-  } catch {
-    return [];
-  }
-}
-
-function defaultAllowedRoots() {
-  return [...repoScratchRoots(), tmpdir(), "/tmp", "/private/tmp"];
-}
-
-function gitTracks(file) {
-  try {
-    execFileSync("git", ["ls-files", "--error-unmatch", basename(file)], {
-      cwd: dirname(file),
-      stdio: "ignore",
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const real = (p) => (existsSync(p) ? realpathSync(p) : p);
-
-export function validateOutPath(out, allowedRoots = defaultAllowedRoots(), isTracked = gitTracks) {
-  const target = resolve(out);
-  if (!target.endsWith(".md")) {
-    throw new GaReportError("--out must be a .md file.");
-  }
-  const dir = real(dirname(target));
-  const inside = allowedRoots.some((root) => {
-    const r = real(resolve(root));
-    return dir === r || dir.startsWith(r + sep);
-  });
-  if (!inside) {
-    throw new GaReportError(
-      "--out must be inside .agent/memory/scratch/ or the OS temp directory.",
-    );
-  }
-  const finalPath = join(dir, basename(target));
-  if (isTracked(finalPath)) {
-    throw new GaReportError("--out refuses to overwrite a file tracked by git.");
-  }
-  return finalPath;
-}
-
 export async function main(argv, deps = {}) {
   const fetchImpl = deps.fetch ?? fetch;
   const tokenGetter = deps.getToken ?? getAccessToken;
   const opts = parseArgs(argv);
-  const outPath = opts.out
-    ? validateOutPath(opts.out, deps.allowedRoots, deps.isTracked)
-    : null;
   const token = tokenGetter();
   const data = await collect(fetchImpl, token, opts);
   const md = renderMarkdown(data, opts, deps.now);
-  if (outPath) {
-    writeFileSync(outPath, md);
-    return `Report written to ${outPath}\n`;
-  }
   return md;
 }
 

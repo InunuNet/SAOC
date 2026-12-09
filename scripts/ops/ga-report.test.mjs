@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 
-import { GaReportError, main, parseArgs, stripQuery, table, validateOutPath } from "./ga-report.mjs";
+import { GaReportError, main, parseArgs, stripQuery, table } from "./ga-report.mjs";
 
 const SECRET = "ya29.SECRET-TOKEN-VALUE";
 const NOW = new Date("2026-12-09T10:00:00Z");
@@ -102,25 +99,7 @@ test("non-403 HTTP error and empty response", async () => {
   assert.ok(md.includes("| Active users | 0 |"));
 });
 
-test("--out argument validation", () => {
-  assert.throws(() => parseArgs(["--out", ""]), GaReportError);
-  assert.throws(() => parseArgs(["--out", "--from"]), GaReportError);
-});
-
-test("--out writes inside an allowed root and refuses elsewhere", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ga-report-"));
-  const file = join(dir, "r.md");
-  const d = { ...deps(okFetch()), allowedRoots: [dir], isTracked: () => false };
-  const msg = await main(["--out", file], d);
-  assert.match(msg, /Report written/);
-  assert.ok(readFileSync(file, "utf8").includes("## Headline"));
-  const bad = join(tmpdir(), "..", "etc-ga-report.md");
-  await assert.rejects(main(["--out", bad], d), /must be inside/);
-  await assert.rejects(main(["--out", join(dir, "r.txt")], d), /\.md/);
-  assert.ok(!existsSync(bad));
-});
-
-test("--out refuses tracked files", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ga-report-"));
-  assert.throws(() => validateOutPath(join(dir, "x.md"), [dir], () => true), /tracked/);
+test("--out is rejected with a redirect hint", () => {
+  assert.throws(() => parseArgs(["--out", "x.md"]), /redirect stdout/);
+  assert.throws(() => parseArgs(["--bogus", "1"]), GaReportError);
 });
