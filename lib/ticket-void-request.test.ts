@@ -16,9 +16,9 @@ describe('requestVoid', () => {
     assert.equal(await requestVoid(answer(200, { success: true, alreadyVoided: false }), 'REF', 'r'), 'voided');
   });
 
-  test('200 alreadyVoided and a 409 already-voided are both voided', async () => {
-    assert.equal(await requestVoid(answer(200, { success: true, alreadyVoided: true }), 'REF', ''), 'voided');
-    assert.equal(await requestVoid(answer(409, { code: 'already-voided' }), 'REF', ''), 'voided');
+  test('200 alreadyVoided and a 409 already-voided are both already-voided', async () => {
+    assert.equal(await requestVoid(answer(200, { success: true, alreadyVoided: true }), 'REF', ''), 'already-voided');
+    assert.equal(await requestVoid(answer(409, { code: 'already-voided' }), 'REF', ''), 'already-voided');
   });
 
   test('every other answer keeps the action available', async () => {

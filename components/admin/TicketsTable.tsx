@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { NOT_PAID_STATE } from '@/lib/admin-ticket-status';
@@ -102,6 +102,12 @@ export function TicketsTable({ tickets, canVoid = false, canResend = false }: Ti
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState(ALL_STATUSES);
   const [openId, setOpenId] = useState<string | null>(null);
+  // The row voided from this drawer: its void control stays mounted through the refresh that sets
+  // voidedAt, so the success status keeps keyboard focus. Cleared on close and on opening a row.
+  const [voidedHereId, setVoidedHereId] = useState<string | null>(null);
+  // Bumped whenever the drawer closes or shows another row: a void started in an earlier session
+  // must not mark the row voided-here when its request finishes (it would remount as active).
+  const drawerSession = useRef(0);
 
   const needle = search.trim().toLowerCase();
   const visible = tickets.filter(
@@ -146,9 +152,20 @@ export function TicketsTable({ tickets, canVoid = false, canResend = false }: Ti
 
   const opened = openId ? (tickets.find((row) => row.id === openId) ?? null) : null;
 
+  // A ticket voided elsewhere: after the refresh the footer (and the control holding focus) is
+  // gone, so focus goes to the drawer itself instead of dropping to <body>.
+  const openedVoidedElsewhere = opened !== null && Boolean(opened.voidedAt) && opened.id !== voidedHereId;
+  useEffect(() => {
+    if (!openedVoidedElsewhere) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>('[role="dialog"]')?.focus();
+  }, [openedVoidedElsewhere, openId]);
+
   function drawerFooter(row: TicketRow | null): React.ReactNode {
     if (!row) return undefined;
-    const showVoid = canVoid && !row.voidedAt && VOIDABLE_STATUSES.has(row.status);
+    const showVoid =
+      canVoid && VOIDABLE_STATUSES.has(row.status) && (!row.voidedAt || row.id === voidedHereId);
+    const session = drawerSession.current;
     const preview = row.resendPreview ?? null;
     const showResend = canResend && preview !== null && !row.voidedAt && RESENDABLE_STATUSES.has(row.status);
     if (!showVoid && !showResend) return undefined;
@@ -162,7 +179,15 @@ export function TicketsTable({ tickets, canVoid = false, canResend = false }: Ti
             preview={preview}
           />
         ) : null}
-        {showVoid ? <TicketVoidControl key={row.id} bookingRef={row.bookingRef} /> : null}
+        {showVoid ? (
+          <TicketVoidControl
+            key={row.id}
+            bookingRef={row.bookingRef}
+            onVoided={() => {
+              if (session === drawerSession.current) setVoidedHereId(row.id);
+            }}
+          />
+        ) : null}
       </div>
     );
   }
@@ -187,7 +212,11 @@ export function TicketsTable({ tickets, canVoid = false, canResend = false }: Ti
         getRowId={(row) => row.id}
         renderCell={renderCell}
         cellTitle={cellTitle}
-        onOpen={(row) => setOpenId(row.id)}
+        onOpen={(row) => {
+          if (row.id !== openId) drawerSession.current += 1;
+          setVoidedHereId(null);
+          setOpenId(row.id);
+        }}
         selectedId={opened?.id ?? null}
         sortedDescColumnId="purchased"
         emptyText={EMPTY_TEXT}
@@ -205,7 +234,11 @@ export function TicketsTable({ tickets, canVoid = false, canResend = false }: Ti
         open={opened !== null}
         title={opened?.attendeeName ?? ''}
         subtitle={opened?.attendeeEmail}
-        onClose={() => setOpenId(null)}
+        onClose={() => {
+          drawerSession.current += 1;
+          setVoidedHereId(null);
+          setOpenId(null);
+        }}
         rowId={opened?.id}
         footer={drawerFooter(opened)}
       >
