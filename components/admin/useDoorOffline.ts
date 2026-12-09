@@ -10,6 +10,7 @@ import {
 } from '@/lib/door-offline/controller';
 import { openIndexedDbStore } from '@/lib/door-offline/idb-store';
 import { listenForSignedOut } from '@/lib/door-offline/session-broadcast';
+import { browserSignedOutEnv, runSignedOutEffects } from '@/lib/door-offline/signed-out-effects';
 
 const INITIAL: DoorState = {
   mode: 'online',
@@ -69,6 +70,7 @@ export function useDoorOffline(sessionUid: string | null): {
         setTimer: (fn, ms) => setTimeout(fn, ms),
         clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>), // handle came from setTimer above
         requestPersistence,
+        onSignedOut: () => runSignedOutEffects(browserSignedOutEnv()),
       });
     } catch {
       return undefined; // no IndexedDB: the page stays online-only

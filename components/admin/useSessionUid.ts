@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { readConfirmedEpoch, readConfirmedUid, writeConfirmedUid } from '@/lib/door-offline/confirmed-uid';
 import { openIndexedDbStore } from '@/lib/door-offline/idb-store';
 import { resolveSessionUid } from '@/lib/door-offline/session-uid';
+import { bindShellAccountInBrowser } from '@/lib/door-offline/shell-account';
+import { browserSignedOutEnv, runSignedOutEffects } from '@/lib/door-offline/signed-out-effects';
 
 /**
  * The staff uid for the offline scanner. `given` (fixture pages and tests) wins; with `hydrate`
@@ -22,6 +24,12 @@ export function useSessionUid(given: string | undefined, hydrate: boolean): stri
       readConfirmedUid,
       writeConfirmedUid,
       readEpoch: readConfirmedEpoch,
+      // Another sign-in or sign-out bumps the epoch; an answer older than that binds nothing.
+      onConfirmed: (uid) => {
+        const epoch = readConfirmedEpoch();
+        void bindShellAccountInBrowser(uid, () => readConfirmedEpoch() === epoch);
+      },
+      onRefused: () => void runSignedOutEffects(browserSignedOutEnv()),
     }).then((uid) => {
       if (live) setFetched(uid);
     });

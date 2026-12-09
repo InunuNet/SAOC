@@ -5,26 +5,13 @@
 import { writeConfirmedUid } from './confirmed-uid';
 import { stopAllDoorControllers } from './controller';
 import type { DoorLocalStore } from './store';
+import { wipeWithRetry } from './wipe-retry';
 
 export interface SignOutDeps {
   store: DoorLocalStore;
 }
 
 export type SignOutWipe = 'wiped' | 'failed';
-
-const WIPE_ATTEMPTS = 2;
-
-async function wipeWithRetry(store: DoorLocalStore): Promise<boolean> {
-  for (let attempt = 0; attempt < WIPE_ATTEMPTS; attempt += 1) {
-    try {
-      await store.wipeList();
-      return true;
-    } catch {
-      // retried once; a second failure is reported as `failed`
-    }
-  }
-  return false;
-}
 
 /**
  * Never throws and never touches the queue. A failed wipe keeps the marker (the list reads as
