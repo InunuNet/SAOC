@@ -18,6 +18,7 @@ import { isValidPhone } from './phone.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import { VENDOR_EXTRA_ITEM_MAX_COUNT } from './vendor-order-pricing.ts';
 import {
   BIO_MAX_CHARACTERS,
   BIO_WORD_COUNT_ERROR,
@@ -322,8 +323,8 @@ export function validateVendorSubmissionInput(input: unknown): {
   // M2 F15 (vendor-gated-registration-flow) -- tightened from required to optional; see
   // types/index.ts's own flagged judgement-call comment on VendorSubmission.boothCount.
   validateOptionalNonNegativeInteger(record.boothCount, 'boothCount', errors);
-  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors);
-  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors);
+  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
+  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
   validateOptionalNonNegativeInteger(record.staffPerDay, 'staffPerDay', errors);
 
   // F1 (vendor-registration-form-rebuild) — new optional numeric fields.
@@ -989,12 +990,21 @@ function validatePositiveInteger(value: unknown, field: string, errors: string[]
   }
 }
 
-function validateOptionalNonNegativeInteger(value: unknown, field: string, errors: string[]): void {
+function validateOptionalNonNegativeInteger(
+  value: unknown,
+  field: string,
+  errors: string[],
+  max?: number,
+): void {
   if (value === undefined) {
     return;
   }
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     errors.push(`${field} must be a non-negative integer`);
+    return;
+  }
+  if (max !== undefined && value > max) {
+    errors.push(`${field} must be at most ${max}`);
   }
 }
 

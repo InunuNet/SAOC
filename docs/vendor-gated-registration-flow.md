@@ -783,3 +783,10 @@ Full detail, checks and the open Ozow item are in [vendor-flow-fixes.md](vendor-
 - `contracts/golden/vendor-gated-registration-flow-f1/README.md` — Full decision record, every judgement call, why collections are separate, why the token is stateless-with-transactional-claim
 - `contracts/contract-vendor-gated-registration-flow.yaml` — Contract spec with all features and M1-M3 breakdown
 - `.env.local.example` — Environment variable setup, including `VENDOR_REGISTRATION_TOKEN_SECRET`
+
+## Round 1 F1 -- tables and chairs are priced
+
+`tableCount` and `chairCount` are capped at 50 (server `validateVendorSubmissionInput` and the
+client pre-submit validator). The "rate to be confirmed" disclosure is retired; the inputs show
+"R400 per table" and "R80 per chair" and the order summary totals them. See
+`docs/vendor-stand-payment-settlement.md` (Vendor round 1 F1).

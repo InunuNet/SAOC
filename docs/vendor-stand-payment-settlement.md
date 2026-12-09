@@ -377,3 +377,20 @@ Carried forward honestly from the golden READMEs — do not treat any of these a
 - **Ozow sandbox settlement on beta was broken and is now fixed (`vendor-flow-fixes`).** The confirm
   lookup omitted `IsTest=true`, and the status response's camelCase keys were read as PascalCase. The
   order now settles on beta. See [vendor-flow-fixes.md](vendor-flow-fixes.md).
+
+## Vendor round 1 F1 -- the order total, not the stand price
+
+The initiate route charges the whole registered order: stand, plus tables at R400, plus chairs at
+R80. `lib/vendor-order-charge.ts` (`resolveVendorOrderCharge`) reads size and counts from the
+STORED `vendorSubmissions` document and prices them with `priceVendorOrder`
+(`lib/vendor-order-pricing.ts`), the same function the registration form's "Your total" runs. The
+body's `boothSize` is read only for a legacy record with no stored size.
+
+- The client posts `expectedAmountCents` (the order total). A mismatch returns 409
+  `stand-price-changed` with `{ code, order, quotes }`; nothing is written.
+- `size-required` and `order-invalid` (a stored count outside 0..50) return 400
+  "Please contact SAOC about your stand order."; `not-configured` returns 503.
+- `vendorStandOrders` gains `tableCount`, `chairCount` and `lines` (key, quantity, unit and line
+  cents). `amount` is the order total in rand, so the ITN settlement compare is unchanged.
+- The payment page shows the registered order read-only. Legacy sizeless records keep the size
+  radios.

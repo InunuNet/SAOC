@@ -3,6 +3,7 @@ import {
   isGasEquipmentApplicable,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
 import { isValidPhone } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 
@@ -84,11 +85,15 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   const tableCount = state.tableCount.trim();
   if (tableCount !== '' && !STRICT_INTEGER_PATTERN.test(tableCount)) {
     errors.push('tableCount must be a non-negative integer');
+  } else if (Number(tableCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
+    errors.push(`tableCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
   }
 
   const chairCount = state.chairCount.trim();
   if (chairCount !== '' && !STRICT_INTEGER_PATTERN.test(chairCount)) {
     errors.push('chairCount must be a non-negative integer');
+  } else if (Number(chairCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
+    errors.push(`chairCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
   }
 
   // F1 (vendor-form-copy-20261007) -- the 5-row per-day staff breakdown, replacing the single

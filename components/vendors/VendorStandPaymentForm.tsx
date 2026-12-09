@@ -15,16 +15,25 @@ import {
   VENDOR_STAND_PRICE_CHANGED_CODE,
   type VendorStandPriceQuote,
 } from '@/lib/vendor-stand-price-quote';
+import type { VendorOrderLine } from '@/lib/vendor-order-pricing';
 import { VENDOR_STAND_FORFEITURE_NOTICE } from '@/lib/vendor-stand-forfeiture-notice';
 import { useHydrated } from '@/lib/hooks/useHydrated';
+
+/** The registered order as the server's charge prices it: what Pay Now will be charged. */
+export interface VendorStandPaymentOrder {
+  lines: VendorOrderLine[];
+  totalCents: number;
+}
 
 interface VendorStandPaymentFormProps {
   token: string;
   businessName: string;
-  /** Stand size the vendor registered for, decided server-side; the vendor can still change it. */
+  /** Legacy records with no stored size only: the size the radios open on. */
   initialBoothSize?: VendorStandBoothSizeValue;
   /** Per-size prices resolved on the server by the charge's own pricing function; null = none. */
   prices?: VendorStandPriceQuote[] | null;
+  /** The registered order, shown read-only. Null (or absent) = a legacy record with no size. */
+  order?: VendorStandPaymentOrder | null;
 }
 
 interface InitiateResponse {
@@ -35,7 +44,10 @@ interface InitiateResponse {
   /** Set (with `quotes`) when the displayed price is no longer the server's current price. */
   code?: string;
   quotes?: VendorStandPriceQuote[] | null;
+  order?: VendorStandPaymentOrder | null;
 }
+
+const CENTS_PER_RAND = 100;
 
 /**
  * Sentence telling the vendor the price changed after the page loaded. WORDING GAP: no approved
@@ -55,10 +67,12 @@ export function VendorStandPaymentForm({
   businessName,
   initialBoothSize = 1,
   prices = null,
+  order = null,
 }: VendorStandPaymentFormProps) {
   const hydrated = useHydrated();
   const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(initialBoothSize);
   const [quotes, setQuotes] = useState<VendorStandPriceQuote[] | null>(prices);
+  const [shownOrder, setShownOrder] = useState<VendorStandPaymentOrder | null>(order);
   const [priceChanged, setPriceChanged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // Set synchronously before the first await so two submit events in the same tick cannot both
@@ -75,6 +89,7 @@ export function VendorStandPaymentForm({
   const quoteFor = (size: VendorStandBoothSizeValue) =>
     quotes?.find((quote) => quote.size === size) ?? null;
   const selectedQuote = quoteFor(boothSize);
+  const totalRand = shownOrder ? shownOrder.totalCents / CENTS_PER_RAND : (selectedQuote?.amount ?? null);
 
   async function handlePay() {
     setSubmitting(true);
@@ -87,17 +102,22 @@ export function VendorStandPaymentForm({
       const res = await fetch('/api/vendors/stand-payment/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token,
-          boothSize,
-          ...(selectedQuote ? { expectedAmountCents: selectedQuote.amountCents } : {}),
-        }),
+        body: JSON.stringify(
+          shownOrder
+            ? { token, expectedAmountCents: shownOrder.totalCents }
+            : {
+                token,
+                boothSize,
+                ...(selectedQuote ? { expectedAmountCents: selectedQuote.amountCents } : {}),
+              },
+        ),
       });
       const body = (await res.json()) as InitiateResponse;
       if (res.status === 409 && body.code === VENDOR_STAND_PRICE_CHANGED_CODE) {
         // Never redirect on a price change: show the current amounts and let the vendor press
         // Pay Now again deliberately. Quotes the server could not price leave the page as is.
         if (body.quotes) setQuotes(body.quotes);
+        if (body.order && shownOrder) setShownOrder(body.order);
         setPriceChanged(true);
         return;
       }
@@ -133,6 +153,27 @@ export function VendorStandPaymentForm({
         Stand payment for <strong>{businessName}</strong>.
       </p>
 
+      {shownOrder ? (
+        <ul data-registered-order="" className="space-y-2 border border-rule bg-ivory px-4 py-3">
+          {shownOrder.lines.map((line) => (
+            <li
+              key={line.key}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 font-sans text-[14px] text-ink"
+            >
+              <span>
+                {line.label}
+                {line.key === 'stand' ? '' : ` × ${line.quantity}`}
+                {line.key !== 'stand' && line.unitAmountCents !== null
+                  ? ` at ${formatRand(line.unitAmountCents / CENTS_PER_RAND)} each`
+                  : ''}
+              </span>
+              <strong className="font-semibold tabular-nums">
+                {line.lineAmountCents === null ? '' : formatRand(line.lineAmountCents / CENTS_PER_RAND)}
+              </strong>
+            </li>
+          ))}
+        </ul>
+      ) : (
       <fieldset className="space-y-3">
         <legend className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
           Stand size
@@ -170,6 +211,7 @@ export function VendorStandPaymentForm({
           );
         })}
       </fieldset>
+      )}
 
       <div className="border border-rule bg-bone px-4 py-3 font-sans text-[13px] text-ink" role="note">
         {VENDOR_STAND_FORFEITURE_NOTICE}
@@ -192,9 +234,9 @@ export function VendorStandPaymentForm({
       ) : null}
 
       <div data-catalogue-total="" className="nk-checkout-total">
-        {selectedQuote ? (
+        {totalRand !== null ? (
           <p aria-live="polite" aria-atomic="true">
-            Total <strong>{formatRand(selectedQuote.amount)}</strong>
+            Total <strong>{formatRand(totalRand)}</strong>
           </p>
         ) : null}
         <button

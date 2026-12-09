@@ -22,10 +22,9 @@ export default function VendorStandPaymentReady({
       <ShellHeading>Time to pay for your stand</ShellHeading>
       <ShellText>Dear {contactPersonName},</ShellText>
       <ShellText>
-        <strong>{businessName}</strong>&rsquo;s vendor registration for the National Orchid Show has been approved. The next step is to select your stand size and complete
-        payment.
+        <strong>{businessName}</strong>&rsquo;s vendor registration for the National Orchid Show has been approved. The next step is to complete payment.
       </ShellText>
-      <ShellButton href={paymentUrl}>Select your stand and pay</ShellButton>
+      <ShellButton href={paymentUrl}>Pay for your stand</ShellButton>
     </EmailShell>
   );
 }

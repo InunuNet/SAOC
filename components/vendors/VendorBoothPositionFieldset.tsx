@@ -4,6 +4,7 @@ import {
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
 import { BOOTH_TYPE_OPTIONS } from '@/lib/vendor-booth-type-labels';
+import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
@@ -12,9 +13,8 @@ import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 // that component under this project's 150-line convention (see .claude/rules/coding.md) --
 // boothSize itself and the 7 vehicle registration fields must stay in VendorBoothFieldset.tsx
 // (A31/A32 grep the file directly), everything else here is free to move. M2 F17
-// (vendor-gated-registration-flow) -- tableCount/chairCount are unchanged fields; the source
-// doc's own per-table/chair rand rate was REMOVED entirely (Booth Fees section deleted) so no
-// rate copy is rendered here -- see the M2 golden README's "Table/chair rate: council-blocked".
+// (vendor-gated-registration-flow) -- tableCount/chairCount are unchanged fields. Round 1 F1:
+// Lee-Ann's 9 Dec form gives the rates (R400 per table, R80 per chair), shown as the field hint.
 interface VendorBoothPositionFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -83,19 +83,13 @@ export function VendorBoothPositionFieldset({
         required={false}
         maxLength={1000}
       />
-      {/* @qa finding, 2026-09-01 (M2 fix pass): a charge applies to tables/chairs, but no rand
-          figure exists anywhere in the source doc or this mission's scope (M2 golden README's
-          "Table/chair rate: council-blocked, not provisional") -- disclose that a charge
-          applies without inventing an amount. */}
-      <p className="font-sans text-[13px] leading-relaxed text-ink/70">
-        A charge applies for tables and chairs; the rate is to be confirmed by the Show
-        Organising Committee.
-      </p>
       <VendorFormField
         fieldKey="tableCount"
         label="Number of tables required"
         htmlType="number"
+        hint="R400 per table"
         min={0}
+        max={VENDOR_EXTRA_ITEM_MAX_COUNT}
         step={1}
         value={state.tableCount}
         onChange={(v) => onFieldChange('tableCount', v)}
@@ -106,7 +100,9 @@ export function VendorBoothPositionFieldset({
         fieldKey="chairCount"
         label="Number of chairs required"
         htmlType="number"
+        hint="R80 per chair"
         min={0}
+        max={VENDOR_EXTRA_ITEM_MAX_COUNT}
         step={1}
         value={state.chairCount}
         onChange={(v) => onFieldChange('chairCount', v)}
