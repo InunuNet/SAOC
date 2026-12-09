@@ -81,3 +81,30 @@ already failing before F4) and `check-booth-fieldset-no-invented-rand-figure` (A
 since F4) are unchanged in result. `vendor-f4-submissions-model/check-full-round-trip` passes.
 `vendor-f8-approval-email/check-full-logistics-render` does not load in this tree
 (`lib/secrets` import) and is unchanged by F5.
+
+## F7 -- admin vendor registrations CSV export
+
+`GET /api/admin/vendors/export-csv` downloads every vendor registration of the current
+environment as `vendor-registrations.csv`. The admin Vendors page shows a "Download CSV" link to
+it, only to a session that holds both capabilities.
+
+- **Access.** The session must pass `getAdminSession()` (401 for no or an invalid session, 403 for
+  any other refusal) and hold both `review-vendor-applications` and `export-buyer-data`, else 403.
+  An unknown environment is refused with 403 before any Firestore read. The export is personal
+  data (POPIA), the same posture as the buyer export.
+- **Rows.** `vendorSubmissions` visible in this environment (`formRecordVisibleIn`), oldest first,
+  each joined with its `vendorStandOrders/{id}` when that order is visible in the same
+  environment (`paymentRecordVisibleIn`). Read server-side with the Admin SDK only.
+- **Columns.** 83, in the order of `goldens/csv-columns.golden.json`. Vehicles come from
+  `vehiclesForDisplay` (the `vehicles` array, or the seven legacy fields), so old and new
+  registrations read the same. The stand, tables, chairs and total amounts come from
+  `priceVendorOrder` at the current stand prices; `paymentStatus`, `amountPaid` and `paidAt` come
+  from the stand order (`not started` when there is none). Slug labels are shared with the admin
+  detail through `lib/vendor-submission-labels.ts`.
+- **Safety.** Every cell goes through `csvField()`: a leading `=`, `+`, `-`, `@`, tab or carriage
+  return gets a single quote, then RFC 4180 quoting. The body starts with a byte order mark.
+  Every response, refusals included, carries `Cache-Control: no-store`; success is
+  `text/csv; charset=utf-8` with `Content-Disposition: attachment`. A failed read answers a generic
+  500 and logs the exception type only. No row content, name or email is ever logged.
+- **Code.** `lib/vendor-submissions-csv.ts` (pure builder and `handleVendorSubmissionsExport`),
+  its test `lib/vendor-submissions-csv.test.ts`, and the thin route.
