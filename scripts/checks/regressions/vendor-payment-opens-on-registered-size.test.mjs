@@ -2,8 +2,8 @@
 //  - opens its stand-size selection on the size stored on the vendor's submission
 //    (single/double/triple -> 1/2/3), decided on the server; a missing or unmapped stored size
 //    keeps the old default (no initial size passed, the form opens on Single Booth);
-//  - shows each size's price, from the SAME pricing function the charge uses, with the
-//    early-bird vs regular tier chosen by the server date rule;
+//  - shows each size's price, from the SAME pricing function the charge uses, the same
+//    before and after the (former) early-bird cutoff, because no early-bird discount applies;
 //  - shows a total for the selected size beside a Pay Now button that reuses the ticket
 //    checkout's markup/classes;
 //  - POSTs the size actually selected (the initiate route alone derives the charge from it).
@@ -100,8 +100,8 @@ function text(node) {
 
 // ---- server page -------------------------------------------------------------------------
 
-// Show starts 23 Sept 2027 (SAST), so the early-bird cutoff is 25 June 2027 (90 days before),
-// valid through 23:59:59 SAST on that day.
+// Show starts 23 Sept 2027 (SAST), so the derived cutoff is 25 June 2027 (90 days before),
+// valid through 23:59:59 SAST on that day. The price is the same on both sides of it.
 const SHOW_START = new Date('2027-09-23T08:00:00+02:00');
 const LAST_EARLY_BIRD_INSTANT = '2027-06-25T21:59:59Z';
 const FIRST_REGULAR_INSTANT = '2027-06-25T22:00:00Z';
@@ -206,20 +206,20 @@ test('the initial size comes only from the stored submission size, not boothCoun
   assert.equal(props.initialBoothSize, 2);
 });
 
-test('today (well before the cutoff) every size is priced at the early-bird amount', async () => {
+test('today (well before the cutoff) every size is priced at the full amount, no early-bird', async () => {
   const { props } = await renderPage(approved('single'));
   assert.deepEqual(
     plain(props.prices.map((q) => [q.size, q.amount, q.regularAmount])),
-    [[1, 1160, 1450], [2, 2320, 2900], [3, 3480, 4350]],
+    [[1, 3500, null], [2, 6500, null], [3, 9680, null]],
   );
 });
 
-test('the early-bird rate holds through the end of the cutoff day (SAST) and not a second longer', async () => {
+test('no early-bird discount applies before the cutoff: the price is identical on both sides of it', async () => {
   const lastDay = (await renderPage(approved('single'), LAST_EARLY_BIRD_INSTANT)).props.prices;
-  assert.deepEqual(plain(lastDay.map((q) => q.amount)), [1160, 2320, 3480]);
-  assert.ok(lastDay.every((q) => q.regularAmount !== null));
+  assert.deepEqual(plain(lastDay.map((q) => q.amount)), [3500, 6500, 9680]);
+  assert.ok(lastDay.every((q) => q.regularAmount === null), 'no "was" price');
   const after = (await renderPage(approved('single'), FIRST_REGULAR_INSTANT)).props.prices;
-  assert.deepEqual(plain(after.map((q) => q.amount)), [1450, 2900, 4350]);
+  assert.deepEqual(plain(after.map((q) => q.amount)), [3500, 6500, 9680]);
   assert.ok(after.every((q) => q.regularAmount === null));
 });
 
@@ -287,17 +287,11 @@ function mountForm(props, { hydrated = true, respond } = {}) {
   return { render, posts, RedirectStub };
 }
 
-const EARLY_BIRD_QUOTES = [
-  { size: 1, amount: 1160, amountCents: 116000, regularAmount: 1450 },
-  { size: 2, amount: 2320, amountCents: 232000, regularAmount: 2900 },
-  { size: 3, amount: 3480, amountCents: 348000, regularAmount: 4350 },
+const REGULAR_QUOTES = [
+  { size: 1, amount: 3500, amountCents: 350000, regularAmount: null },
+  { size: 2, amount: 6500, amountCents: 650000, regularAmount: null },
+  { size: 3, amount: 9680, amountCents: 968000, regularAmount: null },
 ];
-const REGULAR_QUOTES = EARLY_BIRD_QUOTES.map((q) => ({
-  ...q,
-  amount: q.regularAmount,
-  amountCents: q.regularAmount * 100,
-  regularAmount: null,
-}));
 
 const radios = (tree) => findAll(tree, (n) => n.type === 'input' && n.props?.type === 'radio');
 const checkedSizes = (tree) => radios(tree).filter((r) => r.props.checked).map((r) => r.props.value);
@@ -317,42 +311,36 @@ test('the form opens on the size it is given, and on 1 when given none', () => {
   }
 });
 
-test('each size row shows the server-supplied amount, with the ticket early-bird line only while early-bird applies', () => {
-  const early = mountForm({ prices: EARLY_BIRD_QUOTES }).render();
-  assert.deepEqual(rowPrices(early), ['R1160', 'R2320', 'R3480']);
-  const labels = findAll(early, (n) => n.type === 'label').map(text);
-  assert.ok(labels[0].includes('Early-bird R1160, then R1450'), labels[0]);
-  assert.ok(labels[2].includes('Early-bird R3480, then R4350'), labels[2]);
-
+test('each size row shows the server-supplied amount, with no early-bird or "was" price', () => {
   const regular = mountForm({ prices: REGULAR_QUOTES }).render();
-  assert.deepEqual(rowPrices(regular), ['R1450', 'R2900', 'R4350']);
+  assert.deepEqual(rowPrices(regular), ['R3500', 'R6500', 'R9680']);
   assert.ok(findAll(regular, (n) => n.type === 'label').every((l) => !text(l).includes('Early-bird')));
 });
 
 test('the old single price line is gone', () => {
-  const html = text(mountForm({ prices: EARLY_BIRD_QUOTES }).render());
+  const html = text(mountForm({ prices: REGULAR_QUOTES }).render());
   assert.ok(!html.includes('exact rate confirmed at payment'));
   assert.ok(!html.includes('Price: R'));
 });
 
 test('Pay Now uses the ticket checkout button and total markup, and the total is announced politely', () => {
-  const tree = mountForm({ prices: EARLY_BIRD_QUOTES, initialBoothSize: 3 }).render();
+  const tree = mountForm({ prices: REGULAR_QUOTES, initialBoothSize: 3 }).render();
   const submit = submitOf(tree);
   assert.equal(submit.props.className, 'nk-btn nk-cta');
   assert.ok(text(submit).includes('Pay Now'));
   const [block] = findAll(tree, (n) => n.props?.['data-catalogue-total'] !== undefined);
   assert.equal(block.props.className, 'nk-checkout-total');
-  assert.deepEqual(totalOf(tree), { text: 'Total R3480', live: 'polite' });
+  assert.deepEqual(totalOf(tree), { text: 'Total R9680', live: 'polite' });
 });
 
 test('the total follows the selected size', () => {
-  const { render } = mountForm({ prices: EARLY_BIRD_QUOTES, initialBoothSize: 3 });
+  const { render } = mountForm({ prices: REGULAR_QUOTES, initialBoothSize: 3 });
   const first = render();
-  assert.equal(totalOf(first).text, 'Total R3480');
+  assert.equal(totalOf(first).text, 'Total R9680');
   radios(first).find((r) => r.props.value === 2).props.onChange();
-  assert.equal(totalOf(render()).text, 'Total R2320');
+  assert.equal(totalOf(render()).text, 'Total R6500');
   radios(first).find((r) => r.props.value === 1).props.onChange();
-  assert.equal(totalOf(render()).text, 'Total R1160');
+  assert.equal(totalOf(render()).text, 'Total R3500');
 });
 
 test('with no resolvable prices no amount is shown or guessed, and Pay Now remains', () => {
@@ -365,7 +353,7 @@ test('with no resolvable prices no amount is shown or guessed, and Pay Now remai
 });
 
 test('a vendor who changes the size POSTs the size they picked, not the initial one', async () => {
-  const { render, posts } = mountForm({ initialBoothSize: 3, prices: EARLY_BIRD_QUOTES });
+  const { render, posts } = mountForm({ initialBoothSize: 3, prices: REGULAR_QUOTES });
   const first = render();
   assert.deepEqual(checkedSizes(first), [3]);
   radios(first).find((r) => r.props.value === 1).props.onChange();
@@ -375,7 +363,7 @@ test('a vendor who changes the size POSTs the size they picked, not the initial 
   form.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(posts.length, 1);
-  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 1, expectedAmountCents: 116000 });
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 1, expectedAmountCents: 350000 });
 });
 
 test('leaving the preselected size alone POSTs that size', async () => {
@@ -537,8 +525,27 @@ test('the real route charges exactly what the page rendered, every size, both si
   }
 });
 
-test('page open across the cutoff: the stale amount is refused, nothing is written or handed to the gateway', async () => {
+test('page open across the cutoff: the amount is unchanged, so it is accepted (no early-bird step)', async () => {
   const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
+  for (const quote of shown) {
+    const { post, writes } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+    const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
+    assert.equal(res.status, 200, `size ${quote.size}`);
+    assert.equal(writes.length, 1);
+  }
+});
+
+// A stale quote: what a page rendered under an earlier price would have shown (R1,000 lower).
+const STALE_QUOTE_DROP_CENTS = 100000;
+const staleQuotes = (quotes) =>
+  quotes.map((q) => ({
+    ...q,
+    amount: q.amount - STALE_QUOTE_DROP_CENTS / 100,
+    amountCents: q.amountCents - STALE_QUOTE_DROP_CENTS,
+  }));
+
+test('a stale amount is refused, nothing is written or handed to the gateway', async () => {
+  const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
   for (const quote of shown) {
     const { post, writes, handoffs } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
     const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
@@ -548,13 +555,13 @@ test('page open across the cutoff: the stale amount is refused, nothing is writt
     assert.equal(body.processUrl, undefined);
     assert.equal(writes.length, 0, 'no stand order / attempt id written');
     assert.equal(handoffs.length, 0, 'no gateway hand-off');
-    assert.deepEqual(body.quotes.map((q) => q.amount), [1450, 2900, 4350]);
-    assert.deepEqual(body.quotes.map((q) => q.amountCents), [145000, 290000, 435000]);
+    assert.deepEqual(body.quotes.map((q) => q.amount), [3500, 6500, 9680]);
+    assert.deepEqual(body.quotes.map((q) => q.amountCents), [350000, 650000, 968000]);
   }
 });
 
 test('a request without a usable expectedAmountCents is refused the same way (no legacy path)', async () => {
-  for (const expectedAmountCents of [undefined, null, '116000', 116000.5, -1, 0, NaN, {}, [116000]]) {
+  for (const expectedAmountCents of [undefined, null, '350000', 350000.5, -1, 0, NaN, {}, [350000]]) {
     const { post, writes, handoffs } = loadRoute({ nowIso: '2026-12-04T10:00:00Z' });
     const res = await post(
       expectedAmountCents === undefined ? { boothSize: 1 } : { boothSize: 1, expectedAmountCents },
@@ -567,7 +574,7 @@ test('a request without a usable expectedAmountCents is refused the same way (no
 
 test('an expected amount for a different size than the one submitted is refused', async () => {
   const { post, writes } = loadRoute({ nowIso: '2026-12-04T10:00:00Z' });
-  const res = await post({ boothSize: 3, expectedAmountCents: 116000 });
+  const res = await post({ boothSize: 3, expectedAmountCents: 350000 });
   assert.equal(res.status, 409);
   assert.equal(writes.length, 0);
 });
@@ -579,9 +586,9 @@ test('the R0.01 test-charge setting neither causes nor hides a mismatch', async 
   const res = await ok.post({ boothSize: 1, expectedAmountCents: single.amountCents });
   const body = await res.json();
   assert.equal(res.status, 200, 'the displayed price matches the server quote even with the setting on');
-  assert.equal(body.amount, '1160.00', 'the response keeps the real amount');
+  assert.equal(body.amount, '3500.00', 'the response keeps the real amount');
   assert.equal(ok.handoffs[0].amountFormatted, '0.01', 'only the gateway hand-off is substituted');
-  assert.equal(ok.writes[0].data.amount, 1160);
+  assert.equal(ok.writes[0].data.amount, 3500);
   assert.notEqual(ok.writes[0].data.expectedGatewayAmount, null);
 
   const bad = loadRoute({ nowIso, testMode: true });
@@ -590,40 +597,40 @@ test('the R0.01 test-charge setting neither causes nor hides a mismatch', async 
   assert.equal(bad.writes.length + bad.handoffs.length, 0);
 });
 
-test('end to end across the cutoff: the form shows the new amounts, does not redirect, and a second press pays them', async () => {
-  const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
+test('end to end with a stale quote: the form shows the current amounts, does not redirect, and a second press pays them', async () => {
+  const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
   const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
   const respond = async (body) => {
     const res = await route.post(body);
     return { ok: res.status < 400, status: res.status, json: () => res.json() };
   };
   const { render, posts, RedirectStub } = mountForm({ prices: shown, initialBoothSize: 2 }, { respond });
-  assert.equal(totalOf(render()).text, 'Total R2320');
+  assert.equal(totalOf(render()).text, 'Total R5500');
 
   const [form] = findAll(render(), (n) => n.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 2, expectedAmountCents: 232000 });
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 2, expectedAmountCents: 550000 });
   const refreshed = render();
   assert.equal(findAll(refreshed, (n) => n.type === RedirectStub).length, 0, 'no redirect on a price change');
   assert.equal(route.writes.length + route.handoffs.length, 0, 'nothing was created');
-  assert.deepEqual(rowPrices(refreshed), ['R1450', 'R2900', 'R4350']);
-  assert.deepEqual(totalOf(refreshed), { text: 'Total R2900', live: 'polite' });
+  assert.deepEqual(rowPrices(refreshed), ['R3500', 'R6500', 'R9680']);
+  assert.deepEqual(totalOf(refreshed), { text: 'Total R6500', live: 'polite' });
   assert.equal(submitOf(refreshed).props.disabled, false, 'Pay Now is available again');
   assert.deepEqual(findAll(refreshed, (n) => n.props?.role === 'alert'), [], 'no error banner');
 
   const [again] = findAll(refreshed, (n) => n.type === 'form');
   again.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(posts[1].body, { token: 'tok', boothSize: 2, expectedAmountCents: 290000 });
+  assert.deepEqual(posts[1].body, { token: 'tok', boothSize: 2, expectedAmountCents: 650000 });
   assert.equal(route.writes.length, 1);
-  assert.equal(route.writes[0].data.amount, 2900, 'the second press pays the amount now shown');
+  assert.equal(route.writes[0].data.amount, 6500, 'the second press pays the amount now shown');
   assert.equal(findAll(render(), (n) => n.type === RedirectStub).length, 1, 'then it redirects');
 });
 
 test('the price-changed sentence is an unset wording gap: nothing extra is rendered', async () => {
-  const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
+  const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
   const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
   const respond = async (body) => {
     const res = await route.post(body);
@@ -639,10 +646,10 @@ test('the price-changed sentence is an unset wording gap: nothing extra is rende
 // ---- form: hydration and double submit -----------------------------------------------------
 
 test('not hydrated: Pay Now and the size radios are disabled', () => {
-  const tree = mountForm({ prices: EARLY_BIRD_QUOTES }, { hydrated: false }).render();
+  const tree = mountForm({ prices: REGULAR_QUOTES }, { hydrated: false }).render();
   assert.equal(submitOf(tree).props.disabled, true);
   assert.ok(radios(tree).every((r) => r.props.disabled === true));
-  const hydrated = mountForm({ prices: EARLY_BIRD_QUOTES }).render();
+  const hydrated = mountForm({ prices: REGULAR_QUOTES }).render();
   assert.equal(submitOf(hydrated).props.disabled, false);
 });
 
@@ -653,7 +660,7 @@ test('two submit events in the same tick make exactly one POST', async () => {
     await gate;
     return { ok: true, status: 200, json: async () => ({ processUrl: 'https://gateway.invalid', fields: {} }) };
   };
-  const { render, posts } = mountForm({ prices: EARLY_BIRD_QUOTES }, { respond });
+  const { render, posts } = mountForm({ prices: REGULAR_QUOTES }, { respond });
   const [form] = findAll(render(), (n) => n.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
   form.props.onSubmit({ preventDefault: noop });
@@ -669,7 +676,7 @@ test('two submit events in the same tick make exactly one POST', async () => {
 
 test('after a failed attempt the guard is released and Pay Now can be pressed again', async () => {
   const respond = async () => ({ ok: false, status: 500, json: async () => ({ error: 'nope' }) });
-  const { render, posts } = mountForm({ prices: EARLY_BIRD_QUOTES }, { respond });
+  const { render, posts } = mountForm({ prices: REGULAR_QUOTES }, { respond });
   const [form] = findAll(render(), (n) => n.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
@@ -702,21 +709,20 @@ test('the cut-off is 25 June 2027 SAST for every show start shape', () => {
   }
 });
 
-const EARLY = { 1: 116000, 2: 232000, 3: 348000 };
-const REGULAR = { 1: 145000, 2: 290000, 3: 435000 };
+const PRICE_CENTS = { 1: 350000, 2: 650000, 3: 968000 };
 
-test('page quote and route charge agree on both sides of the boundary, for every start shape', async () => {
+test('page quote and route charge agree, at the table price, on both sides of the boundary, for every start shape', async () => {
   for (const [label, start] of START_SHAPES) {
     const showStart = new Date(start);
-    for (const [nowIso, expected] of [
-      ['2027-06-25T09:59:59Z', 'early'],
-      ['2027-06-25T21:59:59Z', 'early'],
-      ['2027-06-25T22:00:00Z', 'regular'],
-      ['2027-06-24T09:00:00Z', 'early'],
+    for (const nowIso of [
+      '2027-06-25T09:59:59Z',
+      '2027-06-25T21:59:59Z',
+      '2027-06-25T22:00:00Z',
+      '2027-06-24T09:00:00Z',
     ]) {
       const quotes = await pageQuotes(nowIso, showStart);
       for (const quote of quotes) {
-        const want = (expected === 'early' ? EARLY : REGULAR)[quote.size];
+        const want = PRICE_CENTS[quote.size];
         const where = `${label} at ${nowIso} size ${quote.size}`;
         assert.equal(quote.amountCents, want, `page: ${where}`);
         const { post } = loadRoute({ nowIso, showStart });
@@ -728,8 +734,8 @@ test('page quote and route charge agree on both sides of the boundary, for every
   }
 });
 
-test('noon SAST on 25 June is still early-bird (R1160 single), not the regular R1450', async () => {
+test('noon SAST on 25 June charges the single stand price, R3500, with no discount', async () => {
   const showStart = new Date('2027-09-23T00:00:00+02:00');
   const [single] = await pageQuotes('2027-06-25T10:00:00Z', showStart);
-  assert.equal(single.amount, 1160);
+  assert.equal(single.amount, 3500);
 });

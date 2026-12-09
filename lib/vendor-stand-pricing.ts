@@ -26,35 +26,34 @@
 // path alias (tsconfig.json) is honoured at runtime. This is a real value import (not
 // `import type`), so it must resolve without the alias -- see lib/show-window-lookup.ts's
 // top-of-file comment for the same constraint on the same class of import.
-import { isWithinEarlyBirdWindow } from './checkout-reservation';
 import { VENDOR_STAND_BOOTH_SIZES, type VendorStandBoothSizeValue } from './vendor-stand-booth-sizes';
 
 export { VENDOR_STAND_BOOTH_SIZES, type VendorStandBoothSizeValue };
 
 export type VendorStandPricingTier = 'earlyBird' | 'regular';
 
-// Confirmed 2026-09-01 (Brad). Integer cents -- R1450.00 = 145000 -- so no arithmetic in the
-// payment path ever depends on IEEE-754 float rounding.
-export const VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS = 145000;
-export const VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT = 20;
+// Lee-Ann's updated vendor form (Brad's ruling, 9 Dec 2026): one explicit price per stand size,
+// not a per-stand rate times the count. Integer cents -- R3,500.00 = 350000 -- so no arithmetic
+// in the payment path ever depends on IEEE-754 float rounding.
+export const VENDOR_STAND_PRICE_ZAR_CENTS: Record<VendorStandBoothSizeValue, number> = {
+  1: 350000, // Single stand, 2.5m x 3m: R3,500.00
+  2: 650000, // Double, 5m x 3m: R6,500.00
+  3: 968000, // Triple, 7m x 3m: R9,680.00
+};
 
 function standardPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
-  return VENDOR_STAND_PER_STAND_RATE_ZAR_CENTS * boothSize; // exact, integer x integer
+  return VENDOR_STAND_PRICE_ZAR_CENTS[boothSize];
 }
 
-/** The regular (non-early-bird) price in rand, from the same standard-price derivation. */
+/** The regular price in rand, from the same standard-price table. */
 export function vendorStandRegularAmount(boothSize: VendorStandBoothSizeValue): number {
   return standardPriceZarCents(boothSize) / 100;
 }
 
-function earlyBirdPriceZarCents(boothSize: VendorStandBoothSizeValue): number {
-  // Integer cents throughout: (cents * 80) / 100 is always exact for every boothSize in
-  // {1,2,3} against this rate (145000*80/100 = 116000, etc.) -- Math.round is defensive, not
-  // load-bearing, in case a future rate change ever produces a fractional cent.
-  return Math.round(
-    (standardPriceZarCents(boothSize) * (100 - VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT)) / 100,
-  );
-}
+// The early-bird discount is OFF: Lee-Ann's 9 Dec form has no early-bird price. Whether one
+// exists is an open question for her. To turn it back on, add an early-bird price table and make
+// resolveVendorStandPrice() pick 'earlyBird' while isWithinEarlyBirdWindow(now, cutoffIso) holds
+// (lib/checkout-reservation); the quote and the form already render the "then regular" label.
 
 // Confirmed, Brad 2026-09-01. Deliberately NOT shared with
 // lib/vendor-stand-forfeiture-notice.ts's own "90 days" cancellation-window figure -- two
@@ -139,7 +138,7 @@ export function resolveVendorStandPrice(
   if (cutoffIso === null) {
     return { ok: false, reason: 'not-configured' };
   }
-  const tier: VendorStandPricingTier = isWithinEarlyBirdWindow(now, cutoffIso) ? 'earlyBird' : 'regular';
-  const cents = tier === 'earlyBird' ? earlyBirdPriceZarCents(boothSize) : standardPriceZarCents(boothSize);
-  return { ok: true, amount: cents / 100, tier };
+  // Early-bird is off (see above): before or after the cutoff, the regular price applies.
+  const tier: VendorStandPricingTier = 'regular';
+  return { ok: true, amount: standardPriceZarCents(boothSize) / 100, tier };
 }
