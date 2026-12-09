@@ -72,7 +72,7 @@ process.env.VENDOR_STAND_PAYMENT_TOKEN_SECRET = TEST_SECRET;
 process.env.ADMIN_EMAIL_ALLOWLIST = 'admin-one@example.com,admin-two@example.com';
 
 // Show window far enough out that a real 'now' lands past the early-bird cutoff -- regular
-// tier, boothSize 1 -> R1450.00 -> 145000 cents, matching this file's
+// tier, boothSize 1 -> R3,500.00 -> 350000 cents, matching this file's
 // `notification.grossAmountCents` (same figures check-settlement-sends-both-emails.mjs already
 // relies on).
 setShowWindowFixture({ startDate: new Date('2026-10-01T00:00:00Z'), endDate: new Date('2026-10-04T23:59:59Z') });
@@ -126,7 +126,7 @@ const reference = await seedPendingOrder('sub-unconfirmed');
 const notification = {
   reference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-unconfirmed-1',
 };
 

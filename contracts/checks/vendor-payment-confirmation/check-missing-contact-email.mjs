@@ -155,7 +155,7 @@ async function runScenario(vendorSubmissionId, contactEmailValue, label) {
       body: JSON.stringify({
         reference,
         rawStatus: 'paid',
-        grossAmountCents: 145000,
+        grossAmountCents: 350000,
         gatewayPaymentId: `pf-${vendorSubmissionId}`,
       }),
     }));

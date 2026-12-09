@@ -109,7 +109,7 @@ async function seedPendingOrder(vendorSubmissionId) {
 
 const WATCHDOG_TOKEN = Symbol('watchdog');
 async function callItnWithWatchdog(reference) {
-  const payload = { reference, rawStatus: 'paid', grossAmountCents: 145000, gatewayPaymentId: `pf-${reference}` };
+  const payload = { reference, rawStatus: 'paid', grossAmountCents: 350000, gatewayPaymentId: `pf-${reference}` };
   const callPromise = payfastItnPost(new Request("http://localhost/itn", { method: "POST", body: JSON.stringify(payload) })).then(
     async (res) => ({ status: res.status, body: await res.json() }),
   );

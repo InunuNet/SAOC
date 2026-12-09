@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+// RETIRED (skip, exit 3 = run_contract_suite SHELL_SKIP_EXIT_CODE): Brad's 9 Dec 2026 ruling
+// switched vendor stand prices to Lee-Ann's per-size table and turned the early-bird discount
+// off pending her answer. This check asserts the removed per-stand rate / early-bird tier, so it
+// no longer applies. The original body below is kept so it can be revived if early-bird returns.
+console.log('SKIPPED: retired, early-bird off pending Lee-Ann (Brad 9 Dec 2026 ruling)');
+process.exit(3);
 // vendor-stand-early-bird-pricing F1 (A2-price) -- pure-function proof, no Firestore/harness
 // needed. Confirmed by Brad: R1450 per stand (standard tier), early-bird 20% less. A booth of
 // size N is N stands -- price MUST be N x the confirmed per-stand rate, never six

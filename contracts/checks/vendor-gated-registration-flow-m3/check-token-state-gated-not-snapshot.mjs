@@ -35,7 +35,7 @@ function assert(condition, label) {
 }
 
 // vendor-stand-early-bird-pricing (M1/F1) replaced the flat, settable VENDOR_STAND_PRICE_ZAR
-// with a confirmed R1450-per-stand rate derived from the active show's window -- this check's
+// with a confirmed per-size price table derived from the active show's window -- this check's
 // subject (token state-gating) is unrelated to pricing, so it just needs a real, resolvable
 // show window. See contracts/golden/vendor-stand-early-bird-pricing/README.md.
 setShowWindowFixture({ startDate: new Date('2026-10-01T00:00:00Z'), endDate: new Date('2026-10-04T23:59:59Z') });

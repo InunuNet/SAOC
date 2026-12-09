@@ -118,7 +118,7 @@ const bothEmailsReference = await seedPendingOrder('sub-both-emails');
 const paidNotification = {
   reference: bothEmailsReference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-both-1',
 };
 
@@ -152,8 +152,8 @@ if (sentVendorPaymentConfirmations.length === 1) {
     `vendor receipt standOrderRef should be the real minted reference (${bothEmailsReference}), got ${JSON.stringify(vendorInput.standOrderRef)}`,
   );
   assert(
-    vendorInput.amount === 1450,
-    `vendor receipt amount should be the real settled amount (1450 rand), got ${JSON.stringify(vendorInput.amount)}`,
+    vendorInput.amount === 3500,
+    `vendor receipt amount should be the real settled amount (3500 rand), got ${JSON.stringify(vendorInput.amount)}`,
   );
   assert(
     vendorInput.boothSize === 1,
@@ -246,7 +246,7 @@ vendorSubmissions.set('sub-stale-email', {
 const staleEmailSettle = await callItn({
   reference: staleEmailReference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-stale-email',
 });
 assert(
