@@ -148,7 +148,7 @@ export function decideVendorPaymentUpdate(
   if (input.currentStatus !== 'approved') {
     return {
       ok: false,
-      error: `Cannot record payment/booth fields against a submission with status '${input.currentStatus}'; the status must be 'approved'.`,
+      error: `Cannot record payment/stand fields against a submission with status '${input.currentStatus}'; the status must be 'approved'.`,
     };
   }
 
@@ -162,7 +162,7 @@ export function decideVendorPaymentUpdate(
   ) {
     return {
       ok: false,
-      error: `Booth number '${boothNumber}' is already allocated to another approved submission.`,
+      error: `Stand number '${boothNumber}' is already allocated to another approved submission.`,
     };
   }
 

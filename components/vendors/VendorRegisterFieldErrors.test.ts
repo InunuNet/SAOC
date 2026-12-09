@@ -44,7 +44,7 @@ test('an empty submit hands every reported field its own error sentence', () => 
     validateVendorRegisterFormClientSide(INITIAL_STATE),
   ).placed;
   assert.equal(errors.get('businessName'), 'Business name is required.');
-  assert.equal(errors.get('boothSize'), 'Booth size is required.');
+  assert.equal(errors.get('boothSize'), 'Stand size is required.');
   assert.equal(errors.get('termsAccepted'), 'Terms and Conditions must be accepted.');
   assert.equal(errors.get('contactEmail'), humaniseFieldError('contactEmail is required and must be a non-empty string'));
 });
@@ -61,15 +61,15 @@ test('a text field shows its error, aria-invalid and aria-describedby', () => {
   assert.doesNotMatch(tagFor(html, 'vendor-register-contactEmail'), /aria-invalid/);
 });
 
-test('the booth size radio group shows its error', () => {
+test('the stand size radio group shows its error', () => {
   const html = renderWithErrors(
     VendorBoothFieldset,
-    new Map([['boothSize', 'Booth size is required.']]),
+    new Map([['boothSize', 'Stand size is required.']]),
   );
   const group = tagFor(html, 'vendor-register-boothSize');
   assert.match(group, /aria-invalid="true"/);
   assert.match(group, /aria-describedby="vendor-register-boothSize-error"/);
-  assert.match(html, /id="vendor-register-boothSize-error"[^>]*>Booth size is required\./);
+  assert.match(html, /id="vendor-register-boothSize-error"[^>]*>Stand size is required\./);
 });
 
 test('the terms tick box shows its error', () => {
@@ -94,9 +94,9 @@ test('the registration form provides the errors to its fieldsets', () => {
 });
 
 // round2 G18: a missing booth size is named by the label the form shows, not the generic line.
-test('a missing booth size is reported with the form label', () => {
+test('a missing stand size is reported with the form label', () => {
   assert.equal(
     humaniseFieldError('boothSize is required and must be a non-empty string'),
-    'Booth size is required.',
+    'Stand size is required.',
   );
 });

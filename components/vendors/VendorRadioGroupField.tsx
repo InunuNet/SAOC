@@ -1,6 +1,8 @@
 // Generic single-select radio group (boothType). id contract: outer
 // <fieldset id="vendor-register-<key>"> + <legend>, each option
 // <input id="vendor-register-<key>-<optionValue>">.
+import type { ReactNode } from 'react';
+
 import { useVendorFieldError } from './VendorFieldErrorsContext';
 
 interface VendorRadioGroupOption {
@@ -12,6 +14,8 @@ interface VendorRadioGroupFieldProps {
   fieldKey: string;
   label: string;
   options: VendorRadioGroupOption[];
+  /** Optional content shown under an option's label, keyed by option value (e.g. a price). */
+  optionDetails?: Readonly<Record<string, ReactNode>>;
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
@@ -20,6 +24,7 @@ interface VendorRadioGroupFieldProps {
 
 const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
 const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
+const detailLabelClass = 'flex min-h-11 flex-col gap-1 font-sans text-[15px] text-ink';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const radioClass =
   'size-6 border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
@@ -28,6 +33,7 @@ export function VendorRadioGroupField({
   fieldKey,
   label,
   options,
+  optionDetails,
   value,
   onChange,
   disabled,
@@ -51,18 +57,30 @@ export function VendorRadioGroupField({
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {options.map((option) => {
           const optionId = `${id}-${option.value}`;
-          return (
+          const detail = optionDetails?.[option.value];
+          const radio = (
+            <input
+              id={optionId}
+              type="radio"
+              name={fieldKey}
+              value={option.value}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              disabled={disabled}
+              className={radioClass}
+            />
+          );
+          return detail ? (
+            <label key={option.value} htmlFor={optionId} className={detailLabelClass}>
+              <span className="flex items-center gap-2">
+                {radio}
+                {option.label}
+              </span>
+              <span className="pl-8">{detail}</span>
+            </label>
+          ) : (
             <label key={option.value} htmlFor={optionId} className={optionLabelClass}>
-              <input
-                id={optionId}
-                type="radio"
-                name={fieldKey}
-                value={option.value}
-                checked={value === option.value}
-                onChange={() => onChange(option.value)}
-                disabled={disabled}
-                className={radioClass}
-              />
+              {radio}
               {option.label}
             </label>
           );

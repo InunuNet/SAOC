@@ -225,7 +225,7 @@ export default function VendorApprovalConfirmation({
             National Orchid Show has been approved.
           </ShellText>
           <ShellText>
-            Your booth number: <strong>{formatBoothNumber(boothNumber)}</strong>
+            Your stand number: <strong>{formatBoothNumber(boothNumber)}</strong>
           </ShellText>
           <ShellRule />
           <ShellSubheading>Your submitted logistics (please verify)</ShellSubheading>
@@ -233,8 +233,8 @@ export default function VendorApprovalConfirmation({
             Please check the details below against what you submitted, and let us know as
             soon as possible if anything needs correcting before show day.
           </ShellText>
-          <ShellDetailRow label="Booth number:">{formatBoothNumber(boothNumber)}</ShellDetailRow>
-          <ShellDetailRow label="Booth type:">{formatOptionalField(getBoothTypeLabel(boothType))}</ShellDetailRow>
+          <ShellDetailRow label="Stand number:">{formatBoothNumber(boothNumber)}</ShellDetailRow>
+          <ShellDetailRow label="Stand type:">{formatOptionalField(getBoothTypeLabel(boothType))}</ShellDetailRow>
           {(() => {
             const staffAttendance = resolveStaffAttendanceDisplay({
               staffPerDay,

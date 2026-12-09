@@ -373,13 +373,13 @@ export async function fillVendorRegistration(page: Page, email: string, runTag: 
   );
   await chooseRadio(form, /CITES-listed/, 'No');
 
-  await form.getByRole('group', { name: 'Booth size required' }).getByRole('radio').first().check();
-  await chooseRadio(form, /Booth position/, 'No preference');
-  await chooseRadio(form, 'Adjacent booth requested?', 'No');
+  await form.getByRole('group', { name: 'Stand size required' }).getByRole('radio').first().check();
+  await chooseRadio(form, /Stand position/, 'No preference');
+  await chooseRadio(form, 'Adjacent stand requested?', 'No');
   await chooseRadio(form, 'Power required?', 'No');
   await chooseRadio(form, 'Water access required?', 'No');
   await chooseRadio(form, /Wastewater/, 'No');
-  await form.getByRole('checkbox', { name: /can be left in your booth overnight/ }).check();
+  await form.getByRole('checkbox', { name: /can be left in your stand overnight/ }).check();
   await form.getByRole('group', { name: /Waste generated/ }).getByRole('checkbox').first().check();
 
   const bio = Array(BIO_MIN_WORDS).fill('orchid').join(' ');
@@ -417,7 +417,7 @@ export async function expectNoVendorFormErrors(page: Page): Promise<void> {
 }
 
 const STAND_PAY_BUTTON_NAME = 'Pay Now';
-const STAND_SIZE_LABEL = /^Single Booth/;
+const STAND_SIZE_LABEL = /^Single Stand/;
 const REACT_PROPS_PREFIX = '__reactProps';
 
 /**

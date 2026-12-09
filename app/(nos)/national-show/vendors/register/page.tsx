@@ -10,6 +10,7 @@ import { VendorRegisterForm, VendorRegistrationCodeEntryForm } from '@/component
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
+import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 
@@ -64,6 +65,11 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
     typeof resolvedSearchParams.code === 'string' ? resolvedSearchParams.code : '';
 
   const session = await readVendorRegistrationSession();
+  // Known limitation (by design): these prices are a preview computed once per server render.
+  // A tab left open across the early-bird cutoff shows a stale bold figure. The vendor pays later,
+  // after admin approval, and the payment page re-prices server-side at that moment, so a gap
+  // exists however fresh the form is. The "Early-bird Rx, then Ry" line discloses both figures.
+  const standPrices = session.usable ? await readStandPrices() : null;
 
   return (
     <>
@@ -81,7 +87,10 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
       <NosSection>
         <div className="max-w-2xl">
           {session.usable ? (
-            <VendorRegisterForm initialBusinessName={session.verifiedBusinessName} />
+            <VendorRegisterForm
+              initialBusinessName={session.verifiedBusinessName}
+              standPrices={standPrices}
+            />
           ) : (
             <VendorRegistrationCodeEntryForm
               initialBusinessName={initialBusinessName}
@@ -166,4 +175,17 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     usable: true,
     verifiedBusinessName: typeof data.businessName === 'string' ? data.businessName : '',
   };
+}
+
+/** Same `now` and cutoff source as the payment page; null (sizes shown without prices) on failure. */
+async function readStandPrices() {
+  try {
+    return await resolveVendorStandPriceQuotes(new Date());
+  } catch (error) {
+    console.error(
+      '[vendors/register/page] stand prices could not be resolved; showing sizes without prices.',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return null;
+  }
 }
