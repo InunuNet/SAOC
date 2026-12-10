@@ -52,7 +52,11 @@ const STUBS = {
   },
   'firebase-admin/firestore': { getFirestore: fakeFirestore },
   '@/lib/admin-auth': { getAdminSession: async () => session, hasCapability: () => true },
-  '@/lib/admin-page-guard': { requireAdminPage: async () => session },
+  // Round 1 F7: the vendors page also asks the strict capability check; same signature as the real one.
+  '@/lib/admin-page-guard': {
+    requireAdminPage: async () => session,
+    strictCapabilityAllowed: async (_decodedToken, _capability) => true,
+  },
   '@/lib/request-deploy-env': {
     requestHostContext: async () => ({ env: fixture().env, host: 'fixture.invalid' }),
   },
