@@ -6,7 +6,7 @@ import { getBoothTypeLabel } from './vendor-booth-type-labels';
 import { vendorCategoryLabels } from './vendor-category-labels';
 import { MARKETING_PERMISSION_OPTIONS } from './vendor-marketing-permission-options';
 import { VENDOR_STAND_SIZE_OPTIONS } from './vendor-stand-size-options';
-import { VENDOR_SETUP_DAYS } from './vendor-setup-slots';
+import { setupSlotLabel, VENDOR_SETUP_DAYS } from './vendor-setup-slots';
 import {
   ENTITY_TYPE_LABELS,
   FOOD_CERTIFICATION_LABELS,
@@ -135,6 +135,9 @@ function singleChoiceLabel(key: string, value: string): string {
       return MARKETING_PERMISSION_OPTIONS.find((o) => o.value === value)?.label ?? humanise(value);
     case 'setupDay':
       return VENDOR_SETUP_DAYS.find((d) => d.value === value)?.label ?? humanise(value);
+    case 'setupSlot':
+    case 'loadOutSlot':
+      return setupSlotLabel(value);
     default:
       return value;
   }

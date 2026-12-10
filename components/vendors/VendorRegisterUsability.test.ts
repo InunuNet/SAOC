@@ -67,7 +67,7 @@ test('check your answers lists every answered field and Change buttons for each 
       disabled: false,
     }),
   );
-  assert.match(html, /Check your answers/);
+  assert.doesNotMatch(html, /<h[1-6][^>]*>Check your answers/, 'the step heading is the only one');
   assert.match(html, /Cape Orchids/);
   for (const step of VENDOR_REGISTER_STEPS.filter((s) => ['business', 'address', 'sell', 'contacts', 'stand', 'power', 'logistics', 'listing', 'onday'].includes(s.id))) {
     assert.match(html, new RegExp(`aria-label="Change ${step.title}"`));
@@ -141,4 +141,44 @@ test('the signature name is required and starts as the contact name', () => {
     signatureFullName: 'A. Smith',
   });
   assert.equal(typed.signatureFullName, 'A. Smith');
+});
+
+test('check your answers shows the form wording for every coded field', () => {
+  const state = {
+    ...INITIAL_STATE,
+    businessName: 'X',
+    boothSize: 'double',
+    adjacentBoothRequested: 'false' as const,
+    powerRequired: 'true' as const,
+    businessEntityType: 'close-corporation',
+    vendorCategory: ['indoor-plants', 'rare-plants'],
+    wasteTypes: ['plant-material', 'food-waste'],
+    paymentMethodsAccepted: ['eft', 'not-applicable'],
+    foodVendorCertifications: ['mobile-coa', 'fire-safety-compliance'],
+    marketingPermission: 'listing-only',
+    boothType: 'end-of-row',
+    setupDay: '2027-09-23',
+    setupSlot: '09:00',
+    loadOutSlot: '16:00',
+  };
+  const rows = new Map(
+    buildVendorReviewGroups({ ...state, vendorCategory: [...state.vendorCategory, 'food-beverage-retailer'] })
+      .flatMap((g) => g.rows)
+      .map((r) => [r.fieldKey, r.value]),
+  );
+  assert.match(rows.get('boothSize') ?? '', /Double/);
+  assert.equal(rows.get('adjacentBoothRequested'), 'No');
+  assert.equal(rows.get('businessEntityType'), 'Close Corporation');
+  assert.match(rows.get('vendorCategory') ?? '', /Indoor plants, Rare plants/);
+  assert.equal(rows.get('wasteTypes'), 'Plant material, Food Waste');
+  assert.equal(rows.get('paymentMethodsAccepted'), 'EFT, Not applicable');
+  assert.equal(
+    rows.get('foodVendorCertifications'),
+    'Mobile certificate of acceptability, Fire safety compliance',
+  );
+  assert.equal(rows.get('marketingPermission'), 'I do not grant permission for use beyond the vendor listing.');
+  assert.equal(rows.get('setupDay'), 'Thursday 23 September 2027');
+  assert.equal(rows.get('setupSlot'), '09:00–10:00');
+  assert.equal(rows.get('loadOutSlot'), '16:00–17:00');
+  assert.equal(rows.get('boothType'), 'End-of-row');
 });

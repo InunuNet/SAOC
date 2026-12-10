@@ -71,7 +71,7 @@ export function VendorSessionReentryPanel({
       aria-labelledby="vendor-register-reentry-heading"
       className="space-y-4 border-2 border-primary bg-parchment p-5"
     >
-      <h2 id="vendor-register-reentry-heading" className="font-serif font-normal text-[20px] text-ink">
+      <h2 id="vendor-register-reentry-heading" className="nos-card-title text-ink">
         Enter your code again
       </h2>
       <p role="status" className="font-sans text-[16px] leading-relaxed text-ink">

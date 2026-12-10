@@ -18,13 +18,10 @@ export function VendorCheckAnswers({ state, summary, onChange, disabled }: Vendo
   const groups = buildVendorReviewGroups(state);
   return (
     <section
-      aria-labelledby="vendor-check-answers-heading"
+      aria-labelledby="vendor-register-step-check-heading"
       data-vendor-check-answers=""
       className="space-y-5 border border-rule bg-ivory p-5"
     >
-      <h3 id="vendor-check-answers-heading" className="font-serif font-normal text-[20px] text-ink">
-        Check your answers
-      </h3>
       <p className="font-sans text-[16px] leading-relaxed text-ink">
         Please read through your answers before you send them. Use Change to go back and fix
         anything.
