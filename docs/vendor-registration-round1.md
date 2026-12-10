@@ -237,7 +237,29 @@ Source: `scratch/vendor-usability-decisions-2026-12-10.md` and the designer repo
 
 Wording of the declaration and the terms is unchanged.
 
+### Batch 2 and 3 changes, with the old to new field map
+
+Every state key keeps its name, type and server validation. Only where a question is asked changed.
+
+| Old | New |
+|---|---|
+| `country` (free combobox) | `country` with a "Based in South Africa?" Yes/No; No reveals the combobox. Aliases (RSA, SA) resolve. |
+| `gasEquipmentEntries` shown only for some vendors | Asked of every vendor (`isGasEquipmentApplicable()` is always true). |
+| Contact name, email, cell, categories, trading name typed again | Prefilled from the application (`initialAnswers`); stand size already opened on the application's choice. |
+| Approval link filled the form, then asked for the code | The link auto-verifies once ("Checking your code..."), through the same rate-limited verify endpoint. |
+| `paymentReference` asked on the form | Not asked; set from the gateway reference when the payment settles and the field is empty. |
+| Sticky total bar | Removed; the total shows on the stand step and on Check your answers. |
+| Error banner listed errors | Each error that names a field is a link that moves focus to that field. |
+
+### paymentUrl in the 201 body (reverses the old L1 rule)
+
+The old rule said the register response never contains the payment link. It now carries
+`paymentUrl` when a link was minted. The submitter has already proved they own the inbox with the
+emailed code, and it is the same single link that was stored and emailed (one mint, one email), so
+showing it gives no one new access. It is never logged and never sent to analytics: the route logs
+only error names, and the client analytics event for this form carries the form name alone.
+
 ### Not in this change
 
-Linked error summary, slot hour chips, approval and payment emails, prefill from the application,
-selects instead of number boxes, removing the sticky bar, and the P3 date items.
+The restructure into steps with a "Before you start" page, slot hour chips and selects instead of
+number boxes are the next pieces (see the PR body).
