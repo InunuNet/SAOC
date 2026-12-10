@@ -167,3 +167,25 @@ test('a value changing after mount moves Yes/No with it', async () => {
   await act(async () => root.unmount());
   host.remove();
 });
+
+test('g: typing South Africa, SA or RSA under No is not a match and never flips to Yes', async () => {
+  const view = await mount('France');
+  const input = doc.getElementById(ID) as HTMLInputElement | null;
+  assert.ok(input);
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')?.set;
+  assert.ok(setter);
+  for (const typed of ['South Africa', 'SA', 'RSA', 'Republic of South Africa']) {
+    await view.act(async () => {
+      setter.call(input, typed);
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    await view.act(async () => {
+      input.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }));
+      input.dispatchEvent(new dom.window.FocusEvent('blur'));
+    });
+    assert.match(doc.body.textContent ?? '', /Choose a country from the list\./, typed);
+    assert.equal(radio('no').checked, true, typed);
+    assert.notEqual(stored, 'South Africa', typed);
+  }
+  await view.unmount();
+});
