@@ -8,6 +8,7 @@ import { CircleAlert } from 'lucide-react';
 import { Button } from '@/components/nos/Button';
 import { VendorFormField } from './VendorFormField';
 import { useHydrated } from '@/lib/hooks/useHydrated';
+import { isVendorRegisterLink, VENDOR_REGISTER_PATH } from '@/lib/vendor-register-gate';
 
 /**
  * F23 (vendor-gated-registration-flow, M4) -- the gate in front of the full registration form.
@@ -78,6 +79,8 @@ export function VendorRegistrationCodeEntryForm({
         // state alone; the server-side cookie check remains the only gate.
         setStatus('refreshing');
         startRefresh(() => {
+          // Leave the link's ?name=&code= so the page decides from the new session alone.
+          router.replace(VENDOR_REGISTER_PATH);
           router.refresh();
         });
         return;
@@ -95,7 +98,7 @@ export function VendorRegistrationCodeEntryForm({
   // same rate-limited verify endpoint a typed code uses (no separate path, nothing logged); if the
   // check fails the form and its error stay on screen for a retry.
   const autoChecked = useRef(false);
-  const fromLink = initialBusinessName.trim() !== '' && /^\d{4}$/.test(initialCodeId);
+  const fromLink = isVendorRegisterLink(initialBusinessName, initialCodeId);
   useEffect(() => {
     if (!hydrated || autoChecked.current) return;
     if (!fromLink) return;

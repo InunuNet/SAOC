@@ -8,18 +8,22 @@
 //   with 403) asks the form to show the re-entry panel; the form keeps every answer.
 //   onCountryUnmatchedChange: the country field reports whether its typed text matches no country,
 //   so the form can refuse to move on until the vendor picks one from the list.
+//   countryResetKey: changes on every step change; the country field drops its unmatched text then,
+//   because the block applies only while the Address page is the current page.
 import { createContext, useContext } from 'react';
 
 interface VendorRegisterUi {
   markOptional: boolean;
   onSessionExpired: (() => void) | null;
   onCountryUnmatchedChange: ((unmatched: boolean) => void) | null;
+  countryResetKey: number;
 }
 
 const DEFAULT_UI: VendorRegisterUi = {
   markOptional: false,
   onSessionExpired: null,
   onCountryUnmatchedChange: null,
+  countryResetKey: 0,
 };
 
 export const VendorRegisterUiContext = createContext<VendorRegisterUi>(DEFAULT_UI);
