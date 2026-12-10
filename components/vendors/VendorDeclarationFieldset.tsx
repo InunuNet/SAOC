@@ -2,7 +2,6 @@ import type {
   VendorRegisterFieldChangeHandler,
   VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
-import { sastDisplayDate } from '@/lib/sast-date';
 import { VendorFormField } from './VendorFormField';
 
 // M2 F20 (vendor-gated-registration-flow) -- the 26 Aug source doc's 6-point "VENDOR
@@ -25,6 +24,18 @@ const DECLARATION_POINTS = [
   'I/We undertake to obtain and maintain, at my/our own cost, all permits, licences, certificates, approvals and other authorisations required for my/our business, products, activities and participation in the Show.',
   'I/We will not sell, display, demonstrate or promote products or undertake activities that have not been declared in this registration form where such declaration is required, or where prior approval has been requested by the Show Organising Committee.',
 ];
+
+// "10 December 2026": the long South African date, the same on server and browser.
+const LONG_SAST_DATE = new Intl.DateTimeFormat('en-ZA', {
+  timeZone: 'Africa/Johannesburg',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+
+function longSastDate(now: Date): string {
+  return LONG_SAST_DATE.format(now);
+}
 
 export function VendorDeclarationList() {
   return (
@@ -67,7 +78,7 @@ export function VendorSignatureBlock({ state, onFieldChange, disabled }: VendorS
           <dt className="nos-form-label">
             Today&apos;s date
           </dt>
-          <dd className="font-sans text-[15px] text-ink">{sastDisplayDate(new Date())}</dd>
+          <dd className="font-sans text-[15px] text-ink">{longSastDate(new Date())}</dd>
         </div>
       </dl>
     </div>
