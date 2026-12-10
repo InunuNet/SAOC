@@ -13,6 +13,11 @@ import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
 import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
 import { vendorRegisterDraftKey } from '@/lib/vendor-register-draft-key';
+import {
+  VENDOR_REGISTER_PATH,
+  VENDOR_REGISTER_SWITCH_PARAM,
+  vendorRegisterView,
+} from '@/lib/vendor-register-gate';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 
@@ -57,7 +62,11 @@ export const metadata: Metadata = buildPageMetadata({
 export const dynamic = 'force-dynamic';
 
 interface VendorRegisterPageProps {
-  searchParams: Promise<{ name?: string | string[]; code?: string | string[] }>;
+  searchParams: Promise<{
+    name?: string | string[];
+    code?: string | string[];
+    switch?: string | string[];
+  }>;
 }
 
 export default async function VendorRegisterPage({ searchParams }: VendorRegisterPageProps) {
@@ -68,11 +77,20 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
     typeof resolvedSearchParams.code === 'string' ? resolvedSearchParams.code : '';
 
   const session = await readVendorRegistrationSession();
+  // A link or a switch request is a code check for a business that may not be the one this
+  // browser's live session belongs to: the check runs first and replaces the session. The form
+  // only ever shows for the session's own application.
+  const view = vendorRegisterView({
+    sessionUsable: session.usable,
+    businessNameParam: initialBusinessName,
+    codeParam: initialCodeId,
+    switchRequested: resolvedSearchParams[VENDOR_REGISTER_SWITCH_PARAM] !== undefined,
+  });
   // Known limitation (by design): these prices are a preview computed once per server render.
   // A tab left open while the prices change shows a stale bold figure. The vendor pays later,
   // after admin approval, and the payment page re-prices server-side at that moment, so a gap
   // exists however fresh the form is.
-  const standPrices = session.usable ? await readStandPrices() : null;
+  const standPrices = session.usable && view === 'form' ? await readStandPrices() : null;
 
   return (
     <>
@@ -90,7 +108,16 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
 
       <NosSection>
         <div className="max-w-4xl">
-          {session.usable ? (
+          {session.usable && view === 'form' ? (
+            <>
+            <p className="mb-6 font-sans text-[16px] text-ink">
+              <a
+                href={`${VENDOR_REGISTER_PATH}?${VENDOR_REGISTER_SWITCH_PARAM}=1`}
+                className="min-h-11 inline-flex items-center underline underline-offset-4 text-primary-800"
+              >
+                Registering a different business? Enter its code instead.
+              </a>
+            </p>
             <VendorRegisterForm
               initialBusinessName={session.verifiedBusinessName}
               standPrices={standPrices}
@@ -98,6 +125,7 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
               initialBoothSize={session.initialBoothSize}
               initialAnswers={session.prefill}
             />
+            </>
           ) : (
             <VendorRegistrationCodeEntryForm
               initialBusinessName={initialBusinessName}
