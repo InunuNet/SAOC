@@ -3289,7 +3289,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
     desktop: {
       src: '/images/heroes/hero-studio-U35.jpg',
       position: '50% 25%',
-      heightPx: 200,
+      heightPx: 128,
       align: 'centre',
       scrim: {
         kind: 'side',
@@ -3313,7 +3313,7 @@ export const HERO_SETTINGS: HeroSettingsMap = {
     tablet: {
       src: '/images/heroes/hero-studio-U35.jpg',
       position: '50% 25%',
-      heightPx: 200,
+      heightPx: 140,
       align: 'centre',
       scrim: {
         kind: 'side',

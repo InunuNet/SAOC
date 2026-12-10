@@ -125,7 +125,7 @@ export default async function VendorStandPaymentPage({
         className="nos-hero-compact"
       />
 
-      <div className="mx-auto max-w-2xl px-6 py-16 sm:px-8 sm:py-20">
+      <div className="mx-auto max-w-2xl px-6 pb-16 pt-8 sm:px-8 sm:pb-20 sm:pt-10">
         {usable && awaitingConfirmation ? (
           <div role="status" aria-live="polite">
             <h2 className="font-sans text-[15px] font-semibold text-ink">

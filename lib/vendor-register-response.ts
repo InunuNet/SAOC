@@ -1,4 +1,4 @@
-import { phoneProblemSentence } from './phone';
+import { foldPhoneErrors, phoneProblemSentence } from './phone';
 import { vendorExtraOverCapSentenceFor } from './vendor-stand-extras-caps';
 import { nosOrigin } from './site-hosts';
 import { gasAnswerSentenceFor } from './vendor-gas-answer';
@@ -211,6 +211,24 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
 const VENDOR_FIELD_KEYS_LONGEST_FIRST = Object.keys(VENDOR_FIELD_LABELS).sort(
   (a, b) => b.length - a.length,
 );
+
+/**
+ * The error summary's lines: each bad phone number once, led by its field label so the line says
+ * which number it is about ("Cell phone number: enter a 10-digit number, ..."); every other
+ * message as humaniseFieldError words it.
+ */
+export function summaryErrorLines(
+  rawErrors: readonly string[],
+): { raw: string; text: string }[] {
+  return foldPhoneErrors(rawErrors).map((raw) => {
+    const sentence = humaniseFieldError(raw);
+    if (phoneProblemSentence(raw) === null) return { raw, text: sentence };
+    const key = VENDOR_FIELD_KEYS_LONGEST_FIRST.find((candidate) => raw.startsWith(`${candidate} `));
+    if (!key) return { raw, text: sentence };
+    const lowered = `${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}`;
+    return { raw, text: `${VENDOR_FIELD_LABELS[key]}: ${lowered}` };
+  });
+}
 
 /**
  * Turns one raw validateVendorSubmissionInput() error string (schema-flavoured, camelCase --
