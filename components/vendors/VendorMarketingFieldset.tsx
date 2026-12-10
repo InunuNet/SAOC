@@ -82,7 +82,6 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
         id="vendor-register-marketingAssets"
         role="group"
         aria-labelledby="vendor-register-marketingAssets-heading"
-        aria-invalid={assetsError ? true : undefined}
         aria-describedby={assetsError ? 'vendor-register-marketingAssets-error' : undefined}
         className="space-y-4"
       >
