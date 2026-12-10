@@ -117,6 +117,8 @@ export function VendorRegisterForm({
   const [notice, setNotice] = useState('');
   const reentryRef = useRef<HTMLDivElement>(null);
   const pendingSubmit = useRef(false);
+  // True while the country box holds text that matches no country: Next, Save and Agree refuse.
+  const countryUnmatched = useRef(false);
   const bannerRef = useRef<HTMLDivElement>(null);
   const focusStepHeading = useRef(false);
   // Submit stays disabled until React has attached the onSubmit handler, so a pre-hydration
@@ -198,7 +200,13 @@ export function VendorRegisterForm({
   }, [sessionExpired]);
 
   const uiContext = useMemo(
-    () => ({ markOptional: true, onSessionExpired: handleUploadSessionExpired }),
+    () => ({
+      markOptional: true,
+      onSessionExpired: handleUploadSessionExpired,
+      onCountryUnmatchedChange: (unmatched: boolean) => {
+        countryUnmatched.current = unmatched;
+      },
+    }),
     // handleUploadSessionExpired only touches refs and state setters, so it never goes stale.
     [],
   );
@@ -218,7 +226,15 @@ export function VendorRegisterForm({
     setStep(next);
   }
 
+  // Refuses while the country text matches no country: the field shows its own message and takes focus.
+  function refuseUnmatchedCountry(): boolean {
+    if (!countryUnmatched.current) return false;
+    document.getElementById('vendor-register-countryOfBusinessRegistration')?.focus();
+    return true;
+  }
+
   function handleNext() {
+    if (refuseUnmatchedCountry()) return;
     const errors = validateVendorRegisterStep(state, step);
     if (errors.length > 0) {
       setDescriptor({
@@ -262,6 +278,8 @@ export function VendorRegisterForm({
       setDescriptor({ kind: 'error', message: 'Something went wrong. Please try again.' });
       return;
     }
+
+    if (refuseUnmatchedCountry()) return;
 
     const clientErrors = validateVendorRegisterFormClientSide(state);
     if (clientErrors.length > 0) {

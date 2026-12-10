@@ -85,9 +85,11 @@ export function SearchableCombobox({
   // The parent can change the value (a pasted international number); show it. Adjusting state
   // during render, not in an effect, avoids a stale frame.
   const [seenValue, setSeenValue] = useState(value);
+  // Typed text that matched nothing stays on screen even when the parent clears the saved value.
+  const [keptText, setKeptText] = useState<string | null>(null);
   if (value !== seenValue) {
     setSeenValue(value);
-    setQuery(value);
+    if (keptText === null || value !== '') setQuery(value);
   }
 
   // A query equal to the chosen value is "not filtering": open the full list again.
@@ -106,6 +108,7 @@ export function SearchableCombobox({
   }, [open, activeIndex, baseId]);
 
   function select(choice: string) {
+    setKeptText(null);
     setQuery(choice);
     onChange(choice);
     setOpen(false);
@@ -121,6 +124,7 @@ export function SearchableCombobox({
       onChange(exact);
       onUnmatched?.(null);
     } else if (onUnmatched && query.trim() !== '') {
+      setKeptText(query);
       onUnmatched(query);
     } else {
       setQuery(value);
@@ -156,6 +160,7 @@ export function SearchableCombobox({
   }
 
   function handleInput(next: string) {
+    setKeptText(null);
     setQuery(next);
     setActiveIndex(0);
     setOpen(true);

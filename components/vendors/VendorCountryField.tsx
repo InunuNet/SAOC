@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { SearchableCombobox } from '@/components/forms/SearchableCombobox';
 import { COUNTRIES_DISPLAY_ORDER, filterCountries } from '@/lib/countries';
@@ -57,12 +57,24 @@ export function VendorCountryField({
   placeholder,
 }: VendorCountryFieldProps) {
   const serverError = useVendorFieldError(fieldKey);
-  const { markOptional } = useVendorRegisterUi();
+  const { markOptional, onCountryUnmatchedChange } = useVendorRegisterUi();
   // Yes/No is derived purely from `value`, so what is shown is always what will be sent: exactly
   // South Africa is Yes; anything else, including empty (No chosen, no country picked yet), is No.
   // A new form starts with value "South Africa" (INITIAL_STATE), so it opens on Yes.
   const otherCountry = value !== SOUTH_AFRICA;
   const [unmatched, setUnmatched] = useState<string | null>(null);
+  // The form refuses to move on while the typed text matches no country; leaving the page clears it.
+  useEffect(() => () => onCountryUnmatchedChange?.(false), [onCountryUnmatchedChange]);
+  function setUnmatchedText(text: string | null) {
+    setUnmatched(text);
+    onCountryUnmatchedChange?.(text !== null);
+    // The saved value must never claim a country the box does not show.
+    if (text !== null) onChange('');
+  }
+  function handleComboChange(next: string) {
+    if (next !== '') setUnmatchedText(null);
+    onChange(next);
+  }
   const error = serverError ?? (unmatched !== null ? COUNTRY_NOT_IN_LIST_MESSAGE : undefined);
   // The country is always optional, so the tag goes into the label text (the combobox takes a string).
   const shownLabel = markOptional ? `${label} (optional)` : label;
@@ -74,7 +86,7 @@ export function VendorCountryField({
     // Yes is idempotent. No clears the country only when switching from Yes; once a country is
     // chosen or typed under No, a repeat No click (radio or label) must not wipe it.
     if (!inSouthAfrica && value !== SOUTH_AFRICA) return;
-    setUnmatched(null);
+    setUnmatchedText(null);
     onChange(inSouthAfrica ? SOUTH_AFRICA : '');
   }
 
@@ -131,13 +143,13 @@ export function VendorCountryField({
           options={NO_LIST_COUNTRIES}
           filter={filterNoListCountries}
           value={value}
-          onChange={onChange}
+          onChange={handleComboChange}
           disabled={disabled}
           placeholder={placeholder}
           nouns={COUNTRY_NOUNS}
           invalid={Boolean(error)}
           describedBy={error ? errorId : undefined}
-          onUnmatched={setUnmatched}
+          onUnmatched={setUnmatchedText}
         />
         {error ? (
           <p id={errorId} className={vendorFieldErrorClass}>

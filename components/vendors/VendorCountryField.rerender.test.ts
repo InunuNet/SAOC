@@ -185,7 +185,7 @@ test('g: typing South Africa, SA or RSA under No is not a match and never flips 
     });
     assert.match(doc.body.textContent ?? '', /Choose a country from the list\./, typed);
     assert.equal(radio('no').checked, true, typed);
-    assert.notEqual(stored, 'South Africa', typed);
+    assert.equal(stored, '', typed);
   }
   await view.unmount();
 });
