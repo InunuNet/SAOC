@@ -1,0 +1,136 @@
+{
+  "_about": "Round 1 Logistics fields: preferred set-up day and 1-hour slot, and repeating vehicle rows. Pure modules: lib/vendor-setup-slots.ts and lib/vendor-vehicles.ts (client-safe, relative imports only). Pack-up/load-out stays the existing loadOutSlot text field until round 2.",
+  "setup": {
+    "sources": "Brad ruling 12 (1-hour slots) and the 9 Dec meeting (Tue 21, Wed 22, Thu 23 Sep 2027); Lee-Ann form line 142 (Tuesday 9am to 4pm, Wednesday 9am to 4pm, Thursday 9am to 12pm; slots allocated by hour).",
+    "module": "lib/vendor-setup-slots.ts",
+    "exports": ["VENDOR_SETUP_DAYS", "setupSlotLabel", "isValidSetupChoice"],
+    "stateKeys": { "setupDay": "'' or a day value", "setupSlot": "'' or a slot start of that day" },
+    "storedKeys": { "setupDay": "string | absent", "setupSlot": "string | absent" },
+    "labels": {
+      "setupDay": "Preferred set-up day",
+      "setupSlot": "Preferred set-up time slot",
+      "dayPlaceholderOption": "Select a day",
+      "slotPlaceholderOption": "Select a time slot"
+    },
+    "days": [
+      { "value": "2027-09-21", "label": "Tuesday 21 September 2027", "slots": ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00"] },
+      { "value": "2027-09-22", "label": "Wednesday 22 September 2027", "slots": ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00"] },
+      { "value": "2027-09-23", "label": "Thursday 23 September 2027", "slots": ["09:00", "10:00", "11:00"] }
+    ],
+    "slotLabelExamples": { "09:00": "09:00–10:00", "15:00": "15:00–16:00", "11:00": "11:00–12:00" },
+    "ui": [
+      "Both are <select> controls with ids vendor-register-setupDay and vendor-register-setupSlot.",
+      "The slot select lists only the chosen day's slots; with no day chosen it is disabled and shows only its placeholder option.",
+      "Changing the day clears setupSlot when the old slot is not offered on the new day (Thursday has 3)."
+    ],
+    "validation": {
+      "_about": "Same rule on client (validateVendorRegisterFormClientSide) and server (validateVendorSubmissionInput). Both optional. Error messages start with the key.",
+      "valid": [
+        {},
+        { "setupDay": "2027-09-21" },
+        { "setupDay": "2027-09-21", "setupSlot": "15:00" },
+        { "setupDay": "2027-09-23", "setupSlot": "11:00" }
+      ],
+      "invalid": [
+        { "input": { "setupDay": "2027-09-24" }, "errorKey": "setupDay" },
+        { "input": { "setupDay": "2027-09-23", "setupSlot": "13:00" }, "errorKey": "setupSlot" },
+        { "input": { "setupSlot": "09:00" }, "errorKey": "setupSlot" },
+        { "input": { "setupDay": "2027-09-21", "setupSlot": "16:00" }, "errorKey": "setupSlot" },
+        { "input": { "setupDay": "2027-09-21", "setupSlot": "9:00" }, "errorKey": "setupSlot" }
+      ]
+    },
+    "legacy": "loadInSlot leaves the form state and the payload. The server still accepts and length-checks loadInSlot (deprecated in place) so a direct legacy POST is unchanged; the admin shows a stored loadInSlot as a legacy row."
+  },
+  "vehicles": {
+    "sources": "Brad ruling 7 and item 4; vehicle types from Lee-Ann form lines 144-150.",
+    "module": "lib/vendor-vehicles.ts",
+    "exports": ["VENDOR_VEHICLE_TYPE_OPTIONS", "VENDOR_VEHICLE_MAX_ROWS", "vehiclesForDisplay", "formatVehicleForDisplay"],
+    "maxRows": 10,
+    "registrationNumberMaxLength": 30,
+    "vehicleTypeOtherMaxLength": 100,
+    "typeOptions": [
+      { "value": "car", "label": "Car" },
+      { "value": "suv-bakkie", "label": "SUV / Bakkie" },
+      { "value": "panel-van", "label": "Panel Van" },
+      { "value": "delivery-van", "label": "Less than 1 ton Delivery Van" },
+      { "value": "truck", "label": "Above 1 ton Truck" },
+      { "value": "trailer", "label": "Trailer" },
+      { "value": "other", "label": "Other" }
+    ],
+    "typeValuesNote": "The values are the existing VendorVehicleType union in types/index.ts; no new union.",
+    "formStateRow": { "registrationNumber": "string", "vehicleType": "'' or a type value", "vehicleTypeOther": "string" },
+    "storedRow": { "registrationNumber": "string, trimmed, 1-30 chars", "vehicleType": "VendorVehicleType", "vehicleTypeOther": "string when vehicleType is 'other', else null" },
+    "initialState": "vehicles: [] in INITIAL_STATE; the Logistics page renders one empty row when the array is empty (the row is UI, not state, until the vendor types).",
+    "ui": {
+      "groupId": "vendor-register-vehicles",
+      "groupLegend": "Vehicles",
+      "rowLabels": { "registrationNumber": "Registration number", "vehicleType": "Vehicle type", "vehicleTypeOther": "Other vehicle description" },
+      "typePlaceholderOption": "Select a vehicle type",
+      "addButton": "+ Add another vehicle",
+      "removeButton": "Remove",
+      "removeButtonAccessibleName": "Remove vehicle {n}",
+      "rules": [
+        "One row shows at first. '+ Add another vehicle' appends an empty row and moves focus to its registration input; it is hidden (not disabled) at 10 rows.",
+        "Rows after the first have a Remove button; Remove deletes that row and moves focus to the previous row's registration input.",
+        "The 'Other vehicle description' input shows only in a row whose type is 'other'.",
+        "Input ids: vendor-register-vehicles-{i}-registrationNumber, vendor-register-vehicles-{i}-vehicleType, vendor-register-vehicles-{i}-vehicleTypeOther (i from 0)."
+      ]
+    },
+    "payload": {
+      "_about": "buildVendorRegistrationPayload(): a row with every field blank is dropped; no non-blank rows sends vehicles: undefined; vehicleTypeOther is sent only for type 'other'.",
+      "cases": [
+        { "rows": [{ "registrationNumber": "", "vehicleType": "", "vehicleTypeOther": "" }], "payload": null },
+        { "rows": [{ "registrationNumber": " CA 123-456 ", "vehicleType": "car", "vehicleTypeOther": "ignored" }], "payload": [{ "registrationNumber": "CA 123-456", "vehicleType": "car" }] },
+        { "rows": [{ "registrationNumber": "GP 1", "vehicleType": "other", "vehicleTypeOther": "Horsebox" }, { "registrationNumber": "", "vehicleType": "", "vehicleTypeOther": "" }], "payload": [{ "registrationNumber": "GP 1", "vehicleType": "other", "vehicleTypeOther": "Horsebox" }] }
+      ]
+    },
+    "validation": {
+      "_about": "Server validateVendorSubmissionInput() on the `vehicles` key, and the client mirror. Row errors use the bare cell key as the first word (the existing table convention read by rawErrorKey), so they place on the vehicles group.",
+      "valid": [
+        { "vehicles": [{ "registrationNumber": "CA 123-456", "vehicleType": "car" }] },
+        { "vehicles": [{ "registrationNumber": "GP 1", "vehicleType": "other", "vehicleTypeOther": "Horsebox" }] }
+      ],
+      "invalid": [
+        { "input": { "vehicles": "CA 1" }, "errorKey": "vehicles" },
+        { "input": { "vehicles": [{ "registrationNumber": "", "vehicleType": "car" }] }, "errorKey": "registrationNumber" },
+        { "input": { "vehicles": [{ "registrationNumber": "CA 1" }] }, "errorKey": "vehicleType" },
+        { "input": { "vehicles": [{ "registrationNumber": "CA 1", "vehicleType": "boat" }] }, "errorKey": "vehicleType" },
+        { "input": { "vehicles": [{ "registrationNumber": "CA 1", "vehicleType": "other" }] }, "errorKey": "vehicleTypeOther" },
+        { "input": { "vehicles": [{ "registrationNumber": "0123456789012345678901234567890", "vehicleType": "car" }] }, "errorKey": "registrationNumber" },
+        { "input": { "vehicles": "ELEVEN_ROWS" }, "errorKey": "vehicles" }
+      ]
+    },
+    "builder": "buildVendorSubmission() copies vehicles row by row (never a spread): registrationNumber trimmed, vehicleType, vehicleTypeOther (the string for 'other', else null). No undefined own-properties.",
+    "legacyDisplay": {
+      "_about": "vehiclesForDisplay(submission) returns the `vehicles` array when it is an array; otherwise rows built from the 7 deprecated fields in this order: car, suv-bakkie, panel-van, delivery-van, truck, trailer, other. A legacy field that is blank or absent gives no row; otherVehicleDescription fills the 'other' row's vehicleTypeOther (and makes an 'other' row on its own, with an empty number). The admin detail and the CSV both use this function, so a pre-round-1 submission shows its vehicles in the same rows.",
+      "cases": [
+        {
+          "submission": { "carRegistrationNumber": "CA 1", "trailerRegistrationNumber": "CA 2", "otherVehicleRegistrationNumber": "X 9", "otherVehicleDescription": "Horsebox" },
+          "rows": [
+            { "registrationNumber": "CA 1", "vehicleType": "car", "vehicleTypeOther": null },
+            { "registrationNumber": "CA 2", "vehicleType": "trailer", "vehicleTypeOther": null },
+            { "registrationNumber": "X 9", "vehicleType": "other", "vehicleTypeOther": "Horsebox" }
+          ]
+        },
+        {
+          "submission": { "otherVehicleDescription": "Horsebox" },
+          "rows": [{ "registrationNumber": "", "vehicleType": "other", "vehicleTypeOther": "Horsebox" }]
+        },
+        {
+          "submission": { "vehicles": [{ "registrationNumber": "N 1", "vehicleType": "truck", "vehicleTypeOther": null }], "carRegistrationNumber": "IGNORED" },
+          "rows": [{ "registrationNumber": "N 1", "vehicleType": "truck", "vehicleTypeOther": null }]
+        },
+        { "submission": {}, "rows": [] }
+      ],
+      "formatCases": [
+        { "row": { "registrationNumber": "CA 1", "vehicleType": "car", "vehicleTypeOther": null }, "text": "CA 1 (Car)" },
+        { "row": { "registrationNumber": "X 9", "vehicleType": "other", "vehicleTypeOther": "Horsebox" }, "text": "X 9 (Other: Horsebox)" },
+        { "row": { "registrationNumber": "", "vehicleType": "other", "vehicleTypeOther": "Horsebox" }, "text": "(Other: Horsebox)" }
+      ]
+    }
+  },
+  "errorPlacement": {
+    "_about": "lib/vendor-register-field-errors.ts TABLE_CELL_KEYS gains vehicles: ['registrationNumber', 'vehicleType', 'vehicleTypeOther']; lib/vendor-register-steps.ts maps each table's cell keys to that table's page (electrical -> stand, gas -> compliance, vehicles -> logistics).",
+    "examples": { "registrationNumber": "logistics", "vehicleTypeOther": "logistics", "setupSlot": "logistics", "cylinderCount": "compliance", "wattage": "stand" }
+  }
+}

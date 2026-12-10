@@ -1,0 +1,294 @@
+{
+  "_about": "Every vendor-facing text block round 1 adds or moves on the registration form, with its source line in Lee-Ann's 9 Dec vendor form (source/vendor-form-2026-12-09.txt). Each section note renders as the FIRST element after its section heading (Brad ruling 4 and item 6): an <h3> followed directly by one <p> per paragraph, in order, with nothing between. Strings here are exact rendered text (textContent, whitespace collapsed).",
+  "normalisation": {
+    "_about": "The only differences allowed between her doc and the rendered text. Nothing else is reworded.",
+    "rules": [
+      "booth -> stand, Booth -> Stand, booths -> stands (operator ruling of PR #385: vendor-facing copy says stand). Code identifiers keep 'booth'.",
+      "Document artefacts removed: the stray '|' in line 70, doubled spaces, a missing space after a sentence-ending full stop (line 141 'event.All').",
+      "'R 80' -> 'R80' (line 86), matching 'R400' in the same sentence.",
+      "A paragraph that ends without terminal punctuation gets a full stop (lines 86 and 125).",
+      "Typographic apostrophe in line 192 rendered as a straight apostrophe, as on the rest of the form.",
+      "Section headings are her ALL-CAPS headings in sentence case, the convention of the existing form ('Storage & security', 'Waste, cleaning and environmental impacts').",
+      "Notes whose source text did not change between her 26 Aug and 9 Dec docs keep the wording already on the site (existing approved copy): electricity (line 91), waste (line 160), emergency contact (line 35), storage (line 154, the existing checkbox label), confirmation of booking (line 215)."
+    ]
+  },
+  "agreementIntro": {
+    "page": "start",
+    "source": "lines 4-9 (heading line 4, paragraphs 5-9). Line 3 is an instruction to us, not copy. 10 Dec restructure: her text moves, word for word, to the 'Before you start' page and is shown in full (no scroll box); no checkbox here (the agreement is accepted once, on the last page).",
+    "placement": "First thing in the start panel after the step heading; three plain helper lines follow it.",
+    "headingTag": "h3",
+    "heading": "Vendor registration form and agreement",
+    "box": "data-vendor-agreement-intro, a plain block directly under the heading (no scroll, no tabindex, no role)",
+    "paragraphs": [
+      "We are pleased to welcome you as a pre-approved vendor at the 2027 SAOC National Orchid Show.",
+      "This Vendor Registration Form and Agreement is intended to collect the information required by the Show Organising Committee to plan and manage your participation in the show. The information provided will be used for stand allocation, exhibitor and staff access, equipment and utility requirements, deliveries and logistics, security, marketing and programme information, and any permits, certificates or regulatory requirements applicable to your business or activities.",
+      "Please complete all applicable sections of this form in full and provide any supporting documentation requested. Accurate and complete information is essential to enable the organisers to plan the vendor area safely and efficiently and to meet the operational, venue and regulatory requirements of the event.",
+      "This form also serves as the formal agreement between the vendor and the Show Organising Committee in respect of participation in the 2027 SAOC National Orchid Show. By completing and submitting this form, the vendor confirms that the information provided is accurate and complete, agrees to comply with the requirements applicable to their participation, and accepts the 2027 SAOC National Show Vendor Terms and Conditions contained in this document.",
+      "Completion and submission of this form, together with the required payment and supporting documentation, confirms the vendor's participation and acceptance of the terms and conditions governing their involvement in the 2027 SAOC National Orchid Show."
+    ],
+    "boothWordNote": "Her paragraph 2 says 'booth allocation'; the booth->stand rule makes it 'stand allocation', as written above."
+  },
+  "sections": [
+    {
+      "id": "business-details",
+      "page": "business",
+      "heading": "Vendor & business details",
+      "sourceLines": "11-26",
+      "note": []
+    },
+    {
+      "id": "category",
+      "page": "sell",
+      "heading": "Vendor category & products",
+      "sourceLines": "48-64",
+      "note": []
+    },
+    {
+      "id": "contacts",
+      "page": "contacts",
+      "heading": null,
+      "sourceLines": "27-37",
+      "note": [],
+      "placementNote": "The emergency-contact note (line 35, existing text 'The emergency contact should preferably be someone other than the primary vendor contact.') stays immediately above emergencyContactName, where her marker 'with the emergency contact question' puts it."
+    },
+    {
+      "id": "stand-requirements",
+      "page": "stand",
+      "heading": "Stand requirements",
+      "sourceLines": "66-81",
+      "note": [
+        "Please note that you may make a note of any special requirements and requests that you may have regarding your stand, however it may not be possible to make these arrangements. The committee will endeavour to meet your requests but it cannot be guaranteed. Final stand allocation is made by the Show Organising Committee and is subject to availability and operational requirements."
+      ]
+    },
+    {
+      "id": "tables-chairs",
+      "page": "stand",
+      "heading": "Tables, chairs & display equipment",
+      "sourceLines": "83-88",
+      "note": [
+        "Please note that the stand does not automatically come with tables and chairs. If you require us to provide you with these please indicate this below.",
+        "These will be provided at an additional charge of R400 per table and R80 per chair for 5 days (Wednesday to Sunday)."
+      ],
+      "replaces": "A charge applies for tables and chairs; the rate is to be confirmed by the Show Organising Committee."
+    },
+    {
+      "id": "electricity-water",
+      "page": "power",
+      "heading": "Electricity & water",
+      "sourceLines": "89-117",
+      "note": [
+        "Important: All electrical equipment, cables, plugs and connections must comply with applicable South African electrical safety requirements and venue requirements. Vendors may be required to provide suitable extension cords and distribution equipment."
+      ],
+      "change": "Moves from 'shown only when Power required = Yes' to always shown, first under the heading."
+    },
+    {
+      "id": "staff-passes",
+      "page": "logistics",
+      "heading": "Staff & exhibitor passes",
+      "sourceLines": "123-136",
+      "note": [
+        "All staff will receive an entry pass for each day that they are working. ID will be required for entry to ensure that only the staff use these passes."
+      ]
+    },
+    {
+      "id": "vehicles",
+      "page": "logistics",
+      "heading": "Vehicles, delivery & loading",
+      "sourceLines": "139-150",
+      "note": [
+        "Vendors can request a setup day and time but final allocation will only be done a week before the event. All vehicles and trailers need to be removed to the allocated parking area immediately after your delivery slot time lapses.",
+        "Setup days will be Tuesday 9am to 4pm, Wednesday 9am to 4pm and Thursday 9am to 12pm. Slots will be allocated by hour so that every vendor will have access to the delivery bay and that vehicles will not obstruct entrances for health and safety precautions."
+      ],
+      "replaces": "Please note that delivery and collection time slots will be allocated a week before the set-up day. All vehicles and trailers need to be removed to the allocated parking area immediately after your delivery slot time lapses."
+    },
+    {
+      "id": "storage",
+      "page": "logistics",
+      "heading": "Storage & security",
+      "sourceLines": "153-154",
+      "note": [],
+      "placementNote": "No separate paragraph: the existing storageRiskAcknowledged checkbox, whose label is this note, is the first thing under the heading."
+    },
+    {
+      "id": "marketing",
+      "page": "listing",
+      "heading": "Marketing & programme listing",
+      "sourceLines": "170-177",
+      "note": [
+        "Permission to Use Marketing Material is required if you would like us to advertise your company on our website and social media."
+      ]
+    },
+    {
+      "id": "online-presence",
+      "page": "listing",
+      "heading": "Online presence",
+      "sourceLines": "39-46",
+      "note": []
+    },
+    {
+      "id": "waste",
+      "page": "onday",
+      "heading": "Waste, cleaning and environmental impacts",
+      "sourceLines": "158-167",
+      "note": [
+        "Vendors are responsible for maintaining clean and safe stands throughout the event and for complying with the organiser's waste and recycling procedures."
+      ],
+      "change": "Moves from after the checkboxes to first under the heading."
+    },
+    {
+      "id": "customer-payments",
+      "page": "onday",
+      "heading": "Customer payment methods",
+      "sourceLines": "187-188",
+      "note": [
+        "Please note that you are responsible for collecting payments for all goods sold at your stand. You may make use of cash, card, EFT / instant payment or any other method."
+      ]
+    },
+    {
+      "id": "insurance",
+      "page": "onday",
+      "heading": "Insurance",
+      "sourceLines": "190-196",
+      "note": [
+        "Please note that the organiser's of the National Show will have public liability insurance to cover visitors to the show on a limited basis. Please ensure that you have your own Liability Insurance for any potential issues that may arise at your own stand or with your products.",
+        "The Show Organizing Committee may require vendors to provide proof of appropriate insurance cover depending on the nature of their business and activities."
+      ]
+    },
+    {
+      "id": "food",
+      "page": "food",
+      "heading": "Food vendors",
+      "sourceLines": "198-205",
+      "note": [],
+      "gate": "isFoodRetailer(state): the heading and its fields render only for a food and beverage retailer (existing gate)."
+    },
+    {
+      "id": "gas",
+      "page": "power",
+      "heading": "Gas and oil cooking & heat-producing equipment",
+      "sourceLines": "207-212",
+      "note": [
+        "Copies of applicable certificates or safety documentation must be supplied where required. No gas, open-flame or heat-producing equipment may be brought onto the premises unless this form has been completed in full and all certificates are displayed as required.",
+        "All food waste, including oil, must be removed from the premises by the vendor and may not be disposed of onsite in any manner. Vendors must comply with all applicable food safety, hygiene, municipal and venue requirements."
+      ],
+      "gate": "isGasEquipmentApplicable(state) (existing gate, food retailers): the heading, note and table render only then."
+    },
+    {
+      "id": "confirmation",
+      "page": "agree",
+      "heading": "Confirmation of booking",
+      "sourceLines": "214-215",
+      "note": [
+        "Stand spaces are confirmed only once this registration form has been received and the payment has reflected in the bank account."
+      ]
+    },
+    {
+      "id": "declaration",
+      "page": "agree",
+      "heading": "Vendor declaration",
+      "sourceLines": "217-223",
+      "note": [],
+      "content": "The existing 6-point list (DECLARATION_POINTS in VendorDeclarationFieldset.tsx), unchanged."
+    },
+    {
+      "id": "terms",
+      "page": "agree",
+      "heading": "Terms and conditions",
+      "sourceLines": "225-266",
+      "note": [],
+      "content": "The existing VendorTermsFieldset content, unchanged (her 9 Dec terms text is identical to the 26 Aug text it was built from), inside the scroll box."
+    },
+    {
+      "id": "signature",
+      "page": "agree",
+      "heading": "Vendor / Authorised Representative",
+      "sourceLines": "268-269",
+      "note": [],
+      "content": "The existing signature block: Full name (signature) input, then Position, Business name and Today's date read-only."
+    },
+    {
+      "id": "order-summary",
+      "page": "agree",
+      "heading": "Order summary",
+      "sourceLines": "271-275",
+      "note": [],
+      "content": "VendorOrderSummaryFull (lines and Your total)."
+    }
+  ],
+  "reviewPageOrder": {
+    "_about": "Brad ruling 14 and item 7, in her doc's order. 10 Dec restructure: the check-answers block is its own step ('Check your answers') before the agree step; the agree panel holds the items below it.",
+    "order": [
+      "h3 Confirmation of booking + note",
+      "h3 Vendor declaration + the 6-point list",
+      "h3 Terms and conditions + the terms scroll box (data-vendor-terms-box)",
+      "the termsAccepted checkbox (existing label 'I agree to the Terms and Conditions' whose link opens /national-show/vendors/terms in a new tab)",
+      "h3 Vendor / Authorised Representative + signature block",
+      "h3 Order summary + lines + Your total",
+      "Submit registration"
+    ],
+    "termsBox": {
+      "attribute": "data-vendor-terms-box",
+      "rules": [
+        "role=region, aria-labelledby the 'Terms and conditions' heading id, tabindex=0 so keyboard users can scroll it",
+        "overflow-y auto with a max height of about 8 lines of the terms text (Brad ruling 9), for example max-h-[11rem]",
+        "no scroll listener, no read tracking, no disabled state on the checkbox: accepting without scrolling works (Brad rulings 3 and 9)"
+      ]
+    }
+  },
+  "uiWords": {
+    "_about": "UI microcopy written here (Brad 6 Dec: UI wording is the team's, listed for him after). Not Lee-Ann copy.",
+    "stepTitles": [
+      "Before you start",
+      "Your business",
+      "Address",
+      "What you will sell",
+      "Contact people",
+      "Your stand",
+      "Power, water and gas",
+      "Staff, set-up and pack-up",
+      "Your show listing",
+      "On the day",
+      "Food",
+      "Check your answers",
+      "Agree and send"
+    ],
+    "progressFormat": "Step {n} of {N}: {title} (N is 11, or 12 with Food); \"Before you start\" on the welcome page",
+    "vehicles": [
+      "Vehicles",
+      "Registration number",
+      "Vehicle type",
+      "Select a vehicle type",
+      "+ Add another vehicle",
+      "Remove"
+    ],
+    "setup": [
+      "Preferred set-up day",
+      "Preferred set-up time slot",
+      "Select a day",
+      "Select a time slot"
+    ],
+    "uploads": [
+      "Remove (an uploaded image, before submitting)"
+    ],
+    "successLine": "We will email you a link to pay for your stand.",
+    "paymentEmail": {
+      "body": "The next step is to complete payment.",
+      "button": "Pay for your stand"
+    },
+    "paymentPage": {
+      "lede": "Complete payment for the 2027 National Orchid Show."
+    },
+    "admin": [
+      "Approved automatically",
+      "Payment link email not sent",
+      "Download CSV",
+      "Stand size"
+    ],
+    "buttons": {
+      "start": "Start",
+      "numbered": "Save and continue",
+      "last": "Submit registration",
+      "back": "Back (text link at the top of every page after the first)"
+    }
+  }
+}

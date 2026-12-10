@@ -1,0 +1,95 @@
+{
+  "_about": "F2: the stand payment link is minted, recorded and emailed automatically when the vendor submits the full registration (Brad ruling 1, item 8). Only the initial application still needs admin approval. Proven against the pure handler lib/vendor-registration-handler.ts with injected fakes.",
+  "storedStatus": {
+    "status": "approved",
+    "approvalSource": "automatic-on-submit",
+    "approvedAt": "the injected now (same instant as submittedAt)",
+    "standPaymentLink": "buildStandPaymentLinkRecord({ nonce, issuedAt: now, expiresAt, issuedBy: null }) written in the SAME create as the submission, or null when no link could be minted",
+    "standPaymentLinkEmailFailedAt": "absent on success; set (best effort, after the write) when the payment-link email was not sent",
+    "rule": "buildVendorSubmission() sets status, approvalSource and approvedAt itself; nothing in the request body can set or change them (existing rule for status)."
+  },
+  "handlerDeps": {
+    "allocateSubmissionId": "() => string  (route: db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc().id)",
+    "issuePaymentLink": "(submissionId) => Promise<{ record: StandPaymentLinkRecord; paymentUrl: string } | null>  (route: null when VENDOR_STAND_PAYMENT_TOKEN_SECRET is unset; mints with mintVendorStandPaymentToken and builds the URL with buildVendorStandPaymentUrl(token, mailOriginsFor(env)))",
+    "write": "(submissionId, doc) => Promise<void>  (route: ref.create(...), never set/add)",
+    "sendConfirmationEmail": "unchanged",
+    "sendPaymentLinkEmail": "({ businessName, contactPersonName, contactEmail, paymentUrl }) => Promise<void>  (route: sendVendorStandPaymentNoticeEmail)",
+    "markPaymentLinkEmailFailed": "(submissionId) => Promise<void>  (route: ref.update({ standPaymentLinkEmailFailedAt: now }))",
+    "sendAdminNotice": "unchanged",
+    "onEmailError": "unchanged",
+    "attachMarketingAssets": "added by F6 (uploads.golden.json)"
+  },
+  "scenarios": [
+    {
+      "id": "L1",
+      "name": "happy path",
+      "given": "valid input, issuePaymentLink returns a record and URL, every send resolves",
+      "expect": {
+        "status": 201,
+        "body": { "success": true, "id": "<allocated id>" },
+        "writeCalls": 1,
+        "writtenDoc": { "status": "approved", "approvalSource": "automatic-on-submit", "standPaymentLink": "<the record>" },
+        "callOrder": ["allocateSubmissionId", "issuePaymentLink", "write", "sendConfirmationEmail", "sendPaymentLinkEmail", "sendAdminNotice"],
+        "markPaymentLinkEmailFailedCalls": 0
+      }
+    },
+    {
+      "id": "L2",
+      "name": "payment-link email fails",
+      "given": "sendPaymentLinkEmail rejects",
+      "expect": { "status": 201, "writeCalls": 1, "markPaymentLinkEmailFailedCalls": 1, "sendAdminNoticeCalls": 1, "onEmailErrorCalledWith": "the rejection" }
+    },
+    {
+      "id": "L3",
+      "name": "no secret",
+      "given": "issuePaymentLink returns null",
+      "expect": { "status": 201, "writeCalls": 1, "writtenDoc": { "standPaymentLink": null }, "sendPaymentLinkEmailCalls": 0, "markPaymentLinkEmailFailedCalls": 1 }
+    },
+    {
+      "id": "L4",
+      "name": "minting throws",
+      "given": "issuePaymentLink rejects",
+      "expect": { "status": 201, "writeCalls": 1, "writtenDoc": { "standPaymentLink": null }, "sendPaymentLinkEmailCalls": 0, "markPaymentLinkEmailFailedCalls": 1 }
+    },
+    {
+      "id": "L5",
+      "name": "write fails",
+      "given": "write rejects",
+      "expect": { "status": 500, "sendConfirmationEmailCalls": 0, "sendPaymentLinkEmailCalls": 0, "markPaymentLinkEmailFailedCalls": 0, "sendAdminNoticeCalls": 0 }
+    },
+    {
+      "id": "L6",
+      "name": "validation fails",
+      "given": "input missing businessName",
+      "expect": { "status": 400, "allocateSubmissionIdCalls": 0, "issuePaymentLinkCalls": 0, "writeCalls": 0, "sendPaymentLinkEmailCalls": 0 }
+    },
+    {
+      "id": "L7",
+      "name": "mark-failed itself fails",
+      "given": "sendPaymentLinkEmail rejects and markPaymentLinkEmailFailed rejects",
+      "expect": { "status": 201, "sendAdminNoticeCalls": 1 }
+    },
+    {
+      "id": "L8",
+      "name": "self-approval attempt",
+      "given": "input carries status: 'rejected', approvalSource: 'x', standPaymentLink: {...}",
+      "expect": { "status": 201, "writtenDoc": { "status": "approved", "approvalSource": "automatic-on-submit", "standPaymentLink": "<the minted record, not the body's>" } }
+    }
+  ],
+  "idempotency": [
+    "One successful submission per approved application generation: the existing single-use claim transaction (claimRegistrationToken) runs before the handler. A double click or replay fails at the claim with the generic 403, before any id is allocated, so no second link is minted or emailed.",
+    "The link record is part of the create write, so a submission never exists with a link that was emailed but not recorded, and the email is sent at most once per request. There is no automatic retry of the email.",
+    "Recovery for a lost email is the existing admin 'Get new payment link' (POST /api/admin/vendors/[id]/resend-payment-link), which supersedes the earlier link (SEC-22). On a successful resend that route also sets standPaymentLinkEmailFailedAt to null."
+  ],
+  "admin": {
+    "newSubmissions": "Arrive with status 'approved' and approvalSource 'automatic-on-submit'. The vendors table shows the status 'Approved' with 'Approved automatically'; the existing approved-and-unpaid actions (Get new payment link, Revoke payment link) show at once; no Approve/Reject buttons (the review machine refuses every action from 'approved', unchanged).",
+    "emailFailed": "A row with standPaymentLinkEmailFailedAt shows 'Payment link email not sent' next to Get new payment link.",
+    "legacy": "A submission still at 'submitted' or 'under-review' (made before round 1) follows the existing manual review unchanged: approve mints and emails the link as today.",
+    "detail": "VendorSubmissionDetail shows 'Approved automatically' and the approvedAt time instead of 'Reviewed by' for an automatic approval."
+  },
+  "unchangedGuarantees": [
+    "Response body on success is exactly { success: true, id } from the handler; no token, nonce or payment URL ever reaches the browser.",
+    "The payment page, the initiate route and resend/revoke keep their status === 'approved' gates and the SEC-22 link checks; no gate is widened.",
+    "No PII in any log line (existing rule)."
+  ]
+}

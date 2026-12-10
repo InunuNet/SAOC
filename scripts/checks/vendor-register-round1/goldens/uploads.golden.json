@@ -1,0 +1,90 @@
+{
+  "_about": "Round 1 uploads: the logo and up to 3 product photos are uploaded on the Marketing page BEFORE the registration is submitted (Brad item 3, meeting 9 Dec), staged under the vendor's application, and attached to the submission by the register route in the same request that creates it. The post-submit upload page and the photo-link email flow are removed (F8).",
+  "slots": [
+    { "slot": "logo", "label": "Logo", "pathField": "logoPath", "uploadedAtField": "logoUploadedAt" },
+    { "slot": "product-photo-1", "label": "Product photo 1", "pathField": "productPhoto1Path", "uploadedAtField": "productPhoto1UploadedAt" },
+    { "slot": "product-photo-2", "label": "Product photo 2", "pathField": "productPhoto2Path", "uploadedAtField": "productPhoto2UploadedAt" },
+    { "slot": "product-photo-3", "label": "Product photo 3", "pathField": "productPhoto3Path", "uploadedAtField": "productPhoto3UploadedAt" }
+  ],
+  "limits": {
+    "mimeTypes": "MARKETING_ASSET_ALLOWED_MIME_TYPES (image/jpeg, image/png, image/webp), unchanged",
+    "maxBytes": "MARKETING_ASSET_MAX_BYTES (5 MB), unchanged",
+    "maxStagedObjectsPerApplication": 24,
+    "rateLimit": "consumeDurableRateLimit scope 'vendor-register-asset', 30 attempts per hour per client key, checked before the body is read"
+  },
+  "stagingRoute": {
+    "path": "POST /api/vendors/register/marketing-asset",
+    "file": "app/api/vendors/register/marketing-asset/route.ts",
+    "body": "{ assetSlot, fileName, mimeType, sizeBytes, fileBase64 } (same shape as the retired marketing-asset route, minus resumeToken)",
+    "order": [
+      "1. formEnvOfRequest; unknown environment refused (existing unknownEnvironmentResponse)",
+      "2. durable rate limit (429 with Retry-After) before any body read",
+      "3. body read with readJsonBodyWithinLimit(base64BodyLimitBytes(MARKETING_ASSET_MAX_BYTES)) -> 413 / 400",
+      "4. the HttpOnly vendor_registration_session cookie verified exactly as POST /api/vendors/register verifies it (secret set, signature, expiry, generation not null); the application must exist, be visible in this environment, be 'approved', have registrationTokenConsumedAt unset and the same code generation. Every refusal is the register route's generic 403 'This registration link is no longer valid.'",
+      "5. planStagedMarketingAsset(...) validation (slot, mime, size, fileName) -> 400; decoded byte length must equal sizeBytes and be <= the cap -> 400; leading bytes must match the declared type (upload-sniff) -> 400",
+      "6. staged object count under the application's prefix >= 24 -> 429",
+      "7. create-only write (ifGenerationMatch: 0) of the staging object; 201 { ref }"
+    ],
+    "response201": { "ref": "<slot>.<32 lowercase hex>.<jpg|png|webp>" },
+    "neverReturns": ["the storage path", "the application id", "any URL"]
+  },
+  "paths": {
+    "stagingPathFormat": "vendor-marketing-staging/<applicationId>/<slot>.<rev>.<ext>",
+    "promotedPathFormat": "vendor-marketing/<submissionId>/<slot>.<rev>.<ext>",
+    "refPattern": "^(logo|product-photo-[123])\\.[0-9a-f]{32}\\.(jpg|png|webp)$",
+    "rules": [
+      "The application id comes from the verified session cookie, never from the request.",
+      "The promoted path is the existing write-once revision shape, so ownedLogoPath (lib/vendor-listing.ts) and the product-photo path rule (lib/vendor-product-photos.ts) accept it unchanged and the listing publish keeps working.",
+      "The extension comes from the validated mime type, never from fileName."
+    ]
+  },
+  "pureModule": {
+    "file": "lib/vendor-staged-marketing-assets.ts",
+    "exports": ["planStagedMarketingAsset", "parseMarketingAssetRefs", "stagingPathFor", "promotedPathFor", "STAGED_ASSET_REF_PATTERN"],
+    "planCases": [
+      { "input": { "applicationId": "AbC123def456GhI78901", "assetSlot": "logo", "fileName": "logo.png", "mimeType": "image/png", "sizeBytes": 2048, "revision": "0123456789abcdef0123456789abcdef" }, "expect": { "ok": true, "ref": "logo.0123456789abcdef0123456789abcdef.png", "stagingPath": "vendor-marketing-staging/AbC123def456GhI78901/logo.0123456789abcdef0123456789abcdef.png" } },
+      { "input": { "applicationId": "AbC123def456GhI78901", "assetSlot": "product-photo-4", "fileName": "x.png", "mimeType": "image/png", "sizeBytes": 10, "revision": "0123456789abcdef0123456789abcdef" }, "expect": { "ok": false } },
+      { "input": { "applicationId": "AbC123def456GhI78901", "assetSlot": "logo", "fileName": "x.pdf", "mimeType": "application/pdf", "sizeBytes": 10, "revision": "0123456789abcdef0123456789abcdef" }, "expect": { "ok": false } },
+      { "input": { "applicationId": "AbC123def456GhI78901", "assetSlot": "logo", "fileName": "x.png", "mimeType": "image/png", "sizeBytes": 5242881, "revision": "0123456789abcdef0123456789abcdef" }, "expect": { "ok": false } },
+      { "input": { "applicationId": "../other", "assetSlot": "logo", "fileName": "x.png", "mimeType": "image/png", "sizeBytes": 10, "revision": "0123456789abcdef0123456789abcdef" }, "expect": { "ok": false } }
+    ],
+    "parseCases": [
+      { "raw": null, "expect": { "ok": true, "refs": {} } },
+      { "raw": {}, "expect": { "ok": true, "refs": {} } },
+      { "raw": { "logo": "logo.0123456789abcdef0123456789abcdef.png" }, "expect": { "ok": true, "refs": { "logo": "logo.0123456789abcdef0123456789abcdef.png" } } },
+      { "raw": { "logo": "product-photo-1.0123456789abcdef0123456789abcdef.png" }, "expect": { "ok": false }, "why": "ref slot differs from its key" },
+      { "raw": { "product-photo-4": "product-photo-4.0123456789abcdef0123456789abcdef.png" }, "expect": { "ok": false }, "why": "unknown slot" },
+      { "raw": { "logo": "../AbC/logo.0123456789abcdef0123456789abcdef.png" }, "expect": { "ok": false }, "why": "path-shaped" },
+      { "raw": { "logo": "logo.0123456789ABCDEF0123456789abcdef.png" }, "expect": { "ok": false }, "why": "uppercase hex" },
+      { "raw": "logo.0123456789abcdef0123456789abcdef.png", "expect": { "ok": false }, "why": "not an object" }
+    ],
+    "promotedCases": [
+      { "submissionId": "Sub0000000000000000A", "ref": "logo.0123456789abcdef0123456789abcdef.webp", "path": "vendor-marketing/Sub0000000000000000A/logo.0123456789abcdef0123456789abcdef.webp", "ownedLogoPathAccepts": true }
+    ]
+  },
+  "registerAttach": {
+    "payloadKey": "marketingAssets: { logo?: ref, 'product-photo-1'?: ref, 'product-photo-2'?: ref, 'product-photo-3'?: ref } (only slots with an upload)",
+    "errorKey": "marketingAssets (placed on the Marketing page's upload group, id vendor-register-marketingAssets)",
+    "handlerDep": "attachMarketingAssets(submissionId, refs) -> Promise<{ ok: true; patch; promotedPaths } | { ok: false; error: string }>; called after validation and id allocation, before write. The route implementation copies each staged object (resolved under the session's application id) to the promoted path, create-only, after checking it exists, its contentType is allowed and its size is within the cap.",
+    "outcomes": [
+      "No refs: attachMarketingAssets is not called or returns an empty patch; the submission is written without logo/photo paths.",
+      "A ref whose staged object is missing (or fails the type/size re-check): 400 with fieldErrors ['marketingAssets ...']; nothing written; the token claim is released (existing release path); copies already made are deleted best effort.",
+      "All present: the submission is written in ONE create with the path and uploadedAt fields for each attached slot.",
+      "Write fails after copies: the copies are deleted best effort (discardPromotedAssets); 500 as today.",
+      "After a 201: the application's staging prefix is deleted best effort; a failure is logged (path only) and never changes the response."
+    ]
+  },
+  "formState": {
+    "key": "marketingAssets",
+    "shape": "{ logo: StagedAsset | null, 'product-photo-1': StagedAsset | null, 'product-photo-2': StagedAsset | null, 'product-photo-3': StagedAsset | null } where StagedAsset = { ref: string; fileName: string }",
+    "initial": "all four null",
+    "draft": "saved and restored (refs re-checked against the pattern); no file bytes or blob URLs are ever stored",
+    "ui": [
+      "The four slots render in the Marketing & programme listing section after the bio, reusing the existing styled slot (VendorMarketingUploadField from #393: sr-only input, 'Choose image' trigger, 'JPEG, PNG or WEBP, up to 5 MB' hint, per-slot status, thumbnail).",
+      "Intro line above the slots: the existing 'Optional: upload your logo and up to three product photos.'",
+      "After an upload the slot shows the thumbnail (or, after a reload, the file name), 'Replace' and 'Remove'. Remove clears the slot in state only.",
+      "Every slot is optional; none blocks Next or Submit."
+    ]
+  },
+  "successScreen": "VendorRegisterSuccess has no upload slots and no 'Logo and product photos' section after F6. The register 201 body is exactly { success: true, id } (no resumeToken)."
+}
