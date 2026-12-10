@@ -6,7 +6,9 @@ import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
 
 // Lee-Ann's source form, section 5 ("Payment & terms"), fields 29-31 -- labels verbatim from
-// contracts/golden/vendor-form-ui/field-spec.golden.json (section: "payment").
+// contracts/golden/vendor-form-ui/field-spec.golden.json (section: "payment"). The stepped form
+// splits it: on-site payment methods sit on step 1, the insurance numbers and the payment
+// reference on step 4.
 interface VendorPaymentFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -20,23 +22,27 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: 'not-applicable', label: 'Not applicable' },
 ];
 
+export function VendorPaymentMethodsField({
+  state,
+  onFieldChange,
+  disabled,
+}: VendorPaymentFieldsetProps) {
+  return (
+    <VendorCheckboxGroupField
+      fieldKey="paymentMethodsAccepted"
+      label="On-site payment methods you will accept from customers"
+      options={PAYMENT_METHOD_OPTIONS}
+      value={state.paymentMethodsAccepted}
+      onChange={(v) => onFieldChange('paymentMethodsAccepted', v)}
+      disabled={disabled}
+      required={false}
+    />
+  );
+}
+
 export function VendorPaymentFieldset({ state, onFieldChange, disabled }: VendorPaymentFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Payment &amp; terms</h2>
-
-      {/* F1 (vendor-form-copy-20261007) -- Lee-Ann's 2026-10-07 source doc places this note
-          between the Gas section and VENDOR DECLARATION; thematically it is about payment
-          confirming the stand, and this fieldset is the section mounted immediately before
-          VendorDeclarationFieldset. */}
-      <p className="font-sans text-[13px] leading-relaxed text-ink/70">
-        Stand spaces are confirmed only once this registration form has been received and the payment has reflected in the bank account.
-      </p>
-
-      {/* M2 F14/F19 (vendor-gated-registration-flow) -- two new insurance policy-number
-          fields, alongside the unmodified M1 hasPublicLiabilityInsurance/
-          productLiabilityInsuranceStatus fields (not yet rendered by any fieldset -- pre-
-          existing gap, out of M2's scope to fix; see lib/vendor-register-form-payload.ts). */}
       <VendorFormField
         fieldKey="publicLiabilityInsurancePolicyNumber"
         label="Public liability insurance policy number"
@@ -56,16 +62,6 @@ export function VendorPaymentFieldset({ state, onFieldChange, disabled }: Vendor
         disabled={disabled}
         required={false}
         maxLength={100}
-      />
-
-      <VendorCheckboxGroupField
-        fieldKey="paymentMethodsAccepted"
-        label="On-site payment methods you will accept from customers"
-        options={PAYMENT_METHOD_OPTIONS}
-        value={state.paymentMethodsAccepted}
-        onChange={(v) => onFieldChange('paymentMethodsAccepted', v)}
-        disabled={disabled}
-        required={false}
       />
       <VendorFormField
         fieldKey="paymentReference"

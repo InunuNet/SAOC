@@ -11,6 +11,7 @@ import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
 import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
+import { vendorRegisterDraftKey } from '@/lib/vendor-register-draft-key';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 
@@ -66,9 +67,9 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
 
   const session = await readVendorRegistrationSession();
   // Known limitation (by design): these prices are a preview computed once per server render.
-  // A tab left open across the early-bird cutoff shows a stale bold figure. The vendor pays later,
+  // A tab left open while the prices change shows a stale bold figure. The vendor pays later,
   // after admin approval, and the payment page re-prices server-side at that moment, so a gap
-  // exists however fresh the form is. The "Early-bird Rx, then Ry" line discloses both figures.
+  // exists however fresh the form is.
   const standPrices = session.usable ? await readStandPrices() : null;
 
   return (
@@ -80,16 +81,18 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
       <NosHero
         route="/national-show/vendors/register"
         title="Vendor registration"
+        crumbLabel="Vendor registration"
         lede="Register your business as a vendor at the 2027 National Orchid Show."
         priority
       />
 
       <NosSection>
-        <div className="max-w-2xl">
+        <div className="max-w-4xl">
           {session.usable ? (
             <VendorRegisterForm
               initialBusinessName={session.verifiedBusinessName}
               standPrices={standPrices}
+              draftKey={session.draftKey}
             />
           ) : (
             <VendorRegistrationCodeEntryForm
@@ -113,7 +116,7 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
  */
 type VendorRegistrationSession =
   | { usable: false }
-  | { usable: true; verifiedBusinessName: string };
+  | { usable: true; verifiedBusinessName: string; draftKey: string };
 
 const SESSION_UNUSABLE: VendorRegistrationSession = { usable: false };
 
@@ -174,6 +177,7 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
   return {
     usable: true,
     verifiedBusinessName: typeof data.businessName === 'string' ? data.businessName : '',
+    draftKey: vendorRegisterDraftKey(verification.applicationId, currentGeneration),
   };
 }
 

@@ -122,7 +122,7 @@ async function deliverStand(stamp: boolean, host: string): Promise<void> {
     businessName: 'Acme',
     contactEmail: 'a@example.invalid',
     boothSize: 1,
-    amount: 1160,
+    amount: 3500,
     expectedGatewayAmount: null,
     gateway: 'ozow',
     status: 'pending',
@@ -137,7 +137,7 @@ async function deliverStand(stamp: boolean, host: string): Promise<void> {
     contactPersonName: 'Pat',
     contactEmail: 'a@example.invalid',
   });
-  const body = signedBody(STAND_REFERENCE, '1160.00', stamp ? SANDBOX_KEY : LIVE_KEY, stamp ? 'true' : 'false');
+  const body = signedBody(STAND_REFERENCE, '3500.00', stamp ? SANDBOX_KEY : LIVE_KEY, stamp ? 'true' : 'false');
   await stand.POST(
     'ozow',
     new NextRequest(`https://${host}/api/vendors/stand-payment/ozow-itn`, {
@@ -191,7 +191,7 @@ describe('payment-driven send sites take the order environment, not the request 
       businessName: 'Acme',
       contactEmail: 'a@example.invalid',
       boothSize: 1,
-      amount: 1160,
+      amount: 3500,
       expectedGatewayAmount: null,
       gateway: 'ozow',
       status: 'pending',
@@ -205,7 +205,7 @@ describe('payment-driven send sites take the order environment, not the request 
       'ozow',
       new NextRequest(`https://${BETA_HOST}/api/vendors/stand-payment/ozow-itn`, {
         method: 'POST',
-        body: signedBody(STAND_REFERENCE, '1160.00', LIVE_KEY, 'false'),
+        body: signedBody(STAND_REFERENCE, '3500.00', LIVE_KEY, 'false'),
         headers: { host: BETA_HOST, 'content-type': 'application/x-www-form-urlencoded' },
       }),
       { providerDeps: { env: spyEnv().env, fetch: fakeFetchFor(STAND_REFERENCE) } } as never,

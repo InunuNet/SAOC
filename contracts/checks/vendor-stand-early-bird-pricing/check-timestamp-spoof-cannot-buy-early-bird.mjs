@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+// RETIRED (skip, exit 3 = run_contract_suite SHELL_SKIP_EXIT_CODE): Brad's 9 Dec 2026 ruling
+// switched vendor stand prices to Lee-Ann's per-size table and turned the early-bird discount
+// off pending her answer. This check asserts the removed per-stand rate / early-bird tier, so it
+// no longer applies. The original body below is kept so it can be revived if early-bird returns.
+console.log('SKIPPED: retired, early-bird off pending Lee-Ann (Brad 9 Dec 2026 ruling)');
+process.exit(3);
 import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // vendor-stand-early-bird-pricing F1 (A3) -- behavioural, via the route-runner harness, PLUS a
 // static class assertion. A forged client-supplied timestamp field in the POST body of

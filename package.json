@@ -11,6 +11,7 @@
     "build": "node scripts/generate-image-variants.mjs && tsx scripts/checks/hero-variants-exist.mts && next build && node scripts/crimson-font-preload.mjs --verify",
     "start": "next start",
     "lint": "eslint .",
+    "ga:report": "node scripts/ops/ga-report.mjs",
     "heroes:apply": "node scripts/build-hero-settings.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

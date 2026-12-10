@@ -115,7 +115,7 @@ const amountMismatchReference = await seedPendingOrder('sub-amount-mismatch');
 await callItn({
   reference: amountMismatchReference,
   rawStatus: 'paid',
-  grossAmountCents: 1, // real order amount is 145000 cents
+  grossAmountCents: 1, // real order amount is 350000 cents
   gatewayPaymentId: 'pf-mismatch-1',
 });
 
@@ -140,7 +140,7 @@ const duplicateReference = await seedPendingOrder('sub-duplicate');
 const paidNotification = {
   reference: duplicateReference,
   rawStatus: 'paid',
-  grossAmountCents: 145000,
+  grossAmountCents: 350000,
   gatewayPaymentId: 'pf-duplicate-1',
 };
 

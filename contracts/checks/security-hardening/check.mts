@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { checkLimiterBeforeBodyRead } from './formwiring-structure.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const GOLDEN = `${ROOT}contracts/golden/security-hardening/`;
@@ -284,14 +285,12 @@ const modes: Record<string, () => Promise<void> | void> = {
       mustMatch(`${route} ip helper`, source, /(?:clientIpFromHeaders|rateLimitKeyFromHeaders|rateLimitKeyOrUnknown)\(/);
       mustMatch(`${route} store`, source, /createAttemptStore\(/);
       mustMatch(`${route} per-request scope`, source, /scopeAttemptsToRequest\(/);
-      mustMatch(`${route} limiter`, source, /consumeRateLimit\(/);
       mustMatch(`${route} 429`, source, /429/);
       mustMatch(`${route} Retry-After`, source, /Retry-After/);
       mustMatch(`${route} key`, source, new RegExp(key));
       mustMatch(`${route} honeypot`, source, /isHoneypotHit\(/);
-      const limitAt = source.indexOf('consumeRateLimit(');
-      const parseAt = source.indexOf('readJsonBodyWithinLimit(request');
-      if (limitAt < 0 || parseAt < 0 || limitAt > parseAt) fail(`${route}: rate limit must run before the body is read`);
+      const wiring = checkLimiterBeforeBodyRead(read(route));
+      if (!wiring.ok) fail(`${route}: ${wiring.reason}`);
     }
     mustMatch('contact validation', code('app/api/contact/route.ts'), /validateContactInput\(/);
   },

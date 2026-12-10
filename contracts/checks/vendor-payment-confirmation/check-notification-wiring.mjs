@@ -117,7 +117,7 @@ export async function POST(paymentProvider, request, deps) {
       paidNotice = null;
       const orderDoc = await transaction.get(standOrderRef);
       const submissionDoc = await transaction.get(submissionRef);
-      paidNotice = { businessName: 'x', contactEmail: 'x@example.com', boothSize: 1, amount: 1450, standOrderRef: 'VSO-x' };
+      paidNotice = { businessName: 'x', contactEmail: 'x@example.com', boothSize: 1, amount: 3500, standOrderRef: 'VSO-x' };
       transaction.update(standOrderRef, { status: 'paid', paidAt: now });
       transaction.update(submissionRef, { paymentReceived: true });
       await deliverConfirmationEmailAfterCommit(
@@ -211,7 +211,7 @@ export async function POST(paymentProvider, request, deps) {
       paidNotice = null;
       const orderDoc = await transaction.get(standOrderRef);
       const submissionDoc = await transaction.get(submissionRef);
-      paidNotice = { businessName: 'x', contactPersonName: 'y', contactEmail: 'x@example.com', boothSize: 1, amount: 1450, standOrderRef: 'VSO-x' };
+      paidNotice = { businessName: 'x', contactPersonName: 'y', contactEmail: 'x@example.com', boothSize: 1, amount: 3500, standOrderRef: 'VSO-x' };
       transaction.update(standOrderRef, { status: 'paid', paidAt: now });
       transaction.update(submissionRef, { paymentReceived: true });
     });

@@ -3,14 +3,12 @@ import type {
   VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
 import { sastDisplayDate } from '@/lib/sast-date';
-import { VendorCheckboxField } from './VendorCheckboxField';
 import { VendorFormField } from './VendorFormField';
-import { VendorTermsFieldset } from './VendorTermsFieldset';
 
 // M2 F20 (vendor-gated-registration-flow) -- replaces the never-actually-existing 12-point
-// declaration list with the 26 Aug source doc's 6-point "VENDOR DECLARATION" (verbatim), the
-// full 14-clause "TERMS AND CONDITIONS" prose (VendorTermsFieldset.tsx, verbatim), and the
-// signature block. See the M2 golden README's "What was never actually there" -- no prior
+// declaration list with the 26 Aug source doc's 6-point "VENDOR DECLARATION" (verbatim) and the
+// signature block. The 14-clause terms prose now lives on its own page, linked from the
+// acceptance checkbox in the last step of the form. See the M2 golden README's "What was never actually there" -- no prior
 // declaration/T&Cs content existed anywhere in components/vendors/ before this file.
 interface VendorDeclarationFieldsetProps {
   state: VendorRegisterFormState;
@@ -35,7 +33,7 @@ export function VendorDeclarationFieldset({
 }: VendorDeclarationFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Declaration &amp; Terms</h2>
+      <h3 className="font-serif font-normal text-[20px] text-ink">Declaration &amp; Terms</h3>
 
       <ol className="list-decimal space-y-2 pl-5 font-sans text-[14.5px] leading-relaxed text-ink/90">
         {DECLARATION_POINTS.map((point) => (
@@ -43,25 +41,14 @@ export function VendorDeclarationFieldset({
         ))}
       </ol>
 
-      <VendorTermsFieldset />
-
-      <VendorCheckboxField
-        fieldKey="termsAccepted"
-        label="I confirm I have read and agree to the Vendor Terms & Conditions of the 2027 SAOC National Orchid Show."
-        value={state.termsAccepted}
-        onChange={(v) => onFieldChange('termsAccepted', v)}
-        disabled={disabled}
-        required
-      />
-
       {/* Vendor / Authorised Representative signature block, per the source doc's own
           "Full Name / Position / Business Name / Signature / Date" fields. Position and
           Business Name are READ-ONLY reflections of contactPosition/businessName, never a
           second editable input -- see the M2 golden README's "The signature block". */}
       <div className="space-y-3 border-t border-rule pt-5">
-        <h3 className="font-serif font-medium text-[16px] text-ink">
+        <h4 className="font-serif font-medium text-[16px] text-ink">
           Vendor / Authorised Representative
-        </h3>
+        </h4>
         <VendorFormField
           fieldKey="signatureFullName"
           label="Full name (signature)"

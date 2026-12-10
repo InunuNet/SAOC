@@ -1,5 +1,14 @@
 # Golden: vendor-stand-early-bird-pricing — decision record
 
+> **SUPERSEDED 2026-12-09 (Brad's ruling, from Lee-Ann's updated vendor form).** Vendor stand
+> prices are now an explicit per-size table in `lib/vendor-stand-pricing.ts`
+> (`VENDOR_STAND_PRICE_ZAR_CENTS`): single R3,500.00 (350000), double R6,500.00 (650000), triple
+> R9,680.00 (968000). There is **no early-bird discount**: early-bird is off pending Lee-Ann's
+> answer, `resolveVendorStandPrice` always returns the regular price, and checks A1-A4 are
+> retired (skip, exit 3). The decision record below describes the superseded 2026-09-01 model
+> (R1450 per stand, 20% early-bird) and is kept for history only.
+
+
 Mission `vendor-stand-early-bird-pricing`, M1/F1. Adds the early-bird/regular tier axis to
 `lib/vendor-stand-pricing.ts`. Additive to a shipped, green mechanism —
 `vendor-gated-registration-flow` M3 (F26-F32, checks A55-A63 in
@@ -253,7 +262,7 @@ and confirmed failing, with real captured output recorded in
 
 - **A1** — `check-tier-selected-either-side-of-cutoff.mjs`: tier selection, including the
   SAST boundary instant, and `deriveVendorStandEarlyBirdCutoffIso` tracking a moved show date.
-- **A2** — `check-price-derived-from-per-stand-rate.mjs`: price = confirmed R1450/stand ×
+- **A2** — `check-price-derived-from-per-stand-rate.mjs` (superseded model): price = R1450/stand ×
   booth size at standard tier; early-bird exactly 80% of standard; both as derived
   relationships, not just fixed values.
 - **A3** — `check-timestamp-spoof-cannot-buy-early-bird.mjs`: a forged client timestamp cannot

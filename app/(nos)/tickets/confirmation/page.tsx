@@ -3,13 +3,14 @@ import Link from 'next/link';
 import { cache } from 'react';
 
 import { AnalyticsMarker } from '@/components/analytics/AnalyticsMarker';
-import { PurchaseEvent, type FunnelItem } from '@/components/analytics/FunnelEvents';
+import { PurchaseEvent } from '@/components/analytics/FunnelEvents';
 import { NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { ConfirmationPoller } from '@/components/tickets/ConfirmationPoller';
 import { ConfirmedTicketList } from '@/components/tickets/ConfirmedTicketList';
 import { client } from '@/sanity/lib/client';
 import { ticketsPageQuery } from '@/sanity/queries';
+import { ticketPurchaseLines } from '@/lib/analytics/purchase-facts';
 import { purchaseDedupeKey } from '@/lib/analytics/purchase-key';
 import { normalizeBookingRefParam } from '@/lib/booking-ref';
 import {
@@ -59,24 +60,6 @@ const resolveMissing = cache(
 
 // Per-order payment-return page: never indexed, whichever arm resolves.
 const NOINDEX: Metadata = { robots: { index: false, follow: false } };
-
-// One purchase line per ticket type: how many, and the per-ticket price (the type itself is not sent).
-// Declared before generateMetadata so the SEO check (polish-wave F3 A1), which reads every return
-// between generateMetadata and the next async function, sees only the metadata returns.
-function purchaseItemsOf(positions: ConfirmedOrderDisplay['positions']): FunnelItem[] {
-  const byType = new Map<string, { quantity: number; amount: number }>();
-  for (const position of positions) {
-    const line = byType.get(position.ticketType) ?? { quantity: 0, amount: 0 };
-    byType.set(position.ticketType, {
-      quantity: line.quantity + 1,
-      amount: line.amount + position.amount,
-    });
-  }
-  return [...byType.values()].map((line) => ({
-    quantity: line.quantity,
-    price: line.amount / line.quantity,
-  }));
-}
 
 export async function generateMetadata({
   searchParams,
@@ -166,7 +149,7 @@ export default async function TicketConfirmationPage({
       <PurchaseEvent
         facts={{
           total: orderTotal,
-          items: purchaseItemsOf(positions),
+          items: ticketPurchaseLines(positions),
           // Only a paid or checked-in order is ever returned here, so the page itself proves paid.
           paid: positions.length > 0,
           realness: isLiveOrder ? 'real' : 'test',
