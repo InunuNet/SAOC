@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
 import {
   COUNTRY_NOT_IN_LIST_MESSAGE,
-  resolveCountryAlias,
+  NO_LIST_COUNTRIES,
   VendorCountryField,
 } from './VendorCountryField';
 
@@ -38,12 +38,10 @@ test('another country opens on No and shows the list with that country', () => {
   assert.match(html, /value="France"/);
 });
 
-test('SA, RSA and Republic of South Africa are accepted as South Africa', () => {
-  for (const typed of ['SA', 'rsa', ' R.S.A ', 'Republic of South Africa', 'republic  of south africa']) {
-    assert.equal(resolveCountryAlias(typed), 'South Africa', typed);
-  }
-  assert.equal(resolveCountryAlias('Souf Africa'), undefined);
-  assert.equal(resolveCountryAlias(''), undefined);
+test("the No list's options do not include South Africa", () => {
+  assert.ok(NO_LIST_COUNTRIES.length > 100);
+  assert.equal(NO_LIST_COUNTRIES.includes('South Africa'), false);
+  assert.equal(NO_LIST_COUNTRIES.includes('France'), true);
 });
 
 test('the not-in-list message is the agreed wording', () => {

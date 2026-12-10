@@ -30,21 +30,22 @@ interface VendorCountryFieldProps {
 
 const COUNTRY_NOUNS = ['country', 'countries'] as const;
 const SOUTH_AFRICA = 'South Africa';
-const SOUTH_AFRICA_ALIASES: ReadonlySet<string> = new Set([
-  'sa',
-  'rsa',
-  'republic of south africa',
-]);
 export const COUNTRY_NOT_IN_LIST_MESSAGE = 'Choose a country from the list.';
 const YES_NO_QUESTION = 'Is your business registered in South Africa?';
 const radioLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[16px] text-ink';
 const radioClass =
   'size-6 accent-primary border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 
-/** Typed shorthand for South Africa: SA, RSA, Republic of South Africa (any case, spacing). */
-export function resolveCountryAlias(query: string): string | undefined {
-  const plain = query.trim().replace(/\./g, '').replace(/\s+/g, ' ').toLowerCase();
-  return SOUTH_AFRICA_ALIASES.has(plain) ? SOUTH_AFRICA : undefined;
+/**
+ * The list shown under No. South Africa is never offered: anyone registered there answers Yes, and
+ * picking it from this list would unmount the combobox mid-select and let its blur write the old
+ * country back. Typed "South Africa", "SA" or "RSA" matches nothing and shows the not-in-list message.
+ */
+export const NO_LIST_COUNTRIES: readonly string[] = COUNTRIES_DISPLAY_ORDER.filter(
+  (name) => name !== SOUTH_AFRICA,
+);
+function filterNoListCountries(query: string): string[] {
+  return filterCountries(query).filter((name) => name !== SOUTH_AFRICA);
 }
 
 export function VendorCountryField({
@@ -127,8 +128,8 @@ export function VendorCountryField({
           label={shownLabel}
           labelClass={vendorFieldLabelClass}
           inputClass={`${vendorFieldInputClass} ${error ? `${vendorFieldInputErrorClass} ` : ''}w-full`}
-          options={COUNTRIES_DISPLAY_ORDER}
-          filter={filterCountries}
+          options={NO_LIST_COUNTRIES}
+          filter={filterNoListCountries}
           value={value}
           onChange={onChange}
           disabled={disabled}
@@ -136,7 +137,6 @@ export function VendorCountryField({
           nouns={COUNTRY_NOUNS}
           invalid={Boolean(error)}
           describedBy={error ? errorId : undefined}
-          resolveAlias={resolveCountryAlias}
           onUnmatched={setUnmatched}
         />
         {error ? (
