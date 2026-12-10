@@ -222,7 +222,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return invalidTokenResponse();
   }
 
-  // The form must have been rendered for THIS session's application and code generation. A tab
+  // The form must have been rendered for THIS session's application. A tab
   // still holding another vendor's form (the cookie was replaced in a second tab) is refused here,
   // before the token is claimed or anything is written. A missing value is refused the same way.
   const { [VENDOR_REGISTER_FORM_BINDING_FIELD]: formFor, ...submissionInput } = vendorSubmissionInput;
