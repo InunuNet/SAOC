@@ -1,4 +1,8 @@
+import { phoneProblemSentence } from './phone';
+import { vendorExtraOverCapSentenceFor } from './vendor-stand-extras-caps';
 import { nosOrigin } from './site-hosts';
+import { gasAnswerSentenceFor } from './vendor-gas-answer';
+import { STAFF_COUNT_SENTENCE } from './vendor-staff-count';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
@@ -115,6 +119,18 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   contactEmail: 'Email address',
   physicalAddress: 'Physical address',
   postalAddress: 'Postal address',
+  physicalAddressStreet: 'Street address',
+  physicalAddressLine2: 'Complex, building or unit',
+  physicalAddressSuburb: 'Suburb',
+  physicalAddressCity: 'City or town',
+  physicalAddressProvince: 'Province',
+  physicalAddressPostalCode: 'Postal code',
+  postalAddressStreet: 'Postal address: street address',
+  postalAddressLine2: 'Postal address: complex, building or unit',
+  postalAddressSuburb: 'Postal address: suburb',
+  postalAddressCity: 'Postal address: city or town',
+  postalAddressProvince: 'Postal address: province',
+  postalAddressPostalCode: 'Postal address: postal code',
   alternativeContactNumber: 'Alternative contact number',
   accountsContactName: 'Accounts contact name',
   accountsContactEmail: 'Accounts contact email address',
@@ -143,7 +159,7 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   loadInSlot: 'Load-in time slot',
   loadOutSlot: 'Load-out time slot',
   bio: 'Vendor bio',
-  paymentMethodsAccepted: 'Payment methods accepted',
+  paymentMethodsAccepted: 'Payment methods offered at stand',
   paymentReference: 'Payment reference',
   // "and", not "&" -- renderToStaticMarkup HTML-escapes a literal "&" to "&amp;" in serialized
   // text output, which would break a literal substring match against this label elsewhere.
@@ -157,6 +173,9 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   // VendorDeclarationFieldset.tsx:66; *Handle VendorContactFieldset.tsx:48,58,68,78,88;
   // wasteTypes VendorWasteFieldset.tsx:41; marketingPermission VendorMarketingFieldset.tsx:66.
   boothSize: 'Stand size',
+  staffCount: 'Number of staff',
+  bringsGasEquipment: 'Gas, open-flame or heat-producing equipment',
+  gasEquipmentEntries: 'Gas equipment you will bring',
   staffCountSetupDay: 'Setup Day',
   staffCountDay1: 'Day 1',
   staffCountDay2: 'Day 2',
@@ -210,6 +229,21 @@ export function humaniseFieldError(rawMessage: string): string {
   }
   const label = VENDOR_FIELD_LABELS[key];
 
+  const overCapSentence = vendorExtraOverCapSentenceFor(rawMessage);
+  if (overCapSentence !== null) {
+    return overCapSentence;
+  }
+  const phoneSentence = phoneProblemSentence(rawMessage);
+  if (phoneSentence !== null) {
+    return phoneSentence;
+  }
+  const gasSentence = gasAnswerSentenceFor(rawMessage);
+  if (gasSentence !== null) {
+    return gasSentence;
+  }
+  if (key === 'staffCount') {
+    return STAFF_COUNT_SENTENCE;
+  }
   if (key === 'indicativeBoothCount') {
     return 'Choose a stand size.';
   }

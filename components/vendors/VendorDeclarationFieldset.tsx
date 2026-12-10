@@ -54,6 +54,7 @@ export function VendorSignatureBlock({ state, onFieldChange, disabled }: VendorS
     <div className="space-y-3">
       <VendorFormField
         fieldKey="signatureFullName"
+        autoComplete="name"
         label="Full name (signature)"
         htmlType="text"
         value={state.signatureFullName}

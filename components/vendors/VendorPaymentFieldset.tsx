@@ -31,7 +31,7 @@ export function VendorPaymentMethodsField({
   return (
     <VendorCheckboxGroupField
       fieldKey="paymentMethodsAccepted"
-      label="On-site payment methods you will accept from customers"
+      label="Which payment methods will you accept from visitors at your stand?"
       options={PAYMENT_METHOD_OPTIONS}
       value={state.paymentMethodsAccepted}
       onChange={(v) => onFieldChange('paymentMethodsAccepted', v)}

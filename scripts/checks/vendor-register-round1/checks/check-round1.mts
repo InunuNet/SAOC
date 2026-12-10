@@ -73,6 +73,8 @@ const BASE_SUBMISSION = {
   vendorCategory: ['orchids'],
   boothSize: 'single',
   powerRequired: false,
+  staffCount: 2,
+  bringsGasEquipment: false,
   paymentMethodsAccepted: [],
   wasteTypes: [],
   termsAccepted: true,
@@ -90,6 +92,8 @@ async function checkPricing(): Promise<void> {
   assert.equal(op.VENDOR_CHAIR_PRICE_ZAR_CENTS, c.VENDOR_CHAIR_PRICE_ZAR_CENTS, 'chair price');
   assert.equal(op.VENDOR_EXTRA_ITEM_MAX_COUNT, c.VENDOR_EXTRA_ITEM_MAX_COUNT, 'extra item cap');
   assert.equal(typeof op.priceVendorOrder, 'function', 'priceVendorOrder missing');
+  const caps = await load('lib/vendor-stand-extras-caps.ts');
+  assert.deepEqual(caps.VENDOR_STAND_EXTRAS_CAPS, c.VENDOR_STAND_EXTRAS_CAPS, 'tables and chairs caps by size');
 
   const { quotes } = await serverQuotes();
   for (const [size, cents] of Object.entries(PRICING.standPriceCentsBySize)) {
@@ -132,10 +136,15 @@ async function checkPricing(): Promise<void> {
   }
   const clientV = await load('lib/vendor-register-form-validation.ts');
   const { INITIAL_STATE } = await load('lib/vendor-register-form-initial-state.ts');
-  const over = clientV.validateVendorRegisterFormClientSide({ ...INITIAL_STATE, tableCount: '51' });
-  assert.ok(over.some((e: string) => errKey(e) === 'tableCount'), 'client accepted 51 tables');
-  const atCap = clientV.validateVendorRegisterFormClientSide({ ...INITIAL_STATE, tableCount: '50', chairCount: '50' });
-  assert.ok(!atCap.some((e: string) => ['tableCount', 'chairCount'].includes(errKey(e))), 'client refused 50');
+  const over = clientV.validateVendorRegisterFormClientSide({ ...INITIAL_STATE, boothSize: 'single', tableCount: '3' });
+  assert.ok(over.some((e: string) => errKey(e) === 'tableCount'), 'client accepted 3 tables on a single stand');
+  const atCap = clientV.validateVendorRegisterFormClientSide({
+    ...INITIAL_STATE,
+    boothSize: 'triple',
+    tableCount: '4',
+    chairCount: '12',
+  });
+  assert.ok(!atCap.some((e: string) => ['tableCount', 'chairCount'].includes(errKey(e))), 'client refused the Triple caps');
   console.log('PASS pricing');
 }
 
@@ -539,7 +548,7 @@ async function checkSteps(): Promise<void> {
   assert.ok(v3, 'a v3 draft was dropped instead of migrated');
   assert.equal(v3.step, 0, 'a v3 draft kept its old step index');
   assert.equal(v3.state.businessName, 'Seven', 'a v3 draft lost businessName');
-  assert.equal(v3.state.physicalAddress, 'Somewhere', 'a v3 draft lost physicalAddress');
+  assert.equal(v3.state.physicalAddressParts.street, 'Somewhere', 'a v3 draft lost its address (legacy text goes into Street)');
   console.log(`PASS steps (F${FEATURE})`);
 }
 

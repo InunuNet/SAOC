@@ -4822,3 +4822,21 @@ html[data-hub-sticky] {
     width: var(--hero-copy-end);
   }
 }
+
+/* Compact studio hero (the vendor payment page, Brad 11 Dec 2026): the pick's own height and no taller, so the
+   whole payment form is on the first screen. Below 1024px the copy's own padding and type scale come down so the
+   title and lede still fit the short band. */
+@media (max-width: 1023px) {
+  .nos-theme .nos-hero-inner.nos-hero-studio.nos-hero-compact .nos-hero-copy {
+    padding-block: 16px;
+    gap: 6px;
+  }
+  .nos-theme .nos-hero-inner.nos-hero-studio.nos-hero-compact .nos-hero-title {
+    font-size: clamp(30px, 7.5vw, 44px);
+    line-height: 1.05;
+  }
+  .nos-theme .nos-hero-inner.nos-hero-studio.nos-hero-compact .nos-hero-lede {
+    font-size: 16px;
+    line-height: 1.4;
+  }
+}

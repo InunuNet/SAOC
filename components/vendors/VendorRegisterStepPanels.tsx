@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import {
+  bringsGas,
   isFoodRetailer,
   isGasEquipmentApplicable,
   type VendorRegisterFieldChangeHandler,
@@ -10,6 +11,8 @@ import type { VendorOrderSummary } from '@/lib/vendor-order-summary';
 import { VENDOR_REGISTER_STEPS, type VendorRegisterStepId } from '@/lib/vendor-register-steps';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorAgreementIntro } from './VendorAgreementIntro';
+import { GAS_QUESTION } from '@/lib/vendor-gas-answer';
+import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 import { VendorBoothFieldset, VendorVehicleFields } from './VendorBoothFieldset';
 import { VendorBoothPositionFieldset, VendorTablesChairsFields } from './VendorBoothPositionFieldset';
 import { VendorBusinessAddressFieldset } from './VendorBusinessAddressFieldset';
@@ -150,6 +153,15 @@ function AddressPanel(common: CommonProps) {
   );
 }
 
+const YES_NO_OPTIONS = [
+  { value: 'true', label: 'Yes' },
+  { value: 'false', label: 'No' },
+];
+
+function toGasAnswer(value: string): '' | 'true' | 'false' {
+  return value === 'true' || value === 'false' ? value : '';
+}
+
 function SellPanel(common: CommonProps) {
   return (
     <VendorSection heading="Vendor category & products">
@@ -184,11 +196,22 @@ function PowerPanel(common: CommonProps) {
       </VendorSection>
       {isGasEquipmentApplicable() ? (
         <VendorSection heading="Gas and oil cooking & heat-producing equipment" notes={GAS_NOTES}>
-          <VendorGasEquipmentTable
-            value={common.state.gasEquipmentEntries}
-            onChange={(rows) => common.onFieldChange('gasEquipmentEntries', rows)}
+          <VendorBooleanRadioField
+            fieldKey="bringsGasEquipment"
+            label={GAS_QUESTION}
+            options={YES_NO_OPTIONS}
+            value={common.state.bringsGasEquipment}
+            onChange={(v) => common.onFieldChange('bringsGasEquipment', toGasAnswer(v))}
             disabled={common.disabled}
+            required
           />
+          {bringsGas(common.state) ? (
+            <VendorGasEquipmentTable
+              value={common.state.gasEquipmentEntries}
+              onChange={(rows) => common.onFieldChange('gasEquipmentEntries', rows)}
+              disabled={common.disabled}
+            />
+          ) : null}
         </VendorSection>
       ) : null}
     </>
@@ -230,7 +253,7 @@ function OnDayPanel(common: CommonProps) {
       <VendorSection heading="Waste, cleaning and environmental impacts" notes={[WASTE_NOTE]}>
         <VendorWasteFieldset {...common} />
       </VendorSection>
-      <VendorSection heading="Customer payment methods" notes={[CUSTOMER_PAYMENTS_NOTE]}>
+      <VendorSection heading="Payment methods you offer at your stand" notes={[CUSTOMER_PAYMENTS_NOTE]}>
         <VendorPaymentMethodsField {...common} />
       </VendorSection>
       <VendorSection heading="Insurance" notes={INSURANCE_NOTES}>

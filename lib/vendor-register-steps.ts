@@ -2,6 +2,7 @@
 // client-safe: no React, no storage. The step map is checked against INITIAL_STATE in
 // lib/vendor-register-steps.test.ts, so a field added to the state without a step fails a test.
 import { isFoodRetailer, type VendorRegisterFormState } from './vendor-register-form-payload';
+import { VENDOR_ADDRESS_ERROR_KEYS } from './vendor-address';
 import { rawErrorKey } from './vendor-register-field-errors';
 import { validateVendorRegisterFormClientSide } from './vendor-register-form-validation';
 
@@ -51,9 +52,9 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
     title: 'Address',
     fieldKeys: [
       'countryOfBusinessRegistration',
-      'physicalAddress',
+      'physicalAddressParts',
       'postalAddressSameAsPhysical',
-      'postalAddress',
+      'postalAddressParts',
     ],
   },
   {
@@ -110,6 +111,7 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'waterIntendedUse',
       'wastewaterDrainageRequired',
       'wastewaterDrainageDetails',
+      'bringsGasEquipment',
       'gasEquipmentEntries',
     ],
   },
@@ -117,11 +119,7 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
     id: 'logistics',
     title: 'Staff, set-up and pack-up',
     fieldKeys: [
-      'staffCountSetupDay',
-      'staffCountDay1',
-      'staffCountDay2',
-      'staffCountDay3',
-      'staffCountBreakdownDay',
+      'staffCount',
       'setupDay',
       'setupSlot',
       'vehicles',
@@ -266,6 +264,7 @@ export function previousShownStepIndex(
 export function stepIndexOfErrorKey(key: string): number {
   const known = STEP_INDEX_BY_KEY.get(key);
   if (known !== undefined) return known;
+  if (VENDOR_ADDRESS_ERROR_KEYS.includes(key)) return ADDRESS_VENDOR_REGISTER_STEP_INDEX;
   if (ELECTRICAL_CELL_KEYS.includes(key)) return POWER_STEP_INDEX;
   if (GAS_CELL_KEYS.includes(key)) return POWER_STEP_INDEX;
   if (VEHICLE_CELL_KEYS.includes(key)) return LOGISTICS_STEP_INDEX;

@@ -11,7 +11,7 @@ import {
 } from '@/lib/vendor-bio';
 import { MARKETING_PERMISSION_OPTIONS } from '@/lib/vendor-marketing-permission-options';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
-import { VendorFormField } from './VendorFormField';
+import { VendorFormField, vendorFieldHintClass } from './VendorFormField';
 import { VendorStagedMarketingAssetField } from './VendorStagedMarketingAssetField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 
@@ -33,6 +33,10 @@ const UPLOAD_SLOTS = [
   { assetSlot: 'product-photo-3', label: 'Product photo 3' },
 ] as const;
 
+/** Plain reason for the question, shown under Lee-Ann's marketing paragraph (Brad, 11 Dec 2026). */
+export const MARKETING_WHY_WE_ASK =
+  'Why we ask: if you say yes, we can promote your business in our posts on Facebook, Instagram and other social media, and in printed material for the show. If you say no, your business is still listed on the show website\'s vendor page, but nothing more.';
+
 export function VendorMarketingFieldset({ state, onFieldChange, disabled }: VendorMarketingFieldsetProps) {
   const bioWordCount = countBioWords(state.bio);
   const bioInBounds = isBioWordCountInBounds(state.bio);
@@ -40,6 +44,7 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
 
   return (
     <div className="space-y-5">
+      <p className={vendorFieldHintClass}>{MARKETING_WHY_WE_ASK}</p>
       <VendorRadioGroupField
         fieldKey="marketingPermission"
         label="Marketing permission"

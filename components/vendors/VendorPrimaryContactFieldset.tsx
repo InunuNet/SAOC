@@ -23,6 +23,7 @@ export function VendorPrimaryContactFieldset({
     <>
       <VendorFormField
         fieldKey="contactPersonName"
+        autoComplete="name"
         label="Contact person full name"
         htmlType="text"
         value={state.contactPersonName}
@@ -33,6 +34,7 @@ export function VendorPrimaryContactFieldset({
       />
       <VendorFormField
         fieldKey="contactPosition"
+        autoComplete="organization-title"
         label="Contact person position"
         htmlType="text"
         value={state.contactPosition}
@@ -43,6 +45,7 @@ export function VendorPrimaryContactFieldset({
       />
       <VendorFormField
         fieldKey="contactEmail"
+        autoComplete="email"
         label="Monitored email address"
         htmlType="email"
         value={state.contactEmail}
@@ -53,6 +56,7 @@ export function VendorPrimaryContactFieldset({
       />
       <VendorFormField
         fieldKey="contactCellPhone"
+        autoComplete="tel"
         label="Cell phone contact number"
         htmlType="tel"
         value={state.contactCellPhone}
@@ -74,6 +78,7 @@ export function VendorPrimaryContactFieldset({
 
       <VendorFormField
         fieldKey="accountsContactName"
+        autoComplete="section-accounts name"
         label="Accounts contact name"
         htmlType="text"
         value={state.accountsContactName}
@@ -84,6 +89,7 @@ export function VendorPrimaryContactFieldset({
       />
       <VendorFormField
         fieldKey="accountsContactEmail"
+        autoComplete="section-accounts email"
         label="Accounts contact email"
         htmlType="email"
         value={state.accountsContactEmail}

@@ -3,6 +3,7 @@ import type { PortableTextBlock } from '@portabletext/react';
 import type { SanityImageSource } from '@sanity/image-url';
 
 import type { RegistrationDoc } from '@/lib/registration';
+import type { VendorAddressParts } from '@/lib/vendor-address';
 
 export type Society = {
   name: string;
@@ -659,6 +660,8 @@ export interface VendorSubmission {
   contactCellPhone: string;
   contactEmail: string;
   physicalAddress: string;
+  // Standard address parts behind the composed string above; absent on older documents.
+  physicalAddressParts?: VendorAddressParts;
   cipcNumber?: string;
   vatNumber?: string;
   website?: string;
@@ -673,6 +676,7 @@ export interface VendorSubmission {
   countryOfBusinessRegistration?: string;
   postalAddressSameAsPhysical?: boolean;
   postalAddress?: string;
+  postalAddressParts?: VendorAddressParts;
   contactPosition?: string;
   alternativeContactNumber?: string;
   accountsContactName?: string;
@@ -756,6 +760,9 @@ export interface VendorSubmission {
 
   // F1 (vendor-registration-form-rebuild) — Section 9 additions, alongside the still-live
   // staffPerDay (see contract-f1.yaml's sequencing rule, deferred removal to F6).
+  // Brad, 11 Dec 2026: one staff number (1-10) replaces the per-day counts below, which stay
+  // readable on older documents. Null on a record that predates it.
+  staffCount?: number | null;
   staffCountSetupDay?: number;
   staffCountDay1?: number;
   staffCountDay2?: number;
@@ -816,6 +823,9 @@ export interface VendorSubmission {
 
   electricalEquipmentEntries?: VendorElectricalEquipmentEntry[];
   gasEquipmentEntries?: VendorGasEquipmentEntry[];
+  // The Yes/No above the gas table: true shows and requires rows, false stores an empty list,
+  // null on a record that predates the question.
+  bringsGasEquipment?: boolean | null;
 
   carRegistrationNumber?: string;
   suvBakkieRegistrationNumber?: string;

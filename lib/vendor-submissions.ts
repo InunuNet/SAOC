@@ -14,11 +14,21 @@
  */
 
 import { isKnownCountry } from './countries.ts';
-import { isValidPhone } from './phone.ts';
+import { isValidPhone, phoneProblemMessage } from './phone.ts';
+import {
+  composeVendorAddress,
+  isVendorInSouthAfrica,
+  parseVendorAddressParts,
+  trimVendorAddressParts,
+  validateVendorAddressParts,
+  type VendorAddressParts,
+} from './vendor-address.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
-import { VENDOR_EXTRA_ITEM_MAX_COUNT } from './vendor-order-pricing.ts';
+import { capCountError } from './vendor-stand-extras-caps.ts';
+import { GAS_ANSWER_REQUIRED_ERROR, GAS_ROWS_REQUIRED_ERROR } from './vendor-gas-answer.ts';
+import { isStaffCount, STAFF_COUNT_ERROR, STAFF_COUNT_REQUIRED_ERROR } from './vendor-staff-count.ts';
 import { setupChoiceErrors } from './vendor-setup-slots.ts';
 import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
 import { FIELD_MAX_LENGTHS } from './vendor-field-limits.ts';
@@ -209,7 +219,10 @@ export function validateVendorSubmissionInput(input: unknown): {
   );
   // F2 (vendor-registration-form-rebuild) — tightened from optional to required in the same
   // deploy as the UI that collects them; see contract-f2.yaml's deploy-safety sequencing rule.
-  requireNonEmptyString(record, 'physicalAddress', errors, FIELD_MAX_LENGTHS.physicalAddress);
+  if (record.physicalAddressParts === undefined) {
+    requireNonEmptyString(record, 'physicalAddress', errors, FIELD_MAX_LENGTHS.physicalAddress);
+  }
+  validateAddressPartsInput(record, errors);
   requireNonEmptyString(
     record,
     'emergencyContactName',
@@ -236,6 +249,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     record.contactCellPhone.length > 0 &&
     !isValidPhone(record.contactCellPhone)
   ) {
+    errors.push(phoneProblemMessage('contactCellPhone', record.contactCellPhone));
     errors.push('contactCellPhone must be a valid phone number');
   }
 
@@ -253,8 +267,9 @@ export function validateVendorSubmissionInput(input: unknown): {
   // M2 F15 (vendor-gated-registration-flow) -- tightened from required to optional; see
   // types/index.ts's own flagged judgement-call comment on VendorSubmission.boothCount.
   validateOptionalNonNegativeInteger(record.boothCount, 'boothCount', errors);
-  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
-  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
+  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors);
+  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors);
+  validateExtrasWithinStandCaps(record, errors);
   validateOptionalNonNegativeInteger(record.staffPerDay, 'staffPerDay', errors);
 
   // F1 (vendor-registration-form-rebuild) — new optional numeric fields.
@@ -264,6 +279,11 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
   );
   validateOptionalNonNegativeInteger(record.gasCylinderCount, 'gasCylinderCount', errors);
+  if (record.staffCount === undefined || record.staffCount === null) {
+    errors.push(STAFF_COUNT_REQUIRED_ERROR);
+  } else if (!isStaffCount(record.staffCount)) {
+    errors.push(STAFF_COUNT_ERROR);
+  }
   validateOptionalNonNegativeInteger(record.staffCountSetupDay, 'staffCountSetupDay', errors);
   validateOptionalNonNegativeInteger(record.staffCountDay1, 'staffCountDay1', errors);
   validateOptionalNonNegativeInteger(record.staffCountDay2, 'staffCountDay2', errors);
@@ -592,6 +612,7 @@ export function validateVendorSubmissionInput(input: unknown): {
 
   validateElectricalEquipmentEntries(record.electricalEquipmentEntries, errors);
   validateGasEquipmentEntries(record.gasEquipmentEntries, errors);
+  validateGasAnswer(record, errors);
 
   validateOptionalStringMaxLength(
     record,
@@ -630,6 +651,51 @@ function validateBioWordCount(value: unknown, errors: string[]): void {
   if (!isBioWordCountInBounds(value)) {
     errors.push(BIO_WORD_COUNT_ERROR);
   }
+}
+
+/**
+ * The standard address parts the form sends beside the composed strings. Optional on the wire
+ * (older callers send only the strings), but when present they must be well-formed and obey the
+ * same rules as the form: the physical address needs a street, a suburb or city, and (South
+ * Africa) a 4-digit postal code; the postal address is optional.
+ */
+function validateAddressPartsInput(record: Record<string, unknown>, errors: string[]): void {
+  const inSouthAfrica = isVendorInSouthAfrica(record.countryOfBusinessRegistration);
+  const checks = [
+    { prefix: 'physicalAddress', required: true },
+    { prefix: 'postalAddress', required: false },
+  ] as const;
+  for (const { prefix, required } of checks) {
+    const raw = record[`${prefix}Parts`];
+    if (raw === undefined) continue;
+    const parts = parseVendorAddressParts(raw);
+    if (parts === null) {
+      errors.push(`${prefix}Parts is invalid`);
+      continue;
+    }
+    if (prefix === 'postalAddress' && record.postalAddressSameAsPhysical === true) continue;
+    errors.push(...validateVendorAddressParts(prefix, parts, { inSouthAfrica, required }));
+  }
+}
+
+/** The composed address string for a parts value that already passed validation. */
+function composedFromParts(raw: unknown): string | undefined {
+  const parts = parseVendorAddressParts(raw);
+  return parts === null ? undefined : composeVendorAddress(parts);
+}
+
+/** The parts as stored: trimmed, or undefined (stripped before the write) when none were sent. */
+function storedParts(raw: unknown): VendorAddressParts | undefined {
+  const parts = parseVendorAddressParts(raw);
+  return parts === null ? undefined : trimVendorAddressParts(parts);
+}
+
+/** The postal address string: composed from parts when sent, blank meaning none. */
+function postalAddressString(input: VendorSubmissionDraft): string | undefined {
+  if (input.postalAddressSameAsPhysical === true) return input.postalAddress;
+  const composed = composedFromParts(input.postalAddressParts);
+  if (composed === undefined) return input.postalAddress;
+  return composed === '' ? undefined : composed;
 }
 
 // M2 (vendor-gated-registration-flow) fix pass, 2026-09-01 -- the UI (VendorBoothFieldset.tsx)
@@ -816,6 +882,7 @@ function validateOptionalPhone(
     return;
   }
   if (!isValidPhone(value)) {
+    errors.push(phoneProblemMessage(field, value));
     errors.push(`${field} must be a valid phone number`);
   }
 }
@@ -925,6 +992,18 @@ function validatePositiveInteger(value: unknown, field: string, errors: string[]
   }
 }
 
+// Tables and chairs are capped by the stand size in the same submission (Single 2/6, Double 3/9,
+// Triple 4/12); an unreadable size uses the Triple caps. A count that is not a whole number is
+// already reported by validateOptionalNonNegativeInteger.
+function validateExtrasWithinStandCaps(record: Record<string, unknown>, errors: string[]): void {
+  for (const field of ['tableCount', 'chairCount'] as const) {
+    const count = record[field];
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) continue;
+    const problem = capCountError(field, count, record.boothSize);
+    if (problem !== null) errors.push(problem);
+  }
+}
+
 function validateOptionalNonNegativeInteger(
   value: unknown,
   field: string,
@@ -940,6 +1019,23 @@ function validateOptionalNonNegativeInteger(
   }
   if (max !== undefined && value > max) {
     errors.push(`${field} must be at most ${max}`);
+  }
+}
+
+// The Yes/No above the gas table is required, like the staff number. Yes with no rows is refused. No with rows is not an error: the builder drops the rows.
+function validateGasAnswer(record: Record<string, unknown>, errors: string[]): void {
+  const answer = record.bringsGasEquipment;
+  if (answer === undefined || answer === null) {
+    errors.push(GAS_ANSWER_REQUIRED_ERROR);
+    return;
+  }
+  if (typeof answer !== 'boolean') {
+    errors.push('bringsGasEquipment must be a boolean');
+    return;
+  }
+  const rows = record.gasEquipmentEntries;
+  if (answer && !(Array.isArray(rows) && rows.length > 0)) {
+    errors.push(GAS_ROWS_REQUIRED_ERROR);
   }
 }
 
@@ -1020,7 +1116,9 @@ export function buildVendorSubmission(
     contactPersonName: input.contactPersonName,
     contactCellPhone: input.contactCellPhone,
     contactEmail: input.contactEmail,
-    physicalAddress: input.physicalAddress,
+    // With parts, the composed string is rebuilt here so the two can never disagree.
+    physicalAddress: composedFromParts(input.physicalAddressParts) ?? input.physicalAddress,
+    physicalAddressParts: storedParts(input.physicalAddressParts),
     cipcNumber: input.cipcNumber,
     vatNumber: input.vatNumber,
     website: input.website,
@@ -1065,7 +1163,9 @@ export function buildVendorSubmission(
     vatRegistered: input.vatRegistered,
     countryOfBusinessRegistration: input.countryOfBusinessRegistration,
     postalAddressSameAsPhysical: input.postalAddressSameAsPhysical,
-    postalAddress: input.postalAddress,
+    postalAddress: postalAddressString(input),
+    postalAddressParts:
+      input.postalAddressSameAsPhysical === true ? undefined : storedParts(input.postalAddressParts),
     contactPosition: input.contactPosition,
     alternativeContactNumber: input.alternativeContactNumber,
     accountsContactName: input.accountsContactName,
@@ -1099,6 +1199,7 @@ export function buildVendorSubmission(
     gasSafetyInformation: input.gasSafetyInformation,
     foodPreparationOnSite: input.foodPreparationOnSite,
     foodCookingOnSite: input.foodCookingOnSite,
+    staffCount: input.staffCount ?? null,
     staffCountSetupDay: input.staffCountSetupDay,
     staffCountDay1: input.staffCountDay1,
     staffCountDay2: input.staffCountDay2,
@@ -1132,7 +1233,11 @@ export function buildVendorSubmission(
     electricalEquipmentEntries: sanitizeElectricalEquipmentEntries(
       input.electricalEquipmentEntries,
     ),
-    gasEquipmentEntries: sanitizeGasEquipmentEntries(input.gasEquipmentEntries),
+    bringsGasEquipment: input.bringsGasEquipment ?? null,
+    gasEquipmentEntries:
+      input.bringsGasEquipment === false
+        ? []
+        : sanitizeGasEquipmentEntries(input.gasEquipmentEntries),
     carRegistrationNumber: input.carRegistrationNumber,
     suvBakkieRegistrationNumber: input.suvBakkieRegistrationNumber,
     panelVanRegistrationNumber: input.panelVanRegistrationNumber,

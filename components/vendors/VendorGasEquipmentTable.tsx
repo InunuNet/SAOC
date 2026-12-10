@@ -1,4 +1,5 @@
 import type { VendorGasEquipmentEntryFormRow } from '@/lib/vendor-register-form-payload';
+import { GAS_TABLE_LEGEND } from '@/lib/vendor-gas-answer';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
 import { VendorOptionalMark } from './VendorRegisterUiContext';
 
@@ -46,8 +47,8 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
       aria-describedby={error ? errorId : undefined}
     >
       <legend className={legendClass}>
-        Gas equipment (equipment type / gas type / cylinder size / cylinder count)
-        <VendorOptionalMark required={false} />
+        {GAS_TABLE_LEGEND}
+        <VendorOptionalMark required />
       </legend>
       {value.map((row, index) => (
         <div key={index} className="grid grid-cols-1 gap-2 border border-rule-soft p-3 sm:grid-cols-4">

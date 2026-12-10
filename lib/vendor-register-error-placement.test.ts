@@ -55,6 +55,12 @@ function reportedKeys(): Set<string> {
 // for legacy fields the form no longer sends or renders, and the whole-body check.
 const SUMMARY_ONLY_KEYS = [
   'boothCount',
+  // The retired per-day staff counts: the server still checks them on old records only.
+  'staffCountSetupDay',
+  'staffCountDay1',
+  'staffCountDay2',
+  'staffCountDay3',
+  'staffCountBreakdownDay',
   'carRegistrationNumber',
   'deliveryVanRegistrationNumber',
   'electricalEquipmentContinuousDetails',
@@ -165,6 +171,7 @@ test('every placed key is shown by a rendered element', () => {
     wastewaterDrainageRequired: 'true',
     waterRequired: 'true',
     powerRequired: 'true',
+    bringsGasEquipment: 'true',
     vendorCategory: ['food-beverage-retailer', 'other'],
     wasteTypes: ['other'],
     electricalEquipmentEntries: [{ equipment: '', quantity: '', wattage: '', runningTimePerDay: '' }],

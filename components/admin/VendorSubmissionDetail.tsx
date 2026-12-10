@@ -357,7 +357,8 @@ function electricalRows(s: VendorSubmission): DetailRow[] {
 
 function gasRows(s: VendorSubmission): DetailRow[] {
   return [
-    row('Gas or heat equipment used', yesNo(s.gasOrHeatEquipmentUsed)),
+    row('Bringing gas, open-flame or heat equipment', yesNo(s.bringsGasEquipment)),
+    ...legacyRow('Gas or heat equipment used', yesNo(s.gasOrHeatEquipmentUsed)),
     row(
       'Gas equipment',
       tableRows(s.gasEquipmentEntries, [
@@ -387,11 +388,12 @@ function setupSlotText(slot: unknown): string | null {
 
 function staffRows(s: VendorSubmission): DetailRow[] {
   return [
-    row('Staff on setup day', text(s.staffCountSetupDay)),
-    row('Staff on day 1', text(s.staffCountDay1)),
-    row('Staff on day 2', text(s.staffCountDay2)),
-    row('Staff on day 3', text(s.staffCountDay3)),
-    row('Staff on breakdown day', text(s.staffCountBreakdownDay)),
+    row('Number of staff', text(s.staffCount)),
+    ...legacyRow('Staff on setup day', text(s.staffCountSetupDay)),
+    ...legacyRow('Staff on day 1', text(s.staffCountDay1)),
+    ...legacyRow('Staff on day 2', text(s.staffCountDay2)),
+    ...legacyRow('Staff on day 3', text(s.staffCountDay3)),
+    ...legacyRow('Staff on breakdown day', text(s.staffCountBreakdownDay)),
     ...legacyRow('Staff per day', text(s.staffPerDay)),
     row('Exhibitor passes required', yesNo(s.exhibitorPassesRequired)),
     row('Exhibitor passes', text(s.exhibitorPassesCount)),
@@ -498,7 +500,7 @@ function paymentRows(
     ...(facts.settledFromEarlierAttempt ? [row('Settled from an earlier attempt', 'Yes')] : []),
     linkRow(facts.link),
     ...exceptionRows(facts),
-    row('Payment methods accepted', labelledList(s.paymentMethodsAccepted, PAYMENT_METHOD_LABELS)),
+    row('Payment methods offered at stand', labelledList(s.paymentMethodsAccepted, PAYMENT_METHOD_LABELS)),
     row('Payment reference', text(s.paymentReference)),
     row('Proof of payment', upload(s.proofOfPaymentPath, s.proofOfPaymentUploadedAt)),
     row(

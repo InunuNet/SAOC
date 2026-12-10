@@ -36,6 +36,7 @@ export function VendorBusinessIdentityFieldset({
     <>
       <VendorFormField
         fieldKey="businessName"
+        autoComplete="organization"
         label="Vendor / business name"
         htmlType="text"
         value={state.businessName}

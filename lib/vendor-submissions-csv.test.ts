@@ -10,7 +10,7 @@ import {
   type VendorExportDeps,
 } from './vendor-submissions-csv';
 
-const EXPECTED_COLUMN_COUNT = 83;
+const EXPECTED_COLUMN_COUNT = 84;
 const SESSION_TOKEN = 'token';
 
 function parse(csv: string): string[][] {
@@ -52,7 +52,7 @@ function row(data: Record<string, unknown>, standOrder: Record<string, unknown> 
   return { id: 'Sub1', data, standOrder };
 }
 
-test('the header has the 83 golden columns and starts with the byte order mark', () => {
+test('the header has the 84 golden columns and starts with the byte order mark', () => {
   assert.equal(VENDOR_CSV_HEADERS.length, EXPECTED_COLUMN_COUNT);
   assert.ok(buildVendorSubmissionsCsv([]).startsWith(CSV_BYTE_ORDER_MARK));
 });
@@ -60,6 +60,15 @@ test('the header has the 83 golden columns and starts with the byte order mark',
 test('every line has one cell per column', () => {
   const parsed = parse(buildVendorSubmissionsCsv([row({ businessName: 'A' }), row({})]));
   for (const line of parsed) assert.equal(line.length, EXPECTED_COLUMN_COUNT);
+});
+
+test('the number of staff has its own column and the per-day columns still read old records', () => {
+  const fresh = cellsOf(row({ staffCount: 4 }));
+  assert.equal(fresh.numberOfStaff, '4');
+  const old = cellsOf(row({ staffCountDay1: 3, staffCountDay2: 5 }));
+  assert.equal(old.numberOfStaff, '');
+  assert.equal(old.staffDay1, '3');
+  assert.equal(old.staffDay2, '5');
 });
 
 test('formula leaders are neutralised and quoting follows RFC 4180', () => {
@@ -151,7 +160,7 @@ test('lists, equipment tables and "other" entries are labelled', () => {
   );
   assert.equal(cells.businessEntityType, 'Other: Trust');
   assert.equal(cells.wasteTypes, 'General waste; Other: Sawdust');
-  assert.equal(cells.customerPaymentMethods, 'Cash; EFT');
+  assert.equal(cells.paymentMethodsOfferedAtStand, 'Cash; EFT');
   assert.equal(cells.electricalEquipment, 'Fridge x2 300W 8h');
   assert.equal(cells.gasEquipment, 'Stove, LPG, 9kg x1');
   assert.equal(cells.marketingPermission, 'Vendor listing only');

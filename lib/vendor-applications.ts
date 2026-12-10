@@ -15,7 +15,7 @@
  */
 
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
-import { isValidPhone } from './phone.ts';
+import { isValidPhone, phoneProblemMessage } from './phone.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { VENDOR_STAND_BOOTH_SIZES } from './vendor-stand-booth-sizes.ts';
 import { EMAIL_PATTERN } from './vendor-submissions.ts';
@@ -96,6 +96,7 @@ export function validateVendorApplicationInput(input: unknown): {
     record.contactCellPhone.length > 0 &&
     !isValidPhone(record.contactCellPhone)
   ) {
+    errors.push(phoneProblemMessage('contactCellPhone', record.contactCellPhone));
     errors.push('contactCellPhone must be a valid phone number');
   }
 

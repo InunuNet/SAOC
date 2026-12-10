@@ -46,14 +46,14 @@
           "heading": "Business address",
           "fieldKeys": [
             "countryOfBusinessRegistration",
-            "physicalAddress",
+            "physicalAddressParts",
             "postalAddressSameAsPhysical",
-            "postalAddress"
+            "postalAddressParts"
           ]
         }
       ],
       "requiredOnClient": [
-        "physicalAddress"
+        "physicalAddressParts"
       ],
       "notes": "The heading is ours (her doc has no heading for these fields); the fields and labels are unchanged."
     },
@@ -154,6 +154,7 @@
         {
           "heading": "Gas and oil cooking & heat-producing equipment",
           "fieldKeys": [
+            "bringsGasEquipment",
             "gasEquipmentEntries"
           ]
         }
@@ -169,11 +170,7 @@
         {
           "heading": "Staff & exhibitor passes",
           "fieldKeys": [
-            "staffCountSetupDay",
-            "staffCountDay1",
-            "staffCountDay2",
-            "staffCountDay3",
-            "staffCountBreakdownDay"
+            "staffCount"
           ]
         },
         {
@@ -242,7 +239,7 @@
           ]
         },
         {
-          "heading": "Customer payment methods",
+          "heading": "Payment methods you offer at your stand",
           "fieldKeys": [
             "paymentMethodsAccepted"
           ]
@@ -366,7 +363,7 @@
     "tableCount": "stand",
     "wattage": "power",
     "electricalEquipmentEntries": "power",
-    "staffCountDay1": "logistics",
+    "staffCount": "logistics",
     "storageRiskAcknowledged": "logistics",
     "bio": "listing",
     "website": "listing",

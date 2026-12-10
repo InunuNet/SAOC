@@ -5,9 +5,15 @@
 // still works.
 // Stored: the step and the field state only. Never the registration code, the honeypot, a
 // file, or the terms acceptance (the vendor re-ticks it on every visit).
+import {
+  EMPTY_VENDOR_ADDRESS,
+  parseVendorAddressParts,
+  vendorAddressFromLegacyText,
+} from './vendor-address';
 import { INITIAL_STATE } from './vendor-register-form-initial-state';
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 import { LAST_VENDOR_REGISTER_STEP_INDEX } from './vendor-register-steps';
+import { highestLegacyStaffCount } from './vendor-staff-count';
 import { STAGED_ASSET_REF_PATTERN } from './vendor-staged-marketing-assets';
 
 export const VENDOR_REGISTER_DRAFT_PREFIX = 'saoc:vendor-register-draft:';
@@ -84,11 +90,32 @@ function sameShape(initial: unknown, stored: unknown): boolean {
   return typeof initial === typeof stored;
 }
 
+const ADDRESS_KEYS = [
+  ['physicalAddressParts', 'physicalAddress'],
+  ['postalAddressParts', 'postalAddress'],
+] as const;
+
+/**
+ * An address comes back as its parts. A draft saved before the split holds one string instead
+ * (physicalAddress / postalAddress): it goes into the street line, on one line.
+ */
+function restoreAddressParts(stored: Record<string, unknown>, partsKey: string, legacyKey: string) {
+  const parts = parseVendorAddressParts(stored[partsKey]);
+  if (parts !== null) return parts;
+  const legacy = stored[legacyKey];
+  if (typeof legacy === 'string') return vendorAddressFromLegacyText(legacy);
+  return { ...EMPTY_VENDOR_ADDRESS };
+}
+
 /** Keeps only the known keys whose stored value has the right type; the rest stay initial. */
 function restoreState(stored: unknown): VendorRegisterFormState {
   const restored: Record<string, unknown> = { ...INITIAL_STATE };
   if (isRecord(stored)) {
+    for (const [partsKey, legacyKey] of ADDRESS_KEYS) {
+      restored[partsKey] = restoreAddressParts(stored, partsKey, legacyKey);
+    }
     for (const [key, initial] of Object.entries(INITIAL_STATE)) {
+      if (ADDRESS_KEYS.some(([partsKey]) => partsKey === key)) continue;
       const value = stored[key];
       if (value === undefined || !sameShape(initial, value)) continue;
       if (key === 'vehicles' && !isVehicleRows(value)) continue;
@@ -98,6 +125,10 @@ function restoreState(stored: unknown): VendorRegisterFormState {
       }
       restored[key] = value;
     }
+  }
+  if (isRecord(stored) && restored.staffCount === '') {
+    // A draft saved with per-day staff counts comes back as the highest of them.
+    restored.staffCount = highestLegacyStaffCount(stored);
   }
   restored.termsAccepted = false;
   // Every key came from INITIAL_STATE with a matching type, so the object has the state's shape.

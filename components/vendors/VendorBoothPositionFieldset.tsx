@@ -4,7 +4,7 @@ import {
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
 import { BOOTH_TYPE_OPTIONS } from '@/lib/vendor-booth-type-labels';
-import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
+import { vendorExtraCap, vendorExtraCapHint } from '@/lib/vendor-stand-extras-caps';
 import { VendorCountSelectField } from './VendorCountSelectField';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
@@ -97,8 +97,10 @@ export function VendorTablesChairsFields({
       <VendorCountSelectField
         fieldKey="tableCount"
         label="Number of tables required"
-        hint="R400 per table"
-        max={VENDOR_EXTRA_ITEM_MAX_COUNT}
+        hint={['R400 per table', vendorExtraCapHint(state.boothSize, 'tables')]
+          .filter(Boolean)
+          .join('. ')}
+        max={vendorExtraCap(state.boothSize, 'tables')}
         value={state.tableCount}
         onChange={(v) => onFieldChange('tableCount', v)}
         disabled={disabled}
@@ -106,8 +108,10 @@ export function VendorTablesChairsFields({
       <VendorCountSelectField
         fieldKey="chairCount"
         label="Number of chairs required"
-        hint="R80 per chair"
-        max={VENDOR_EXTRA_ITEM_MAX_COUNT}
+        hint={['R80 per chair', vendorExtraCapHint(state.boothSize, 'chairs')]
+          .filter(Boolean)
+          .join('. ')}
+        max={vendorExtraCap(state.boothSize, 'chairs')}
         value={state.chairCount}
         onChange={(v) => onFieldChange('chairCount', v)}
         disabled={disabled}

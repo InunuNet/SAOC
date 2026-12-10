@@ -184,6 +184,11 @@ export interface NosHeroProps {
   crumbLabel?: string;
   /** Loads the image eagerly at high priority — reserve for the above-the-fold hero. */
   priority?: boolean;
+  /**
+   * The desktop hero's tall share of the viewport width (lib/hero-studio.ts DESKTOP_HEIGHT_VW by default). A
+   * compact hero passes 0, so its height is the pick's own heightPx at every width.
+   */
+  boxVw?: number;
   className?: string;
 }
 
@@ -201,6 +206,7 @@ export async function NosHero({
   crumbs,
   crumbLabel,
   priority = false,
+  boxVw,
   className = '',
 }: NosHeroProps) {
   const isHub = titleSize === 'display';
@@ -252,7 +258,7 @@ export async function NosHero({
         data-nos-hero={kind}
         data-nos-hero-variant={variant}
         data-hero-studio={studio ? '' : undefined}
-        style={studio ? studioStyle(studio) : undefined}
+        style={studio ? studioStyle(studio, boxVw) : undefined}
         // nos-on-dark: every hero renders over near-black, so focus rings and status
         // colours inside it read the on-dark aliases (see nos-theme.css).
         className={[
@@ -265,7 +271,7 @@ export async function NosHero({
           .filter(Boolean)
           .join(' ')}
       >
-        {studio ? <StudioHeroMedia page={studio} priority={priority} /> : null}
+        {studio ? <StudioHeroMedia page={studio} priority={priority} boxVw={boxVw} /> : null}
         {!studio && photo ? (
           <div
             data-nos-hero-media=""

@@ -54,10 +54,9 @@ test('a link needs a name and exactly four digits', () => {
   assert.equal(isVendorRegisterLink('Orchids', '48211'), false);
 });
 
-test('drafts are keyed by application and code generation, so B never reads A\'s draft', () => {
-  const a = vendorRegisterDraftKey('appA', 1);
-  assert.notEqual(a, vendorRegisterDraftKey('appB', 1));
-  assert.notEqual(a, vendorRegisterDraftKey('appA', 2));
+test('drafts are keyed by application only: B never reads A\'s draft, a reissued code keeps it', () => {
+  assert.notEqual(vendorRegisterDraftKey('appA'), vendorRegisterDraftKey('appB'));
+  assert.equal(vendorRegisterDraftKey('appA'), vendorRegisterDraftKey('appA'));
 });
 
 test('the register endpoint takes the application only from the verified session', () => {

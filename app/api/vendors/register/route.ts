@@ -227,7 +227,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // before the token is claimed or anything is written. A missing value is refused the same way.
   const { [VENDOR_REGISTER_FORM_BINDING_FIELD]: formFor, ...submissionInput } = vendorSubmissionInput;
   if (
-    !isVendorRegisterFormBindingValid(secret, verification.applicationId, verification.generation, formFor)
+    !isVendorRegisterFormBindingValid(secret, verification.applicationId, formFor)
   ) {
     return NextResponse.json({ error: FORM_SESSION_MISMATCH_ERROR }, { status: 409 });
   }

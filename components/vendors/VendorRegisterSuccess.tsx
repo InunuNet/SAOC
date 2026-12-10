@@ -15,7 +15,7 @@ interface VendorRegisterSuccessProps {
 }
 
 const EMAIL_NOT_SENT_MESSAGE =
-  'We could not send the email just now. Use the button below to pay. The office has been told.';
+  'We could not email you the payment link just now. Use the button below to pay. The office has been told.';
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 

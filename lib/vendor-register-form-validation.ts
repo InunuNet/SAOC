@@ -2,10 +2,23 @@ import {
   buildVehicleEntries,
   isElectricalEquipmentApplicable,
   isGasEquipmentApplicable,
+  isPostalAddressFieldApplicable,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
-import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
+import {
+  GAS_ANSWER_REQUIRED_ERROR,
+  GAS_ROWS_REQUIRED_ERROR,
+  isGasRowTouched,
+} from '@/lib/vendor-gas-answer';
+import {
+  isStaffCountText,
+  STAFF_COUNT_ERROR,
+  STAFF_COUNT_REQUIRED_ERROR,
+} from '@/lib/vendor-staff-count';
+import { capCountError } from '@/lib/vendor-stand-extras-caps';
 import { isValidPhone } from '@/lib/phone';
+import { phoneProblemMessage } from '@/lib/phone';
+import { isVendorInSouthAfrica, validateVendorAddressParts } from '@/lib/vendor-address';
 import { setupChoiceErrors } from '@/lib/vendor-setup-slots';
 import { validateVehicleEntries } from '@/lib/vendor-vehicles';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
@@ -53,13 +66,28 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   if (state.contactPersonName.trim() === '') {
     errors.push('contactPersonName is required and must be a non-empty string');
   }
-  if (state.physicalAddress.trim() === '') {
-    errors.push('physicalAddress is required and must be a non-empty string');
+  const addressRules = {
+    inSouthAfrica: isVendorInSouthAfrica(state.countryOfBusinessRegistration),
+  };
+  errors.push(
+    ...validateVendorAddressParts('physicalAddress', state.physicalAddressParts, {
+      ...addressRules,
+      required: true,
+    }),
+  );
+  if (isPostalAddressFieldApplicable(state)) {
+    errors.push(
+      ...validateVendorAddressParts('postalAddress', state.postalAddressParts, {
+        ...addressRules,
+        required: false,
+      }),
+    );
   }
   const contactCellPhone = state.contactCellPhone.trim();
   if (contactCellPhone === '') {
     errors.push('contactCellPhone is required and must be a non-empty string');
   } else if (!isValidPhone(contactCellPhone)) {
+    errors.push(phoneProblemMessage('contactCellPhone', contactCellPhone));
     errors.push('contactCellPhone must be a valid phone number');
   }
   const contactEmail = state.contactEmail.trim();
@@ -70,6 +98,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   }
   const alternativeContactNumber = state.alternativeContactNumber.trim();
   if (alternativeContactNumber !== '' && !isValidPhone(alternativeContactNumber)) {
+    errors.push(phoneProblemMessage('alternativeContactNumber', alternativeContactNumber));
     errors.push('alternativeContactNumber must be a valid phone number');
   }
   const accountsContactEmail = state.accountsContactEmail.trim();
@@ -84,6 +113,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   if (emergencyContactCellPhone === '') {
     errors.push('emergencyContactCellPhone is required and must be a non-empty string');
   } else if (!isValidPhone(emergencyContactCellPhone)) {
+    errors.push(phoneProblemMessage('emergencyContactCellPhone', emergencyContactCellPhone));
     errors.push('emergencyContactCellPhone must be a valid phone number');
   }
   if (state.productDescription.trim() === '') {
@@ -103,32 +133,24 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   const tableCount = state.tableCount.trim();
   if (tableCount !== '' && !STRICT_INTEGER_PATTERN.test(tableCount)) {
     errors.push('tableCount must be a non-negative integer');
-  } else if (Number(tableCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
-    errors.push(`tableCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
+  } else {
+    const problem = capCountError('tableCount', Number(tableCount), state.boothSize);
+    if (problem !== null) errors.push(problem);
   }
 
   const chairCount = state.chairCount.trim();
   if (chairCount !== '' && !STRICT_INTEGER_PATTERN.test(chairCount)) {
     errors.push('chairCount must be a non-negative integer');
-  } else if (Number(chairCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
-    errors.push(`chairCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
+  } else {
+    const problem = capCountError('chairCount', Number(chairCount), state.boothSize);
+    if (problem !== null) errors.push(problem);
   }
 
-  // F1 (vendor-form-copy-20261007) -- the 5-row per-day staff breakdown, replacing the single
-  // staffPerDay check above (deprecated in place on the server schema, retired from this
-  // live-form input-state layer). Same strict-whole-number convention as tableCount/chairCount.
-  const staffCountFields: Array<{ key: keyof VendorRegisterFormState; label: string }> = [
-    { key: 'staffCountSetupDay', label: 'staffCountSetupDay' },
-    { key: 'staffCountDay1', label: 'staffCountDay1' },
-    { key: 'staffCountDay2', label: 'staffCountDay2' },
-    { key: 'staffCountDay3', label: 'staffCountDay3' },
-    { key: 'staffCountBreakdownDay', label: 'staffCountBreakdownDay' },
-  ];
-  for (const { key, label } of staffCountFields) {
-    const value = (state[key] as string).trim();
-    if (value !== '' && !STRICT_INTEGER_PATTERN.test(value)) {
-      errors.push(`${label} must be a non-negative integer`);
-    }
+  // One staff number, 1 to 10 (lib/vendor-staff-count.ts), required.
+  if (state.staffCount.trim() === '') {
+    errors.push(STAFF_COUNT_REQUIRED_ERROR);
+  } else if (!isStaffCountText(state.staffCount)) {
+    errors.push(STAFF_COUNT_ERROR);
   }
 
   // Round 1 F5 -- the same set-up and vehicle rules the server applies to the payload.
@@ -160,7 +182,15 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
       }
     }
   }
-  if (isGasEquipmentApplicable()) {
+  if (state.bringsGasEquipment === '') {
+    errors.push(GAS_ANSWER_REQUIRED_ERROR);
+  } else if (
+    state.bringsGasEquipment === 'true' &&
+    !state.gasEquipmentEntries.some((row) => isGasRowTouched(row))
+  ) {
+    errors.push(GAS_ROWS_REQUIRED_ERROR);
+  }
+  if (isGasEquipmentApplicable() && state.bringsGasEquipment === 'true') {
     for (const row of state.gasEquipmentEntries) {
       const touched = [row.equipmentType, row.gasType, row.cylinderSize, row.cylinderCount].some(
         (value) => value.trim() !== '',
