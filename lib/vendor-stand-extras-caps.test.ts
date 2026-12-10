@@ -29,6 +29,8 @@ const BASE = {
   emergencyContactCellPhone: '+27831234567',
   vendorCategory: ['orchids'],
   powerRequired: false,
+  staffCount: 2,
+  bringsGasEquipment: false,
   paymentMethodsAccepted: [],
   wasteTypes: [],
   termsAccepted: true,

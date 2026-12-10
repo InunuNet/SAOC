@@ -27,8 +27,8 @@ import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import { capCountError } from './vendor-stand-extras-caps.ts';
-import { GAS_ROWS_REQUIRED_ERROR } from './vendor-gas-answer.ts';
-import { isStaffCount, STAFF_COUNT_ERROR } from './vendor-staff-count.ts';
+import { GAS_ANSWER_REQUIRED_ERROR, GAS_ROWS_REQUIRED_ERROR } from './vendor-gas-answer.ts';
+import { isStaffCount, STAFF_COUNT_ERROR, STAFF_COUNT_REQUIRED_ERROR } from './vendor-staff-count.ts';
 import { setupChoiceErrors } from './vendor-setup-slots.ts';
 import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
 import { FIELD_MAX_LENGTHS } from './vendor-field-limits.ts';
@@ -279,7 +279,9 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
   );
   validateOptionalNonNegativeInteger(record.gasCylinderCount, 'gasCylinderCount', errors);
-  if (record.staffCount !== undefined && record.staffCount !== null && !isStaffCount(record.staffCount)) {
+  if (record.staffCount === undefined || record.staffCount === null) {
+    errors.push(STAFF_COUNT_REQUIRED_ERROR);
+  } else if (!isStaffCount(record.staffCount)) {
     errors.push(STAFF_COUNT_ERROR);
   }
   validateOptionalNonNegativeInteger(record.staffCountSetupDay, 'staffCountSetupDay', errors);
@@ -1020,11 +1022,13 @@ function validateOptionalNonNegativeInteger(
   }
 }
 
-// The Yes/No above the gas table. Unanswered (a legacy record or an older client) is accepted;
-// Yes with no rows is refused. No with rows is not an error: the builder drops the rows.
+// The Yes/No above the gas table is required, like the staff number. Yes with no rows is refused. No with rows is not an error: the builder drops the rows.
 function validateGasAnswer(record: Record<string, unknown>, errors: string[]): void {
   const answer = record.bringsGasEquipment;
-  if (answer === undefined || answer === null) return;
+  if (answer === undefined || answer === null) {
+    errors.push(GAS_ANSWER_REQUIRED_ERROR);
+    return;
+  }
   if (typeof answer !== 'boolean') {
     errors.push('bringsGasEquipment must be a boolean');
     return;

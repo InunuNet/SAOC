@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { VendorRegisterStepPanels } from '../components/vendors/VendorRegisterStepPanels.tsx';
 import { VendorMarketingFieldset, MARKETING_WHY_WE_ASK } from '../components/vendors/VendorMarketingFieldset.tsx';
 import {
+  GAS_ANSWER_REQUIRED_ERROR,
   GAS_ANSWER_SENTENCE,
   GAS_QUESTION,
   GAS_ROWS_SENTENCE,
@@ -19,7 +20,7 @@ import { validateVendorRegisterFormClientSide } from './vendor-register-form-val
 import { humaniseFieldError } from './vendor-register-response.ts';
 import { buildVendorOrderSummary } from './vendor-order-summary.ts';
 import { buildVendorSubmission, validateVendorSubmissionInput } from './vendor-submissions.ts';
-import { highestLegacyStaffCount, STAFF_COUNT_MAX } from './vendor-staff-count.ts';
+import { highestLegacyStaffCount, STAFF_COUNT_MAX, STAFF_COUNT_REQUIRED_ERROR } from './vendor-staff-count.ts';
 import { VENDOR_CSV_HEADERS } from './vendor-submissions-csv.ts';
 
 const GAS_ROW = { equipmentType: 'Burner', gasType: 'LPG', cylinderSize: '9kg', cylinderCount: '1' };
@@ -35,6 +36,8 @@ const BASE = {
   vendorCategory: ['orchids'],
   powerRequired: false,
   boothSize: 'single',
+  staffCount: 2,
+  bringsGasEquipment: false,
   paymentMethodsAccepted: [],
   wasteTypes: [],
   termsAccepted: true,
@@ -96,6 +99,9 @@ test('gas: the server refuses Yes with zero rows, accepts Yes with rows and No',
   const refused = validateVendorSubmissionInput({ ...BASE, bringsGasEquipment: true, gasEquipmentEntries: [] });
   assert.ok(refused.errors.some((e) => e.startsWith('gasEquipmentEntries ')));
   const refusedMissing = validateVendorSubmissionInput({ ...BASE, bringsGasEquipment: true });
+  const { bringsGasEquipment: _answer, ...noAnswer } = BASE;
+  assert.ok(validateVendorSubmissionInput(noAnswer).errors.includes(GAS_ANSWER_REQUIRED_ERROR));
+  assert.ok(validateVendorSubmissionInput({ ...BASE, bringsGasEquipment: null }).errors.includes(GAS_ANSWER_REQUIRED_ERROR));
   assert.ok(refusedMissing.errors.some((e) => e.startsWith('gasEquipmentEntries ')));
   assert.ok(validateVendorSubmissionInput({ ...BASE, bringsGasEquipment: true, gasEquipmentEntries: [ENTRY] }).valid);
   assert.ok(validateVendorSubmissionInput({ ...BASE, bringsGasEquipment: false, gasEquipmentEntries: [] }).valid);
@@ -108,7 +114,8 @@ test('gas: No with rows sent drops the rows; the answer is stored and never unde
   const yes = buildVendorSubmission({ ...BASE, bringsGasEquipment: true, gasEquipmentEntries: [ENTRY] } as never, new Date(0));
   assert.equal(yes.bringsGasEquipment, true);
   assert.equal(yes.gasEquipmentEntries?.length, 1);
-  const old = buildVendorSubmission({ ...BASE } as never, new Date(0));
+  const { bringsGasEquipment: _answer, ...stored } = BASE;
+  const old = buildVendorSubmission(stored as never, new Date(0));
   assert.equal(old.bringsGasEquipment, null);
   assert.ok(!Object.values(old).some((v) => v === undefined));
 });
@@ -149,9 +156,12 @@ test('staff: the server caps staffCount at 1 to 10 from the shared constant', ()
   for (const good of [1, 5, STAFF_COUNT_MAX]) {
     assert.ok(validateVendorSubmissionInput({ ...BASE, staffCount: good }).valid, `refused ${good}`);
   }
+  const { staffCount: _count, ...noCount } = BASE;
+  assert.ok(validateVendorSubmissionInput(noCount).errors.includes(STAFF_COUNT_REQUIRED_ERROR));
+  assert.ok(validateVendorSubmissionInput({ ...BASE, staffCount: null }).errors.includes(STAFF_COUNT_REQUIRED_ERROR));
   const built = buildVendorSubmission({ ...BASE, staffCount: 3 } as never, new Date(0));
   assert.equal(built.staffCount, 3);
-  assert.equal(buildVendorSubmission({ ...BASE } as never, new Date(0)).staffCount, null);
+  assert.equal(buildVendorSubmission(noCount as never, new Date(0)).staffCount, null);
 });
 
 test('staff: an old draft with per-day counts comes back as the highest, capped at 10', () => {

@@ -25,6 +25,8 @@ const VALID_INPUT = {
   emergencyContactCellPhone: '+27831234567',
   vendorCategory: ['orchids'],
   boothSize: 'single',
+  staffCount: 2,
+  bringsGasEquipment: false,
   powerRequired: false,
   paymentMethodsAccepted: [],
   wasteTypes: [],
