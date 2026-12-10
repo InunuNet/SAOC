@@ -61,6 +61,10 @@ interface VendorStandPaymentPageProps {
   searchParams: Promise<{ token?: string | string[] }>;
 }
 
+// A compact hero (Brad, 11 Dec 2026): 0vw leaves the pick's own height (about 200px) at every desktop width,
+// so the whole payment form, Pay Now included, is on the first screen.
+const COMPACT_HERO_BOX_VW = 0;
+
 /** Same sentence the initiate route (app/api/vendors/stand-payment/initiate/route.ts) answers with. */
 const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
 /** Same sentence the initiate route answers with when the stored order cannot be charged. */
@@ -117,6 +121,8 @@ export default async function VendorStandPaymentPage({
         title="Vendor stand payment"
         lede="Complete payment for the 2027 National Orchid Show."
         priority
+        boxVw={COMPACT_HERO_BOX_VW}
+        className="nos-hero-compact"
       />
 
       <div className="mx-auto max-w-2xl px-6 py-16 sm:px-8 sm:py-20">

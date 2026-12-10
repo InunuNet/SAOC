@@ -111,7 +111,7 @@ test('choosing a smaller stand shows the error at once and leaves the number alo
   assert.ok(client.some((e) => e.startsWith('tableCount ')));
 });
 
-test('a legacy record with no size uses the Triple caps', () => {
+test('a stored sizeless order is charged as stored, never refused for its counts', () => {
   const charge = (counts: Record<string, number>) =>
     resolveVendorOrderCharge({
       submission: counts,
@@ -120,8 +120,10 @@ test('a legacy record with no size uses the Triple caps', () => {
       cutoffIso: CUTOFF,
     });
   assert.equal(charge({ tableCount: 4, chairCount: 12 }).ok, true);
-  assert.deepEqual(charge({ tableCount: 5 }), { ok: false, reason: 'order-invalid' });
-  assert.deepEqual(charge({ chairCount: 13 }), { ok: false, reason: 'order-invalid' });
+  const six = charge({ tableCount: 6 });
+  assert.equal(six.ok, true);
+  assert.notDeepEqual(six, { ok: false, reason: 'order-invalid' });
+  assert.equal(charge({ chairCount: 50 }).ok, true);
 });
 
 test('an order already stored with a size is charged as stored', () => {

@@ -500,7 +500,7 @@ function paymentRows(
     ...(facts.settledFromEarlierAttempt ? [row('Settled from an earlier attempt', 'Yes')] : []),
     linkRow(facts.link),
     ...exceptionRows(facts),
-    row('Payment methods accepted', labelledList(s.paymentMethodsAccepted, PAYMENT_METHOD_LABELS)),
+    row('Payment methods offered at stand', labelledList(s.paymentMethodsAccepted, PAYMENT_METHOD_LABELS)),
     row('Payment reference', text(s.paymentReference)),
     row('Proof of payment', upload(s.proofOfPaymentPath, s.proofOfPaymentUploadedAt)),
     row(

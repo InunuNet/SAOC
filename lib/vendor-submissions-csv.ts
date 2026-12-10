@@ -320,7 +320,7 @@ const COLUMNS: readonly Column[] = [
   computed('wasteTypes', (row) =>
     labelledList(row.data.wasteTypes, WASTE_TYPE_LABELS, row.data.wasteTypesOther),
   ),
-  computed('customerPaymentMethods', (row) =>
+  computed('paymentMethodsOfferedAtStand', (row) =>
     labelledList(row.data.paymentMethodsAccepted, PAYMENT_METHOD_LABELS),
   ),
   field('publicLiabilityPolicyNumber', 'publicLiabilityInsurancePolicyNumber'),

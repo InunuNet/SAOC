@@ -107,7 +107,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   marketingAssets: 'Photos',
   wasteTypes: 'Waste you will produce',
   wasteTypesOther: 'Waste (other)',
-  paymentMethodsAccepted: 'Payment methods you accept',
+  paymentMethodsAccepted: 'Payment methods offered at stand',
   publicLiabilityInsurancePolicyNumber: 'Public liability policy number',
   productLiabilityInsurancePolicyNumber: 'Product liability policy number',
   foodVendorCertifications: 'Food certificates',

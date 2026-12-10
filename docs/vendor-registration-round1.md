@@ -36,7 +36,7 @@ only moved to the step where their questions live (`copy-blocks.golden.json`, `p
 | Power, water and gas | Electricity & water, Gas and oil cooking & heat-producing equipment |
 | Staff, set-up and pack-up | Staff & exhibitor passes, Vehicles, delivery & loading, Storage & security |
 | Your show listing | Marketing & programme listing, Online presence |
-| On the day | Waste, cleaning and environmental impacts, Customer payment methods, Insurance |
+| On the day | Waste, cleaning and environmental impacts, Payment methods you offer at your stand, Insurance |
 | Food | Food vendors (skipped unless a food category is ticked) |
 | Check your answers | Every answered field by step, each with Change |
 | Agree and send | Confirmation of booking, Vendor declaration, Terms and conditions (scroll box), terms checkbox, Vendor / Authorised Representative, payment reference, order summary, Submit |

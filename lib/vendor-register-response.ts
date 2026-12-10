@@ -159,7 +159,7 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   loadInSlot: 'Load-in time slot',
   loadOutSlot: 'Load-out time slot',
   bio: 'Vendor bio',
-  paymentMethodsAccepted: 'Payment methods accepted',
+  paymentMethodsAccepted: 'Payment methods offered at stand',
   paymentReference: 'Payment reference',
   // "and", not "&" -- renderToStaticMarkup HTML-escapes a literal "&" to "&amp;" in serialized
   // text output, which would break a literal substring match against this label elsewhere.

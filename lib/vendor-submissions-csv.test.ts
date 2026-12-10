@@ -160,7 +160,7 @@ test('lists, equipment tables and "other" entries are labelled', () => {
   );
   assert.equal(cells.businessEntityType, 'Other: Trust');
   assert.equal(cells.wasteTypes, 'General waste; Other: Sawdust');
-  assert.equal(cells.customerPaymentMethods, 'Cash; EFT');
+  assert.equal(cells.paymentMethodsOfferedAtStand, 'Cash; EFT');
   assert.equal(cells.electricalEquipment, 'Fridge x2 300W 8h');
   assert.equal(cells.gasEquipment, 'Stove, LPG, 9kg x1');
   assert.equal(cells.marketingPermission, 'Vendor listing only');

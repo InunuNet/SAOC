@@ -239,7 +239,7 @@
           ]
         },
         {
-          "heading": "Customer payment methods",
+          "heading": "Payment methods you offer at your stand",
           "fieldKeys": [
             "paymentMethodsAccepted"
           ]

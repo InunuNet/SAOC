@@ -253,7 +253,7 @@ function OnDayPanel(common: CommonProps) {
       <VendorSection heading="Waste, cleaning and environmental impacts" notes={[WASTE_NOTE]}>
         <VendorWasteFieldset {...common} />
       </VendorSection>
-      <VendorSection heading="Customer payment methods" notes={[CUSTOMER_PAYMENTS_NOTE]}>
+      <VendorSection heading="Payment methods you offer at your stand" notes={[CUSTOMER_PAYMENTS_NOTE]}>
         <VendorPaymentMethodsField {...common} />
       </VendorSection>
       <VendorSection heading="Insurance" notes={INSURANCE_NOTES}>

@@ -248,7 +248,7 @@ test('the success card says the link was emailed only when it was', () => {
   assert.doesNotMatch(failedHtml, /have also emailed/);
   assert.match(
     failedHtml,
-    /We could not send the email just now\. Use the button below to pay\. The office has been told\./,
+    /We could not email you the payment link just now\. Use the button below to pay\. The office has been told\./,
   );
   assert.match(failedHtml, /data-vendor-register-pay-now/, 'the Pay button stays');
 });
