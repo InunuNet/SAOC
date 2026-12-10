@@ -7,5 +7,5 @@ test('the automatic label follows approvalSource, never a hand approval', () => 
   assert.equal(AUTO_APPROVED_LABEL, 'Approved automatically');
   assert.equal(isAutoApproved({ status: 'approved', approvalSource: 'automatic-on-submit' }), true);
   assert.equal(isAutoApproved({ status: 'approved' }), false, 'approved by hand: no source');
-  assert.equal(isAutoApproved({ status: 'pending', approvalSource: 'automatic-on-submit' }), false);
+  assert.equal(isAutoApproved({ status: 'submitted', approvalSource: 'automatic-on-submit' }), false);
 });
