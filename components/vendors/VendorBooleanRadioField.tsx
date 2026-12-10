@@ -3,6 +3,7 @@
 // buildVendorRegistrationPayload(). id contract: outer <fieldset id="vendor-register-<key>">
 // + <legend>, each option <input id="vendor-register-<key>-<optionValue>">.
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 
 interface VendorBooleanRadioOption {
   value: string;
@@ -21,11 +22,11 @@ interface VendorBooleanRadioFieldProps {
   error?: string;
 }
 
-const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
+const legendClass = 'nos-form-label';
 const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const radioClass =
-  'size-6 border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+  'size-6 accent-primary border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 
 export function VendorBooleanRadioField({
   fieldKey,
@@ -51,6 +52,7 @@ export function VendorBooleanRadioField({
     >
       <legend className={legendClass}>
         {label}
+        <VendorOptionalMark required={required} />
       </legend>
       <div className="flex gap-6">
         {options.map((option) => {

@@ -172,8 +172,7 @@ const ROUTES = [
   'app/api/vendors/register/route.ts',
   'app/api/vendors/register/verify-code/route.ts',
   'app/api/vendors/stand-payment/initiate/route.ts',
-  'app/api/vendors/[id]/marketing-asset/route.ts',
-  'app/api/vendors/[id]/proof-of-payment/route.ts',
+  'app/api/vendors/register/marketing-asset/route.ts',
 ];
 
 for (const route of ROUTES) {

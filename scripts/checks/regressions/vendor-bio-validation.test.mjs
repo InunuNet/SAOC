@@ -13,7 +13,9 @@ import {
   BIO_WORD_COUNT_ERROR,
   countBioWords,
 } from '../../../lib/vendor-bio.ts';
-import { validateVendorSubmissionInput } from '../../../lib/vendor-submissions.ts';
+import './ts-extensionless-resolver.mjs';
+
+const { validateVendorSubmissionInput } = await import('../../../lib/vendor-submissions.ts');
 
 const bioErrors = (bio) =>
   validateVendorSubmissionInput({ bio }).errors.filter((e) => e.startsWith('bio'));

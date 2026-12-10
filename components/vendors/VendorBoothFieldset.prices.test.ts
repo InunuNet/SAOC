@@ -47,7 +47,7 @@ for (const [when, now] of [
     });
     const shown = shownAmounts(html).map((s) => s.replace(/&nbsp;| /g, ' '));
     assert.deepEqual(shown, expected);
-    assert.deepEqual(shown, ['R3500', 'R6500', 'R9680']);
+    assert.deepEqual(shown, ['R3,500', 'R6,500', 'R9,680']);
     assert.equal(html.includes('Early-bird '), false);
   });
 }

@@ -1,27 +1,28 @@
 import {
   isElectricalEquipmentApplicable,
-  isGasEquipmentApplicable,
   isWastewaterDrainageDetailsFieldApplicable,
   isWaterIntendedUseFieldApplicable,
   type VendorRegisterFieldChangeHandler,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import { VendorCountSelectField } from './VendorCountSelectField';
 import { VendorFormField } from './VendorFormField';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 import { VendorElectricalEquipmentTable } from './VendorElectricalEquipmentTable';
-import { VendorGasEquipmentTable } from './VendorGasEquipmentTable';
 
-// Power/water/wastewater/staffing fields, extracted out of VendorBoothFieldset.tsx to keep
-// that component under this project's 150-line convention (see .claude/rules/coding.md). M2
-// F14/F17 (vendor-gated-registration-flow) -- electricalEquipmentEntries/gasEquipmentEntries
-// replace the deprecated-in-place scalar electrical* fields with repeating tables; gas is
-// gated isGasEquipmentApplicable (isFoodRetailer) per the golden README's "Gas equipment
-// gating" judgement call, not powerRequired.
+// The "Electricity & water" section: power, the electrical equipment table, water and wastewater.
+// M2 F14/F17 (vendor-gated-registration-flow) -- electricalEquipmentEntries replaces the
+// deprecated-in-place scalar electrical* fields with a repeating table. Round 1 F4: the
+// electrical safety note is now always shown first under the section heading (the panel renders
+// it), and the gas table moved to the Compliance page.
 interface VendorBoothUtilitiesFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
   disabled: boolean;
 }
+
+// Drop-down ceiling for plug points; a larger draft value stays selectable.
+const ELECTRICAL_OUTLETS_MAX = 20;
 
 const YES_NO_OPTIONS = [
   { value: 'true', label: 'Yes' },
@@ -45,34 +46,19 @@ export function VendorBoothUtilitiesFieldset({
         required
       />
       {isElectricalEquipmentApplicable(state) ? (
-        <VendorFormField
+        <VendorCountSelectField
           fieldKey="electricalOutletsRequired"
           label="Number of electrical outlets required"
-          htmlType="number"
-          min={0}
-          step={1}
+          max={ELECTRICAL_OUTLETS_MAX}
           value={state.electricalOutletsRequired}
           onChange={(v) => onFieldChange('electricalOutletsRequired', v)}
           disabled={disabled}
-          required={false}
         />
       ) : null}
       {isElectricalEquipmentApplicable(state) ? (
         <VendorElectricalEquipmentTable
           value={state.electricalEquipmentEntries}
           onChange={(rows) => onFieldChange('electricalEquipmentEntries', rows)}
-          disabled={disabled}
-        />
-      ) : null}
-      {isElectricalEquipmentApplicable(state) ? (
-        <p className="font-sans text-[13px] leading-relaxed text-ink/70">
-          Important: All electrical equipment, cables, plugs and connections must comply with applicable South African electrical safety requirements and venue requirements. Vendors may be required to provide suitable extension cords and distribution equipment.
-        </p>
-      ) : null}
-      {isGasEquipmentApplicable(state) ? (
-        <VendorGasEquipmentTable
-          value={state.gasEquipmentEntries}
-          onChange={(rows) => onFieldChange('gasEquipmentEntries', rows)}
           disabled={disabled}
         />
       ) : null}

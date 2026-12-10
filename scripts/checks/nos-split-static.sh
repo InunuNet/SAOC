@@ -8,7 +8,7 @@ case "${1:-}" in
     [ -z "$hits" ] || { echo "hardcoded hosts in:"; echo "$hits"; exit 1; } ;;
   no-saoc-fallback-in-show-urls)
     # the old per-file https://saoc.co.za fallback must be gone from the show/payment/email builders
-    hits=$(grep -ln "DEFAULT_SITE_URL\|'https://saoc.co.za'" app/api/tickets/checkout/route.ts app/api/vendors/stand-payment/initiate/route.ts lib/confirmation-email.ts lib/recovery-url.ts lib/vendor-registration-confirmation.ts lib/vendor-payment-confirmation.ts lib/vendor-photo-resume-link.ts lib/vendor-stand-return.ts lib/vendor-stand-payment-notification.ts lib/supporter-registration-handler.ts 2>/dev/null || true)
+    hits=$(grep -ln "DEFAULT_SITE_URL\|'https://saoc.co.za'" app/api/tickets/checkout/route.ts app/api/vendors/stand-payment/initiate/route.ts lib/confirmation-email.ts lib/recovery-url.ts lib/vendor-registration-confirmation.ts lib/vendor-payment-confirmation.ts lib/vendor-stand-return.ts lib/vendor-stand-payment-notification.ts lib/supporter-registration-handler.ts 2>/dev/null || true)
     [ -z "$hits" ] || { echo "saoc fallback remains in:"; echo "$hits"; exit 1; } ;;
   trees)
     [ -d "app/(nos)/national-show" ] && [ -d "app/(nos)/tickets" ] && [ -d "app/(nos)/vsp" ] || { echo "show tree not under app/(nos)"; exit 1; }

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CircleAlert } from 'lucide-react';
 
@@ -54,6 +55,10 @@ export function VendorRegistrationCodeEntryForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await verify();
+  }
+
+  async function verify() {
     if (busy) return;
 
     setStatus('submitting');
@@ -86,19 +91,52 @@ export function VendorRegistrationCodeEntryForm({
     }
   }
 
+  // The approval email's link carries ?name=&code=. Opening it checks the code once through the
+  // same rate-limited verify endpoint a typed code uses (no separate path, nothing logged); if the
+  // check fails the form and its error stay on screen for a retry.
+  const autoChecked = useRef(false);
+  const fromLink = initialBusinessName.trim() !== '' && /^\d{4}$/.test(initialCodeId);
+  useEffect(() => {
+    if (!hydrated || autoChecked.current) return;
+    if (!fromLink) return;
+    autoChecked.current = true;
+    void verify();
+    // verify closes over the initial values only; it runs once, guarded by the ref above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated]);
+
+  // The page hero can fill a phone's first screen, so an error below it would go unseen: bring
+  // the message into view and focus it whenever a new one appears.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const showError = (status === 'error' || refreshFailed) && Boolean(errorText);
+  useEffect(() => {
+    if (!showError) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    errorRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    errorRef.current?.focus({ preventScroll: true });
+  }, [showError, errorText]);
+
   const disabled = busy;
 
   return (
     <form method="post" onSubmit={handleSubmit} className="space-y-6" noValidate>
-      <p className="font-sans text-[15px] leading-relaxed text-ink/80">
+      {fromLink && busy ? (
+        <p role="status" className="font-sans text-[16px] font-medium text-ink">
+          Checking your code…
+        </p>
+      ) : null}
+
+      <p className="font-sans text-[16px] leading-relaxed text-ink">
         Enter your business name and the 4-digit code from your approval email to continue to
         the full registration form.
       </p>
 
-      {(status === 'error' || refreshFailed) && errorText ? (
+      {showError ? (
         <p
+          ref={errorRef}
+          tabIndex={-1}
           role="alert"
-          className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] p-4 font-sans text-[15px] font-medium text-[var(--status-error)]"
+          className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] p-4 font-sans text-[16px] font-medium text-[var(--status-error)] outline-none"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>{errorText}</span>
@@ -114,10 +152,11 @@ export function VendorRegistrationCodeEntryForm({
         disabled={disabled || !hydrated}
         required
         maxLength={200}
+        hint="Type your business name the way it appears on your approval email."
       />
 
       <div className="space-y-1.5">
-        <label htmlFor="vendor-register-code-entry-code" className="font-mono text-[11px] tracking-[0.16em] text-muted">
+        <label htmlFor="vendor-register-code-entry-code" className="nos-form-label">
           4-digit code
         </label>
         <input
@@ -139,6 +178,14 @@ export function VendorRegistrationCodeEntryForm({
       <Button type="submit" disabled={disabled || !hydrated}>
         {disabled ? 'Checking…' : 'Continue'}
       </Button>
+
+      <p className="font-sans text-[16px] leading-relaxed text-ink">
+        Cannot find your code, or it is not working?{' '}
+        <Link href="/national-show/contact" className="underline underline-offset-4 text-primary-800">
+          Contact the show office
+        </Link>
+        .
+      </p>
     </form>
   );
 }

@@ -11,7 +11,7 @@ export { VendorContactFieldset } from './VendorContactFieldset';
 export { VendorContactsFieldset } from './VendorContactsFieldset';
 export { VendorDocumentsFieldset } from './VendorDocumentsFieldset';
 export { VendorRegisterProgress } from './VendorRegisterProgress';
-export { VendorOrderSummaryFull, VendorOrderSummaryBar } from './VendorOrderSummary';
+export { VendorOrderSummaryFull } from './VendorOrderSummary';
 export { VendorRegisterStepPanels } from './VendorRegisterStepPanels';
 export { VendorCategoryFieldset } from './VendorCategoryFieldset';
 export { VendorBoothFieldset } from './VendorBoothFieldset';
@@ -19,8 +19,11 @@ export { VendorStaffPassesFieldset } from './VendorStaffPassesFieldset';
 export { VendorStorageFieldset } from './VendorStorageFieldset';
 export { VendorWasteFieldset } from './VendorWasteFieldset';
 export { VendorMarketingFieldset } from './VendorMarketingFieldset';
-export { VendorPaymentFieldset } from './VendorPaymentFieldset';
-export { VendorDeclarationFieldset } from './VendorDeclarationFieldset';
+export {
+  VendorInsuranceFields,
+  VendorPaymentMethodsField,
+} from './VendorPaymentFieldset';
+export { VendorDeclarationList, VendorSignatureBlock } from './VendorDeclarationFieldset';
 export { VendorRegisterStatusBanner } from './VendorRegisterStatusBanner';
 export { VendorRegisterSuccess } from './VendorRegisterSuccess';
 export { VendorRegisterForm } from './VendorRegisterForm';

@@ -19,13 +19,15 @@ export type VendorRegisterErrorTarget =
 const TABLE_CELL_KEYS: Readonly<Record<string, readonly string[]>> = {
   electricalEquipmentEntries: ['equipment', 'quantity', 'wattage', 'runningTimePerDay'],
   gasEquipmentEntries: ['equipmentType', 'gasType', 'cylinderSize', 'cylinderCount'],
+  vehicles: ['registrationNumber', 'vehicleType', 'vehicleTypeOther'],
 };
 
 const ROW_INDEX_SUFFIX = /\[\d+\]$/;
 
 // State keys the form holds but renders no control for (the server still length-checks the
-// deprecated vendorCategoryOther): an error on one has no field to mark.
-const UNRENDERED_STATE_KEYS: readonly string[] = ['vendorCategoryOther'];
+// deprecated vendorCategoryOther, and the stand-fee paymentReference, no longer asked on the form
+// since the 10 Dec usability redesign): an error on one has no field to mark.
+const UNRENDERED_STATE_KEYS: readonly string[] = ['vendorCategoryOther', 'paymentReference'];
 
 // Every other state key except the two table arrays is rendered as one control or group with id
 // "vendor-register-<key>".

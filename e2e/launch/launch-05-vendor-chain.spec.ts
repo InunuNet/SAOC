@@ -1,9 +1,9 @@
 // Vendor chain end to end: apply -> admin approves application -> code and link by email ->
-// register -> admin approves submission -> payment link by email -> Ozow sandbox -> relay to the
+// register (auto-approved) -> payment link by email -> Ozow sandbox -> relay to the
 // stand-payment notify route -> status page. Needs the admin storage state (see the run guide).
 import { expect, test } from './fixtures';
 
-import { adminContext, apiCall, expectNoVendorFormErrors, fillVendorRegistration, nosOrigin, payStandWhenHydrated, plusAddress, requireLocalLink, runId, tag, waitForAdminMail, waitForMail } from './helpers';
+import { adminContext, apiCall, expectNoVendorFormErrors, fillVendorRegistration, nosOrigin, payStandWhenHydrated, plusAddress, requireLocalLink, tag, waitForAdminMail, waitForMail } from './helpers';
 import { captureOzowReturn, relayToLocalNotify, STAND_NOTIFY_PATH, STAND_RETURN_PATH } from './ozow-relay';
 
 const VENDOR_CATEGORY = 'orchids';
@@ -65,23 +65,8 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   await expectNoVendorFormErrors(page);
   await waitForMail(vendorEmail, /received your vendor registration/i);
 
-  // 4. Admin finds the submission for this run and approves it.
-  const listed = await apiCall(admin.request, 'GET', `${nosOrigin()}/api/admin/vendors`);
-  expect(listed.status()).toBe(200);
-  const rows = (await listed.json()) as unknown;
-  const submission = JSON.stringify(rows).includes(runId())
-    ? findSubmissionId(rows, runId())
-    : null;
-  expect(submission, 'submission for this run in the admin list').toBeTruthy();
-  const started = await apiCall(admin.request, 'POST', `${nosOrigin()}/api/admin/vendors/${submission}/review`, {
-    data: { action: 'start-review' },
-  });
-  expect(started.status(), 'start-review before approve').toBeLessThan(300);
-  const reviewed = await apiCall(admin.request, 'POST', `${nosOrigin()}/api/admin/vendors/${submission}/review`, {
-    data: { action: 'approve' },
-  });
-  expect(reviewed.status()).toBeLessThan(300);
-
+  // 4. Round 1 F2: the submission is approved on submit, so the payment link arrives by email
+  // with no admin step.
   // 5. Payment link by email -> Ozow sandbox -> relay to the stand-payment notify route.
   const payMail = await waitForMail(vendorEmail, /pay for your national orchid show stand/i);
   const payLink = PAYMENT_LINK.exec(payMail.text)?.[0];
@@ -96,16 +81,3 @@ test('vendor application to paid stand', async ({ page, request, browser }) => {
   await waitForMail(vendorEmail, /stand payment is confirmed/i);
   await admin.close();
 });
-
-function findSubmissionId(rows: unknown, run: string): string | null {
-  const list = Array.isArray(rows)
-    ? rows
-    : ((rows as { vendors?: unknown[]; submissions?: unknown[] }).vendors
-      ?? (rows as { submissions?: unknown[] }).submissions ?? []);
-  for (const row of list as Array<Record<string, unknown>>) {
-    if (JSON.stringify(row).toLowerCase().includes(run.toLowerCase()) && typeof row.id === 'string') {
-      return row.id;
-    }
-  }
-  return null;
-}

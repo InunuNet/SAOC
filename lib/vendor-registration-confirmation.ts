@@ -1,11 +1,8 @@
 import type { DeployEnv } from '@/lib/deploy-env';
-import { getSecret } from './secrets';
 import React from 'react';
 
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorRegistrationConfirmation from '@/emails/VendorRegistrationConfirmation';
-import { mintVendorPhotoUploadUrl } from '@/lib/vendor-photo-resume-link';
-import { mailOriginsFor } from '@/lib/mail-origins';
 
 /**
  * Confirmation email for POST /api/vendors/register (mission vendor-registration F5). See
@@ -19,10 +16,8 @@ import { mailOriginsFor } from '@/lib/mail-origins';
  * POPIA-relevant submitter PII and must never reach a log line -- see the golden README's
  * "design constraint 5" and its static source check.
  *
- * Photo-resume link (mission vendor-flow-fixes, F2): when `vendorSubmissionId` is supplied and
- * VENDOR_STAND_PAYMENT_TOKEN_SECRET is set, a fresh photo-resume link is minted and passed to
- * the email as `photoUploadUrl`. With the secret unset the link is silently omitted -- the
- * acknowledgement email must still send.
+ * Round 1 F6: the email no longer carries an "Upload your product photos" link -- the logo and
+ * photos are uploaded on the Marketing page before the form is submitted.
  */
 
 export interface VendorRegistrationConfirmationInput {
@@ -44,17 +39,6 @@ export interface SendVendorRegistrationConfirmationDeps {
   mailer?: VendorRegistrationConfirmationMailer;
 }
 
-function resolvePhotoUploadUrl(
-  vendorSubmissionId: string | undefined,
-  env: DeployEnv,
-): string | undefined {
-  const secret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
-  if (!vendorSubmissionId || !secret) return undefined;
-
-  const siteUrl = mailOriginsFor(env).nos;
-  return mintVendorPhotoUploadUrl({ vendorSubmissionId, secret, now: new Date(), siteUrl }).url;
-}
-
 export async function sendVendorRegistrationConfirmationEmail(
   input: VendorRegistrationConfirmationInput,
   deps: SendVendorRegistrationConfirmationDeps = {},
@@ -67,7 +51,6 @@ export async function sendVendorRegistrationConfirmationEmail(
     react: React.createElement(VendorRegistrationConfirmation, {
       businessName: input.businessName,
       contactPersonName: input.contactPersonName,
-      photoUploadUrl: resolvePhotoUploadUrl(input.vendorSubmissionId, input.env),
     }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',

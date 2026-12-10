@@ -1,4 +1,8 @@
 import { getSecret } from '@/lib/secrets';
+import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
+import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { deriveVendorStandEarlyBirdCutoffIso } from '@/lib/vendor-stand-pricing';
+import { resolveVendorOrderCharge } from '@/lib/vendor-order-charge';
 import { formRecordVisibleIn } from '@/lib/deploy-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
@@ -30,7 +34,18 @@ import {
 import { sendVendorRegistrationConfirmationEmail } from '@/lib/vendor-registration-confirmation';
 import { sendVendorSubmissionAdminNoticeEmail } from '@/lib/vendor-submission-admin-notice';
 import { mailOriginsFor } from '@/lib/mail-origins';
-import { withRegistrationUploadToken } from '@/lib/vendor-upload-gate';
+import { mintVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
+import { buildStandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
+import { sendVendorStandPaymentNoticeEmail } from '@/lib/vendor-stand-payment-notice';
+import { buildVendorStandPaymentUrl } from '@/lib/vendor-stand-payment-url';
+import { getStorage } from 'firebase-admin/storage';
+import { MARKETING_ASSET_ALLOWED_MIME_TYPES, MARKETING_ASSET_MAX_BYTES } from '@/lib/vendor-marketing-upload';
+import {
+  promotedPathFor,
+  stagingPathFor,
+  STAGING_PREFIX,
+  type MarketingAssetRefs,
+} from '@/lib/vendor-staged-marketing-assets';
 
 /**
  * POST /api/vendors/register -- gated, single-use vendor submission route (mission
@@ -84,6 +99,14 @@ import { withRegistrationUploadToken } from '@/lib/vendor-upload-gate';
 
 const rateLimitStore = createInMemoryVendorRegistrationRateLimitStore();
 
+/** Path and upload-time fields on the submission for each marketing slot. */
+const ASSET_FIELDS = {
+  logo: { path: 'logoPath', uploadedAt: 'logoUploadedAt' },
+  'product-photo-1': { path: 'productPhoto1Path', uploadedAt: 'productPhoto1UploadedAt' },
+  'product-photo-2': { path: 'productPhoto2Path', uploadedAt: 'productPhoto2UploadedAt' },
+  'product-photo-3': { path: 'productPhoto3Path', uploadedAt: 'productPhoto3UploadedAt' },
+} as const;
+
 const GENERIC_INVALID_TOKEN_MESSAGE = 'This registration link is no longer valid.';
 
 /*
@@ -100,6 +123,28 @@ function toResponse(result: VendorRegistrationHandlerResult): NextResponse {
     response.headers.set('Retry-After', String(Math.ceil(result.body.retryAfterMs / 1000)));
   }
   return response;
+}
+
+type BucketLike = ReturnType<ReturnType<typeof getStorage>['bucket']>;
+
+async function deleteBestEffort(bucket: BucketLike, paths: string[]): Promise<void> {
+  for (const path of paths) {
+    try {
+      await bucket.file(path).delete({ ignoreNotFound: true });
+    } catch (error) {
+      console.error(
+        '[vendors/register/route] Cleanup of a marketing file failed:',
+        path,
+        error instanceof Error ? error.name : 'unknown error',
+      );
+    }
+  }
+}
+
+/** Removes copies already made for this attempt, then reports the refusal to the handler. */
+async function failAttach(bucket: BucketLike, promotedPaths: string[], error: string) {
+  await deleteBestEffort(bucket, promotedPaths);
+  return { ok: false as const, error };
 }
 
 function invalidTokenResponse(): NextResponse {
@@ -199,22 +244,103 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return invalidTokenResponse();
   }
 
+  const submissionsCollection = db.collection(VENDOR_SUBMISSIONS_COLLECTION);
   const result = await handleVendorRegistration(vendorSubmissionInput, {
     now,
     rateLimitKey: `vendor-register-ip:${clientKey}`,
     getPriorAttempts: (key) => rateLimitStore.getPriorAttempts(key),
     recordAttempt: (key, at) => rateLimitStore.recordAttempt(key, at),
-    write: async (doc) => {
-      const ref = await db
-        .collection(VENDOR_SUBMISSIONS_COLLECTION)
-        .add({
-          ...withVendorApplicationId(doc, verification.applicationId),
-          deployEnv: formEnv.deployEnv,
-          submittedAt: Timestamp.fromDate(doc.submittedAt),
-        });
-      return { id: ref.id };
+    allocateSubmissionId: () => submissionsCollection.doc().id,
+    issuePaymentLink: async (submissionId) => {
+      const paymentSecret = getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET');
+      if (!paymentSecret) {
+        console.error(
+          '[vendors/register/route] VENDOR_STAND_PAYMENT_TOKEN_SECRET is unset; payment link not issued (registration unaffected).',
+        );
+        return null;
+      }
+      const { token, nonce, expiresAt } = mintVendorStandPaymentToken({
+        vendorSubmissionId: submissionId,
+        secret: paymentSecret,
+        now,
+      });
+      return {
+        record: buildStandPaymentLinkRecord({ nonce, issuedAt: now, expiresAt, issuedBy: null }),
+        paymentUrl: buildVendorStandPaymentUrl(token, mailOriginsFor(formEnv.env)),
+      };
+    },
+    // Round 1 F6: copy each staged file, create-only, from this application's staging prefix to
+    // the new submission's folder. Only refs that matched the strict pattern reach here, and the
+    // source is always built under the session's own application id.
+    attachMarketingAssets: async (submissionId, refs: MarketingAssetRefs) => {
+      const bucket = getStorage().bucket();
+      const patch: Record<string, string | Date> = {};
+      const promotedPaths: string[] = [];
+      try {
+        for (const [slot, ref] of Object.entries(refs) as Array<[keyof typeof ASSET_FIELDS, string]>) {
+          const source = bucket.file(stagingPathFor(verification.applicationId, ref));
+          const [exists] = await source.exists();
+          if (!exists) return await failAttach(bucket, promotedPaths, 'a staged file is missing.');
+          const [metadata] = await source.getMetadata();
+          const size = Number(metadata.size);
+          const contentType = String(metadata.contentType ?? '');
+          if (
+            !Number.isFinite(size) ||
+            size <= 0 ||
+            size > MARKETING_ASSET_MAX_BYTES ||
+            !(MARKETING_ASSET_ALLOWED_MIME_TYPES as readonly string[]).includes(contentType)
+          ) {
+            return await failAttach(bucket, promotedPaths, 'a staged file is not valid.');
+          }
+          const target = promotedPathFor(submissionId, ref);
+          await source.copy(bucket.file(target), { preconditionOpts: { ifGenerationMatch: 0 } });
+          promotedPaths.push(target);
+          patch[ASSET_FIELDS[slot].path] = target;
+          patch[ASSET_FIELDS[slot].uploadedAt] = now;
+        }
+      } catch (error) {
+        console.error(
+          '[vendors/register/route] Failed to promote staged files:',
+          error instanceof Error ? error.name : 'unknown error',
+        );
+        return await failAttach(bucket, promotedPaths, 'the files could not be attached.');
+      }
+      return { ok: true as const, patch, promotedPaths };
+    },
+    discardPromotedAssets: async (paths) => {
+      await deleteBestEffort(getStorage().bucket(), paths);
+    },
+    // create(), never set/add: the id was allocated above and a second write under it must fail.
+    write: async (submissionId, doc) => {
+      await submissionsCollection.doc(submissionId).create({
+        ...withVendorApplicationId(doc, verification.applicationId),
+        deployEnv: formEnv.deployEnv,
+        submittedAt: Timestamp.fromDate(doc.submittedAt),
+      });
     },
     sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail({ ...input, env: formEnv.env }),
+    sendPaymentLinkEmail: (input) =>
+      sendVendorStandPaymentNoticeEmail({ ...input, env: formEnv.env }),
+    quoteOrderAmount: async (submission) => {
+      const now = new Date();
+      const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
+      const showWindow = lookupShowWindow(NATIONAL_SHOW_ID);
+      const cutoffIso = showWindow
+        ? deriveVendorStandEarlyBirdCutoffIso(showWindow.startDate)
+        : null;
+      const charge = resolveVendorOrderCharge({
+        submission,
+        requestedBoothSize: null,
+        now,
+        cutoffIso,
+      });
+      return charge.ok ? charge.amount : null;
+    },
+    markPaymentLinkEmailFailed: async (submissionId) => {
+      await submissionsCollection.doc(submissionId).update({
+        standPaymentLinkEmailFailedAt: Timestamp.fromDate(now),
+      });
+    },
     sendAdminNotice: (input) =>
       sendVendorSubmissionAdminNoticeEmail({
         ...input,
@@ -223,7 +349,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       }),
     onEmailError: (error) => {
       console.error(
-        '[vendors/register/route] Confirmation email failed (non-fatal):',
+        '[vendors/register/route] Post-commit step failed (non-fatal):',
         error instanceof Error ? error.message : 'unknown error',
       );
     },
@@ -245,11 +371,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // lingering for its full 30-minute life. registrationTokenConsumedAt is what actually
     // enforces single-use; this is hygiene, not the security boundary.
     cookieStore.delete(VENDOR_REGISTRATION_SESSION_COOKIE_NAME);
+    // The staged files were copied into the submission: drop the staging folder (best effort).
+    await clearStagingPrefix(verification.applicationId);
   }
 
-  // The single-use session is spent on a 201, so the success screen's uploads need their own
-  // credential: a fresh photo link token for the new submission id (other results unchanged).
-  return toResponse(
-    withRegistrationUploadToken(result, getSecret('VENDOR_STAND_PAYMENT_TOKEN_SECRET'), now),
-  );
+  return toResponse(result);
+}
+
+async function clearStagingPrefix(applicationId: string): Promise<void> {
+  try {
+    await getStorage().bucket().deleteFiles({ prefix: `${STAGING_PREFIX}/${applicationId}/` });
+  } catch (error) {
+    console.error(
+      '[vendors/register/route] Cleanup of the staging folder failed:',
+      `${STAGING_PREFIX}/${applicationId}/`,
+      error instanceof Error ? error.name : 'unknown error',
+    );
+  }
 }

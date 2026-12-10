@@ -1,0 +1,130 @@
+{
+  "_about": "Vendor registration round 1: the price table, the order lines and totals the form shows, and what the stand payment initiate route charges. The form's summary and the server's charge both come from priceVendorOrder() in lib/vendor-order-pricing.ts, with the stand unit price from resolveVendorStandPrice() (lib/vendor-stand-pricing.ts, as changed by the separate 9 Dec price PR). Amounts are integer cents. Display strings use formatRand(rand) from components/nos/cheapest-admission.ts, which prints a comma thousands separator (R7,620, R7,620.00 where cents show), matching Lee-Ann's source doc; changed from no separator on 10 Dec by lead ruling. CSV numeric columns stay plain numbers.",
+  "sources": {
+    "stands": "Lee-Ann vendor form 9 Dec 2026, lines 71-73 (Single R3,500 / Double R6,500 / Triple R9,680); Brad ruling 11; no early-bird (ruling 11, price PR)",
+    "tables": "Lee-Ann vendor form 9 Dec 2026, line 86: R400 per table for 5 days (Wednesday to Sunday)",
+    "chairs": "Lee-Ann vendor form 9 Dec 2026, line 86: R80 per chair for 5 days (Wednesday to Sunday)",
+    "maxCount": "Engineering ceiling, not a Council figure (same posture as MAX_EQUIPMENT_ENTRIES = 20). Recorded under Open questions."
+  },
+  "constants": {
+    "module": "lib/vendor-order-pricing.ts",
+    "VENDOR_TABLE_PRICE_ZAR_CENTS": 40000,
+    "VENDOR_CHAIR_PRICE_ZAR_CENTS": 8000,
+    "VENDOR_EXTRA_ITEM_MAX_COUNT": 50
+  },
+  "standPriceCentsBySize": { "1": 350000, "2": 650000, "3": 968000 },
+  "lineLabels": {
+    "stand": "VENDOR_STAND_BOOTH_SIZE_LABELS[size] from lib/vendor-stand-pricing.ts (unchanged)",
+    "tables": "Tables",
+    "chairs": "Chairs"
+  },
+  "inlinePriceHints": {
+    "_about": "Shown at the option itself (Brad item 2). The stand radios keep VendorStandPriceTag. The two count inputs get a VendorFormField hint with exactly this text; the words are Lee-Ann's (line 86).",
+    "tableCount": "R400 per table",
+    "chairCount": "R80 per chair"
+  },
+  "totalRule": "totalCents is the sum of lineAmountCents when there is at least one line and every line is priced; otherwise null (shown as an em dash). A stand line is unpriced only when the server could not resolve stand prices (no active show).",
+  "summaryCases": [
+    {
+      "id": "S1",
+      "note": "Brad's worked example",
+      "state": { "boothSize": "double", "tableCount": "2", "chairCount": "4" },
+      "lines": [
+        { "key": "stand", "quantity": 1, "unitAmountCents": 650000, "lineAmountCents": 650000 },
+        { "key": "tables", "quantity": 2, "unitAmountCents": 40000, "lineAmountCents": 80000 },
+        { "key": "chairs", "quantity": 4, "unitAmountCents": 8000, "lineAmountCents": 32000 }
+      ],
+      "totalCents": 762000,
+      "totalDisplay": "R7,620"
+    },
+    {
+      "id": "S2",
+      "state": { "boothSize": "single", "tableCount": "", "chairCount": "" },
+      "lines": [{ "key": "stand", "quantity": 1, "unitAmountCents": 350000, "lineAmountCents": 350000 }],
+      "totalCents": 350000,
+      "totalDisplay": "R3,500"
+    },
+    {
+      "id": "S3",
+      "state": { "boothSize": "triple", "tableCount": "1", "chairCount": "0" },
+      "lines": [
+        { "key": "stand", "quantity": 1, "unitAmountCents": 968000, "lineAmountCents": 968000 },
+        { "key": "tables", "quantity": 1, "unitAmountCents": 40000, "lineAmountCents": 40000 }
+      ],
+      "totalCents": 1008000,
+      "totalDisplay": "R10,080"
+    },
+    {
+      "id": "S4",
+      "note": "no stand chosen yet: the priced extras still total",
+      "state": { "boothSize": "", "tableCount": "3", "chairCount": "" },
+      "lines": [{ "key": "tables", "quantity": 3, "unitAmountCents": 40000, "lineAmountCents": 120000 }],
+      "totalCents": 120000,
+      "totalDisplay": "R1,200"
+    },
+    {
+      "id": "S5",
+      "state": { "boothSize": "", "tableCount": "", "chairCount": "" },
+      "lines": [],
+      "totalCents": null
+    },
+    {
+      "id": "S6",
+      "note": "non-whole or blank counts give no line; surrounding spaces are trimmed",
+      "state": { "boothSize": "single", "tableCount": "2.5", "chairCount": " 2 " },
+      "lines": [
+        { "key": "stand", "quantity": 1, "unitAmountCents": 350000, "lineAmountCents": 350000 },
+        { "key": "chairs", "quantity": 2, "unitAmountCents": 8000, "lineAmountCents": 16000 }
+      ],
+      "totalCents": 366000,
+      "totalDisplay": "R3,660"
+    },
+    {
+      "id": "S7",
+      "note": "stand prices did not resolve (standPrices null): the stand line is unpriced and the total is null",
+      "standPricesNull": true,
+      "state": { "boothSize": "double", "tableCount": "1", "chairCount": "" },
+      "lines": [
+        { "key": "stand", "quantity": 1, "unitAmountCents": null, "lineAmountCents": null },
+        { "key": "tables", "quantity": 1, "unitAmountCents": 40000, "lineAmountCents": 40000 }
+      ],
+      "totalCents": null
+    }
+  ],
+  "chargeCases": {
+    "_about": "resolveVendorOrderCharge({ submission, requestedBoothSize, now, cutoffIso }) in lib/vendor-order-charge.ts. `submission` is the stored vendorSubmissions document data. The charge reads size and counts from the stored document only. requestedBoothSize (the initiate body's boothSize) is used only when the stored document has no resolvable size (legacy). cutoffIso is a resolvable ISO string in every case except C11.",
+    "cases": [
+      { "id": "C1", "note": "tamper: body asks for a single, stored order is a double with extras", "submission": { "boothSize": "double", "tableCount": 2, "chairCount": 4 }, "requestedBoothSize": 1, "expect": { "ok": true, "boothSize": 2, "sizeSource": "registered", "tableCount": 2, "chairCount": 4, "totalCents": 762000, "amount": 7620 } },
+      { "id": "C2", "submission": { "boothSize": "single" }, "requestedBoothSize": null, "expect": { "ok": true, "boothSize": 1, "sizeSource": "registered", "tableCount": 0, "chairCount": 0, "totalCents": 350000, "amount": 3500 } },
+      { "id": "C3", "note": "legacy boothCount", "submission": { "boothCount": 3 }, "requestedBoothSize": null, "expect": { "ok": true, "boothSize": 3, "sizeSource": "registered", "tableCount": 0, "chairCount": 0, "totalCents": 968000, "amount": 9680 } },
+      { "id": "C4", "note": "legacy record with no size: the page's choice is used", "submission": {}, "requestedBoothSize": 2, "expect": { "ok": true, "boothSize": 2, "sizeSource": "requested", "tableCount": 0, "chairCount": 0, "totalCents": 650000, "amount": 6500 } },
+      { "id": "C5", "submission": {}, "requestedBoothSize": null, "expect": { "ok": false, "reason": "size-required" } },
+      { "id": "C6", "submission": { "boothSize": "single", "tableCount": -1 }, "requestedBoothSize": null, "expect": { "ok": false, "reason": "order-invalid" } },
+      { "id": "C7", "submission": { "boothSize": "single", "tableCount": 2.5 }, "requestedBoothSize": null, "expect": { "ok": false, "reason": "order-invalid" } },
+      { "id": "C8", "submission": { "boothSize": "single", "chairCount": "2" }, "requestedBoothSize": null, "expect": { "ok": false, "reason": "order-invalid" } },
+      { "id": "C9", "submission": { "boothSize": "single", "tableCount": 51 }, "requestedBoothSize": null, "expect": { "ok": false, "reason": "order-invalid" } },
+      { "id": "C10", "submission": { "boothSize": "single", "tableCount": 50, "chairCount": 50 }, "requestedBoothSize": null, "expect": { "ok": true, "boothSize": 1, "sizeSource": "registered", "tableCount": 50, "chairCount": 50, "totalCents": 2750000, "amount": 27500 } },
+      { "id": "C11", "submission": { "boothSize": "single" }, "requestedBoothSize": null, "cutoffIso": null, "expect": { "ok": false, "reason": "not-configured" } },
+      { "id": "C12", "note": "requestedBoothSize outside 1..3 on a legacy record", "submission": {}, "requestedBoothSize": 4, "expect": { "ok": false, "reason": "size-required" } }
+    ]
+  },
+  "serverValidation": {
+    "_about": "validateVendorSubmissionInput() in lib/vendor-submissions.ts and validateVendorRegisterFormClientSide() both cap the counts.",
+    "accept": [{ "tableCount": 0 }, { "tableCount": 50 }, { "chairCount": 50 }],
+    "reject": [{ "tableCount": 51 }, { "chairCount": 51 }, { "tableCount": -1 }, { "tableCount": 1.5 }]
+  },
+  "standOrderDocument": {
+    "_about": "Fields the initiate route's transaction.set() adds to vendorStandOrders/{id}. Every key always present, never undefined (docs/firestore-undefined-write-safety.md).",
+    "amount": "total in rand (totalCents / 100); still the figure vendorStandOrderAmountMatches() compares with the gateway gross",
+    "boothSize": "1 | 2 | 3, from the charge",
+    "tableCount": "integer >= 0",
+    "chairCount": "integer >= 0",
+    "lines": "[{ key, quantity, unitAmountCents, lineAmountCents }] for the priced lines, stand first"
+  },
+  "paymentPage": {
+    "_about": "app/(nos)/national-show/vendors/payment/page.tsx and components/vendors/VendorStandPaymentForm.tsx",
+    "registeredOrder": "The page computes the charge with resolveVendorOrderCharge (requestedBoothSize null) and passes { lines, totalCents } as the `order` prop. The form shows each line (label, quantity x unit, line amount) and Total, with no size radios. Pay Now posts { token, expectedAmountCents: order.totalCents } and no boothSize.",
+    "legacyNoSize": "When the charge says size-required, the page passes order = null and the existing size radios render as today (sizes priced by the quotes); Pay Now posts { token, boothSize, expectedAmountCents } and the stand is the only line.",
+    "priceChanged": "A 409 { code: 'stand-price-changed', order: { lines, totalCents } | null, quotes } refreshes the shown figures without redirecting (existing behaviour, extended with order)."
+  }
+}

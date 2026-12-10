@@ -5,6 +5,7 @@ import {
 } from '@/lib/vendor-register-form-payload';
 import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
+import { VendorPermitFieldset } from './VendorPermitFieldset';
 
 // M2 F13 (vendor-gated-registration-flow) -- Lee-Ann's 26 Aug source form, "VENDOR CATEGORY &
 // PRODUCTS" section, 14-item closed set, no 'Other'. Byte-identical (value + order) to
@@ -38,8 +39,6 @@ const VENDOR_CATEGORY_OPTIONS = [
 export function VendorCategoryFieldset({ state, onFieldChange, disabled }: VendorCategoryFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h3 className="font-serif font-normal text-[20px] text-ink">Products &amp; category</h3>
-
       <VendorCheckboxGroupField
         fieldKey="vendorCategory"
         label="Vendor category (select all that apply)"
@@ -71,6 +70,7 @@ export function VendorCategoryFieldset({ state, onFieldChange, disabled }: Vendo
           maxLength={1000}
         />
       ) : null}
+      <VendorPermitFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
     </div>
   );
 }

@@ -1,0 +1,395 @@
+{
+  "_about": "The seven pages of the vendor registration form (Brad item 1 and ruling 5) and where every INITIAL_STATE key lives. lib/vendor-register-steps.ts VENDOR_REGISTER_STEPS must match: same ids, titles and order; each page's fieldKeys equal as a set to the list for the feature being gated; every INITIAL_STATE key on exactly one page. `sections` give the render order inside a page (headings from copy-blocks.golden.json). Keys marked introducedBy appear only from that feature on; keys marked retiredBy leave the state in that feature. Features are numbered in build order, so the expected set for feature Fn is: keys with no introducedBy or introducedBy <= n, minus keys with retiredBy <= n. 10 Dec usability redesign (Brad mandate, scratch/vendor-usability-decisions-2026-12-10.md). Batch 2 (10 Dec): `countryOfBusinessRegistration` is asked as a Yes/No \"Based in South Africa?\" first (No reveals the country combobox, aliases RSA/SA resolve); the gas equipment table is asked of every vendor (isGasEquipmentApplicable() is always true); no key changed name or type. 10 Dec restructure (Brad, designer rev 2 Part A): thirteen pages = \"Before you start\" + 11 numbered steps + Food (skipped unless a food category is ticked). Lee-Ann's headings, notes, declaration and terms are verbatim and only moved to the step where their questions live; \"Business address\" is our own heading. No key changed name or type.",
+  "stepCount": 13,
+  "progressFormat": "Step {n} of {N} (N is 11, or 12 with Food); the welcome page reads \"Before you start\" and is not numbered",
+  "panelIdFormat": "vendor-register-step-{id}",
+  "headingIdFormat": "vendor-register-step-{id}-heading",
+  "pages": [
+    {
+      "id": "start",
+      "title": "Before you start",
+      "sections": [
+        {
+          "heading": "Vendor registration form and agreement",
+          "content": "agreement intro (copy-blocks agreementIntro), word for word, shown in full; then three plain helper lines (length, saving, what to have ready)"
+        }
+      ],
+      "requiredOnClient": []
+    },
+    {
+      "id": "business",
+      "title": "Your business",
+      "sections": [
+        {
+          "heading": "Vendor & business details",
+          "fieldKeys": [
+            "businessName",
+            "tradingNameSameAsBusiness",
+            "tradingName",
+            "businessEntityType",
+            "businessEntityTypeOther",
+            "cipcNumber",
+            "vatRegistered",
+            "vatNumber"
+          ]
+        }
+      ],
+      "requiredOnClient": [
+        "businessName"
+      ]
+    },
+    {
+      "id": "address",
+      "title": "Address",
+      "sections": [
+        {
+          "heading": "Business address",
+          "fieldKeys": [
+            "countryOfBusinessRegistration",
+            "physicalAddress",
+            "postalAddressSameAsPhysical",
+            "postalAddress"
+          ]
+        }
+      ],
+      "requiredOnClient": [
+        "physicalAddress"
+      ],
+      "notes": "The heading is ours (her doc has no heading for these fields); the fields and labels are unchanged."
+    },
+    {
+      "id": "sell",
+      "title": "What you will sell",
+      "sections": [
+        {
+          "heading": "Vendor category & products",
+          "fieldKeys": [
+            "vendorCategory",
+            "vendorCategoryOther",
+            "productDescription",
+            "foodItemList",
+            "citesListedSpecies",
+            "citesPermitNumber",
+            "phytosanitaryPermitNumber"
+          ]
+        }
+      ],
+      "requiredOnClient": [
+        "vendorCategory",
+        "productDescription"
+      ]
+    },
+    {
+      "id": "contacts",
+      "title": "Contact people",
+      "sections": [
+        {
+          "heading": null,
+          "fieldKeys": [
+            "contactPersonName",
+            "contactPosition",
+            "contactEmail",
+            "contactCellPhone",
+            "alternativeContactNumber",
+            "accountsContactName",
+            "accountsContactEmail",
+            "emergencyContactName",
+            "emergencyContactRelationship",
+            "emergencyContactCellPhone"
+          ]
+        }
+      ],
+      "requiredOnClient": [
+        "contactPersonName",
+        "contactEmail",
+        "contactCellPhone",
+        "emergencyContactName",
+        "emergencyContactCellPhone"
+      ]
+    },
+    {
+      "id": "stand",
+      "title": "Your stand",
+      "sections": [
+        {
+          "heading": "Stand requirements",
+          "fieldKeys": [
+            "boothSize",
+            "boothType",
+            "boothPositionRequest",
+            "adjacentBoothRequested",
+            "adjacentBoothVendorName",
+            "specialDisplayRequirements"
+          ]
+        },
+        {
+          "heading": "Tables, chairs & display equipment",
+          "fieldKeys": [
+            "tableCount",
+            "chairCount"
+          ]
+        }
+      ],
+      "requiredOnClient": [
+        "boothSize"
+      ],
+      "notes": "boothSize opens on the application's stand choice (indicativeBoothCount 1/2/3 -> single/double/triple) when no draft restores a value; the vendor can change it."
+    },
+    {
+      "id": "power",
+      "title": "Power, water and gas",
+      "sections": [
+        {
+          "heading": "Electricity & water",
+          "fieldKeys": [
+            "powerRequired",
+            "electricalOutletsRequired",
+            "electricalEquipmentEntries",
+            "waterRequired",
+            "waterIntendedUse",
+            "wastewaterDrainageRequired",
+            "wastewaterDrainageDetails"
+          ]
+        },
+        {
+          "heading": "Gas and oil cooking & heat-producing equipment",
+          "fieldKeys": [
+            "gasEquipmentEntries"
+          ]
+        }
+      ],
+      "requiredOnClient": [
+        "powerRequired"
+      ]
+    },
+    {
+      "id": "logistics",
+      "title": "Staff, set-up and pack-up",
+      "sections": [
+        {
+          "heading": "Staff & exhibitor passes",
+          "fieldKeys": [
+            "staffCountSetupDay",
+            "staffCountDay1",
+            "staffCountDay2",
+            "staffCountDay3",
+            "staffCountBreakdownDay"
+          ]
+        },
+        {
+          "heading": "Vehicles, delivery & loading",
+          "fieldKeys": [
+            "setupDay",
+            "setupSlot",
+            "vehicles",
+            "carRegistrationNumber",
+            "suvBakkieRegistrationNumber",
+            "panelVanRegistrationNumber",
+            "deliveryVanRegistrationNumber",
+            "truckRegistrationNumber",
+            "trailerRegistrationNumber",
+            "otherVehicleRegistrationNumber",
+            "otherVehicleDescription",
+            "loadInSlot",
+            "loadOutSlot"
+          ]
+        },
+        {
+          "heading": "Storage & security",
+          "fieldKeys": [
+            "storageRiskAcknowledged"
+          ]
+        }
+      ],
+      "requiredOnClient": [],
+      "notes": "Render order in 'Vehicles, delivery & loading' after F5: note, setupDay, setupSlot, the vehicle rows, loadOutSlot (unchanged until round 2). Before F5 (the F4 state) the 7 registration inputs and loadInSlot keep their current controls, moved here as they are."
+    },
+    {
+      "id": "listing",
+      "title": "Your show listing",
+      "sections": [
+        {
+          "heading": "Marketing & programme listing",
+          "fieldKeys": [
+            "marketingPermission",
+            "bio",
+            "marketingAssets"
+          ]
+        },
+        {
+          "heading": "Online presence",
+          "fieldKeys": [
+            "website",
+            "facebookHandle",
+            "instagramHandle",
+            "tiktokHandle",
+            "youtubeHandle",
+            "otherSocialMediaHandle"
+          ]
+        }
+      ],
+      "requiredOnClient": []
+    },
+    {
+      "id": "onday",
+      "title": "On the day",
+      "sections": [
+        {
+          "heading": "Waste, cleaning and environmental impacts",
+          "fieldKeys": [
+            "wasteTypes",
+            "wasteTypesOther"
+          ]
+        },
+        {
+          "heading": "Customer payment methods",
+          "fieldKeys": [
+            "paymentMethodsAccepted"
+          ]
+        },
+        {
+          "heading": "Insurance",
+          "fieldKeys": [
+            "publicLiabilityInsurancePolicyNumber",
+            "productLiabilityInsurancePolicyNumber"
+          ]
+        }
+      ],
+      "requiredOnClient": []
+    },
+    {
+      "id": "food",
+      "title": "Food",
+      "sections": [
+        {
+          "heading": "Food vendors",
+          "fieldKeys": [
+            "foodVendorCertifications",
+            "foodHandlingCertificateNumber",
+            "foodHealthTradingDocumentation"
+          ]
+        }
+      ],
+      "requiredOnClient": [],
+      "notes": "Shown only when a food category is ticked; navigation skips it otherwise. Steps are then numbered 1 to 12 instead of 1 to 11."
+    },
+    {
+      "id": "check",
+      "title": "Check your answers",
+      "sections": [
+        {
+          "heading": null,
+          "content": "every answered field grouped by step, each group with a Change button (data-vendor-check-answers)"
+        }
+      ],
+      "requiredOnClient": []
+    },
+    {
+      "id": "agree",
+      "title": "Agree and send",
+      "sections": [
+        {
+          "heading": "Confirmation of booking"
+        },
+        {
+          "heading": "Vendor declaration"
+        },
+        {
+          "heading": "Terms and conditions",
+          "fieldKeys": [
+            "termsAccepted"
+          ]
+        },
+        {
+          "heading": "Vendor / Authorised Representative",
+          "fieldKeys": [
+            "signatureFullName",
+            "paymentReference"
+          ]
+        },
+        {
+          "heading": "Order summary"
+        }
+      ],
+      "requiredOnClient": [
+        "termsAccepted"
+      ],
+      "notes": "paymentReference keeps its label and sits after the signature block, right above the Order summary (see Open questions: candidate for removal; kept per Brad's #393 'keep every field')."
+    }
+  ],
+  "keyLifecycle": {
+    "carRegistrationNumber": {
+      "retiredBy": "F5"
+    },
+    "suvBakkieRegistrationNumber": {
+      "retiredBy": "F5"
+    },
+    "panelVanRegistrationNumber": {
+      "retiredBy": "F5"
+    },
+    "deliveryVanRegistrationNumber": {
+      "retiredBy": "F5"
+    },
+    "truckRegistrationNumber": {
+      "retiredBy": "F5"
+    },
+    "trailerRegistrationNumber": {
+      "retiredBy": "F5"
+    },
+    "otherVehicleRegistrationNumber": {
+      "retiredBy": "F5"
+    },
+    "otherVehicleDescription": {
+      "retiredBy": "F5"
+    },
+    "loadInSlot": {
+      "retiredBy": "F5"
+    },
+    "setupDay": {
+      "introducedBy": "F5"
+    },
+    "setupSlot": {
+      "introducedBy": "F5"
+    },
+    "vehicles": {
+      "introducedBy": "F5"
+    },
+    "marketingAssets": {
+      "introducedBy": "F6"
+    }
+  },
+  "errorKeyToPage": {
+    "citesPermitNumber": "sell",
+    "phytosanitaryPermitNumber": "sell",
+    "contactEmail": "contacts",
+    "boothSize": "stand",
+    "tableCount": "stand",
+    "wattage": "power",
+    "electricalEquipmentEntries": "power",
+    "staffCountDay1": "logistics",
+    "storageRiskAcknowledged": "logistics",
+    "bio": "listing",
+    "website": "listing",
+    "wasteTypesOther": "onday",
+    "publicLiabilityInsurancePolicyNumber": "onday",
+    "cylinderCount": "power",
+    "gasEquipmentEntries": "power",
+    "termsAccepted": "agree",
+    "paymentReference": "agree",
+    "someUnknownKey": "agree",
+    "businessName": "business"
+  },
+  "errorKeyToPageFromF5": {
+    "registrationNumber": "logistics",
+    "vehicleType": "logistics",
+    "vehicles": "logistics",
+    "setupSlot": "logistics"
+  },
+  "errorKeyToPageFromF6": {
+    "marketingAssets": "listing"
+  },
+  "draft": {
+    "version": 4,
+    "rule": "10 Dec restructure: the draft is kept in localStorage and expires after 30 days. saveVendorRegisterDraft writes {v:4, savedAt, step, state}; a v:4 draft older than 30 days or without a valid savedAt is removed on load. loadVendorRegisterDraft accepts v:4 (step clamped to 0..12), v:3 (the seven-page form: state kept through the same key/type filter, step reset to 0 because the page indices mean different steps, same 30 day rule), v:2 and v:1 (state kept, step 0). Any other version is dropped. Every field is kept. The form reopens on 'Before you start'. termsAccepted is still restored as false. New keys stay type-checked: vehicles, setupDay/setupSlot, marketingAssets."
+  }
+}

@@ -18,8 +18,11 @@ import { isValidPhone } from './phone.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import { VENDOR_EXTRA_ITEM_MAX_COUNT } from './vendor-order-pricing.ts';
+import { setupChoiceErrors } from './vendor-setup-slots.ts';
+import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
+import { FIELD_MAX_LENGTHS } from './vendor-field-limits.ts';
 import {
-  BIO_MAX_CHARACTERS,
   BIO_WORD_COUNT_ERROR,
   isBioWordCountInBounds,
 } from './vendor-bio.ts';
@@ -40,11 +43,6 @@ import type {
 } from '@/types/index';
 
 export const VENDOR_SUBMISSIONS_COLLECTION = 'vendorSubmissions';
-
-// Once the committee has decided (approved or rejected), the public upload routes stop
-// replacing files. The rule lives in lib/vendor-upload-lock.ts so the admin button, the resend
-// route and the photo page share it with the endpoint.
-export { isUploadLockedStatus } from './vendor-upload-lock.ts';
 
 // M2 F13 (vendor-gated-registration-flow) — replaced (not widened) with the 26 Aug source
 // doc's 14-item list, byte-identical in value and order to VENDOR_APPLICATION_CATEGORIES in
@@ -160,79 +158,6 @@ export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --
 // a direct POST bypassing the browser must be rejected the same way a truncated keystroke is.
-const FIELD_MAX_LENGTHS: Record<string, number> = {
-  businessName: 200,
-  tradingName: 200,
-  contactPersonName: 150,
-  contactCellPhone: 30,
-  contactEmail: 254,
-  physicalAddress: 500,
-  cipcNumber: 50,
-  vatNumber: 50,
-  website: 300,
-  socialMediaHandle: 200,
-  productDescription: 2000,
-  vendorCategoryOther: 100,
-  phytosanitaryPermitNumber: 100,
-  citesPermitNumber: 100,
-  foodHandlingCertificateNumber: 100,
-  foodItemList: 1000,
-  electricalLoad: 100,
-  vehicleRegistrations: 150,
-  loadInSlot: 100,
-  loadOutSlot: 100,
-  bio: BIO_MAX_CHARACTERS,
-  paymentReference: 200,
-
-  // F1 (vendor-registration-form-rebuild) additions. See contract-f1.yaml.
-  businessEntityTypeOther: 100,
-  countryOfBusinessRegistration: 100,
-  postalAddress: 500,
-  contactPosition: 150,
-  alternativeContactNumber: 30,
-  accountsContactName: 150,
-  accountsContactEmail: 254,
-  emergencyContactName: 150,
-  emergencyContactRelationship: 100,
-  emergencyContactCellPhone: 30,
-  livePlantTypesOther: 100,
-  importCountryOfOrigin: 200,
-  foodHealthTradingDocumentation: 500,
-  boothPositionRequest: 300,
-  adjacentBoothVendorName: 200,
-  specialDisplayRequirements: 1000,
-  electricalEquipmentList: 1000,
-  electricalEquipmentContinuousDetails: 500,
-  waterIntendedUse: 300,
-  wastewaterDrainageDetails: 500,
-  gasEquipmentType: 200,
-  gasFuelType: 100,
-  gasCylinderSize: 100,
-  gasSafetyInformation: 1000,
-  vehicleTypeOther: 100,
-  vehicleHeight: 50,
-  vehicleLength: 50,
-  wasteTypesOther: 100,
-  specialWasteRequirements: 500,
-
-  // M2 F14/F15 additions. See the M2 golden README and the F14 fixture.
-  facebookHandle: 200,
-  instagramHandle: 200,
-  tiktokHandle: 200,
-  youtubeHandle: 200,
-  otherSocialMediaHandle: 200,
-  carRegistrationNumber: 50,
-  suvBakkieRegistrationNumber: 50,
-  panelVanRegistrationNumber: 50,
-  deliveryVanRegistrationNumber: 50,
-  truckRegistrationNumber: 50,
-  trailerRegistrationNumber: 50,
-  otherVehicleRegistrationNumber: 50,
-  otherVehicleDescription: 100,
-  publicLiabilityInsurancePolicyNumber: 100,
-  productLiabilityInsurancePolicyNumber: 100,
-  signatureFullName: 150,
-};
 
 // M2 F15 -- per-row string maxLengths for the two repeating equipment tables. Kept as a
 // separate, smaller table rather than folded into FIELD_MAX_LENGTHS above, since these apply
@@ -246,7 +171,13 @@ const MAX_EQUIPMENT_ENTRIES = 20; // engineering ceiling against a pathologicall
 // backdated submittedAt through the type system (see A5/the golden README).
 export type VendorSubmissionDraft = Omit<
   VendorSubmission,
-  'id' | 'status' | 'submittedAt' | 'applicationId'
+  | 'id'
+  | 'status'
+  | 'submittedAt'
+  | 'applicationId'
+  | 'approvalSource'
+  | 'approvedAt'
+  | 'standPaymentLinkEmailFailedAt'
 >;
 
 /**
@@ -322,8 +253,8 @@ export function validateVendorSubmissionInput(input: unknown): {
   // M2 F15 (vendor-gated-registration-flow) -- tightened from required to optional; see
   // types/index.ts's own flagged judgement-call comment on VendorSubmission.boothCount.
   validateOptionalNonNegativeInteger(record.boothCount, 'boothCount', errors);
-  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors);
-  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors);
+  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
+  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
   validateOptionalNonNegativeInteger(record.staffPerDay, 'staffPerDay', errors);
 
   // F1 (vendor-registration-form-rebuild) — new optional numeric fields.
@@ -654,6 +585,10 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.otherVehicleDescription,
   );
+  // Round 1 F5 -- the legacy vehicle and loadInSlot checks above stay so a direct legacy POST
+  // is unchanged; the form now sends the vehicle rows and the set-up choice below.
+  errors.push(...setupChoiceErrors(record.setupDay, record.setupSlot));
+  errors.push(...validateVehicleEntries(record.vehicles));
 
   validateElectricalEquipmentEntries(record.electricalEquipmentEntries, errors);
   validateGasEquipmentEntries(record.gasEquipmentEntries, errors);
@@ -674,12 +609,13 @@ export function validateVendorSubmissionInput(input: unknown): {
   validateFoodVendorCertifications(record.foodVendorCertifications, errors);
   validateMarketingPermission(record.marketingPermission, errors);
 
-  validateOptionalStringMaxLength(
-    record,
-    'signatureFullName',
-    errors,
-    FIELD_MAX_LENGTHS.signatureFullName,
-  );
+  if (typeof record.signatureFullName !== 'string' || record.signatureFullName.trim() === '') {
+    errors.push('signatureFullName is required and must be a non-empty string');
+  } else if (record.signatureFullName.length > FIELD_MAX_LENGTHS.signatureFullName) {
+    errors.push(
+      `signatureFullName must be at most ${FIELD_MAX_LENGTHS.signatureFullName} characters`,
+    );
+  }
 
   return { valid: errors.length === 0, errors };
 }
@@ -989,12 +925,21 @@ function validatePositiveInteger(value: unknown, field: string, errors: string[]
   }
 }
 
-function validateOptionalNonNegativeInteger(value: unknown, field: string, errors: string[]): void {
+function validateOptionalNonNegativeInteger(
+  value: unknown,
+  field: string,
+  errors: string[],
+  max?: number,
+): void {
   if (value === undefined) {
     return;
   }
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     errors.push(`${field} must be a non-negative integer`);
+    return;
+  }
+  if (max !== undefined && value > max) {
+    errors.push(`${field} must be at most ${max}`);
   }
 }
 
@@ -1054,9 +999,10 @@ function sanitizeGasEquipmentEntries(
  * Builds a `vendorSubmissions/{id}` document (minus the Firestore-assigned `id`). Copies
  * each of the 31 form fields explicitly, field by field — never a `{ ...input }` spread —
  * so that status/submittedAt/id can never survive from a raw, type-system-bypassing input
- * (e.g. a POST body cast through `as any`). `status` is always forced to 'submitted' and
+ * (e.g. a POST body cast through `as any`). `status` is always forced to 'approved' (round 1 F2:
+ * automatic approval of the full registration, with `approvalSource` and `approvedAt`) and
  * `submittedAt` to the injected `now`, regardless of anything present on `input`: a public,
- * unauthenticated submitter must never be able to self-approve or backdate a submission.
+ * unauthenticated submitter must never choose their own status or backdate a submission.
  */
 export function buildVendorSubmission(
   input: VendorSubmissionDraft,
@@ -1101,6 +1047,10 @@ export function buildVendorSubmission(
     staffPerDay: input.staffPerDay,
     vehicleRegistrations: input.vehicleRegistrations,
     loadInSlot: input.loadInSlot,
+    setupDay: input.setupDay,
+    setupSlot: input.setupSlot,
+    // Round 1 F5 -- row by row, never a spread; absent stays undefined and is stripped below.
+    vehicles: storedVehicleRows(input.vehicles),
     loadOutSlot: input.loadOutSlot,
     bio: typeof input.bio === 'string' && input.bio.trim() === '' ? undefined : input.bio,
     paymentMethodsAccepted: input.paymentMethodsAccepted,
@@ -1170,8 +1120,8 @@ export function buildVendorSubmission(
 
     // M2 F14 (vendor-gated-registration-flow) — new fields, copied explicitly field-by-field,
     // never via a `{ ...input }` spread. logoPath/productPhoto1-3Path (+ their UploadedAt
-    // fields) are DELIBERATELY absent here -- they are set only by the separate public
-    // marketing-asset upload route (lib/vendor-marketing-upload-handler.ts), mirroring
+    // fields) are DELIBERATELY absent here -- they are set only by the register route's
+    // staged-asset attach step (lib/vendor-staged-marketing-assets.ts), mirroring
     // proofOfPaymentPath's exclusion from this function exactly. See the M2 golden README.
     facebookHandle: input.facebookHandle,
     instagramHandle: input.instagramHandle,
@@ -1198,7 +1148,11 @@ export function buildVendorSubmission(
     signatureFullName: input.signatureFullName,
 
     // Always system-set — never read from `input`, see the function doc comment above.
-    status: 'submitted',
+    // Round 1 (F2): the full registration is approved at creation; only the initial application
+    // needs an admin. approvalSource records how, approvedAt is the same instant as submittedAt.
+    status: 'approved',
+    approvalSource: 'automatic-on-submit',
+    approvedAt: now,
     submittedAt: now,
   });
 }

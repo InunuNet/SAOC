@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 
 // Generic single checkbox (termsAccepted). id contract: id="vendor-register-<key>" +
 // <label htmlFor="vendor-register-<key>">.
@@ -23,7 +24,7 @@ interface VendorCheckboxFieldProps {
 }
 
 const checkboxClass =
-  'size-6 rounded-sm border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+  'size-6 accent-primary rounded-sm border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 const checkboxNoShrinkClass = 'shrink-0';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const labelClass = 'flex min-h-11 items-center gap-2.5 font-sans text-[15px] leading-relaxed text-ink';
@@ -60,6 +61,7 @@ export function VendorCheckboxField({
       />
       <span className={alignTop ? 'self-baseline' : undefined}>
         {labelContent ?? label}
+        <VendorOptionalMark required={required} />
       </span>
     </label>
   );

@@ -15,12 +15,13 @@ import {
   buildVendorStandOrderRef,
   buildVendorStandOrderReference,
 } from '@/lib/vendor-stand-orders';
-import { deriveVendorStandEarlyBirdCutoffIso, resolveVendorStandPrice } from '@/lib/vendor-stand-pricing';
+import { deriveVendorStandEarlyBirdCutoffIso } from '@/lib/vendor-stand-pricing';
 import {
   VENDOR_STAND_PRICE_CHANGED_CODE,
   buildVendorStandPriceQuotes,
-  vendorStandAmountToCents,
 } from '@/lib/vendor-stand-price-quote';
+import { resolveVendorOrderCharge } from '@/lib/vendor-order-charge';
+import type { VendorOrderLine } from '@/lib/vendor-order-pricing';
 import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token';
 import { decideStandLinkUse } from '@/lib/vendor-stand-payment-link';
 import { carryForwardOnReinitiate } from '@/lib/vendor-stand-attempts';
@@ -57,15 +58,17 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
  * amount, transactional idempotency" for the full decision record and step ordering, which is
  * load-bearing and must not be reordered.
  *
- * `amount` is ALWAYS resolveVendorStandPrice()'s return -- the request body's boothSize is the
- * ONLY vendor-supplied input that selects a price, and it is never itself trusted as one. The
- * body's `expectedAmountCents` (the amount the page displayed) is only COMPARED with the
- * server's price and never charged: a mismatch or absence is refused with 409 before any write.
+ * `amount` is ALWAYS resolveVendorOrderCharge()'s return: the whole registered order (stand plus
+ * tables plus chairs) priced from the STORED submission. The request body's boothSize is read
+ * only for a legacy record with no stored size, and is never itself trusted as a price. The
+ * body's `expectedAmountCents` (the total the page displayed) is only COMPARED with the
+ * server's total and never charged: a mismatch or absence is refused with 409 before any write.
  * Any other client-sent amount/price/zar field is ignored (same posture as the ticket checkout
  * route ignoring a client-sent providerId).
  */
 const GENERIC_TOKEN_MESSAGE = 'This payment link is no longer valid.';
 const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
+const ORDER_REFUSED_MESSAGE = 'Please contact SAOC about your stand order.';
 const PRICING_NOT_CONFIRMED_MESSAGE =
   'Stand pricing has not yet been confirmed by the Show Organising Committee. Payment is not available yet.';
 const GATEWAY_NOT_CONFIGURED_MESSAGE = 'Payment gateway is not configured. Please try again later.';
@@ -122,16 +125,19 @@ interface InitiateRequestBody {
   expectedAmountCents?: unknown;
 }
 
-function isValidBoothSizeInput(value: unknown): value is 1 | 2 | 3 {
-  return value === 1 || value === 2 || value === 3;
+/** True only when the client echoed exactly the current order total, in integer cents. */
+function isExpectedTotalCurrent(expectedAmountCents: unknown, totalCents: number): boolean {
+  return typeof expectedAmountCents === 'number' && expectedAmountCents === totalCents;
 }
 
-/** True only when the client echoed exactly the current price, in integer cents. */
-function isExpectedAmountCurrent(expectedAmountCents: unknown, amountRand: number): boolean {
-  return (
-    typeof expectedAmountCents === 'number' &&
-    expectedAmountCents === vendorStandAmountToCents(amountRand)
-  );
+/** The lines the page shows and the stand order records: no labels, integer cents. */
+function orderLinesForRecord(lines: readonly VendorOrderLine[]) {
+  return lines.map((line) => ({
+    key: line.key,
+    quantity: line.quantity,
+    unitAmountCents: line.unitAmountCents,
+    lineAmountCents: line.lineAmountCents,
+  }));
 }
 
 // Cap on the request body, counted as it streams in (the Content-Length header is not trusted).
@@ -239,11 +245,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return earlyRefusal;
   }
 
-  if (!isValidBoothSizeInput(body.boothSize)) {
-    return NextResponse.json({ error: 'boothSize must be 1, 2, or 3.' }, { status: 400 });
-  }
-  const boothSize = body.boothSize;
-
   // Cutoff is derived fresh, server-side, from the active show's real Sanity-published start
   // date -- never a client-supplied value, never a hardcoded literal. See
   // contracts/golden/vendor-stand-early-bird-pricing/README.md "Where showStartDate comes
@@ -253,33 +254,47 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const showWindow = lookupShowWindow(NATIONAL_SHOW_ID);
   const cutoffIso = showWindow ? deriveVendorStandEarlyBirdCutoffIso(showWindow.startDate) : null;
 
-  // The ONLY source of `amount` in this route. Refuses BEFORE any Firestore write or gateway
-  // call when the cutoff cannot be derived (no active show configured) -- see
-  // lib/vendor-stand-pricing.ts and the golden's "Refuse-on-missing-cutoff".
-  const priceResolution = resolveVendorStandPrice(boothSize, now, cutoffIso);
-  if (!priceResolution.ok) {
-    if (priceResolution.reason === 'not-configured') {
+  // The ONLY source of `amount` in this route: the registered order, priced from the stored
+  // submission. Refuses BEFORE any Firestore write or gateway call when the cutoff cannot be
+  // derived (no active show configured), when a legacy record has no size and the body gave none,
+  // or when the stored counts are invalid -- the order is never guessed.
+  const charge = resolveVendorOrderCharge({
+    submission: submissionData,
+    requestedBoothSize: body.boothSize,
+    now,
+    cutoffIso,
+  });
+  if (!charge.ok) {
+    if (charge.reason === 'not-configured') {
       console.error(
         '[vendors/stand-payment/initiate] Stand pricing is not yet configured; refusing before any write.',
       );
       return NextResponse.json({ error: PRICING_NOT_CONFIRMED_MESSAGE }, { status: 503 });
     }
-    return NextResponse.json({ error: 'boothSize must be 1, 2, or 3.' }, { status: 400 });
+    console.warn('[vendors/stand-payment/initiate] Stand order refused.', {
+      vendorSubmissionId,
+      reason: charge.reason,
+    });
+    return NextResponse.json({ error: ORDER_REFUSED_MESSAGE }, { status: 400 });
   }
-  const amount = priceResolution.amount;
-  const tier = priceResolution.tier;
+  const { amount, tier, boothSize, tableCount, chairCount } = charge;
+  const orderLines = orderLinesForRecord(charge.lines);
 
-  // The vendor must pay exactly the amount the page showed them. The page sent that figure back
+  // The vendor must pay exactly the total the page showed them. The page sent that figure back
   // as expectedAmountCents; it is only ever COMPARED, never used as the charge (the charge stays
-  // `amount` above). If it differs (the early-bird cutoff passed while the page was open, or the
-  // client sent none), refuse here: no attempt id, no Firestore write, no gateway call, no
-  // redirect. The refusal carries the current server-computed quotes so the form can show them.
-  // This runs on the real price, BEFORE the Ozow Sandbox Test Mode substitution further down
+  // `amount` above). If it differs (a price changed while the page was open, or the client sent
+  // none), refuse here: no attempt id, no Firestore write, no gateway call, no redirect. The
+  // refusal carries the current order and quotes so the form can show them. This runs on the real
+  // total, BEFORE the Ozow Sandbox Test Mode substitution further down
   // (resolveExpectedGatewayAmount / resolveOzowInitiateAmount), so the R0.01 test charge can
   // never cause or mask a mismatch.
-  if (!isExpectedAmountCurrent(body.expectedAmountCents, amount)) {
+  if (!isExpectedTotalCurrent(body.expectedAmountCents, charge.totalCents)) {
     return NextResponse.json(
-      { code: VENDOR_STAND_PRICE_CHANGED_CODE, quotes: buildVendorStandPriceQuotes(now, cutoffIso) },
+      {
+        code: VENDOR_STAND_PRICE_CHANGED_CODE,
+        order: { lines: charge.lines, totalCents: charge.totalCents },
+        quotes: buildVendorStandPriceQuotes(now, cutoffIso),
+      },
       { status: 409 },
     );
   }
@@ -387,6 +402,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       businessName: submissionData.businessName ?? '',
       contactEmail: submissionData.contactEmail ?? '',
       boothSize,
+      tableCount,
+      chairCount,
+      lines: orderLines,
       amount,
       expectedGatewayAmount,
       issuedInTestMode,

@@ -86,7 +86,7 @@ export const FIXTURES: Fixture[] = [
     name: 'VendorRegistrationConfirmation',
     family: 'B',
     element: h(d(VendorRegistrationConfirmation_m), {
-      businessName: BIZ, contactPersonName: PERSON, photoUploadUrl: 'https://example.com/photos',
+      businessName: BIZ, contactPersonName: PERSON,
     }),
   },
   {

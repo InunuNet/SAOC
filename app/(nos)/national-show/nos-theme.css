@@ -271,11 +271,6 @@
   outline: none;
 }
 
-/* Keep a keyboard-focused control clear of the sticky "Your total" bar (WCAG 2.4.11). */
-html:has([data-vendor-order-summary-bar]) {
-  scroll-padding-bottom: 86px;
-}
-
 .nos-theme {
   /* ---- F2/F3 additions: remaining sanctioned-palette members the primitives
      and composites need (photography scrim, on-dark surfaces). Every hex here

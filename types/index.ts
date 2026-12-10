@@ -591,6 +591,13 @@ export type VendorVehicleType =
   | 'trailer'
   | 'other';
 
+export interface VendorVehicleEntry {
+  registrationNumber: string;
+  vehicleType: VendorVehicleType;
+  /** The description when vehicleType is 'other', otherwise null. */
+  vehicleTypeOther: string | null;
+}
+
 export type VendorWasteType =
   | 'general'
   | 'cardboard-packaging'
@@ -761,6 +768,11 @@ export interface VendorSubmission {
   // vehicleRegistrations/loadInSlot/loadOutSlot stay untouched.
   vehicleType?: VendorVehicleType;
   vehicleTypeOther?: string;
+  // Round 1 F5 -- repeating vehicle rows (replace the 7 per-type registration fields, which
+  // stay readable on older documents) and the preferred set-up day and 1-hour slot start.
+  vehicles?: VendorVehicleEntry[];
+  setupDay?: string;
+  setupSlot?: string;
   vehicleHeight?: string;
   vehicleLength?: string;
   trailerAttached?: boolean;
@@ -814,11 +826,10 @@ export interface VendorSubmission {
   otherVehicleRegistrationNumber?: string;
   otherVehicleDescription?: string;
 
-  // Marketing uploads -- set ONLY by the PUBLIC marketing-asset upload route
-  // (app/api/vendors/[id]/marketing-asset/route.ts) via lib/vendor-marketing-upload-handler.ts,
-  // mirroring proofOfPaymentPath/proofOfPaymentUploadedAt's shape and posture exactly (F7).
-  // Never written by buildVendorSubmission from the main registration submission -- see the
-  // golden README's "Why three fields, not an array" for logoPath/productPhoto1-3Path.
+  // Marketing uploads -- logoPath/productPhoto1-3Path. The post-submit [id] upload route that
+  // used to set them is retired (round 1 F8); uploads now arrive through the staged
+  // marketing-asset route (app/api/vendors/register/marketing-asset/route.ts). See the golden
+  // README's "Why three fields, not an array".
   logoPath?: string | null;
   logoUploadedAt?: Date | null;
   productPhoto1Path?: string | null;
@@ -853,9 +864,18 @@ export interface VendorSubmission {
   reviewedBy?: string | null;
   reviewedAt?: Date | null;
 
+  // vendor-register-round1 F2 -- a full registration is approved when it is created. Both are
+  // set by buildVendorSubmission() and absent on documents that predate round 1 (those were
+  // approved by an admin through the review route).
+  approvalSource?: 'automatic-on-submit';
+  approvedAt?: Date | null;
+  // Set (best effort, after the create) when the automatic payment-link email was not sent;
+  // cleared to null by a successful "Get new payment link". Absent on a clean submission.
+  standPaymentLinkEmailFailedAt?: Date | null;
+
   // F7 (vendor-registration) — booth fee payment path, additive-only. proofOfPaymentPath/
-  // proofOfPaymentUploadedAt are set by the PUBLIC proof-of-payment upload route
-  // (app/api/vendors/[id]/proof-of-payment/route.ts) via lib/vendor-proof-of-payment-handler.ts.
+  // proofOfPaymentUploadedAt were set by the public proof-of-payment upload route,
+  // retired in round 1 F8 (kept on the type for records written before).
   // boothNumber/paymentReceived/paymentConfirmedBy/paymentConfirmedAt are office-use fields,
   // set ONLY by the capability-gated admin payment route
   // (app/api/admin/vendors/[id]/payment/route.ts) via lib/vendor-payment.ts's

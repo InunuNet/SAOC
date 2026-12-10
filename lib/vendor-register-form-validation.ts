@@ -1,10 +1,16 @@
 import {
+  buildVehicleEntries,
   isElectricalEquipmentApplicable,
   isGasEquipmentApplicable,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
 import { isValidPhone } from '@/lib/phone';
+import { setupChoiceErrors } from '@/lib/vendor-setup-slots';
+import { validateVehicleEntries } from '@/lib/vendor-vehicles';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
+import { BIO_WORD_COUNT_ERROR, isBioWordCountInBounds } from '@/lib/vendor-bio';
+import { FIELD_MAX_LENGTHS } from '@/lib/vendor-field-limits';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
 
@@ -13,6 +19,19 @@ function isPositiveWholeNumber(raw: string): boolean {
   return STRICT_INTEGER_PATTERN.test(value) && Number(value) > 0;
 }
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
+
+/** The server's per-field character caps, applied to the trimmed text the payload sends. */
+function maxLengthErrors(state: VendorRegisterFormState): string[] {
+  const errors: string[] = [];
+  for (const [key, max] of Object.entries(FIELD_MAX_LENGTHS)) {
+    // Keys of the cap table that are also form-state keys; others (legacy) are not in state.
+    const value: unknown = (state as unknown as Record<string, unknown>)[key];
+    if (typeof value === 'string' && value.trim().length > max) {
+      errors.push(`${key} must be at most ${max} characters`);
+    }
+  }
+  return errors;
+}
 
 /**
  * Pure client-side pre-submit validator. Mirrors validateVendorSubmissionInput()'s error
@@ -84,11 +103,15 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   const tableCount = state.tableCount.trim();
   if (tableCount !== '' && !STRICT_INTEGER_PATTERN.test(tableCount)) {
     errors.push('tableCount must be a non-negative integer');
+  } else if (Number(tableCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
+    errors.push(`tableCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
   }
 
   const chairCount = state.chairCount.trim();
   if (chairCount !== '' && !STRICT_INTEGER_PATTERN.test(chairCount)) {
     errors.push('chairCount must be a non-negative integer');
+  } else if (Number(chairCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
+    errors.push(`chairCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
   }
 
   // F1 (vendor-form-copy-20261007) -- the 5-row per-day staff breakdown, replacing the single
@@ -107,6 +130,15 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
       errors.push(`${label} must be a non-negative integer`);
     }
   }
+
+  // Round 1 F5 -- the same set-up and vehicle rules the server applies to the payload.
+  errors.push(
+    ...setupChoiceErrors(
+      state.setupDay === '' ? undefined : state.setupDay,
+      state.setupSlot === '' ? undefined : state.setupSlot,
+    ),
+  );
+  errors.push(...validateVehicleEntries(buildVehicleEntries(state.vehicles)));
 
   if (state.powerRequired === '') {
     errors.push('powerRequired is required and must be a boolean');
@@ -128,7 +160,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
       }
     }
   }
-  if (isGasEquipmentApplicable(state)) {
+  if (isGasEquipmentApplicable()) {
     for (const row of state.gasEquipmentEntries) {
       const touched = [row.equipmentType, row.gasType, row.cylinderSize, row.cylinderCount].some(
         (value) => value.trim() !== '',
@@ -137,6 +169,17 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
         errors.push('cylinderCount is required and must be a positive integer');
       }
     }
+  }
+
+  // The bio is optional, but a non-empty one must be 20-100 words: the server's exact rule.
+  if (state.bio.trim() !== '' && !isBioWordCountInBounds(state.bio)) {
+    errors.push(BIO_WORD_COUNT_ERROR);
+  }
+
+  errors.push(...maxLengthErrors(state));
+
+  if (state.signatureFullName.trim() === '') {
+    errors.push('signatureFullName is required and must be a non-empty string');
   }
 
   if (state.termsAccepted !== true) {

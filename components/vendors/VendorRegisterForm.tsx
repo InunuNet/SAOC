@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 
 import { Button } from '@/components/nos/Button';
 import {
+  applyVendorRegisterFieldChange,
   buildVendorRegistrationPayload,
   type VendorRegisterFieldChangeHandler,
   type VendorRegisterFormState,
@@ -13,6 +14,7 @@ import {
   type VendorRegisterResponseDescription,
 } from '@/lib/vendor-register-response';
 import { LeadEvent } from '@/components/analytics/FunnelEvents';
+import { VendorRegisterSubmittingNote } from './VendorRegisterSubmittingNote';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
 import {
   placeVendorRegisterErrors,
@@ -28,18 +30,23 @@ import {
   errorsForStep,
   firstStepWithErrors,
   LAST_VENDOR_REGISTER_STEP_INDEX,
+  previousShownStepIndex,
+  shownVendorRegisterStepIndexes,
+  CHECK_VENDOR_REGISTER_STEP_INDEX,
+  stepAfterSave,
   validateVendorRegisterStep,
   VENDOR_REGISTER_STEPS,
 } from '@/lib/vendor-register-steps';
-import { needsScrollClearOfBar } from '@/lib/vendor-register-focus-clearance';
 import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
+import { withSignatureDefault, type VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
-import { VendorOrderSummaryBar } from './VendorOrderSummary';
 import { VendorRegisterProgress } from './VendorRegisterProgress';
+import { VendorRegisterUiContext } from './VendorRegisterUiContext';
 import { VendorRegisterStatusBanner } from './VendorRegisterStatusBanner';
 import { VendorRegisterStepPanels } from './VendorRegisterStepPanels';
 import { VendorRegisterSuccess } from './VendorRegisterSuccess';
+import { VendorSessionReentryPanel } from './VendorSessionReentryPanel';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
 
@@ -54,9 +61,6 @@ const subscribeNever = () => () => {};
 const NO_FIELD_ERRORS: ReadonlyMap<string, string> = new Map();
 const NO_EDITED_KEYS: ReadonlySet<string> = new Set();
 
-// A focused control scrolls into view clear of the sticky total bar (WCAG 2.4.11).
-const CLEAR_OF_TOTAL_BAR_CLASS = '[&_:is(input,select,textarea,button,a,summary)]:scroll-mb-[86px]';
-
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 interface VendorRegisterFormProps {
@@ -64,33 +68,55 @@ interface VendorRegisterFormProps {
   initialBusinessName?: string;
   /** Per-size stand prices resolved on the server; null or absent shows sizes without prices. */
   standPrices?: VendorStandPriceQuote[] | null;
-  /** Opaque key for this vendor's sessionStorage draft; empty keeps no draft. */
+  /** Opaque key for this vendor's saved draft (localStorage); empty keeps no draft. */
   draftKey?: string;
+  /** Stand size the vendor indicated on the application (single, double or triple). */
+  initialBoothSize?: string;
+  /** Answers from the application (contact, trading name, categories); a saved draft wins. */
+  initialAnswers?: VendorRegisterPrefill;
 }
 
-/** sessionStorage, or null where it is missing or blocked (private mode, site data off). */
-function browserSessionStorage(): Storage | null {
+/** localStorage, or null where it is missing or blocked (private mode, site data off). */
+function browserDraftStorage(): Storage | null {
   try {
-    return window.sessionStorage;
+    return window.localStorage;
   } catch {
     return null;
   }
 }
 
+const DRAFT_SAVED_NOTE =
+  'Your answers are saved on this device as you go. They are cleared when you submit.';
+const REENTRY_VERIFIED_NOTICE =
+  'Thank you, your code was accepted. Please choose your photo again.';
+
 export function VendorRegisterForm({
   initialBusinessName,
   standPrices,
   draftKey = '',
+  initialBoothSize,
+  initialAnswers,
 }: VendorRegisterFormProps = {}) {
-  const [state, setState] = useState<VendorRegisterFormState>({
-    ...INITIAL_STATE,
-    businessName: initialBusinessName ?? '',
-  });
+  const [state, setState] = useState<VendorRegisterFormState>(() =>
+    withSignatureDefault({
+      ...INITIAL_STATE,
+      ...initialAnswers,
+      businessName: initialBusinessName ?? '',
+      boothSize: initialBoothSize ?? INITIAL_STATE.boothSize,
+    }),
+  );
   const [step, setStep] = useState(0);
+  // True while a page opened from Check your answers (Change) is being fixed.
+  const [returnToCheck, setReturnToCheck] = useState(false);
   const [restored, setRestored] = useState(false);
   const [hp, setHp] = useState(''); // honeypot -- never sent to the API
   const [status, setStatus] = useState<Status>('idle');
   const [descriptor, setDescriptor] = useState<VendorRegisterResponseDescription | null>(null);
+  // The 4-hour registration session ended: answers stay, the vendor re-enters the code in place.
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [notice, setNotice] = useState('');
+  const reentryRef = useRef<HTMLDivElement>(null);
+  const pendingSubmit = useRef(false);
   const bannerRef = useRef<HTMLDivElement>(null);
   const focusStepHeading = useRef(false);
   // Submit stays disabled until React has attached the onSubmit handler, so a pre-hydration
@@ -122,14 +148,16 @@ export function VendorRegisterForm({
   // The draft is read after mount, never during render, so the server and first client render
   // agree. The saved step and fields come back; the terms acceptance never does.
   useEffect(() => {
-    const draft = loadVendorRegisterDraft(browserSessionStorage(), draftKey);
+    const draft = loadVendorRegisterDraft(browserDraftStorage(), draftKey);
     if (draft) {
-      // Restoring from sessionStorage is an external-system read that exists only after mount.
+      // Restoring from localStorage is an external-system read that exists only after mount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setState({
-        ...draft.state,
-        businessName: draft.state.businessName || (initialBusinessName ?? ''),
-      });
+      setState(
+        withSignatureDefault({
+          ...draft.state,
+          businessName: draft.state.businessName || (initialBusinessName ?? ''),
+        }),
+      );
       setStep(draft.step);
     }
     setRestored(true);
@@ -137,7 +165,7 @@ export function VendorRegisterForm({
 
   useEffect(() => {
     if (!restored || status === 'success') return;
-    saveVendorRegisterDraft(browserSessionStorage(), draftKey, { step, state });
+    saveVendorRegisterDraft(browserDraftStorage(), draftKey, { step, state });
   }, [restored, status, draftKey, step, state]);
 
   // A step change by Next or Back moves focus to the new step's heading.
@@ -161,8 +189,22 @@ export function VendorRegisterForm({
     }
   }, [descriptor]);
 
+  // The re-entry panel sits above the form; bring it into view and focus its heading.
+  useEffect(() => {
+    if (!sessionExpired) return;
+    const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
+    reentryRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    reentryRef.current?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+  }, [sessionExpired]);
+
+  const uiContext = useMemo(
+    () => ({ markOptional: true, onSessionExpired: handleUploadSessionExpired }),
+    // handleUploadSessionExpired only touches refs and state setters, so it never goes stale.
+    [],
+  );
+
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
-    setState((prev) => ({ ...prev, [key]: value }));
+    setState((prev) => applyVendorRegisterFieldChange(prev, key, value));
     setEdited((prev) => {
       const keys = new Set(prev.for === descriptor ? prev.keys : NO_EDITED_KEYS);
       keys.add(key);
@@ -186,25 +228,30 @@ export function VendorRegisterForm({
       });
       return;
     }
-    goToStep(step + 1);
+    const target = stepAfterSave(step, state, returnToCheck);
+    // Still on the way back to Check while the Food page comes first.
+    setReturnToCheck(returnToCheck && target !== CHECK_VENDOR_REGISTER_STEP_INDEX);
+    goToStep(target);
   }
 
-  // Chromium skips scrolling a field that is already partly in view, so nudge one that the
-  // sticky total bar would cover.
-  function handleFocusClearOfBar(e: React.FocusEvent<HTMLFormElement>) {
-    const bar = document.querySelector('[data-vendor-order-summary-bar]');
-    const control = e.target;
-    if (!bar || bar.contains(control)) return;
-    const barTop = bar.getBoundingClientRect().top;
-    if (!needsScrollClearOfBar(control.getBoundingClientRect(), barTop)) return;
-    const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
-    control.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+  function handleChangeFromCheck(stepIndex: number) {
+    setReturnToCheck(true);
+    goToStep(stepIndex);
+  }
+
+  function handleBack() {
+    // Back from a page opened by Change goes back to Check, where the vendor came from.
+    const target = returnToCheck
+      ? CHECK_VENDOR_REGISTER_STEP_INDEX
+      : (previousShownStepIndex(step, state) ?? step);
+    setReturnToCheck(false);
+    goToStep(target);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === 'submitting') return;
-    // Enter on steps 1 to 3 is Next; only the last step sends the registration.
+    // Enter on every page but the last is Next; only the last step sends the registration.
     if (step < LAST_VENDOR_REGISTER_STEP_INDEX) {
       handleNext();
       return;
@@ -228,6 +275,12 @@ export function VendorRegisterForm({
       return;
     }
 
+    await sendRegistration();
+  }
+
+  // POSTs the registration. A 403 means the session ended: nothing is lost, and the re-entry
+  // panel asks for the code again, then calls this once more.
+  async function sendRegistration() {
     setStatus('submitting');
     setDescriptor(null);
 
@@ -239,9 +292,13 @@ export function VendorRegisterForm({
       });
       const body = await res.json().catch(() => undefined);
       const result = describeVendorRegistrationResponse(res.status, body);
-      if (result.kind === 'success') clearVendorRegisterDraft(browserSessionStorage(), draftKey);
+      if (result.kind === 'success') clearVendorRegisterDraft(browserDraftStorage(), draftKey);
       if (result.kind === 'validation-error') {
         setStep(firstStepWithErrors(result.fieldErrors) ?? step);
+      }
+      if (result.kind === 'session-expired') {
+        pendingSubmit.current = true;
+        setSessionExpired(true);
       }
       setDescriptor(result);
       setStatus(result.kind === 'success' ? 'success' : 'error');
@@ -251,9 +308,32 @@ export function VendorRegisterForm({
     }
   }
 
+  // An upload that finds the session ended opens the same panel; nothing is resent afterwards.
+  function handleUploadSessionExpired() {
+    pendingSubmit.current = false;
+    setNotice('');
+    setSessionExpired(true);
+  }
+
+  function handleReentryVerified() {
+    setSessionExpired(false);
+    setDescriptor(null);
+    if (pendingSubmit.current) {
+      pendingSubmit.current = false;
+      void sendRegistration();
+      return;
+    }
+    setNotice(REENTRY_VERIFIED_NOTICE);
+  }
+
   const succeeded = status === 'success' && descriptor?.kind === 'success';
   const disabled = status === 'submitting';
   const isLastStep = step === LAST_VENDOR_REGISTER_STEP_INDEX;
+  // The numbered pages: everything but the welcome page, and Food only when it applies.
+  const numberedSteps = shownVendorRegisterStepIndexes(state)
+    .filter((index) => index !== 0)
+    .map((index) => ({ index, definition: VENDOR_REGISTER_STEPS[index] }));
+  const progressPosition = numberedSteps.findIndex((entry) => entry.index === step);
 
   // Only the current step's errors show on it; a message that is not a validation list shows as is.
   const stepDescriptor =
@@ -263,6 +343,7 @@ export function VendorRegisterForm({
   const showBanner =
     stepDescriptor !== null &&
     stepDescriptor.kind !== 'success' &&
+    stepDescriptor.kind !== 'session-expired' &&
     (stepDescriptor.kind !== 'validation-error' || stepDescriptor.fieldErrors.length > 0);
 
   return (
@@ -275,17 +356,43 @@ export function VendorRegisterForm({
       {succeeded ? (
         <>
           <LeadEvent form="vendor_register" />
-          <VendorRegisterSuccess descriptor={descriptor} />
+          <VendorRegisterSuccess descriptor={descriptor} businessName={state.businessName} />
         </>
       ) : (
+        <VendorRegisterUiContext.Provider value={uiContext}>
+        {sessionExpired ? (
+          <div ref={reentryRef} className="mb-8">
+            <VendorSessionReentryPanel
+              initialBusinessName={state.businessName}
+              onVerified={handleReentryVerified}
+            />
+          </div>
+        ) : null}
+        <p role="status" aria-live="polite" className="mb-4 font-sans text-[16px] text-ink empty:hidden">
+          {notice}
+        </p>
         <form
           method="post"
           onSubmit={handleSubmit}
-          onFocus={handleFocusClearOfBar}
-          className={`space-y-8 ${CLEAR_OF_TOTAL_BAR_CLASS}`}
+          className="space-y-8"
           noValidate
         >
-          <VendorRegisterProgress steps={VENDOR_REGISTER_STEPS} currentIndex={step} />
+          {step > 0 ? (
+            <button
+              id="vendor-register-back"
+              type="button"
+              disabled={disabled}
+              onClick={handleBack}
+              className="min-h-11 min-w-11 px-2 font-sans text-[16px] underline underline-offset-4 text-primary-800 disabled:opacity-60"
+            >
+              Back
+            </button>
+          ) : null}
+          <VendorRegisterProgress
+            steps={numberedSteps.map((entry) => entry.definition)}
+            currentIndex={progressPosition}
+          />
+          <p className="font-sans text-[16px] text-ink">{DRAFT_SAVED_NOTE}</p>
 
           <VendorFieldErrorsContext.Provider value={fieldErrors}>
             <VendorRegisterStepPanels
@@ -295,6 +402,7 @@ export function VendorRegisterForm({
               standPrices={standPrices}
               summary={summary}
               currentIndex={step}
+              onGoToStep={handleChangeFromCheck}
               banner={
                 showBanner && stepDescriptor ? (
                   <div ref={bannerRef} tabIndex={-1}>
@@ -305,7 +413,6 @@ export function VendorRegisterForm({
             />
           </VendorFieldErrorsContext.Provider>
 
-          {isLastStep ? null : <VendorOrderSummaryBar summary={summary} />}
 
           {/* Honeypot -- visually hidden, tab-unreachable, aria-hidden. Mirrors ContactForm.tsx. */}
           <div className="hidden" aria-hidden="true">
@@ -323,17 +430,6 @@ export function VendorRegisterForm({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {step > 0 ? (
-              <Button
-                id="vendor-register-back"
-                type="button"
-                variant="ghost"
-                disabled={disabled}
-                onClick={() => goToStep(step - 1)}
-              >
-                Back
-              </Button>
-            ) : null}
             {isLastStep ? (
               <Button
                 id="vendor-register-submit"
@@ -345,11 +441,17 @@ export function VendorRegisterForm({
               </Button>
             ) : (
               <Button id="vendor-register-next" type="submit" variant="primary" disabled={!hydrated}>
-                Next
+                {step === 0
+                  ? 'Start'
+                  : returnToCheck
+                    ? 'Save and go back to check your answers'
+                    : 'Save and continue'}
               </Button>
             )}
           </div>
+          {isLastStep ? <VendorRegisterSubmittingNote submitting={status === 'submitting'} /> : null}
         </form>
+        </VendorRegisterUiContext.Provider>
       )}
     </div>
   );

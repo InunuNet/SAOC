@@ -299,7 +299,6 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 disabled={disabled}
                 required
                 maxLength={100}
-                showRequirement
                 error={errorFor('name')}
                 autoComplete="given-name"
               />
@@ -312,7 +311,6 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 disabled={disabled}
                 required
                 maxLength={100}
-                showRequirement
                 error={errorFor('surname')}
                 autoComplete="family-name"
               />
@@ -347,7 +345,6 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 disabled={disabled}
                 required
                 maxLength={30}
-                showRequirement
                 error={errorFor('contactCell')}
                 autoComplete="tel"
               />
@@ -360,7 +357,6 @@ export function PlantEntryForm({ closed = false }: PlantEntryFormProps) {
                 disabled={disabled}
                 required
                 maxLength={254}
-                showRequirement
                 error={errorFor('email')}
                 autoComplete="email"
               />

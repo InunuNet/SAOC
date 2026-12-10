@@ -5,10 +5,10 @@ import {
 } from '@/lib/vendor-register-form-payload';
 import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
-import { VendorPermitFieldset } from './VendorPermitFieldset';
 
-// Step 4 ("Documents & terms"): permits and food documents, moved unchanged from
-// VendorCategoryFieldset.tsx, then the insurance numbers and payment reference.
+// The "Food vendors" section of the Compliance page: the certification checklist and the food
+// documents. The panel renders it, with its heading, only for a food and beverage retailer. The
+// permit fields moved to VendorCategoryFieldset.tsx (Business details page) in round 1 F4.
 interface VendorDocumentsFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -34,7 +34,6 @@ export function VendorDocumentsFieldset({
 }: VendorDocumentsFieldsetProps) {
   return (
     <div className="space-y-5">
-      <VendorPermitFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
       {isFoodRetailer(state) ? (
         <VendorFormField
           fieldKey="foodHandlingCertificateNumber"

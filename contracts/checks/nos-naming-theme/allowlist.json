@@ -69,6 +69,16 @@
       "file": "components/admin/table/columns.ts",
       "contains": "label: 'National Show Judging'",
       "reason": "Register column heading reusing Lee-Ann's field label (leeann-form-source.md line 78)."
+    },
+    {
+      "file": "components/vendors/VendorAgreementIntro.tsx",
+      "contains": "2027 SAOC National Show Vendor Terms and Conditions",
+      "reason": "The title of Lee-Ann's vendor terms document, quoted word for word in her agreement paragraph (round 1 F4)."
+    },
+    {
+      "file": "components/vendors/VendorRegisterStepPanels.tsx",
+      "contains": "organiser's of the National Show will have public liability insurance",
+      "reason": "Lee-Ann's verbatim insurance notice on the vendor form (round 1 F4); her wording is not rewritten."
     }
   ]
 }

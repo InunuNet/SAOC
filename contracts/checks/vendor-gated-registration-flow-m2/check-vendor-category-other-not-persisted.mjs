@@ -40,12 +40,12 @@ const NOW = new Date('2027-02-01T00:00:00Z');
 const rawInput = {
   businessName: 'Test Orchid Traders',
   contactPersonName: 'Jane Test',
-  contactCellPhone: '0821234567',
+  contactCellPhone: '+27821234567',
   contactEmail: 'jane.test@example.com',
   productDescription: 'Assorted cymbidium and cattleya orchids.',
   physicalAddress: '123 Orchid Lane, Cape Town',
   emergencyContactName: 'John Test',
-  emergencyContactCellPhone: '0837654321',
+  emergencyContactCellPhone: '+27837654321',
   vendorCategory: ['orchids'],
   boothCount: 1,
   boothSize: 'single', // M2 fix pass, 2026-09-01: boothSize is now required (lib/vendor-submissions.ts)
@@ -64,10 +64,15 @@ const result = await handleVendorRegistration(rawInput, {
   rateLimitKey: 'contract-check-vendor-category-other-not-persisted',
   getPriorAttempts: () => [],
   recordAttempt: () => {},
-  async write(doc) {
-    capturedDoc = doc;
-    return { id: 'contract-check-mock-id' };
+  allocateSubmissionId: () => 'contract-check-mock-id',
+  async issuePaymentLink() {
+    return null;
   },
+  async write(_id, doc) {
+    capturedDoc = doc;
+  },
+  async sendPaymentLinkEmail() {},
+  async markPaymentLinkEmailFailed() {},
   async sendConfirmationEmail() {},
   // G1 (vendor-flow-notifications) -- VendorRegistrationHandlerDeps gained this required dep;
   // a resolving fake here so this check exercises the real, current deps shape rather than a

@@ -63,7 +63,7 @@ const order = (status, boothSize, amount = 1500) =>
 // Match.
 let r = compareStandSize({ boothSize: 'double' }, order('paid', 2));
 expect(r.mismatch === null && r.notice === null, 'match must not flag a mismatch.');
-expect(r.amountText === 'R1500.00', `paid amount must come from order.amount, got ${r.amountText}.`);
+expect(r.amountText === 'R1,500.00', `paid amount must come from order.amount, got ${r.amountText}.`);
 // Mismatch up and down.
 r = compareStandSize({ boothSize: 'double' }, order('paid', 3));
 expect(r.mismatch === 'up' && /triple stand; registered as double/.test(r.notice ?? ''), 'paid triple vs double must flag up with a notice.');
@@ -82,7 +82,7 @@ r = compareStandSize({ boothSize: 'double' }, order('pending', 3));
 expect(r.mismatch === null && r.amountText === null && /pending/.test(r.statusNote ?? ''), 'unpaid order shows selected size and status, no amount, no mismatch.');
 // Amount is independent of the size.
 r = compareStandSize({ boothSize: 'double' }, order('paid', undefined, 1500));
-expect(r.amountText === 'R1500.00' && r.sizeLabel === null && r.mismatch === null, 'paid order with an amount and no size must still show the amount.');
+expect(r.amountText === 'R1,500.00' && r.sizeLabel === null && r.mismatch === null, 'paid order with an amount and no size must still show the amount.');
 r = compareStandSize({ boothSize: 'double' }, order('paid', 3, null));
 expect(r.amountText === null && r.sizeKey === 'triple' && r.mismatch === 'up', 'paid order with a size and no amount shows the size only.');
 
@@ -164,12 +164,12 @@ expect(count(text(renderTable(false, true)), MARKER) === 0, 'no mismatch must re
 
 // Detail: sizes use the registration form labels; the amount shows with or without a size.
 let d = text(renderDetail(order('paid', 3)));
-expect(d.includes('Stand size paid 3 Stands (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple stand/.test(d), 'detail must show the paid size by its label, the real amount and the notice.');
+expect(d.includes('Stand size paid 3 Stands (Triple) — 7m x 3m') && d.includes('Amount paid R1,500.00') && /Check Paid for a triple stand/.test(d), 'detail must show the paid size by its label, the real amount and the notice.');
 expect(!d.includes('0.01'), 'detail must not show the gateway amount.');
 d = text(renderDetail(order('pending', 3)));
 expect(d.includes('Stand size selected 3 Stands (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid'), 'unpaid detail must show the labelled size with a pending note and no amount.');
 d = text(renderDetail(order('paid', undefined, 1500)));
-expect(d.includes('Amount paid R1500.00') && !d.includes('Stand size paid'), 'paid order without a size must still show the amount.');
+expect(d.includes('Amount paid R1,500.00') && !d.includes('Stand size paid'), 'paid order without a size must still show the amount.');
 d = text(renderDetail(null));
 expect(!d.includes('Amount paid') && !d.includes('Stand size paid') && !d.includes('Stand size selected'), 'no order must add no rows.');
 
@@ -212,13 +212,13 @@ const OTHER_ORDER = 'Stand size paid';
 let page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 3 }) });
 d = text(page.html);
 expect(findElement(page.element, VendorSubmissionDetail) !== null, 'detail page must render VendorSubmissionDetail.');
-expect(d.includes('Stand size paid 3 Stands (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple stand/.test(d), 'detail page: a paid mismatch must show the paid size, the real amount and the notice.');
+expect(d.includes('Stand size paid 3 Stands (Triple) — 7m x 3m') && d.includes('Amount paid R1,500.00') && /Check Paid for a triple stand/.test(d), 'detail page: a paid mismatch must show the paid size, the real amount and the notice.');
 expect(!d.includes('0.01'), 'detail page must not show the gateway amount.');
 expect(page.reads.join() === 'vendorSubmissions/v1,vendorStandOrders/v1', `detail page must read exactly the submission and its order, read: ${page.reads.join()}.`);
 // Detail: a match shows the size and amount and no notice.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 2 }) });
 d = text(page.html);
-expect(d.includes('Stand size paid 2 Stands (Double)') && d.includes('Amount paid R1500.00') && !/Check Paid for a/.test(d), 'detail page: a matching order must show no mismatch notice.');
+expect(d.includes('Stand size paid 2 Stands (Double)') && d.includes('Amount paid R1,500.00') && !/Check Paid for a/.test(d), 'detail page: a matching order must show no mismatch notice.');
 // Detail: an unpaid order shows the selected size and no amount.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ status: 'pending', boothSize: 3 }) });
 d = text(page.html);
@@ -229,13 +229,13 @@ expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amou
 page = await detailPage('v1', 'beta', { v1: rawSubmission('Fynbos Pottery', 'double', 'beta') }, { v1: rawOrder({ issuedInTestMode: false }) });
 expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amount paid'), 'detail page: a live order must not show on beta.');
 page = await detailPage('v1', 'beta', { v1: rawSubmission('Fynbos Pottery', 'double', 'beta') }, { v1: rawOrder({ issuedInTestMode: true }) });
-expect(text(page.html).includes('Amount paid R1500.00'), 'detail page: a beta order must show on beta.');
+expect(text(page.html).includes('Amount paid R1,500.00'), 'detail page: a beta order must show on beta.');
 // Detail: another vendor's order never shows; the right vendor's does.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v2: rawOrder({ boothSize: 3 }) });
 expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amount paid'), "detail page: another vendor's order must not show.");
 page = await detailPage('v2', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 1, amount: 700 }), v2: rawOrder({ boothSize: 3, amount: 2100 }) });
 d = text(page.html);
-expect(d.includes('Amount paid R2100.00') && !d.includes('R700.00'), 'detail page: each vendor must see only their own order.');
+expect(d.includes('Amount paid R2,100.00') && !d.includes('R700.00'), 'detail page: each vendor must see only their own order.');
 // Detail: a registration of the other environment is not found.
 let notFound = null;
 try { await detailPage('v1', 'live', { v1: rawSubmission('Fynbos Pottery', 'double', 'beta') }, {}); } catch (error) { notFound = error; }

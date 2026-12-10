@@ -3,10 +3,30 @@ import type { ReactNode } from 'react';
 import type { VendorApplication, VendorStandOrderStatus, VendorSubmission } from '@/types/index';
 import { formatAdminDateTime } from '@/lib/admin-format';
 import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
+import {
+  AUTO_APPROVED_LABEL,
+  PAYMENT_LINK_EMAIL_NOT_SENT_LABEL,
+  isAutoApproved,
+  paymentLinkEmailNotSent,
+} from '@/lib/vendor-auto-approval';
 import { listingStatusLines } from '@/lib/vendor-listing-status';
+import { vendorApplicationStandSizeLabel } from '@/lib/vendor-application-stand-size-label';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
+import {
+  ENTITY_TYPE_LABELS,
+  FOOD_CERTIFICATION_LABELS,
+  humanise,
+  PAYMENT_METHOD_LABELS,
+  WASTE_TYPE_LABELS,
+} from '@/lib/vendor-submission-labels';
+import { setupSlotLabel, VENDOR_SETUP_DAYS } from '@/lib/vendor-setup-slots';
+import { formatVehicleForDisplay, vehiclesForDisplay } from '@/lib/vendor-vehicles';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
-import { compareStandSize, type StandOrderSizeFacts } from '@/lib/vendor-stand-paid-size';
+import {
+  compareStandSize,
+  STAND_SIZE_DISPLAY_LABELS,
+  type StandOrderSizeFacts,
+} from '@/lib/vendor-stand-paid-size';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import type { StandLinkAdminState, StandLinkAdminView } from '@/lib/vendor-stand-payment-link';
 import { CARD_CLASS } from './tokens';
@@ -57,51 +77,7 @@ const CENTS_PER_RAND = 100;
 
 type DetailRow = { label: string; value: ReactNode };
 
-// Labels as the registration form shows them (components/vendors/*Fieldset.tsx).
-const BOOTH_SIZE_LABELS: Record<string, string> = {
-  single: '1 Single Stand — 2.5m x 3m',
-  double: '2 Stands (Double) — 5m x 3m',
-  triple: '3 Stands (Triple) — 7m x 3m',
-};
-const ENTITY_TYPE_LABELS: Record<string, string> = {
-  company: 'Company',
-  'close-corporation': 'Close Corporation',
-  'sole-proprietor': 'Sole Proprietor',
-  partnership: 'Partnership',
-  individual: 'Individual',
-  other: 'Other',
-};
-const WASTE_TYPE_LABELS: Record<string, string> = {
-  general: 'General waste',
-  'cardboard-packaging': 'Cardboard / packaging',
-  'plant-material': 'Plant material',
-  'food-waste': 'Food Waste',
-  wastewater: 'Wastewater',
-  other: 'Other',
-};
-const FOOD_CERTIFICATION_LABELS: Record<string, string> = {
-  'mobile-coa': 'Mobile certificate of acceptability',
-  'perishable-foodstuff-licence': 'Perishable Foodstuff Licence',
-  'hawker-informal-trading-permit': 'Hawker/Informal Trading Permit',
-  'mobile-gas-compliance-certificate': 'Mobile gas certificate of compliance',
-  'fire-safety-compliance': 'Fire safety compliance',
-  'vehicle-fitness-certificate': 'Certificate of fitness for vehicles',
-};
-const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  eft: 'EFT',
-  'not-applicable': 'Not applicable',
-};
-const VEHICLE_REGISTRATION_FIELDS: ReadonlyArray<readonly [string, keyof VendorSubmission]> = [
-  ['Car registration', 'carRegistrationNumber'],
-  ['SUV / bakkie registration', 'suvBakkieRegistrationNumber'],
-  ['Panel van registration', 'panelVanRegistrationNumber'],
-  ['Delivery van registration', 'deliveryVanRegistrationNumber'],
-  ['Truck registration', 'truckRegistrationNumber'],
-  ['Trailer registration', 'trailerRegistrationNumber'],
-  ['Other vehicle registration', 'otherVehicleRegistrationNumber'],
-];
+const BOOTH_SIZE_LABELS = STAND_SIZE_DISPLAY_LABELS;
 const SOCIAL_FIELDS: ReadonlyArray<readonly [string, keyof VendorSubmission]> = [
   ['Facebook', 'facebookHandle'],
   ['Instagram', 'instagramHandle'],
@@ -122,17 +98,12 @@ function yesNo(value: unknown): string | null {
   return null;
 }
 
-function humanise(slug: string): string {
-  const spaced = slug.replace(/-/g, ' ');
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}
-
-function labelled(value: unknown, labels: Record<string, string>): string | null {
+function labelled(value: unknown, labels: Readonly<Record<string, string>>): string | null {
   const slug = text(value);
   return slug === null ? null : (labels[slug] ?? humanise(slug));
 }
 
-function labelledList(value: unknown, labels: Record<string, string>): string | null {
+function labelledList(value: unknown, labels: Readonly<Record<string, string>>): string | null {
   if (!Array.isArray(value)) return null;
   const items = value
     .map((entry) => labelled(entry, labels))
@@ -258,8 +229,10 @@ function businessRows(s: VendorSubmission): DetailRow[] {
     ...legacyRow('Social media handle', text(s.socialMediaHandle)),
     row('Status', labelled(s.status, {})),
     row('Submitted', when(s.submittedAt)),
-    row('Reviewed by', text(s.reviewedBy)),
-    row('Reviewed', when(s.reviewedAt)),
+    ...(isAutoApproved(s)
+      ? [row('Registration approval', AUTO_APPROVED_LABEL), row('Approved', when(s.approvedAt))]
+      : [row('Reviewed by', text(s.reviewedBy)), row('Reviewed', when(s.reviewedAt))]),
+    ...(paymentLinkEmailNotSent(s) ? [row('Payment link', PAYMENT_LINK_EMAIL_NOT_SENT_LABEL)] : []),
   ];
 }
 
@@ -402,6 +375,16 @@ function gasRows(s: VendorSubmission): DetailRow[] {
   ];
 }
 
+function setupDayLabel(day: unknown): string | null {
+  const value = text(day);
+  return value === null ? null : (VENDOR_SETUP_DAYS.find((d) => d.value === value)?.label ?? value);
+}
+
+function setupSlotText(slot: unknown): string | null {
+  const value = text(slot);
+  return value === null ? null : setupSlotLabel(value);
+}
+
 function staffRows(s: VendorSubmission): DetailRow[] {
   return [
     row('Staff on setup day', text(s.staffCountSetupDay)),
@@ -416,10 +399,13 @@ function staffRows(s: VendorSubmission): DetailRow[] {
     row('Vehicle height', text(s.vehicleHeight)),
     row('Vehicle length', text(s.vehicleLength)),
     row('Trailer attached', yesNo(s.trailerAttached)),
-    ...VEHICLE_REGISTRATION_FIELDS.map(([label, key]) => row(label, text(s[key]))),
-    row('Other vehicle description', text(s.otherVehicleDescription)),
+    ...vehiclesForDisplay(s).map((vehicle, index) =>
+      row(`Vehicle ${index + 1}`, formatVehicleForDisplay(vehicle)),
+    ),
     ...legacyRow('Vehicle registrations', text(s.vehicleRegistrations)),
-    row('Load-in slot', text(s.loadInSlot)),
+    row('Set-up day', setupDayLabel(s.setupDay)),
+    row('Set-up time slot', setupSlotText(s.setupSlot)),
+    ...legacyRow('Load-in slot', text(s.loadInSlot)),
     row('Load-out slot', text(s.loadOutSlot)),
   ];
 }
@@ -534,7 +520,10 @@ function declarationRows(s: VendorSubmission): DetailRow[] {
 
 function applicationRows(application: VendorApplication): DetailRow[] {
   return [
-    row('Indicative number of stands', text(application.indicativeBoothCount)),
+    row(
+      'Stand size',
+      text(vendorApplicationStandSizeLabel(application.indicativeBoothCount)),
+    ),
     row('Category', categoryList(application.vendorCategory)),
     row('Status', labelled(application.status, {})),
     row('Submitted', when(application.submittedAt)),

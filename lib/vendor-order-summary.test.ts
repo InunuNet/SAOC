@@ -27,15 +27,17 @@ test('a stand size is priced from the server quote, with the early-bird regular 
   assert.equal(double.lines[0].regularUnitAmountCents, null);
 });
 
-test('tables and chairs are listed with a quantity and no invented rate', () => {
+test('tables at R400 and chairs at R80 are priced into the total', () => {
   const summary = buildVendorOrderSummary(
     { boothSize: 'triple', tableCount: '2', chairCount: '4' },
     QUOTES,
   );
-  assert.equal(summary.totalCents, 270000, 'unpriced lines add nothing');
-  assert.deepEqual(summary.unpricedLineKeys, ['tables', 'chairs']);
+  assert.equal(summary.totalCents, 382000);
+  assert.deepEqual(summary.unpricedLineKeys, []);
   assert.equal(summary.lines[1].quantity, 2);
-  assert.equal(summary.lines[1].lineAmountCents, null);
+  assert.equal(summary.lines[1].unitAmountCents, 40000);
+  assert.equal(summary.lines[1].lineAmountCents, 80000);
+  assert.equal(summary.lines[2].lineAmountCents, 32000);
 });
 
 test('zero, blank and non-numeric counts add no line', () => {

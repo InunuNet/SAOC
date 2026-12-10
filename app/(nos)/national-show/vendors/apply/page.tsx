@@ -4,6 +4,7 @@ import { heroFactsFromShow, NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { VendorApplyForm } from '@/components/vendors';
 import { loadShowFacts } from '@/lib/data/show-facts';
+import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 
@@ -21,10 +22,24 @@ export const metadata: Metadata = buildPageMetadata({
 
 const FACTS_LABELS = ['Dates', 'Venue', 'Host'] as const;
 
+/** Server prices per stand size; null on any failure so the sizes show without prices. */
+async function readStandPrices() {
+  try {
+    return await resolveVendorStandPriceQuotes(new Date());
+  } catch (error) {
+    console.error(
+      '[vendors/apply/page] stand prices could not be resolved; showing sizes without prices.',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    return null;
+  }
+}
+
 // F10 (nos-design-system, M3): applying should feel like an invitation to a curated trade
 // floor, not a bureaucratic form (research item D, WOC framing).
 export default async function VendorApplyPage() {
   const facts = await loadShowFacts();
+  const standPrices = await readStandPrices();
   return (
     <>
       <NosHero
@@ -38,7 +53,7 @@ export default async function VendorApplyPage() {
 
       <NosSection>
         <div className="max-w-4xl">
-          <VendorApplyForm />
+          <VendorApplyForm standPrices={standPrices} />
         </div>
       </NosSection>
     </>

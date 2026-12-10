@@ -1,3 +1,4 @@
+import { buildVendorRegisterPrefill, type VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import { getSecret } from '@/lib/secrets';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
@@ -33,9 +34,10 @@ import { nosOgImage } from '@/app/(nos)/national-show/og-image';
  * found, wrong status, already consumed -- renders the two-field code-entry form instead. Fails
  * closed: the default branch is the gate, not access.
  *
- * `?name=&code=` search params (carried by the approval email's convenience link) only
- * PREFILL the code-entry form's two inputs -- the vendor still must submit through the
- * rate-limited verify-code endpoint; the link is never itself a bypass.
+ * `?name=&code=` search params (carried by the approval email's convenience link) fill the
+ * code-entry form's two inputs and the form submits them once on load -- through the same
+ * rate-limited verify-code endpoint a typed code uses; the link is never itself a bypass, and
+ * a failed check leaves the form and its error on screen.
  */
 // noIndex: this route is reachable only behind the gate described above, so it is not public
 // content and has nothing to rank for. It is also excluded from the sitemap, and carries no
@@ -93,6 +95,8 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
               initialBusinessName={session.verifiedBusinessName}
               standPrices={standPrices}
               draftKey={session.draftKey}
+              initialBoothSize={session.initialBoothSize}
+              initialAnswers={session.prefill}
             />
           ) : (
             <VendorRegistrationCodeEntryForm
@@ -116,7 +120,20 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
  */
 type VendorRegistrationSession =
   | { usable: false }
-  | { usable: true; verifiedBusinessName: string; draftKey: string };
+  | {
+      usable: true;
+      verifiedBusinessName: string;
+      draftKey: string;
+      initialBoothSize: string;
+      prefill: VendorRegisterPrefill;
+    };
+
+/** The application's stand count (1, 2 or 3) as the registration form's size value. */
+const BOOTH_SIZE_BY_COUNT: Readonly<Record<number, string>> = {
+  1: 'single',
+  2: 'double',
+  3: 'triple',
+};
 
 const SESSION_UNUSABLE: VendorRegistrationSession = { usable: false };
 
@@ -178,6 +195,10 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     usable: true,
     verifiedBusinessName: typeof data.businessName === 'string' ? data.businessName : '',
     draftKey: vendorRegisterDraftKey(verification.applicationId, currentGeneration),
+    initialBoothSize: typeof data.indicativeBoothCount === 'number'
+      ? (BOOTH_SIZE_BY_COUNT[data.indicativeBoothCount] ?? '')
+      : '',
+    prefill: buildVendorRegisterPrefill(data),
   };
 }
 

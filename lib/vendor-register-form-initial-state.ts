@@ -22,7 +22,7 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   cipcNumber: '',
   vatRegistered: '',
   vatNumber: '',
-  countryOfBusinessRegistration: '',
+  countryOfBusinessRegistration: 'South Africa',
   website: '',
   emergencyContactName: '',
   emergencyContactRelationship: '',
@@ -68,20 +68,19 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   staffCountDay3: '',
   staffCountBreakdownDay: '',
 
-  carRegistrationNumber: '',
-  suvBakkieRegistrationNumber: '',
-  panelVanRegistrationNumber: '',
-  deliveryVanRegistrationNumber: '',
-  truckRegistrationNumber: '',
-  trailerRegistrationNumber: '',
-  otherVehicleRegistrationNumber: '',
-  otherVehicleDescription: '',
-
-  loadInSlot: '',
+  setupDay: '',
+  setupSlot: '',
+  vehicles: [],
   loadOutSlot: '',
   bio: '',
 
   marketingPermission: '',
+  marketingAssets: {
+    logo: null,
+    'product-photo-1': null,
+    'product-photo-2': null,
+    'product-photo-3': null,
+  },
 
   publicLiabilityInsurancePolicyNumber: '',
   productLiabilityInsurancePolicyNumber: '',

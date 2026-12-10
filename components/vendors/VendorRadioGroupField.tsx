@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react';
 
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 
 interface VendorRadioGroupOption {
   value: string;
@@ -20,14 +21,16 @@ interface VendorRadioGroupFieldProps {
   onChange: (value: string) => void;
   disabled: boolean;
   required: boolean;
+  /** Explicit error sentence; wins over the registration form's error context. */
+  error?: string;
 }
 
-const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
+const legendClass = 'nos-form-label';
 const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
 const detailLabelClass = 'flex min-h-11 flex-col gap-1 font-sans text-[15px] text-ink';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const radioClass =
-  'size-6 shrink-0 border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+  'size-6 shrink-0 accent-primary border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 
 export function VendorRadioGroupField({
   fieldKey,
@@ -38,8 +41,9 @@ export function VendorRadioGroupField({
   onChange,
   disabled,
   required,
+  error: explicitError,
 }: VendorRadioGroupFieldProps) {
-  const error = useVendorFieldError(fieldKey);
+  const error = useVendorFieldError(fieldKey, explicitError);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
 
@@ -53,6 +57,7 @@ export function VendorRadioGroupField({
     >
       <legend className={legendClass}>
         {label}
+        <VendorOptionalMark required={required} />
       </legend>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {options.map((option) => {

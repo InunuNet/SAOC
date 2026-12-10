@@ -61,7 +61,6 @@ export function PlantEntryPlantRows({ rows, onChange, disabled, errorFor }: Plan
                 disabled={disabled}
                 required
                 maxLength={PLANT_ENTRY_FIELD_MAX_LENGTHS.plantName}
-                showRequirement
                 error={errorFor(key('plantName'))}
               />
               <VendorFormField
@@ -73,7 +72,6 @@ export function PlantEntryPlantRows({ rows, onChange, disabled, errorFor }: Plan
                 disabled={disabled}
                 required
                 maxLength={PLANT_ENTRY_FIELD_MAX_LENGTHS.classNumber}
-                showRequirement
                 error={errorFor(key('classNumber'))}
               />
             </div>

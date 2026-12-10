@@ -104,6 +104,27 @@ describe('check 12: stand ITN modes', () => {
     assert.ok(!reads.includes('OZOW_PRIVATE_KEY') && !reads.includes('OZOW_SITE_CODE'), reads.join());
   });
 
+  test('settlement fills the submission payment reference when it has none', async () => {
+    seed(false);
+    await deliver(notice(LIVE_KEY, 'false'));
+    const submission = state.store.get('vendorSubmissions', SUB) as Json;
+    assert.equal(submission['paymentReceived'], true);
+    assert.equal(submission['paymentReference'], REFERENCE);
+  });
+
+  test('settlement keeps a payment reference the vendor already typed', async () => {
+    seed(false);
+    state.store.seed('vendorSubmissions', SUB, {
+      status: 'approved',
+      businessName: 'Acme',
+      contactEmail: 'a@example.invalid',
+      paymentReference: 'MY-EFT-REF',
+    });
+    await deliver(notice(LIVE_KEY, 'false'));
+    const submission = state.store.get('vendorSubmissions', SUB) as Json;
+    assert.equal(submission['paymentReference'], 'MY-EFT-REF');
+  });
+
   test('a live stand order refuses a sandbox-signed notice', async () => {
     seed(false);
     await deliver(notice(SANDBOX_KEY, 'true'));

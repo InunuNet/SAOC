@@ -99,6 +99,12 @@ function assertNoPii(label, captured) {
       rateLimitKey: 'vendor-register-ip:203.0.113.5',
       getPriorAttempts: () => [],
       recordAttempt: () => {},
+      allocateSubmissionId: () => 'write-id-a',
+      // Round 1 F2 deps: the id is allocated first, the link is minted for it, and the
+      // payment-link email plus its failure flag follow the confirmation email.
+      issuePaymentLink: async () => null,
+      sendPaymentLinkEmail: async () => {},
+      markPaymentLinkEmailFailed: async () => {},
       write: async () => {
         throw new Error('firestore write failed (fixture)');
       },
@@ -119,7 +125,13 @@ function assertNoPii(label, captured) {
       rateLimitKey: 'vendor-register-ip:203.0.113.6',
       getPriorAttempts: () => [],
       recordAttempt: () => {},
-      write: async () => ({ id: 'write-id-b' }),
+      allocateSubmissionId: () => 'write-id-b',
+      // Round 1 F2 deps: the id is allocated first, the link is minted for it, and the
+      // payment-link email plus its failure flag follow the confirmation email.
+      issuePaymentLink: async () => null,
+      sendPaymentLinkEmail: async () => {},
+      markPaymentLinkEmailFailed: async () => {},
+      write: async () => {},
       sendConfirmationEmail: async () => {
         throw emailRejection;
       },
@@ -163,7 +175,13 @@ function assertNoPii(label, captured) {
       rateLimitKey: rateLimitedKey,
       getPriorAttempts: () => priorAttempts,
       recordAttempt: () => {},
-      write: async () => ({ id: 'unexpected-write-c' }),
+      allocateSubmissionId: () => 'unexpected-write-c',
+      // Round 1 F2 deps: the id is allocated first, the link is minted for it, and the
+      // payment-link email plus its failure flag follow the confirmation email.
+      issuePaymentLink: async () => null,
+      sendPaymentLinkEmail: async () => {},
+      markPaymentLinkEmailFailed: async () => {},
+      write: async () => {},
       sendConfirmationEmail: async () => {},
       onEmailError: () => {},
     }),

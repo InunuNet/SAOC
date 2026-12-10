@@ -83,7 +83,6 @@ test('BI3 the guarded routes answer their existing not-found response', () => {
   const expected: Array<[string, string]> = [
     ['vendors/[id]/review', 'Vendor submission not found.'],
     ['vendors/[id]/payment', 'Vendor submission not found.'],
-    ['vendors/[id]/resend-photo-link', 'Vendor submission not found.'],
     ['vendors/[id]/resend-payment-link', 'Vendor submission not found.'],
     ['vendors/[id]/publish-listing', 'Vendor submission not found.'],
     ['vendors/applications/[id]/review', 'Vendor application not found.'],
@@ -179,10 +178,10 @@ test('BI7 public id and code lookups are scoped to the request environment', () 
   assert.ok(
     register.indexOf('formRecordVisibleIn(formEnv.env') < register.indexOf('claimRegistrationToken(db'),
   );
-  for (const route of ['proof-of-payment', 'marketing-asset']) {
-    const source = read('app', 'api', 'vendors', '[id]', route, 'route.ts');
-    assert.match(source, /formRecordVisibleToRequest\(request, snapshot\.data\(\)\)/, route);
-  }
+  // The post-submit [id] upload routes are retired (round 1 F8); the staging route scopes the
+  // application it resolves from the session cookie to the request environment.
+  const staging = read('app', 'api', 'vendors', 'register', 'marketing-asset', 'route.ts');
+  assert.match(staging, /formRecordVisibleIn\(formEnv\.env, application\?\.\['deployEnv'\]\)/);
   const initiate = read('app', 'api', 'vendors', 'stand-payment', 'initiate', 'route.ts');
   // The route decides from the SAME `env` its payment mode came from (requestHostContext), so a
   // submission of the other environment gets the generic refusal. Behaviour is pinned in

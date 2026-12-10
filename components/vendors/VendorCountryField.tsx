@@ -1,8 +1,11 @@
 'use client';
 
+import { useState } from 'react';
+
 import { SearchableCombobox } from '@/components/forms/SearchableCombobox';
 import { COUNTRIES_DISPLAY_ORDER, filterCountries } from '@/lib/countries';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { useVendorRegisterUi } from './VendorRegisterUiContext';
 import {
   vendorFieldErrorClass,
   vendorFieldInputClass,
@@ -10,11 +13,12 @@ import {
   vendorFieldLabelClass,
 } from './VendorFormField';
 
-// Searchable country dropdown. The stored value is always an exact name from lib/countries.ts or
-// '' -- the server accepts nothing else. The combobox behaviour lives in
-// components/forms/SearchableCombobox.tsx (shared with the phone country-code picker); field
-// chrome reuses VendorFormField's classes. id contract matches VendorFormField:
-// id="vendor-register-<fieldKey>".
+// "Is your business registered in South Africa?" Yes (default) / No. The searchable country list
+// shows only for No. The stored value is always an exact name from lib/countries.ts or '' -- the
+// server accepts nothing else. Typed text that matches no country is kept on screen with a
+// message, never silently cleared. The combobox behaviour lives in
+// components/forms/SearchableCombobox.tsx (shared with the phone country-code picker). id contract
+// matches VendorFormField: id="vendor-register-<fieldKey>" is the country input.
 interface VendorCountryFieldProps {
   fieldKey: string;
   label: string;
@@ -25,6 +29,23 @@ interface VendorCountryFieldProps {
 }
 
 const COUNTRY_NOUNS = ['country', 'countries'] as const;
+const SOUTH_AFRICA = 'South Africa';
+const SOUTH_AFRICA_ALIASES: ReadonlySet<string> = new Set([
+  'sa',
+  'rsa',
+  'republic of south africa',
+]);
+export const COUNTRY_NOT_IN_LIST_MESSAGE = 'Choose a country from the list.';
+const YES_NO_QUESTION = 'Is your business registered in South Africa?';
+const radioLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[16px] text-ink';
+const radioClass =
+  'size-6 accent-primary border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+
+/** Typed shorthand for South Africa: SA, RSA, Republic of South Africa (any case, spacing). */
+export function resolveCountryAlias(query: string): string | undefined {
+  const plain = query.trim().replace(/\./g, '').replace(/\s+/g, ' ').toLowerCase();
+  return SOUTH_AFRICA_ALIASES.has(plain) ? SOUTH_AFRICA : undefined;
+}
 
 export function VendorCountryField({
   fieldKey,
@@ -34,34 +55,92 @@ export function VendorCountryField({
   disabled,
   placeholder,
 }: VendorCountryFieldProps) {
-  const error = useVendorFieldError(fieldKey);
+  const serverError = useVendorFieldError(fieldKey);
+  const { markOptional } = useVendorRegisterUi();
+  // Yes/No is derived from `value`, so a draft restored after mount is shown as it will be sent:
+  // South Africa or empty is Yes, any other country is No. Only "No chosen, no country yet" is local.
+  const [noChosen, setNoChosen] = useState(false);
+  const otherCountry = (value !== '' && value !== SOUTH_AFRICA) || (noChosen && value === '');
+  const [unmatched, setUnmatched] = useState<string | null>(null);
+  const error = serverError ?? (unmatched !== null ? COUNTRY_NOT_IN_LIST_MESSAGE : undefined);
+  // The country is always optional, so the tag goes into the label text (the combobox takes a string).
+  const shownLabel = markOptional ? `${label} (optional)` : label;
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
-  const combobox = (
-    <SearchableCombobox
-      id={id}
-      name={fieldKey}
-      label={label}
-      labelClass={vendorFieldLabelClass}
-      inputClass={`${vendorFieldInputClass} ${error ? `${vendorFieldInputErrorClass} ` : ''}w-full`}
-      options={COUNTRIES_DISPLAY_ORDER}
-      filter={filterCountries}
-      value={value}
-      onChange={onChange}
-      disabled={disabled}
-      placeholder={placeholder}
-      nouns={COUNTRY_NOUNS}
-      invalid={Boolean(error)}
-      describedBy={error ? errorId : undefined}
-    />
+  const groupId = `${id}-registered-in-sa`;
+
+  function choose(inSouthAfrica: boolean) {
+    setNoChosen(!inSouthAfrica);
+    setUnmatched(null);
+    onChange(inSouthAfrica ? SOUTH_AFRICA : '');
+  }
+
+  const options = [
+    { id: 'yes', text: 'Yes', checked: !otherCountry },
+    { id: 'no', text: 'No', checked: otherCountry },
+  ];
+  const radios = (
+    <fieldset id={groupId} className="space-y-2">
+      <legend className={vendorFieldLabelClass}>{YES_NO_QUESTION}</legend>
+      <div className="flex gap-6">
+        {options.map((option) => (
+          <label key={option.id} htmlFor={`${groupId}-${option.id}`} className={radioLabelClass}>
+            <input
+              id={`${groupId}-${option.id}`}
+              type="radio"
+              name={`${fieldKey}-registered-in-sa`}
+              checked={option.checked}
+              onChange={() => choose(option.id === 'yes')}
+              disabled={disabled}
+              className={radioClass}
+            />
+            {option.text}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
-  if (!error) return combobox;
+  if (!otherCountry) {
+    return (
+      <div className="space-y-1.5">
+        {radios}
+        {error ? (
+          <p id={errorId} className={vendorFieldErrorClass}>
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-1.5">
-      {combobox}
-      <p id={errorId} className={vendorFieldErrorClass}>
-        {error}
-      </p>
+    <div className="space-y-3">
+      {radios}
+      <div className="space-y-1.5">
+        <SearchableCombobox
+          id={id}
+          name={fieldKey}
+          label={shownLabel}
+          labelClass={vendorFieldLabelClass}
+          inputClass={`${vendorFieldInputClass} ${error ? `${vendorFieldInputErrorClass} ` : ''}w-full`}
+          options={COUNTRIES_DISPLAY_ORDER}
+          filter={filterCountries}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          placeholder={placeholder}
+          nouns={COUNTRY_NOUNS}
+          invalid={Boolean(error)}
+          describedBy={error ? errorId : undefined}
+          resolveAlias={resolveCountryAlias}
+          onUnmatched={setUnmatched}
+        />
+        {error ? (
+          <p id={errorId} className={vendorFieldErrorClass}>
+            {error}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }
