@@ -57,8 +57,10 @@ export function VendorCountryField({
 }: VendorCountryFieldProps) {
   const serverError = useVendorFieldError(fieldKey);
   const { markOptional } = useVendorRegisterUi();
-  // Yes is the default. The list shows for No, or for a restored draft that holds another country.
-  const [otherCountry, setOtherCountry] = useState(value !== '' && value !== SOUTH_AFRICA);
+  // Yes/No is derived from `value`, so a draft restored after mount is shown as it will be sent:
+  // South Africa or empty is Yes, any other country is No. Only "No chosen, no country yet" is local.
+  const [noChosen, setNoChosen] = useState(false);
+  const otherCountry = (value !== '' && value !== SOUTH_AFRICA) || (noChosen && value === '');
   const [unmatched, setUnmatched] = useState<string | null>(null);
   const error = serverError ?? (unmatched !== null ? COUNTRY_NOT_IN_LIST_MESSAGE : undefined);
   // The country is always optional, so the tag goes into the label text (the combobox takes a string).
@@ -68,7 +70,7 @@ export function VendorCountryField({
   const groupId = `${id}-registered-in-sa`;
 
   function choose(inSouthAfrica: boolean) {
-    setOtherCountry(!inSouthAfrica);
+    setNoChosen(!inSouthAfrica);
     setUnmatched(null);
     onChange(inSouthAfrica ? SOUTH_AFRICA : '');
   }

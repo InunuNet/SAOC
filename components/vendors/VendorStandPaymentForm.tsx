@@ -84,6 +84,11 @@ export function VendorStandPaymentForm({
   const [quotes, setQuotes] = useState<VendorStandPriceQuote[] | null>(prices);
   const [shownOrder, setShownOrder] = useState<VendorStandPaymentOrder | null>(order);
   const [sizeOrders, setSizeOrders] = useState<VendorStandOrdersBySize | null>(orderBySize);
+  // A 409's order for a sizeless record that had no per-size orders: used for that size only.
+  const [adopted, setAdopted] = useState<{
+    size: VendorStandBoothSizeValue;
+    order: VendorStandPaymentOrder;
+  } | null>(null);
   const [priceChanged, setPriceChanged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // Set synchronously before the first await so two submit events in the same tick cannot both
@@ -102,7 +107,10 @@ export function VendorStandPaymentForm({
   const selectedQuote = quoteFor(boothSize);
   // The order the charge will be: the registered one, or for a sizeless record the one for the size
   // chosen (stand plus the stored extras), so what is shown and posted equals the server total.
-  const chosenOrder = shownOrder ?? sizeOrders?.[boothSize] ?? null;
+  const chosenOrder =
+    shownOrder ??
+    sizeOrders?.[boothSize] ??
+    (adopted && adopted.size === boothSize ? adopted.order : null);
   const extraLines = shownOrder ? [] : (chosenOrder?.lines.filter((l) => l.key !== 'stand') ?? []);
   const totalRand = chosenOrder ? chosenOrder.totalCents / CENTS_PER_RAND : (selectedQuote?.amount ?? null);
 
@@ -137,7 +145,8 @@ export function VendorStandPaymentForm({
         if (body.order) {
           const fresh = body.order;
           if (shownOrder) setShownOrder(fresh);
-          else setSizeOrders((current) => (current ? { ...current, [boothSize]: fresh } : current));
+          else if (sizeOrders) setSizeOrders({ ...sizeOrders, [boothSize]: fresh });
+          else setAdopted({ size: boothSize, order: fresh });
         }
         setPriceChanged(true);
         return;
