@@ -207,9 +207,11 @@ export default function VendorApprovalConfirmation({
             {formatRegistrationCodeForReadAloud(registrationCode)}
           </ShellCodeBlock>
           <ShellText>
-            Go to the full registration form and enter your business name and this 4-digit
-            code to continue. Keep this code — you (or the show office) may need to read it
-            aloud.
+            Press the button below. Your business name and code are filled in for you.
+          </ShellText>
+          <ShellText>
+            The registration form takes about 20 to 30 minutes, and your answers are saved as
+            you go. Keep this email: the same button brings you back if you stop part-way.
           </ShellText>
           <ShellButton href={registrationLink} skipInText>
             Continue to registration

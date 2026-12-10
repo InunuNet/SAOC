@@ -70,7 +70,12 @@ export interface VendorRegistrationHandlerDeps {
     contactPersonName: string;
     contactEmail: string;
     paymentUrl: string;
+    /** Total to pay in rand, or null when it could not be priced. */
+    amount: number | null;
   }): Promise<void>;
+  /** Prices the stored order for the payment-link email. Optional; a throw or null leaves the
+   *  amount out of the email, it never blocks the email. */
+  quoteOrderAmount?(submission: Record<string, unknown>): Promise<number | null>;
   /** Flags standPaymentLinkEmailFailedAt on the stored submission (best effort). */
   markPaymentLinkEmailFailed(submissionId: string): Promise<void>;
   /** G1 (vendor-flow-notifications) -- admin notice on full registration submitted. Fired
@@ -210,11 +215,18 @@ export async function handleVendorRegistration(
   if (link !== null) {
     const { paymentUrl } = link;
     await deliverConfirmationEmailAfterCommit(async () => {
+      let amount: number | null = null;
+      try {
+        amount = deps.quoteOrderAmount ? await deps.quoteOrderAmount({ ...built }) : null;
+      } catch {
+        amount = null;
+      }
       await deps.sendPaymentLinkEmail({
         businessName: built.businessName,
         contactPersonName: built.contactPersonName,
         contactEmail: built.contactEmail,
         paymentUrl,
+        amount,
       });
       paymentLinkEmailSent = true;
     }, deps.onEmailError);

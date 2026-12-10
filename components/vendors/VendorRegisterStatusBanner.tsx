@@ -1,5 +1,12 @@
+'use client';
+
 import { CircleAlert } from 'lucide-react';
 
+import {
+  focusVendorRegisterField,
+  vendorRegisterFieldElementId,
+} from '@/lib/vendor-register-focus-field';
+import { rawErrorKey, vendorRegisterErrorTarget } from '@/lib/vendor-register-field-errors';
 import { humaniseFieldError, type VendorRegisterResponseDescription } from '@/lib/vendor-register-response';
 
 // Renders validation-error/rate-limited/error descriptor kinds above the fieldsets. Returns
@@ -28,7 +35,9 @@ export function VendorRegisterStatusBanner({ descriptor }: VendorRegisterStatusB
       {descriptor.kind === 'validation-error' ? (
         <ul className={listClass}>
           {descriptor.fieldErrors.map((message) => (
-            <li key={message}>{humaniseFieldError(message)}</li>
+            <li key={message}>
+              <ErrorLine message={message} />
+            </li>
           ))}
         </ul>
       ) : null}
@@ -39,5 +48,24 @@ export function VendorRegisterStatusBanner({ descriptor }: VendorRegisterStatusB
         </p>
       ) : null}
     </div>
+  );
+}
+
+// An error that names a place on the form is a link that moves focus to that field; one that
+// names no place stays plain text.
+function ErrorLine({ message }: { message: string }) {
+  const text = humaniseFieldError(message);
+  const target = vendorRegisterErrorTarget(rawErrorKey(message));
+  if (target.kind === 'summary') return <>{text}</>;
+  return (
+    <a
+      href={`#${vendorRegisterFieldElementId(target.id)}`}
+      className="underline underline-offset-2"
+      onClick={(event) => {
+        if (focusVendorRegisterField(target.id)) event.preventDefault();
+      }}
+    >
+      {text}
+    </a>
   );
 }

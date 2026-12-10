@@ -1,4 +1,8 @@
 import { getSecret } from '@/lib/secrets';
+import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
+import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
+import { deriveVendorStandEarlyBirdCutoffIso } from '@/lib/vendor-stand-pricing';
+import { resolveVendorOrderCharge } from '@/lib/vendor-order-charge';
 import { formRecordVisibleIn } from '@/lib/deploy-env';
 import { NextRequest, NextResponse } from 'next/server';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
@@ -317,6 +321,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     sendConfirmationEmail: (input) => sendVendorRegistrationConfirmationEmail({ ...input, env: formEnv.env }),
     sendPaymentLinkEmail: (input) =>
       sendVendorStandPaymentNoticeEmail({ ...input, env: formEnv.env }),
+    quoteOrderAmount: async (submission) => {
+      const now = new Date();
+      const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
+      const showWindow = lookupShowWindow(NATIONAL_SHOW_ID);
+      const cutoffIso = showWindow
+        ? deriveVendorStandEarlyBirdCutoffIso(showWindow.startDate)
+        : null;
+      const charge = resolveVendorOrderCharge({
+        submission,
+        requestedBoothSize: null,
+        now,
+        cutoffIso,
+      });
+      return charge.ok ? charge.amount : null;
+    },
     markPaymentLinkEmailFailed: async (submissionId) => {
       await submissionsCollection.doc(submissionId).update({
         standPaymentLinkEmailFailedAt: Timestamp.fromDate(now),

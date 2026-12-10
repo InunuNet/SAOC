@@ -165,8 +165,25 @@ describe('handleVendorRegistration: automatic payment link', () => {
         contactPersonName: 'Jo Grower',
         contactEmail: 'jo@example.com',
         paymentUrl: PAYMENT_URL,
+        amount: null,
       },
     ]);
+  });
+
+  it('passes the quoted total to the payment-link email, and a failing quote still sends it', async () => {
+    const sent: Array<{ amount: number | null }> = [];
+    const h = harness({
+      sendPaymentLinkEmail: async (input) => {
+        sent.push(input);
+      },
+    });
+    h.deps.quoteOrderAmount = async () => 7620;
+    await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    h.deps.quoteOrderAmount = async () => {
+      throw new Error('no show window');
+    };
+    await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.deepEqual(sent.map((entry) => entry.amount), [7620, null]);
   });
 
   it('L2 a failed payment-link email still returns 201, flags the row and notifies admin', async () => {
