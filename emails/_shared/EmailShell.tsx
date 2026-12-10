@@ -464,7 +464,7 @@ export function ShellDetailRow({ label, children }: { label: ReactNode; children
               color: t.accent,
             }}
           >
-            {label}
+            {label}{' '}
           </td>
           <td
             className="shell-value shell-ink"

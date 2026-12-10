@@ -55,6 +55,23 @@ describe('vendor emails, usability wording', () => {
     assert.match(out, /R7,620\.00/);
   });
 
+  it('the payment-confirmed plain text has a space after each label colon', async () => {
+    const text = await renderWithMailOrigins('live', () =>
+      render(
+        createElement(VendorPaymentConfirmation, {
+          businessName: 'Acme',
+          boothSize: 3,
+          amount: 10960,
+          standOrderRef: 'REF1',
+          showDetailsUrl: 'https://example.test/show',
+        }),
+        { plainText: true },
+      ),
+    );
+    assert.match(text, /Stand size: Triple/);
+    assert.match(text, /Amount paid: R10,960\.00/);
+  });
+
   it('the approval email uses the plain wording and keeps the code and link', async () => {
     const out = await html(
       createElement(VendorApprovalConfirmation, {

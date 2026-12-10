@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  buildStandAmountMap,
   compareStandSize,
+  STAND_SIZE_DISPLAY_LABELS,
   hasPaidSizeMismatch,
   readStandOrderSizeFacts,
   registeredBoothCount,
@@ -83,4 +85,17 @@ test('paid with a size but no amount shows the size and no amount', () => {
 test('unpaid order with an amount and no size shows no amount', () => {
   const pending = readStandOrderSizeFacts({ status: 'pending', amount: 1500 });
   assert.equal(compareStandSize({ boothSize: 'double' }, pending).amountText, null);
+});
+
+test('the drawer amount map holds the rand text of paid orders only', () => {
+  const pending = readStandOrderSizeFacts({ status: 'pending', boothSize: 3, amount: 9680 });
+  const map = buildStandAmountMap([{ id: 'a' }, { id: 'b' }, { id: 'c' }], {
+    a: paid(3, 10960),
+    b: pending,
+  });
+  assert.deepEqual(map, { a: 'R10,960.00' });
+});
+
+test('the drawer names a stand size the way the registration form does', () => {
+  assert.equal(STAND_SIZE_DISPLAY_LABELS.triple, '3 Stands (Triple) — 7m x 3m');
 });

@@ -7,6 +7,7 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import {
   buildSizeMismatchMap,
+  buildStandAmountMap,
   readStandOrderSizeFacts,
   type StandOrderSizeFacts,
 } from '@/lib/vendor-stand-paid-size';
@@ -61,6 +62,7 @@ export default async function VendorsAdminPage() {
         submissions={submissions}
         standPaymentStatusById={standOrders.statusById}
         sizeMismatchById={buildSizeMismatchMap(submissions, standOrders.sizeById)}
+        standAmountById={buildStandAmountMap(submissions, standOrders.sizeById)}
       />
     </PageShell>
   );

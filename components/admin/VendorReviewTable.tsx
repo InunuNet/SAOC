@@ -13,7 +13,11 @@ import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
-import { PAID_SIZE_MISMATCH_MARKER, PAID_SIZE_MISMATCH_TITLE } from '@/lib/vendor-stand-paid-size';
+import {
+  PAID_SIZE_MISMATCH_MARKER,
+  PAID_SIZE_MISMATCH_TITLE,
+  STAND_SIZE_DISPLAY_LABELS,
+} from '@/lib/vendor-stand-paid-size';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
@@ -82,6 +86,8 @@ interface VendorReviewTableProps {
   standPaymentStatusById?: Record<string, VendorStandOrderStatus>;
   /** Submission ids whose paid booth size differs from the registered size. */
   sizeMismatchById?: Record<string, boolean>;
+  /** Submission id to the rand text of its paid stand order. */
+  standAmountById?: Record<string, string>;
 }
 
 // Product photos are optional, like the logo (Brad, 4 Dec 2026): the committee sees how many of
@@ -95,6 +101,7 @@ export function VendorReviewTable({
   submissions,
   standPaymentStatusById = {},
   sizeMismatchById = {},
+  standAmountById = {},
 }: VendorReviewTableProps) {
   const [rows, setRows] = useState(submissions);
   // Per vendor, never table-wide (QA r3): one vendor's action finishing must not re-enable
@@ -532,7 +539,10 @@ export function VendorReviewTable({
               label: 'Stand size',
               value: (
                 <span className="inline-flex max-w-full items-center gap-2">
-                  {row.boothSize ?? row.boothCount ?? NOT_PROVIDED}
+                  {(row.boothSize ? STAND_SIZE_DISPLAY_LABELS[row.boothSize] : undefined) ??
+                    row.boothSize ??
+                    row.boothCount ??
+                    NOT_PROVIDED}
                   {sizeMismatchById[row.id] ? sizeMismatchMarker() : null}
                 </span>
               ),
@@ -568,6 +578,7 @@ export function VendorReviewTable({
                 </span>
               ),
             },
+            ...(standAmountById[row.id] ? [{ label: 'Amount paid', value: standAmountById[row.id] }] : []),
             { label: 'Office payment', value: row.paymentReceived ? 'Received' : 'Not received' },
           ]}
         />

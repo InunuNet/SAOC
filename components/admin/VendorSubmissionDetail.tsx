@@ -22,7 +22,11 @@ import {
 import { setupSlotLabel, VENDOR_SETUP_DAYS } from '@/lib/vendor-setup-slots';
 import { formatVehicleForDisplay, vehiclesForDisplay } from '@/lib/vendor-vehicles';
 import { MAX_PRODUCT_PHOTO_COUNT } from '@/lib/vendor-product-photos';
-import { compareStandSize, type StandOrderSizeFacts } from '@/lib/vendor-stand-paid-size';
+import {
+  compareStandSize,
+  STAND_SIZE_DISPLAY_LABELS,
+  type StandOrderSizeFacts,
+} from '@/lib/vendor-stand-paid-size';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import type { StandLinkAdminState, StandLinkAdminView } from '@/lib/vendor-stand-payment-link';
 import { CARD_CLASS } from './tokens';
@@ -73,12 +77,7 @@ const CENTS_PER_RAND = 100;
 
 type DetailRow = { label: string; value: ReactNode };
 
-// Labels as the registration form shows them (components/vendors/*Fieldset.tsx).
-const BOOTH_SIZE_LABELS: Record<string, string> = {
-  single: '1 Single Stand — 2.5m x 3m',
-  double: '2 Stands (Double) — 5m x 3m',
-  triple: '3 Stands (Triple) — 7m x 3m',
-};
+const BOOTH_SIZE_LABELS = STAND_SIZE_DISPLAY_LABELS;
 const SOCIAL_FIELDS: ReadonlyArray<readonly [string, keyof VendorSubmission]> = [
   ['Facebook', 'facebookHandle'],
   ['Instagram', 'instagramHandle'],

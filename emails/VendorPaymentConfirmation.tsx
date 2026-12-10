@@ -7,7 +7,7 @@ import EmailShell, {
 } from './_shared/EmailShell';
 
 import { formatRandWithCentsForEmail } from '@/lib/vendor-email-money';
-import { vendorApplicationStandSizeLabel } from '@/lib/vendor-application-stand-size-label';
+import { vendorApplicationStandSizeShortLabel } from '@/lib/vendor-application-stand-size-label';
 
 interface VendorPaymentConfirmationProps {
   businessName: string;
@@ -36,7 +36,7 @@ export default function VendorPaymentConfirmation({
       <ShellText>
         Thank you — <strong>{businessName}</strong>&rsquo;s stand payment for the National Orchid Show has been received.
       </ShellText>
-      <ShellDetailRow label="Stand size:">{vendorApplicationStandSizeLabel(boothSize)}</ShellDetailRow>
+      <ShellDetailRow label="Stand size:">{vendorApplicationStandSizeShortLabel(boothSize)}</ShellDetailRow>
       <ShellDetailRow label="Amount paid:">{formatRandWithCentsForEmail(amount)}</ShellDetailRow>
       <div style={{ height: '16px' }} />
       <ShellCodeBlock label="Booking reference">{standOrderRef}</ShellCodeBlock>

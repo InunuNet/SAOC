@@ -69,3 +69,24 @@ test('a success body with a payment link carries it; anything but an https link 
   const none = describeVendorRegistrationResponse(201, { success: true, id: 'abc' });
   assert.equal(none.kind === 'success' && none.paymentUrl, undefined);
 });
+
+test('a payment link on the configured NOS origin is kept, even over http; other http hosts are not', () => {
+  const previous = process.env.NEXT_PUBLIC_NOS_SITE_URL;
+  process.env.NEXT_PUBLIC_NOS_SITE_URL = 'http://nos.localhost:3002/';
+  try {
+    const local = 'http://nos.localhost:3002/vsp?token=abc';
+    const kept = describeVendorRegistrationResponse(201, { success: true, id: 'abc', paymentUrl: local });
+    assert.equal(kept.kind === 'success' && kept.paymentUrl, local);
+    for (const bad of [
+      'http://nos.localhost:3003/vsp',
+      'http://evil.test/vsp',
+      'http://nos.localhost:3002.evil.test/vsp',
+    ]) {
+      const res = describeVendorRegistrationResponse(201, { success: true, id: 'abc', paymentUrl: bad });
+      assert.equal(res.kind === 'success' && res.paymentUrl, undefined, bad);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_NOS_SITE_URL;
+    else process.env.NEXT_PUBLIC_NOS_SITE_URL = previous;
+  }
+});

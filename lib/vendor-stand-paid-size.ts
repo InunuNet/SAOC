@@ -16,6 +16,13 @@ export const PAID_SIZE_MISMATCH_MARKER = 'Stand size differs';
 export const PAID_SIZE_MISMATCH_TITLE =
   'The stand size paid for differs from the size registered. Open the vendor to check the stand allocation.';
 
+/** Stand size words as the registration form shows them, for the admin detail page and drawer. */
+export const STAND_SIZE_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+  single: '1 Single Stand — 2.5m x 3m',
+  double: '2 Stands (Double) — 5m x 3m',
+  triple: '3 Stands (Triple) — 7m x 3m',
+};
+
 export interface StandOrderSizeFacts {
   status: VendorStandOrderStatus | null;
   /** Booth count on the order (1, 2 or 3); null when the order carries none. */
@@ -141,6 +148,19 @@ export function buildSizeMismatchMap(
     if (hasPaidSizeMismatch(submission, ordersBySubmission[submission.id] ?? null)) {
       map[submission.id] = true;
     }
+  }
+  return map;
+}
+
+/** List page map: submission id to the rand text of its paid order, for the drawer. */
+export function buildStandAmountMap(
+  submissions: ReadonlyArray<{ id: string }>,
+  ordersBySubmission: Readonly<Record<string, StandOrderSizeFacts | null>>,
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const submission of submissions) {
+    const text = compareStandSize({}, ordersBySubmission[submission.id] ?? null).amountText;
+    if (text !== null) map[submission.id] = text;
   }
   return map;
 }

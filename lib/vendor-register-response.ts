@@ -1,3 +1,5 @@
+import { nosOrigin } from './site-hosts';
+
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 
@@ -215,6 +217,25 @@ export function humaniseFieldError(rawMessage: string): string {
 }
 
 /**
+ * The pay link is only offered when it is https (live and beta) or sits on the configured NOS
+ * site origin, which is plain http on a local machine.
+ */
+export function isTrustedPaymentUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol === 'https:') return true;
+  try {
+    return url.origin === new URL(nosOrigin()).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Maps an HTTP status + response body from POST /api/vendors/register into UI-legible copy.
  * `status` 0 with `body` undefined is this module's convention for a thrown fetch (no response
  * reached at all), mirroring TicketPurchaseForm's own catch-block treatment of a network
@@ -232,7 +253,7 @@ export function describeVendorRegistrationResponse(
       kind: 'success',
       id: body.id,
       message: 'Your vendor registration has been received.',
-      ...(typeof body.paymentUrl === 'string' && body.paymentUrl.startsWith('https://')
+      ...(typeof body.paymentUrl === 'string' && isTrustedPaymentUrl(body.paymentUrl)
         ? { paymentUrl: body.paymentUrl }
         : {}),
     };
