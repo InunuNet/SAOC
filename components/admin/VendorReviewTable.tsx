@@ -518,7 +518,7 @@ export function VendorReviewTable({
             { label: 'Trading name', value: row.tradingName || NOT_PROVIDED },
             { label: 'Category', value: vendorCategoryLabels(row.vendorCategory) },
             { label: 'Status', value: <StatusPill status={row.status} /> },
-            ...(isAutoApproved(row) ? [{ label: 'Approval', value: AUTO_APPROVED_LABEL }] : []),
+            ...(isAutoApproved(row) ? [{ label: 'Registration approval', value: AUTO_APPROVED_LABEL }] : []),
             { label: 'Submitted', value: formatAdminDateTime(row.submittedAt) },
           ]}
         />

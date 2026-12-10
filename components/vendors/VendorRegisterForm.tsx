@@ -14,6 +14,7 @@ import {
   type VendorRegisterResponseDescription,
 } from '@/lib/vendor-register-response';
 import { LeadEvent } from '@/components/analytics/FunnelEvents';
+import { VendorRegisterSubmittingNote } from './VendorRegisterSubmittingNote';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
 import {
   placeVendorRegisterErrors,
@@ -448,6 +449,7 @@ export function VendorRegisterForm({
               </Button>
             )}
           </div>
+          {isLastStep ? <VendorRegisterSubmittingNote submitting={status === 'submitting'} /> : null}
         </form>
         </VendorRegisterUiContext.Provider>
       )}

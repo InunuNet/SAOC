@@ -230,7 +230,7 @@ function businessRows(s: VendorSubmission): DetailRow[] {
     row('Status', labelled(s.status, {})),
     row('Submitted', when(s.submittedAt)),
     ...(isAutoApproved(s)
-      ? [row('Approval', AUTO_APPROVED_LABEL), row('Approved', when(s.approvedAt))]
+      ? [row('Registration approval', AUTO_APPROVED_LABEL), row('Approved', when(s.approvedAt))]
       : [row('Reviewed by', text(s.reviewedBy)), row('Reviewed', when(s.reviewedAt))]),
     ...(paymentLinkEmailNotSent(s) ? [row('Payment link', PAYMENT_LINK_EMAIL_NOT_SENT_LABEL)] : []),
   ];

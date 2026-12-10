@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { createElement } from 'react';
@@ -15,6 +16,7 @@ import { stepAfterSave, VENDOR_REGISTER_STEPS, validateVendorRegisterStep } from
 import { placeVendorRegisterErrors, vendorRegisterErrorTarget } from '@/lib/vendor-register-field-errors';
 import { withSignatureDefault } from '@/lib/vendor-register-prefill';
 import { VendorCheckAnswers } from './VendorCheckAnswers';
+import { VendorRegisterSubmittingNote } from './VendorRegisterSubmittingNote';
 import { VendorRegisterSuccess } from './VendorRegisterSuccess';
 import { VendorSessionReentryPanel } from './VendorSessionReentryPanel';
 import { photoFileProblem, PHOTO_TOO_LARGE_MESSAGE } from './VendorStagedMarketingAssetField';
@@ -256,4 +258,22 @@ test('the short-bio error links to the bio field and the summary names it', () =
   assert.equal(placed.unplaced.length, 0);
   assert.equal(placed.placed.get('bio'), 'Vendor bio is invalid.');
   assert.deepEqual(vendorRegisterErrorTarget('bio'), { kind: 'field', id: 'bio' });
+});
+
+test('while sending, a polite live region tells the vendor to wait and keep the page open', () => {
+  const idle = renderToStaticMarkup(createElement(VendorRegisterSubmittingNote, { submitting: false }));
+  const sending = renderToStaticMarkup(createElement(VendorRegisterSubmittingNote, { submitting: true }));
+  assert.match(idle, /aria-live="polite"/);
+  assert.match(idle, /role="status"/);
+  assert.doesNotMatch(idle, /Sending your registration/);
+  assert.match(sending, /aria-live="polite"/);
+  assert.match(
+    sending,
+    /Sending your registration\. This can take up to 15 seconds\. Please keep this page open\./,
+  );
+});
+
+test('the last page renders the sending note under the submit button', () => {
+  const source = readFileSync(new URL('./VendorRegisterForm.tsx', import.meta.url), 'utf8');
+  assert.match(source, /isLastStep \? <VendorRegisterSubmittingNote submitting=\{status === 'submitting'\}/);
 });
