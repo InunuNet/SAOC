@@ -40,7 +40,15 @@ export function cheapestAdmission<T extends AdmissionPriceFields>(
   return best;
 }
 
-/** Whole rand where the price is whole ("R120"), cents otherwise ("R120.50"). */
+const THOUSANDS_GROUP = /\B(?=(\d{3})+(?!\d))/g;
+
+/**
+ * Whole rand where the price is whole ("R120"), cents otherwise ("R120.50"), with a comma
+ * thousands separator ("R7,620", "R7,620.50"). Display only, never used for stored amounts.
+ */
 export function formatRand(price: number): string {
-  return Number.isInteger(price) ? `R${price}` : `R${price.toFixed(2)}`;
+  const fixed = Number.isInteger(price) ? String(price) : price.toFixed(2);
+  const [whole, cents] = fixed.split('.');
+  const grouped = whole.replace(THOUSANDS_GROUP, ',');
+  return cents === undefined ? `R${grouped}` : `R${grouped}.${cents}`;
 }

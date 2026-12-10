@@ -322,7 +322,7 @@ test('the form opens on the size it is given, and on 1 when given none', () => {
 
 test('each size row shows the server-supplied amount, with no early-bird or "was" price', () => {
   const regular = mountForm({ prices: REGULAR_QUOTES }).render();
-  assert.deepEqual(rowPrices(regular), ['R3500', 'R6500', 'R9680']);
+  assert.deepEqual(rowPrices(regular), ['R3,500', 'R6,500', 'R9,680']);
   assert.ok(findAll(regular, (n) => n.type === 'label').every((l) => !text(l).includes('Early-bird')));
 });
 
@@ -339,17 +339,17 @@ test('Pay Now uses the ticket checkout button and total markup, and the total is
   assert.ok(text(submit).includes('Pay Now'));
   const [block] = findAll(tree, (n) => n.props?.['data-catalogue-total'] !== undefined);
   assert.equal(block.props.className, 'nk-checkout-total');
-  assert.deepEqual(totalOf(tree), { text: 'Total R9680', live: 'polite' });
+  assert.deepEqual(totalOf(tree), { text: 'Total R9,680', live: 'polite' });
 });
 
 test('the total follows the selected size', () => {
   const { render } = mountForm({ prices: REGULAR_QUOTES, initialBoothSize: 3 });
   const first = render();
-  assert.equal(totalOf(first).text, 'Total R9680');
+  assert.equal(totalOf(first).text, 'Total R9,680');
   radios(first).find((r) => r.props.value === 2).props.onChange();
-  assert.equal(totalOf(render()).text, 'Total R6500');
+  assert.equal(totalOf(render()).text, 'Total R6,500');
   radios(first).find((r) => r.props.value === 1).props.onChange();
-  assert.equal(totalOf(render()).text, 'Total R3500');
+  assert.equal(totalOf(render()).text, 'Total R3,500');
 });
 
 test('with no resolvable prices no amount is shown or guessed, and Pay Now remains', () => {
@@ -614,7 +614,7 @@ test('end to end with a stale quote: the form shows the current amounts, does no
     return { ok: res.status < 400, status: res.status, json: () => res.json() };
   };
   const { render, posts, RedirectStub } = mountForm({ prices: shown, initialBoothSize: 2 }, { respond });
-  assert.equal(totalOf(render()).text, 'Total R5500');
+  assert.equal(totalOf(render()).text, 'Total R5,500');
 
   const [form] = findAll(render(), (n) => n.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
@@ -624,8 +624,8 @@ test('end to end with a stale quote: the form shows the current amounts, does no
   const refreshed = render();
   assert.equal(findAll(refreshed, (n) => n.type === RedirectStub).length, 0, 'no redirect on a price change');
   assert.equal(route.writes.length + route.handoffs.length, 0, 'nothing was created');
-  assert.deepEqual(rowPrices(refreshed), ['R3500', 'R6500', 'R9680']);
-  assert.deepEqual(totalOf(refreshed), { text: 'Total R6500', live: 'polite' });
+  assert.deepEqual(rowPrices(refreshed), ['R3,500', 'R6,500', 'R9,680']);
+  assert.deepEqual(totalOf(refreshed), { text: 'Total R6,500', live: 'polite' });
   assert.equal(submitOf(refreshed).props.disabled, false, 'Pay Now is available again');
   assert.deepEqual(findAll(refreshed, (n) => n.props?.role === 'alert'), [], 'no error banner');
 
@@ -743,7 +743,7 @@ test('page quote and route charge agree, at the table price, on both sides of th
   }
 });
 
-test('noon SAST on 25 June charges the single stand price, R3500, with no discount', async () => {
+test('noon SAST on 25 June charges the single stand price, R3,500, with no discount', async () => {
   const showStart = new Date('2027-09-23T00:00:00+02:00');
   const [single] = await pageQuotes('2027-06-25T10:00:00Z', showStart);
   assert.equal(single.amount, 3500);
