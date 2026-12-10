@@ -20,6 +20,10 @@ import {
   placeVendorRegisterErrors,
   withoutEditedFields,
 } from '@/lib/vendor-register-field-errors';
+import {
+  changedVendorAddressFieldKeys,
+  parseVendorAddressParts,
+} from '@/lib/vendor-address';
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
 import {
   clearVendorRegisterDraft,
@@ -228,6 +232,15 @@ export function VendorRegisterForm({
     setEdited((prev) => {
       const keys = new Set(prev.for === descriptor ? prev.keys : NO_EDITED_KEYS);
       keys.add(key);
+      // An address edits as one value, but each of its parts carries its own error mark.
+      for (const prefix of ['physicalAddress', 'postalAddress'] as const) {
+        if (key !== `${prefix}Parts`) continue;
+        const after = parseVendorAddressParts(value);
+        if (after === null) continue;
+        for (const partKey of changedVendorAddressFieldKeys(prefix, state[`${prefix}Parts`], after)) {
+          keys.add(partKey);
+        }
+      }
       return { for: descriptor, keys };
     });
   };

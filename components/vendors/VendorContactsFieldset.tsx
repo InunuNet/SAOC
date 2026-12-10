@@ -28,6 +28,7 @@ export function VendorContactsFieldset({
       </p>
       <VendorFormField
         fieldKey="emergencyContactName"
+        autoComplete="section-emergency name"
         label="Emergency contact full name"
         htmlType="text"
         value={state.emergencyContactName}
@@ -48,6 +49,7 @@ export function VendorContactsFieldset({
       />
       <VendorFormField
         fieldKey="emergencyContactCellPhone"
+        autoComplete="section-emergency tel"
         label="Emergency contact cell phone number"
         htmlType="tel"
         value={state.emergencyContactCellPhone}

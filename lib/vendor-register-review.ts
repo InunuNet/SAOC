@@ -1,7 +1,11 @@
 // "Check your answers": every answered field of the vendor registration, grouped by page, for the
 // top of the last page. Pure and client-safe. Labels follow the page wording; a field with no
 // answer is left out. The welcome page and the final page (terms, signature) are not listed; Food is listed only for a food vendor.
-import type { VendorRegisterFormState } from './vendor-register-form-payload';
+import { composeVendorAddress, parseVendorAddressParts } from './vendor-address';
+import {
+  isPostalAddressFieldApplicable,
+  type VendorRegisterFormState,
+} from './vendor-register-form-payload';
 import { getBoothTypeLabel } from './vendor-booth-type-labels';
 import { vendorCategoryLabels } from './vendor-category-labels';
 import { MARKETING_PERMISSION_OPTIONS } from './vendor-marketing-permission-options';
@@ -46,9 +50,9 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   vatRegistered: 'VAT registered',
   vatNumber: 'VAT number',
   countryOfBusinessRegistration: 'Country of business registration',
-  physicalAddress: 'Physical address',
+  physicalAddressParts: 'Physical address',
   postalAddressSameAsPhysical: 'Postal address is the same as the physical address',
-  postalAddress: 'Postal address',
+  postalAddressParts: 'Postal address',
   vendorCategory: 'Vendor category',
   vendorCategoryOther: 'Vendor category (other)',
   productDescription: 'Products you will sell',
@@ -158,6 +162,10 @@ function multiChoiceLabels(key: string, items: readonly string[]): string {
 
 /** The answer as one line of text, or '' when the field is unanswered. */
 function describeValue(key: string, value: unknown): string {
+  if (key === 'physicalAddressParts' || key === 'postalAddressParts') {
+    const parts = parseVendorAddressParts(value);
+    return parts === null ? '' : composeVendorAddress(parts).split('\n').join(', ');
+  }
   if (typeof value === 'boolean') return value ? 'Yes' : '';
   if (typeof value === 'string') {
     const text = value.trim();
@@ -189,6 +197,8 @@ export function buildVendorReviewGroups(state: VendorRegisterFormState): VendorR
     for (const fieldKey of step.fieldKeys) {
       const label = FIELD_LABELS[fieldKey];
       if (!label) continue;
+      // A postal address hidden by "same as physical" is not an answer, whatever it still holds.
+      if (fieldKey === 'postalAddressParts' && !isPostalAddressFieldApplicable(state)) continue;
       const value = describeValue(fieldKey, values[fieldKey]);
       if (value !== '') rows.push({ fieldKey, label, value });
     }

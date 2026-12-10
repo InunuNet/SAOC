@@ -3,6 +3,7 @@ import type { PortableTextBlock } from '@portabletext/react';
 import type { SanityImageSource } from '@sanity/image-url';
 
 import type { RegistrationDoc } from '@/lib/registration';
+import type { VendorAddressParts } from '@/lib/vendor-address';
 
 export type Society = {
   name: string;
@@ -659,6 +660,8 @@ export interface VendorSubmission {
   contactCellPhone: string;
   contactEmail: string;
   physicalAddress: string;
+  // Standard address parts behind the composed string above; absent on older documents.
+  physicalAddressParts?: VendorAddressParts;
   cipcNumber?: string;
   vatNumber?: string;
   website?: string;
@@ -673,6 +676,7 @@ export interface VendorSubmission {
   countryOfBusinessRegistration?: string;
   postalAddressSameAsPhysical?: boolean;
   postalAddress?: string;
+  postalAddressParts?: VendorAddressParts;
   contactPosition?: string;
   alternativeContactNumber?: string;
   accountsContactName?: string;

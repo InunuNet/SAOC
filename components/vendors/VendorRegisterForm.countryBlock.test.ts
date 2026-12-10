@@ -39,7 +39,7 @@ async function mountAddressPage(country: string, step = ADDRESS_STEP) {
   const state = {
     ...INITIAL_STATE,
     businessName: 'Orchid Co',
-    physicalAddress: '1 Orchid Road',
+    physicalAddressParts: { ...INITIAL_STATE.physicalAddressParts, street: '1 Orchid Road', city: 'Stellenbosch', postalCode: '7600' },
     countryOfBusinessRegistration: country,
   };
   saveVendorRegisterDraft(dom.window.localStorage, DRAFT_KEY, { step, state });

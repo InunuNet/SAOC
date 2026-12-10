@@ -20,6 +20,8 @@ interface VendorSelectFieldProps {
   disabled: boolean;
   /** Optional hint line under the label; the select is aria-describedby it. */
   hint?: string;
+  autoComplete?: string;
+  required?: boolean;
 }
 
 export function VendorSelectField({
@@ -31,6 +33,8 @@ export function VendorSelectField({
   onChange,
   disabled,
   hint,
+  autoComplete,
+  required = false,
 }: VendorSelectFieldProps) {
   const error = useVendorFieldError(fieldKey);
   const id = `vendor-register-${fieldKey}`;
@@ -45,7 +49,7 @@ export function VendorSelectField({
     <div className="space-y-1.5">
       <label htmlFor={id} className={vendorFieldLabelClass}>
         {label}
-        <VendorOptionalMark required={false} />
+        <VendorOptionalMark required={required} />
       </label>
       {hint ? (
         <p id={hintId} className={vendorFieldHintClass}>
@@ -55,6 +59,9 @@ export function VendorSelectField({
       <select
         id={id}
         name={fieldKey}
+        autoComplete={autoComplete}
+        required={required}
+        aria-required={required ? true : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}

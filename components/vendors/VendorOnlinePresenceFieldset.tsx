@@ -38,6 +38,7 @@ export function VendorOnlinePresenceFieldset({
     <div className="space-y-5">
       <VendorFormField
         fieldKey="website"
+        autoComplete="url"
         label="Website"
         htmlType="url"
         value={state.website}

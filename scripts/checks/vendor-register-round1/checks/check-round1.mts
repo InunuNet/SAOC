@@ -539,7 +539,7 @@ async function checkSteps(): Promise<void> {
   assert.ok(v3, 'a v3 draft was dropped instead of migrated');
   assert.equal(v3.step, 0, 'a v3 draft kept its old step index');
   assert.equal(v3.state.businessName, 'Seven', 'a v3 draft lost businessName');
-  assert.equal(v3.state.physicalAddress, 'Somewhere', 'a v3 draft lost physicalAddress');
+  assert.equal(v3.state.physicalAddressParts.street, 'Somewhere', 'a v3 draft lost its address (legacy text goes into Street)');
   console.log(`PASS steps (F${FEATURE})`);
 }
 

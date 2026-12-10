@@ -76,11 +76,11 @@ test('editing a reported field clears its mark at once; other marks stay until r
       form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
     });
   }
-  const address = byId('vendor-register-physicalAddress');
+  const address = byId('vendor-register-physicalAddressStreet');
   assert.equal(address.getAttribute('aria-invalid'), 'true');
   await type(address, '1 Orchid Lane');
-  assert.equal(byId('vendor-register-physicalAddress').getAttribute('aria-invalid'), null);
-  assert.equal(doc.getElementById('vendor-register-physicalAddress-error'), null);
+  assert.equal(byId('vendor-register-physicalAddressStreet').getAttribute('aria-invalid'), null);
+  assert.equal(doc.getElementById('vendor-register-physicalAddressStreet-error'), null);
 
   await act(async () => {
     root.unmount();

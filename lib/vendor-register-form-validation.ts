@@ -2,10 +2,12 @@ import {
   buildVehicleEntries,
   isElectricalEquipmentApplicable,
   isGasEquipmentApplicable,
+  isPostalAddressFieldApplicable,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
 import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
 import { isValidPhone } from '@/lib/phone';
+import { isVendorInSouthAfrica, validateVendorAddressParts } from '@/lib/vendor-address';
 import { setupChoiceErrors } from '@/lib/vendor-setup-slots';
 import { validateVehicleEntries } from '@/lib/vendor-vehicles';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
@@ -53,8 +55,22 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   if (state.contactPersonName.trim() === '') {
     errors.push('contactPersonName is required and must be a non-empty string');
   }
-  if (state.physicalAddress.trim() === '') {
-    errors.push('physicalAddress is required and must be a non-empty string');
+  const addressRules = {
+    inSouthAfrica: isVendorInSouthAfrica(state.countryOfBusinessRegistration),
+  };
+  errors.push(
+    ...validateVendorAddressParts('physicalAddress', state.physicalAddressParts, {
+      ...addressRules,
+      required: true,
+    }),
+  );
+  if (isPostalAddressFieldApplicable(state)) {
+    errors.push(
+      ...validateVendorAddressParts('postalAddress', state.postalAddressParts, {
+        ...addressRules,
+        required: false,
+      }),
+    );
   }
   const contactCellPhone = state.contactCellPhone.trim();
   if (contactCellPhone === '') {

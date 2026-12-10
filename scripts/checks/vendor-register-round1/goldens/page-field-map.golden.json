@@ -46,14 +46,14 @@
           "heading": "Business address",
           "fieldKeys": [
             "countryOfBusinessRegistration",
-            "physicalAddress",
+            "physicalAddressParts",
             "postalAddressSameAsPhysical",
-            "postalAddress"
+            "postalAddressParts"
           ]
         }
       ],
       "requiredOnClient": [
-        "physicalAddress"
+        "physicalAddressParts"
       ],
       "notes": "The heading is ours (her doc has no heading for these fields); the fields and labels are unchanged."
     },

@@ -4,6 +4,8 @@ import {
   type VendorRegisterFieldChangeHandler,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import { isVendorInSouthAfrica } from '@/lib/vendor-address';
+import { VendorAddressFields } from './VendorAddressFields';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 import { VendorCheckboxField } from './VendorCheckboxField';
 import { VendorCountryField } from './VendorCountryField';
@@ -62,6 +64,7 @@ export function VendorBusinessAddressFieldset({
   onFieldChange,
   disabled,
 }: VendorBusinessAddressFieldsetProps) {
+  const inSouthAfrica = isVendorInSouthAfrica(state.countryOfBusinessRegistration);
   return (
     <>
       <VendorCountryField
@@ -71,15 +74,15 @@ export function VendorBusinessAddressFieldset({
         onChange={(v) => onFieldChange('countryOfBusinessRegistration', v)}
         disabled={disabled}
       />
-      <VendorFormField
-        fieldKey="physicalAddress"
-        label="Physical business address"
-        htmlType="textarea"
-        value={state.physicalAddress}
-        onChange={(v) => onFieldChange('physicalAddress', v)}
+      <VendorAddressFields
+        prefix="physicalAddress"
+        legend="Physical business address"
+        streetLabel="Street address"
+        value={state.physicalAddressParts}
+        onChange={(next) => onFieldChange('physicalAddressParts', next)}
         disabled={disabled}
         required
-        maxLength={500}
+        inSouthAfrica={inSouthAfrica}
       />
 
       <VendorCheckboxField
@@ -91,15 +94,15 @@ export function VendorBusinessAddressFieldset({
         required={false}
       />
       {isPostalAddressFieldApplicable(state) ? (
-        <VendorFormField
-          fieldKey="postalAddress"
-          label="Postal address"
-          htmlType="textarea"
-          value={state.postalAddress}
-          onChange={(v) => onFieldChange('postalAddress', v)}
+        <VendorAddressFields
+          prefix="postalAddress"
+          legend="Postal address"
+          streetLabel="Street address or PO box"
+          value={state.postalAddressParts}
+          onChange={(next) => onFieldChange('postalAddressParts', next)}
           disabled={disabled}
           required={false}
-          maxLength={500}
+          inSouthAfrica={inSouthAfrica}
         />
       ) : null}
     </>

@@ -8,6 +8,7 @@ import type {
   VendorRegistrationBoothSize,
   VendorWasteType,
 } from '@/types/index';
+import { composeVendorAddress, trimVendorAddressParts, type VendorAddressParts } from './vendor-address';
 
 // M2 F14 (vendor-gated-registration-flow) -- controlled-input-friendly row shapes for the two
 // repeating equipment tables. Every value is a string (HTML form controls never hand back
@@ -67,9 +68,9 @@ export interface VendorRegisterFormState {
   contactEmail: string;
   accountsContactName: string;
   accountsContactEmail: string;
-  physicalAddress: string;
+  physicalAddressParts: VendorAddressParts;
   postalAddressSameAsPhysical: boolean;
-  postalAddress: string;
+  postalAddressParts: VendorAddressParts;
   cipcNumber: string;
   vatRegistered: '' | 'true' | 'false';
   vatNumber: string;
@@ -187,6 +188,7 @@ export type VendorRegisterFieldChangeHandler = (
     | VendorGasEquipmentEntryFormRow[]
     | VendorVehicleFormRow[]
     | VendorMarketingAssetsFormState
+    | VendorAddressParts
     // An updater, accepted for `marketingAssets` only: each slot's upload finishes on its own
     // schedule, so it must merge into the latest state, never a snapshot taken at render.
     | ((prev: VendorMarketingAssetsFormState) => VendorMarketingAssetsFormState),
@@ -365,9 +367,15 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     contactEmail: state.contactEmail.trim(),
     accountsContactName: omitBlank(state.accountsContactName),
     accountsContactEmail: omitBlank(state.accountsContactEmail.trim()),
-    physicalAddress: state.physicalAddress,
+    physicalAddress: composeVendorAddress(state.physicalAddressParts),
+    physicalAddressParts: trimVendorAddressParts(state.physicalAddressParts),
     postalAddressSameAsPhysical: state.postalAddressSameAsPhysical,
-    postalAddress: isPostalAddressFieldApplicable(state) ? omitBlank(state.postalAddress) : undefined,
+    postalAddress: isPostalAddressFieldApplicable(state)
+      ? omitBlank(composeVendorAddress(state.postalAddressParts))
+      : undefined,
+    postalAddressParts: isPostalAddressFieldApplicable(state)
+      ? trimVendorAddressParts(state.postalAddressParts)
+      : undefined,
     cipcNumber: omitBlank(state.cipcNumber),
     vatRegistered: toOptionalBoolean(state.vatRegistered),
     vatNumber: isVatNumberFieldApplicable(state) ? omitBlank(state.vatNumber) : undefined,

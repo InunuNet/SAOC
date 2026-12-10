@@ -1,3 +1,4 @@
+import { EMPTY_VENDOR_ADDRESS } from './vendor-address';
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 
 // Extracted out of VendorRegisterForm.tsx to keep that component under this project's
@@ -16,9 +17,9 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   contactEmail: '',
   accountsContactName: '',
   accountsContactEmail: '',
-  physicalAddress: '',
+  physicalAddressParts: { ...EMPTY_VENDOR_ADDRESS },
   postalAddressSameAsPhysical: false,
-  postalAddress: '',
+  postalAddressParts: { ...EMPTY_VENDOR_ADDRESS },
   cipcNumber: '',
   vatRegistered: '',
   vatNumber: '',

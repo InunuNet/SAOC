@@ -15,6 +15,14 @@
 
 import { isKnownCountry } from './countries.ts';
 import { isValidPhone } from './phone.ts';
+import {
+  composeVendorAddress,
+  isVendorInSouthAfrica,
+  parseVendorAddressParts,
+  trimVendorAddressParts,
+  validateVendorAddressParts,
+  type VendorAddressParts,
+} from './vendor-address.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
@@ -209,7 +217,10 @@ export function validateVendorSubmissionInput(input: unknown): {
   );
   // F2 (vendor-registration-form-rebuild) — tightened from optional to required in the same
   // deploy as the UI that collects them; see contract-f2.yaml's deploy-safety sequencing rule.
-  requireNonEmptyString(record, 'physicalAddress', errors, FIELD_MAX_LENGTHS.physicalAddress);
+  if (record.physicalAddressParts === undefined) {
+    requireNonEmptyString(record, 'physicalAddress', errors, FIELD_MAX_LENGTHS.physicalAddress);
+  }
+  validateAddressPartsInput(record, errors);
   requireNonEmptyString(
     record,
     'emergencyContactName',
@@ -632,6 +643,51 @@ function validateBioWordCount(value: unknown, errors: string[]): void {
   }
 }
 
+/**
+ * The standard address parts the form sends beside the composed strings. Optional on the wire
+ * (older callers send only the strings), but when present they must be well-formed and obey the
+ * same rules as the form: the physical address needs a street, a suburb or city, and (South
+ * Africa) a 4-digit postal code; the postal address is optional.
+ */
+function validateAddressPartsInput(record: Record<string, unknown>, errors: string[]): void {
+  const inSouthAfrica = isVendorInSouthAfrica(record.countryOfBusinessRegistration);
+  const checks = [
+    { prefix: 'physicalAddress', required: true },
+    { prefix: 'postalAddress', required: false },
+  ] as const;
+  for (const { prefix, required } of checks) {
+    const raw = record[`${prefix}Parts`];
+    if (raw === undefined) continue;
+    const parts = parseVendorAddressParts(raw);
+    if (parts === null) {
+      errors.push(`${prefix}Parts is invalid`);
+      continue;
+    }
+    if (prefix === 'postalAddress' && record.postalAddressSameAsPhysical === true) continue;
+    errors.push(...validateVendorAddressParts(prefix, parts, { inSouthAfrica, required }));
+  }
+}
+
+/** The composed address string for a parts value that already passed validation. */
+function composedFromParts(raw: unknown): string | undefined {
+  const parts = parseVendorAddressParts(raw);
+  return parts === null ? undefined : composeVendorAddress(parts);
+}
+
+/** The parts as stored: trimmed, or undefined (stripped before the write) when none were sent. */
+function storedParts(raw: unknown): VendorAddressParts | undefined {
+  const parts = parseVendorAddressParts(raw);
+  return parts === null ? undefined : trimVendorAddressParts(parts);
+}
+
+/** The postal address string: composed from parts when sent, blank meaning none. */
+function postalAddressString(input: VendorSubmissionDraft): string | undefined {
+  if (input.postalAddressSameAsPhysical === true) return input.postalAddress;
+  const composed = composedFromParts(input.postalAddressParts);
+  if (composed === undefined) return input.postalAddress;
+  return composed === '' ? undefined : composed;
+}
+
 // M2 (vendor-gated-registration-flow) fix pass, 2026-09-01 -- the UI (VendorBoothFieldset.tsx)
 // marks boothSize required, but the validator left it optional, so a direct API call could
 // omit it entirely. Tightened to required here, the same deploy-safety move F2 already made
@@ -1020,7 +1076,9 @@ export function buildVendorSubmission(
     contactPersonName: input.contactPersonName,
     contactCellPhone: input.contactCellPhone,
     contactEmail: input.contactEmail,
-    physicalAddress: input.physicalAddress,
+    // With parts, the composed string is rebuilt here so the two can never disagree.
+    physicalAddress: composedFromParts(input.physicalAddressParts) ?? input.physicalAddress,
+    physicalAddressParts: storedParts(input.physicalAddressParts),
     cipcNumber: input.cipcNumber,
     vatNumber: input.vatNumber,
     website: input.website,
@@ -1065,7 +1123,9 @@ export function buildVendorSubmission(
     vatRegistered: input.vatRegistered,
     countryOfBusinessRegistration: input.countryOfBusinessRegistration,
     postalAddressSameAsPhysical: input.postalAddressSameAsPhysical,
-    postalAddress: input.postalAddress,
+    postalAddress: postalAddressString(input),
+    postalAddressParts:
+      input.postalAddressSameAsPhysical === true ? undefined : storedParts(input.postalAddressParts),
     contactPosition: input.contactPosition,
     alternativeContactNumber: input.alternativeContactNumber,
     accountsContactName: input.accountsContactName,
