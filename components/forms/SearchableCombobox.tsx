@@ -31,6 +31,13 @@ interface SearchableComboboxProps {
   /** Marks the input invalid and points it at the error message that explains why. */
   invalid?: boolean;
   describedBy?: string;
+  /** Maps typed shorthand (e.g. "RSA") to an option; the match is committed like an exact one. */
+  resolveAlias?: (query: string) => string | undefined;
+  /**
+   * When set, typed text with no match is kept on screen (never silently cleared) and reported
+   * here, with null once it matches or is emptied.
+   */
+  onUnmatched?: (text: string | null) => void;
 }
 
 const optionClass = 'min-h-[44px] cursor-pointer px-3.5 py-2.5 font-sans text-[15px] text-ink';
@@ -65,6 +72,8 @@ export function SearchableCombobox({
   listClass = defaultListClass,
   invalid = false,
   describedBy,
+  resolveAlias,
+  onUnmatched,
 }: SearchableComboboxProps) {
   const listId = `${useId()}-listbox`;
   const [query, setQuery] = useState(value);
@@ -104,10 +113,15 @@ export function SearchableCombobox({
 
   function closeAndReconcile() {
     setOpen(false);
-    const exact = options.find((o) => normaliseCountrySearch(o) === normaliseCountrySearch(query));
+    const exact =
+      options.find((o) => normaliseCountrySearch(o) === normaliseCountrySearch(query)) ??
+      resolveAlias?.(query);
     if (exact) {
       setQuery(exact);
       onChange(exact);
+      onUnmatched?.(null);
+    } else if (onUnmatched && query.trim() !== '') {
+      onUnmatched(query);
     } else {
       setQuery(value);
     }
@@ -146,6 +160,7 @@ export function SearchableCombobox({
     setActiveIndex(0);
     setOpen(true);
     if (next.trim() === '') onChange('');
+    onUnmatched?.(null);
   }
 
   return (

@@ -55,7 +55,7 @@ export function VendorBusinessAddressFieldset({
       ) : null}
       <VendorCountryField
         fieldKey="countryOfBusinessRegistration"
-        label="Country of business registration"
+        label="Which country is your business registered in?"
         value={state.countryOfBusinessRegistration}
         onChange={(v) => onFieldChange('countryOfBusinessRegistration', v)}
         disabled={disabled}

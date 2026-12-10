@@ -22,7 +22,7 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   cipcNumber: '',
   vatRegistered: '',
   vatNumber: '',
-  countryOfBusinessRegistration: '',
+  countryOfBusinessRegistration: 'South Africa',
   website: '',
   emergencyContactName: '',
   emergencyContactRelationship: '',
