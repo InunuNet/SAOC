@@ -21,6 +21,7 @@ export type VendorRegisterResponseDescription =
   | { kind: 'validation-error'; message: string; fieldErrors: string[] }
   | { kind: 'rate-limited'; message: string; retryAfterMs: number; retryAfterLabel: string }
   | { kind: 'session-expired'; message: string }
+  | { kind: 'form-session-mismatch'; message: string }
   | { kind: 'error'; message: string };
 
 interface SuccessBody {
@@ -252,6 +253,10 @@ export function isTrustedPaymentUrl(value: string): boolean {
 export const SESSION_EXPIRED_MESSAGE =
   'For your security, please enter your code again. Your answers are kept.';
 
+/** Shown when the open form belongs to a different business than the signed-in session. */
+export const FORM_SESSION_MISMATCH_MESSAGE =
+  'This form belongs to a different business. Reload the page to carry on.';
+
 export function describeVendorRegistrationResponse(
   status: number,
   body: unknown,
@@ -282,6 +287,10 @@ export function describeVendorRegistrationResponse(
       retryAfterMs: body.retryAfterMs,
       retryAfterLabel: formatRetryAfter(body.retryAfterMs),
     };
+  }
+
+  if (status === 409 && isGenericErrorBody(body) && body.error === 'form-session-mismatch') {
+    return { kind: 'form-session-mismatch', message: FORM_SESSION_MISMATCH_MESSAGE };
   }
 
   // The registration session lasts four hours; past that the server answers 403. The form keeps

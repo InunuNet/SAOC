@@ -71,6 +71,8 @@ interface VendorRegisterFormProps {
   standPrices?: VendorStandPriceQuote[] | null;
   /** Opaque key for this vendor's saved draft (localStorage); empty keeps no draft. */
   draftKey?: string;
+  /** Server-made value tying this form to its session; sent back as `formFor` with the registration. */
+  formBinding?: string;
   /** Stand size the vendor indicated on the application (single, double or triple). */
   initialBoothSize?: string;
   /** Answers from the application (contact, trading name, categories); a saved draft wins. */
@@ -95,6 +97,7 @@ export function VendorRegisterForm({
   initialBusinessName,
   standPrices,
   draftKey = '',
+  formBinding = '',
   initialBoothSize,
   initialAnswers,
 }: VendorRegisterFormProps = {}) {
@@ -315,7 +318,10 @@ export function VendorRegisterForm({
       const res = await fetch('/api/vendors/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildVendorRegistrationPayload(state) as Record<string, unknown>),
+        body: JSON.stringify({
+          ...(buildVendorRegistrationPayload(state) as Record<string, unknown>),
+          formFor: formBinding,
+        }),
       });
       const body = await res.json().catch(() => undefined);
       const result = describeVendorRegistrationResponse(res.status, body);
@@ -371,6 +377,7 @@ export function VendorRegisterForm({
     stepDescriptor !== null &&
     stepDescriptor.kind !== 'success' &&
     stepDescriptor.kind !== 'session-expired' &&
+    stepDescriptor.kind !== 'form-session-mismatch' &&
     (stepDescriptor.kind !== 'validation-error' || stepDescriptor.fieldErrors.length > 0);
 
   return (
@@ -387,6 +394,14 @@ export function VendorRegisterForm({
         </>
       ) : (
         <VendorRegisterUiContext.Provider value={uiContext}>
+        {descriptor?.kind === 'form-session-mismatch' ? (
+          <div role="alert" className="mb-8 space-y-4 font-sans text-[16px] text-ink">
+            <p>{descriptor.message}</p>
+            <Button id="vendor-register-reload" type="button" variant="primary" onClick={() => window.location.reload()}>
+              Reload the page
+            </Button>
+          </div>
+        ) : null}
         {sessionExpired ? (
           <div ref={reentryRef} className="mb-8">
             <VendorSessionReentryPanel
@@ -398,6 +413,7 @@ export function VendorRegisterForm({
         <p role="status" aria-live="polite" className="mb-4 font-sans text-[16px] text-ink empty:hidden">
           {notice}
         </p>
+        {descriptor?.kind === 'form-session-mismatch' ? null : (
         <form
           method="post"
           onSubmit={handleSubmit}
@@ -478,6 +494,7 @@ export function VendorRegisterForm({
           </div>
           {isLastStep ? <VendorRegisterSubmittingNote submitting={status === 'submitting'} /> : null}
         </form>
+        )}
         </VendorRegisterUiContext.Provider>
       )}
     </div>

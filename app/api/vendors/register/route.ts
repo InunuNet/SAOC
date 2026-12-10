@@ -15,6 +15,11 @@ import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
+import {
+  FORM_SESSION_MISMATCH_ERROR,
+  isVendorRegisterFormBindingValid,
+  VENDOR_REGISTER_FORM_BINDING_FIELD,
+} from '@/lib/vendor-register-form-binding';
 import { withVendorApplicationId } from '@/lib/vendor-submission-application';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
@@ -217,6 +222,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return invalidTokenResponse();
   }
 
+  // The form must have been rendered for THIS session's application and code generation. A tab
+  // still holding another vendor's form (the cookie was replaced in a second tab) is refused here,
+  // before the token is claimed or anything is written. A missing value is refused the same way.
+  const { [VENDOR_REGISTER_FORM_BINDING_FIELD]: formFor, ...submissionInput } = vendorSubmissionInput;
+  if (
+    !isVendorRegisterFormBindingValid(secret, verification.applicationId, verification.generation, formFor)
+  ) {
+    return NextResponse.json({ error: FORM_SESSION_MISMATCH_ERROR }, { status: 409 });
+  }
+
   initAdmin();
   const db = getFirestore();
   const applicationRef = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(verification.applicationId);
@@ -245,7 +260,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const submissionsCollection = db.collection(VENDOR_SUBMISSIONS_COLLECTION);
-  const result = await handleVendorRegistration(vendorSubmissionInput, {
+  const result = await handleVendorRegistration(submissionInput, {
     now,
     rateLimitKey: `vendor-register-ip:${clientKey}`,
     getPriorAttempts: (key) => rateLimitStore.getPriorAttempts(key),
