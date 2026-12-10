@@ -180,6 +180,7 @@ function indexOfStep(id: VendorRegisterStepId): number {
 
 /** The "Check your answers" page: a page opened from its Change button returns here. */
 export const CHECK_VENDOR_REGISTER_STEP_INDEX = indexOfStep('check');
+export const ADDRESS_VENDOR_REGISTER_STEP_INDEX = indexOfStep('address');
 const FOOD_STEP_INDEX = indexOfStep('food');
 const POWER_STEP_INDEX = indexOfStep('power');
 const LOGISTICS_STEP_INDEX = indexOfStep('logistics');

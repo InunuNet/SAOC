@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { SearchableCombobox } from '@/components/forms/SearchableCombobox';
 import { COUNTRIES_DISPLAY_ORDER, filterCountries } from '@/lib/countries';
@@ -57,14 +57,20 @@ export function VendorCountryField({
   placeholder,
 }: VendorCountryFieldProps) {
   const serverError = useVendorFieldError(fieldKey);
-  const { markOptional, onCountryUnmatchedChange } = useVendorRegisterUi();
+  const { markOptional, onCountryUnmatchedChange, countryResetKey } = useVendorRegisterUi();
   // Yes/No is derived purely from `value`, so what is shown is always what will be sent: exactly
   // South Africa is Yes; anything else, including empty (No chosen, no country picked yet), is No.
   // A new form starts with value "South Africa" (INITIAL_STATE), so it opens on Yes.
   const otherCountry = value !== SOUTH_AFRICA;
   const [unmatched, setUnmatched] = useState<string | null>(null);
-  // The form refuses to move on while the typed text matches no country; leaving the page clears it.
-  useEffect(() => () => onCountryUnmatchedChange?.(false), [onCountryUnmatchedChange]);
+  // The form refuses to move on while the typed text matches no country, on the Address page only.
+  // Every step change (Back included) changes countryResetKey: the typed text and the message go,
+  // and the saved value stays ''. Adjusting state during render avoids a stale frame.
+  const [seenResetKey, setSeenResetKey] = useState(countryResetKey);
+  if (countryResetKey !== seenResetKey) {
+    setSeenResetKey(countryResetKey);
+    setUnmatched(null);
+  }
   function setUnmatchedText(text: string | null) {
     setUnmatched(text);
     onCountryUnmatchedChange?.(text !== null);
@@ -135,6 +141,7 @@ export function VendorCountryField({
       {radios}
       <div className="space-y-1.5">
         <SearchableCombobox
+          key={countryResetKey}
           id={id}
           name={fieldKey}
           label={shownLabel}

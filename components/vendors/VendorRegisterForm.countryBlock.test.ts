@@ -30,14 +30,19 @@ function byId(id: string): HTMLElement {
   return el;
 }
 
-async function mountAddressPage(country: string) {
+async function mountAddressPage(country: string, step = ADDRESS_STEP) {
   const { act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { INITIAL_STATE } = await import('@/lib/vendor-register-form-initial-state');
   const { saveVendorRegisterDraft } = await import('@/lib/vendor-register-draft');
   const { VendorRegisterForm } = await import('./VendorRegisterForm');
-  const state = { ...INITIAL_STATE, physicalAddress: '1 Orchid Road', countryOfBusinessRegistration: country };
-  saveVendorRegisterDraft(dom.window.localStorage, DRAFT_KEY, { step: ADDRESS_STEP, state });
+  const state = {
+    ...INITIAL_STATE,
+    businessName: 'Orchid Co',
+    physicalAddress: '1 Orchid Road',
+    countryOfBusinessRegistration: country,
+  };
+  saveVendorRegisterDraft(dom.window.localStorage, DRAFT_KEY, { step, state });
   const host = doc.createElement('div');
   doc.body.appendChild(host);
   const root = createRoot(host);
@@ -132,5 +137,61 @@ test('d: choosing Yes while the text is unmatched saves South Africa and Next go
   assert.equal(savedCountry(), 'South Africa');
   await clickNext(view.act);
   assert.equal(onAddressPage(), false, `Next is allowed: ${doc.body.textContent?.slice(0, 600)}`);
+  await view.unmount();
+});
+
+const noMessage = () => assert.doesNotMatch(doc.body.textContent ?? '', MESSAGE);
+const stepText = (n: number) => new RegExp(`Step ${n} of 11`).test(doc.body.textContent ?? '');
+
+test('e: unmatched text, then Back: Next on Business works and Address is clean', async () => {
+  const view = await mountAddressPage('France');
+  await typeAndLeave(view.act, 'Germ');
+  await click(view.act, byId('vendor-register-back'));
+  assert.ok(stepText(1), 'Back reached Business');
+  await clickNext(view.act);
+  assert.ok(onAddressPage(), `Next on Business must move on: ${doc.body.textContent?.slice(0, 300)}`);
+  noMessage();
+  assert.equal((byId(COUNTRY_ID) as HTMLInputElement).value, '', 'empty box under No');
+  assert.equal(savedCountry(), '');
+  await view.unmount();
+});
+
+test('f: from a Change link, unmatched text, Back to Check: no message, no stuck block', async () => {
+  const CHECK_INDEX = 11;
+  const CHECK = 10;
+  const view = await mountAddressPage('France', CHECK_INDEX);
+  assert.ok(stepText(CHECK), `opened on Check: ${doc.body.textContent?.slice(0, 200)}`);
+  const change = [...doc.querySelectorAll('button')].find((b) =>
+    /^Change .*address/i.test(b.getAttribute('aria-label') ?? ''),
+  );
+  assert.ok(change, 'a Change button for the address page');
+  await click(view.act, change as HTMLElement);
+  assert.ok(onAddressPage(), 'Change opened Address');
+  await typeAndLeave(view.act, 'Germ');
+  await click(view.act, byId('vendor-register-back'));
+  assert.ok(stepText(CHECK), 'Back returned to Check');
+  await click(view.act, change as HTMLElement);
+  noMessage();
+  assert.equal((byId(COUNTRY_ID) as HTMLInputElement).value, '');
+  await clickNext(view.act);
+  assert.equal(onAddressPage(), false, 'Next on Address is allowed again');
+  await view.unmount();
+});
+
+test('h: Escape after unmatched text clears the message and the block', async () => {
+  const view = await mountAddressPage('France');
+  await typeAndLeave(view.act, 'Germ');
+  const input = byId(COUNTRY_ID) as HTMLInputElement;
+  await view.act(async () => {
+    input.focus();
+    input.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+  });
+  await view.act(async () => {
+    input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  });
+  noMessage();
+  assert.equal((byId(COUNTRY_ID) as HTMLInputElement).value, '');
+  await clickNext(view.act);
+  assert.equal(onAddressPage(), false, `Next allowed with an empty box under No: ${doc.body.textContent?.slice(0, 900)} active=${doc.activeElement?.id}`);
   await view.unmount();
 });

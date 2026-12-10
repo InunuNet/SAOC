@@ -127,6 +127,9 @@ export function SearchableCombobox({
       setKeptText(query);
       onUnmatched(query);
     } else {
+      // An empty box is a valid answer: it ends any earlier "no match" state.
+      setKeptText(null);
+      onUnmatched?.(null);
       setQuery(value);
     }
   }
@@ -156,6 +159,8 @@ export function SearchableCombobox({
       event.preventDefault();
       setOpen(false);
       setQuery(value);
+      setKeptText(null);
+      onUnmatched?.(null);
     }
   }
 

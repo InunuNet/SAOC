@@ -32,6 +32,7 @@ import {
   LAST_VENDOR_REGISTER_STEP_INDEX,
   previousShownStepIndex,
   shownVendorRegisterStepIndexes,
+  ADDRESS_VENDOR_REGISTER_STEP_INDEX,
   CHECK_VENDOR_REGISTER_STEP_INDEX,
   stepAfterSave,
   validateVendorRegisterStep,
@@ -206,10 +207,18 @@ export function VendorRegisterForm({
       onCountryUnmatchedChange: (unmatched: boolean) => {
         countryUnmatched.current = unmatched;
       },
+      countryResetKey: step,
     }),
     // handleUploadSessionExpired only touches refs and state setters, so it never goes stale.
-    [],
+    // The key follows the step, so the country field resets on every step change, Back included.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [step],
   );
+
+  // The unmatched-country block belongs to the Address page only: any step change clears it.
+  useEffect(() => {
+    countryUnmatched.current = false;
+  }, [step]);
 
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
     setState((prev) => applyVendorRegisterFieldChange(prev, key, value));
@@ -228,7 +237,7 @@ export function VendorRegisterForm({
 
   // Refuses while the country text matches no country: the field shows its own message and takes focus.
   function refuseUnmatchedCountry(): boolean {
-    if (!countryUnmatched.current) return false;
+    if (step !== ADDRESS_VENDOR_REGISTER_STEP_INDEX || !countryUnmatched.current) return false;
     document.getElementById('vendor-register-countryOfBusinessRegistration')?.focus();
     return true;
   }
