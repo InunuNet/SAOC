@@ -58,6 +58,8 @@ const VALID_INPUT = {
   vendorCategory: ['orchids'],
   boothSize: 'single',
   powerRequired: false,
+  staffCount: 2,
+  bringsGasEquipment: false,
   paymentMethodsAccepted: [],
   wasteTypes: [],
   termsAccepted: true,
