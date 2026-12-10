@@ -90,6 +90,11 @@ export class FakeStore {
         store.bucket(collection).set(id, { ...value });
         store.writes.push({ collection, id, op: 'set', patch: value });
       },
+      async create(value: Json) {
+        if (store.get(collection, id)) throw new Error(`ALREADY_EXISTS ${collection}/${id}`);
+        store.bucket(collection).set(id, { ...value });
+        store.writes.push({ collection, id, op: 'create', patch: value });
+      },
     };
   }
 

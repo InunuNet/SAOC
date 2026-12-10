@@ -13,6 +13,7 @@ import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
 import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
 import { vendorRegisterDraftKey } from '@/lib/vendor-register-draft-key';
+import { vendorRegisterFormBinding } from '@/lib/vendor-register-form-binding';
 import {
   VENDOR_REGISTER_PATH,
   VENDOR_REGISTER_SWITCH_PARAM,
@@ -122,6 +123,7 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
               initialBusinessName={session.verifiedBusinessName}
               standPrices={standPrices}
               draftKey={session.draftKey}
+              formBinding={session.formBinding}
               initialBoothSize={session.initialBoothSize}
               initialAnswers={session.prefill}
             />
@@ -152,6 +154,7 @@ type VendorRegistrationSession =
       usable: true;
       verifiedBusinessName: string;
       draftKey: string;
+      formBinding: string;
       initialBoothSize: string;
       prefill: VendorRegisterPrefill;
     };
@@ -223,6 +226,7 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     usable: true,
     verifiedBusinessName: typeof data.businessName === 'string' ? data.businessName : '',
     draftKey: vendorRegisterDraftKey(verification.applicationId, currentGeneration),
+    formBinding: vendorRegisterFormBinding(secret, verification.applicationId, currentGeneration),
     initialBoothSize: typeof data.indicativeBoothCount === 'number'
       ? (BOOTH_SIZE_BY_COUNT[data.indicativeBoothCount] ?? '')
       : '',
