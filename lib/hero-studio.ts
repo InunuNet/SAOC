@@ -20,8 +20,8 @@ type SideStop = readonly [number, number];
 type BottomStop = readonly [number, number];
 
 export type HeroScrim =
-  | { readonly kind: 'even'; readonly alpha: number }
-  | { readonly kind: 'side'; readonly stops: readonly SideStop[] }
+  | { readonly kind: 'even'; readonly alpha: number; readonly ink?: string }
+  | { readonly kind: 'side'; readonly stops: readonly SideStop[]; readonly ink?: string }
   | {
       readonly kind: 'bottom';
       readonly stops: readonly BottomStop[];
@@ -112,15 +112,19 @@ export function homeHeroSettings(): readonly HeroPageSettings[] {
 const ALPHA_PLACES = 1000;
 const roundAlpha = (alpha: number): number => Math.round(alpha * ALPHA_PLACES) / ALPHA_PLACES;
 
-function ink(site: HeroSite, alpha: number): string {
-  return `rgb(${SCRIM_INK[site]} / ${roundAlpha(alpha)})`;
+/** `inkOverride` is a page's own `R G B` scrim ink (the NOS navy on a light photograph); absent means the site's. */
+function ink(site: HeroSite, alpha: number, inkOverride?: string): string {
+  return `rgb(${inkOverride ?? SCRIM_INK[site]} / ${roundAlpha(alpha)})`;
 }
 
 /** The CSS background of an `even` or `side` scrim, which fills the hero. */
 export function flatScrimBackground(site: HeroSite, scrim: HeroScrim): string | null {
-  if (scrim.kind === 'even') return `linear-gradient(${ink(site, scrim.alpha)}, ${ink(site, scrim.alpha)})`;
+  if (scrim.kind === 'even') {
+    const colour = ink(site, scrim.alpha, scrim.ink);
+    return `linear-gradient(${colour}, ${colour})`;
+  }
   if (scrim.kind === 'side') {
-    const stops = scrim.stops.map(([alpha, at]) => `${ink(site, alpha)} ${at}%`).join(', ');
+    const stops = scrim.stops.map(([alpha, at]) => `${ink(site, alpha, scrim.ink)} ${at}%`).join(', ');
     return `linear-gradient(90deg, ${stops})`;
   }
   return null;

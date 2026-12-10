@@ -77,6 +77,7 @@ function trimFrame(frame) {
     image: render.image,
     scrimStops: render.scrimStops,
     scrim: render.scrim,
+    scrimInk: render.scrimInk,
     fade: render.fade,
   };
 }
@@ -109,12 +110,14 @@ function scrimOf(frame) {
   const { fadeStyle, scrimStops, scrim } = frame;
   if (fadeStyle === 'side') {
     if (!scrimStops) throw new Error(`side scrim without stops (${frame.photo})`);
-    return { kind: 'side', stops: scrimStops.map(([alpha, at]) => [alpha, round(at, 2)]) };
+    const stops = scrimStops.map(([alpha, at]) => [alpha, round(at, 2)]);
+    return frame.scrimInk ? { kind: 'side', stops, ink: frame.scrimInk } : { kind: 'side', stops };
   }
   const rows = [...scrim.matchAll(/rgb\(\d+ \d+ \d+ \/ ([\d.]+)\)( (-?[\d.]+)px)?/g)];
   if (fadeStyle === 'even') {
     if (rows.length !== 1) throw new Error(`even scrim is not one colour (${frame.photo}): ${scrim}`);
-    return { kind: 'even', alpha: Number(rows[0][1]) };
+    const alpha = Number(rows[0][1]);
+    return frame.scrimInk ? { kind: 'even', alpha, ink: frame.scrimInk } : { kind: 'even', alpha };
   }
   if (fadeStyle !== 'bottom') throw new Error(`unknown fade style ${fadeStyle}`);
   const plateauAt = frame.fade.plateauFromPx;
