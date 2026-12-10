@@ -51,9 +51,9 @@ test('check your answers lists every answered field and Change buttons for each 
   assert.ok(rows.includes('business:businessName:Cape Orchids'));
   assert.ok(rows.includes('contacts:contactEmail:a@example.co.za'));
   assert.ok(rows.includes('stand:boothSize:3x3'));
-  assert.ok(rows.includes('business:vendorCategory:plants, tools'));
+  assert.ok(rows.includes('sell:vendorCategory:plants, tools'));
   assert.ok(rows.includes('logistics:vehicles:1 vehicle'));
-  assert.ok(rows.includes('marketing:marketingAssets:Logo: logo.png'));
+  assert.ok(rows.includes('listing:marketingAssets:Logo: logo.png'));
   assert.ok(!rows.some((r) => r.includes(':tradingName:')), 'unanswered fields are left out');
 
   const html = renderToStaticMarkup(
@@ -61,17 +61,22 @@ test('check your answers lists every answered field and Change buttons for each 
   );
   assert.match(html, /Check your answers/);
   assert.match(html, /Cape Orchids/);
-  for (const step of VENDOR_REGISTER_STEPS.slice(0, -1)) {
+  for (const step of VENDOR_REGISTER_STEPS.filter((s) => ['business', 'address', 'sell', 'contacts', 'stand', 'power', 'logistics', 'listing', 'onday'].includes(s.id))) {
     assert.match(html, new RegExp(`aria-label="Change ${step.title}"`));
   }
 });
 
 test('every Change group points at the page that holds its fields', () => {
   const groups = buildVendorReviewGroups({ ...INITIAL_STATE, businessName: 'X' });
-  groups.forEach((group, i) => {
-    assert.equal(group.stepIndex, i);
+  assert.ok(groups.length > 0);
+  for (const group of groups) {
     assert.equal(VENDOR_REGISTER_STEPS[group.stepIndex].id, group.stepId);
-  });
+  }
+  const ids = groups.map((g) => g.stepId);
+  assert.ok(!ids.includes('start') && !ids.includes('check') && !ids.includes('agree'));
+  assert.ok(!ids.includes('food'), 'Food is listed only for a food vendor');
+  const foodGroups = buildVendorReviewGroups({ ...INITIAL_STATE, vendorCategory: ['food-beverage-retailer'] });
+  assert.ok(foodGroups.some((g) => g.stepId === 'food'));
 });
 
 test('the re-entry panel shows the kept-answers message, the typed business name and a contact link', () => {

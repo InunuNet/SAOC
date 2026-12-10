@@ -61,12 +61,19 @@ test('steps advance only past a valid step, and the draft restores on remount', 
         draftKey: DRAFT_KEY,
       }));
   });
-  assert.match(currentStepTitle(), /Business details/);
-  assert.equal(doc.getElementById('vendor-register-back'), null, 'no Back on the first step');
+  assert.match(doc.querySelector('[data-vendor-register-progress]')?.textContent ?? '', /Before you start/);
+  assert.equal(doc.getElementById('vendor-register-back'), null, 'no Back on the first page');
 
-  // Next on an empty step 1 stays on step 1 and marks its fields; later steps stay silent.
+  // Start opens step 1 of 11 (Food is not shown): Your business.
   await click('vendor-register-next');
-  assert.match(currentStepTitle(), /Business details/);
+  assert.match(currentStepTitle(), /Your business/);
+  assert.match(doc.querySelector('[data-vendor-register-progress]')?.textContent ?? '', /Step 1 of 11/);
+  assert.ok(doc.getElementById('vendor-register-back'), 'Back is offered after the first page');
+  assert.equal(doc.getElementById('vendor-register-next')?.textContent, 'Save and continue');
+
+  // Save and continue on an empty business page stays put and marks its fields.
+  await click('vendor-register-next');
+  assert.match(currentStepTitle(), /Your business/);
   assert.equal(byId('vendor-register-businessName').getAttribute('aria-invalid'), 'true');
   assert.equal(doc.getElementById('vendor-register-contactPersonName')?.getAttribute('aria-invalid') ?? null, null);
 

@@ -29,6 +29,9 @@ import {
   errorsForStep,
   firstStepWithErrors,
   LAST_VENDOR_REGISTER_STEP_INDEX,
+  nextShownStepIndex,
+  previousShownStepIndex,
+  shownVendorRegisterStepIndexes,
   validateVendorRegisterStep,
   VENDOR_REGISTER_STEPS,
 } from '@/lib/vendor-register-steps';
@@ -217,7 +220,11 @@ export function VendorRegisterForm({
       });
       return;
     }
-    goToStep(step + 1);
+    goToStep(nextShownStepIndex(step, state) ?? step);
+  }
+
+  function handleBack() {
+    goToStep(previousShownStepIndex(step, state) ?? step);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -301,6 +308,11 @@ export function VendorRegisterForm({
   const succeeded = status === 'success' && descriptor?.kind === 'success';
   const disabled = status === 'submitting';
   const isLastStep = step === LAST_VENDOR_REGISTER_STEP_INDEX;
+  // The numbered pages: everything but the welcome page, and Food only when it applies.
+  const numberedSteps = shownVendorRegisterStepIndexes(state)
+    .filter((index) => index !== 0)
+    .map((index) => ({ index, definition: VENDOR_REGISTER_STEPS[index] }));
+  const progressPosition = numberedSteps.findIndex((entry) => entry.index === step);
 
   // Only the current step's errors show on it; a message that is not a validation list shows as is.
   const stepDescriptor =
@@ -344,7 +356,21 @@ export function VendorRegisterForm({
           className="space-y-8"
           noValidate
         >
-          <VendorRegisterProgress steps={VENDOR_REGISTER_STEPS} currentIndex={step} />
+          {step > 0 ? (
+            <button
+              id="vendor-register-back"
+              type="button"
+              disabled={disabled}
+              onClick={handleBack}
+              className="min-h-11 font-sans text-[16px] underline underline-offset-4 text-primary-800 disabled:opacity-60"
+            >
+              Back
+            </button>
+          ) : null}
+          <VendorRegisterProgress
+            steps={numberedSteps.map((entry) => entry.definition)}
+            currentIndex={progressPosition}
+          />
           <p className="font-sans text-[16px] text-ink">{DRAFT_SAVED_NOTE}</p>
 
           <VendorFieldErrorsContext.Provider value={fieldErrors}>
@@ -383,17 +409,6 @@ export function VendorRegisterForm({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {step > 0 ? (
-              <Button
-                id="vendor-register-back"
-                type="button"
-                variant="ghost"
-                disabled={disabled}
-                onClick={() => goToStep(step - 1)}
-              >
-                Back
-              </Button>
-            ) : null}
             {isLastStep ? (
               <Button
                 id="vendor-register-submit"
@@ -405,7 +420,7 @@ export function VendorRegisterForm({
               </Button>
             ) : (
               <Button id="vendor-register-next" type="submit" variant="primary" disabled={!hydrated}>
-                Next
+                {step === 0 ? 'Start' : 'Save and continue'}
               </Button>
             )}
           </div>

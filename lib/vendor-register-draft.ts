@@ -12,8 +12,10 @@ import { STAGED_ASSET_REF_PATTERN } from './vendor-staged-marketing-assets';
 
 export const VENDOR_REGISTER_DRAFT_PREFIX = 'saoc:vendor-register-draft:';
 
-const DRAFT_VERSION = 3;
-/** The version that stored no save time; its drafts are read as saved now. */
+const DRAFT_VERSION = 4;
+/** The seven-page form's drafts: dated, with step numbers that mean other pages now. */
+const SEVEN_PAGE_DRAFT_VERSION = 3;
+/** The version that stored no save time; its drafts are read as saved now, on the first step. */
 const UNDATED_DRAFT_VERSION = 2;
 /** A draft older than this is dropped on load. */
 export const VENDOR_REGISTER_DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -144,9 +146,19 @@ export function loadVendorRegisterDraft(
       }
       return { step: clampStep(parsed.step), state: restoreState(parsed.state) };
     }
-    if (parsed.v === UNDATED_DRAFT_VERSION) {
-      return { step: clampStep(parsed.step), state: restoreState(parsed.state) };
+    if (parsed.v === SEVEN_PAGE_DRAFT_VERSION) {
+      const savedAt = parsed.savedAt;
+      const fresh =
+        typeof savedAt === 'number' &&
+        Number.isFinite(savedAt) &&
+        now - savedAt <= VENDOR_REGISTER_DRAFT_MAX_AGE_MS;
+      if (!fresh) {
+        storage.removeItem(storageKey(draftKey));
+        return null;
+      }
+      return { step: 0, state: restoreState(parsed.state) };
     }
+    if (parsed.v === UNDATED_DRAFT_VERSION) return { step: 0, state: restoreState(parsed.state) };
     if (parsed.v === LEGACY_DRAFT_VERSION) return { step: 0, state: restoreState(parsed.state) };
     return null;
   } catch {

@@ -1,8 +1,8 @@
 import { vendorSectionHeadingClass } from './VendorSection';
 
-// Lee-Ann's welcome and agreement text, top of page 1, in a small scroll box (round 1 F4,
-// copy-blocks.golden.json "agreementIntro"). There is no checkbox here: the agreement is
-// accepted once, on the last page. The box is a focusable region so a keyboard user can scroll it.
+// Lee-Ann's welcome and agreement text, word for word, on the "Before you start" page
+// (copy-blocks.golden.json "agreementIntro"). There is no checkbox here: the agreement is
+// accepted once, on the last page. The text is shown in full, not in a scroll box.
 const HEADING_ID = 'vendor-register-agreement-intro-heading';
 
 const AGREEMENT_INTRO_PARAGRAPHS = [
@@ -21,10 +21,7 @@ export function VendorAgreementIntro() {
       </h3>
       <div
         data-vendor-agreement-intro=""
-        role="region"
-        tabIndex={0}
-        aria-labelledby={HEADING_ID}
-        className="max-h-[11rem] space-y-3 overflow-y-auto border border-rule-soft bg-parchment p-4 font-sans text-[14px] leading-relaxed text-ink/90 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
+        className="space-y-3 border border-rule-soft bg-parchment p-4 font-sans text-[16px] leading-relaxed text-ink"
       >
         {AGREEMENT_INTRO_PARAGRAPHS.map((paragraph) => (
           <p key={paragraph}>{paragraph}</p>

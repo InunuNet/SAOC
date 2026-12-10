@@ -1,18 +1,24 @@
-// The seven steps of the vendor registration form and where every field lives. Pure and
+// The steps of the vendor registration form and where every field lives. Pure and
 // client-safe: no React, no storage. The step map is checked against INITIAL_STATE in
 // lib/vendor-register-steps.test.ts, so a field added to the state without a step fails a test.
-import type { VendorRegisterFormState } from './vendor-register-form-payload';
+import { isFoodRetailer, type VendorRegisterFormState } from './vendor-register-form-payload';
 import { rawErrorKey } from './vendor-register-field-errors';
 import { validateVendorRegisterFormClientSide } from './vendor-register-form-validation';
 
 export type VendorRegisterStepId =
+  | 'start'
   | 'business'
+  | 'address'
+  | 'sell'
   | 'contacts'
   | 'stand'
+  | 'power'
   | 'logistics'
-  | 'marketing'
-  | 'compliance'
-  | 'review';
+  | 'listing'
+  | 'onday'
+  | 'food'
+  | 'check'
+  | 'agree';
 
 export interface VendorRegisterStepDefinition {
   id: VendorRegisterStepId;
@@ -21,10 +27,14 @@ export interface VendorRegisterStepDefinition {
   fieldKeys: readonly string[];
 }
 
+// Thirteen entries: "Before you start" (no fields, not numbered), eleven numbered steps, and
+// Food, which is skipped unless the vendor ticked a food category. Steps are numbered 1 to 11,
+// or 1 to 12 with Food.
 export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
+  { id: 'start', title: 'Before you start', fieldKeys: [] },
   {
     id: 'business',
-    title: 'Business details',
+    title: 'Your business',
     fieldKeys: [
       'businessName',
       'tradingNameSameAsBusiness',
@@ -34,10 +44,22 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'cipcNumber',
       'vatRegistered',
       'vatNumber',
+    ],
+  },
+  {
+    id: 'address',
+    title: 'Address',
+    fieldKeys: [
       'countryOfBusinessRegistration',
       'physicalAddress',
       'postalAddressSameAsPhysical',
       'postalAddress',
+    ],
+  },
+  {
+    id: 'sell',
+    title: 'What you will sell',
+    fieldKeys: [
       'vendorCategory',
       'vendorCategoryOther',
       'productDescription',
@@ -49,7 +71,7 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
   },
   {
     id: 'contacts',
-    title: 'Contacts',
+    title: 'Contact people',
     fieldKeys: [
       'contactPersonName',
       'contactPosition',
@@ -65,7 +87,7 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
   },
   {
     id: 'stand',
-    title: 'Stand',
+    title: 'Your stand',
     fieldKeys: [
       'boothSize',
       'boothType',
@@ -75,6 +97,12 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'specialDisplayRequirements',
       'tableCount',
       'chairCount',
+    ],
+  },
+  {
+    id: 'power',
+    title: 'Power, water and gas',
+    fieldKeys: [
       'powerRequired',
       'electricalOutletsRequired',
       'electricalEquipmentEntries',
@@ -82,11 +110,12 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
       'waterIntendedUse',
       'wastewaterDrainageRequired',
       'wastewaterDrainageDetails',
+      'gasEquipmentEntries',
     ],
   },
   {
     id: 'logistics',
-    title: 'Logistics',
+    title: 'Staff, set-up and pack-up',
     fieldKeys: [
       'staffCountSetupDay',
       'staffCountDay1',
@@ -101,8 +130,8 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
     ],
   },
   {
-    id: 'marketing',
-    title: 'Marketing',
+    id: 'listing',
+    title: 'Your show listing',
     fieldKeys: [
       'marketingPermission',
       'bio',
@@ -116,40 +145,50 @@ export const VENDOR_REGISTER_STEPS: readonly VendorRegisterStepDefinition[] = [
     ],
   },
   {
-    id: 'compliance',
-    title: 'Compliance',
+    id: 'onday',
+    title: 'On the day',
     fieldKeys: [
       'wasteTypes',
       'wasteTypesOther',
       'paymentMethodsAccepted',
       'publicLiabilityInsurancePolicyNumber',
       'productLiabilityInsurancePolicyNumber',
-      'foodVendorCertifications',
-      'foodHandlingCertificateNumber',
-      'foodHealthTradingDocumentation',
-      'gasEquipmentEntries',
     ],
   },
   {
-    id: 'review',
-    title: 'Review and terms',
+    id: 'food',
+    title: 'Food',
+    fieldKeys: [
+      'foodVendorCertifications',
+      'foodHandlingCertificateNumber',
+      'foodHealthTradingDocumentation',
+    ],
+  },
+  { id: 'check', title: 'Check your answers', fieldKeys: [] },
+  {
+    id: 'agree',
+    title: 'Agree and send',
     fieldKeys: ['termsAccepted', 'signatureFullName', 'paymentReference'],
   },
 ];
 
 export const LAST_VENDOR_REGISTER_STEP_INDEX = VENDOR_REGISTER_STEPS.length - 1;
 
-const STAND_STEP_INDEX = 2;
-const LOGISTICS_STEP_INDEX = 3;
-const COMPLIANCE_STEP_INDEX = 5;
+function indexOfStep(id: VendorRegisterStepId): number {
+  return VENDOR_REGISTER_STEPS.findIndex((step) => step.id === id);
+}
 
-/** Row-cell keys the validators report without a table name: the electrical table is on Stand. */
+const FOOD_STEP_INDEX = indexOfStep('food');
+const POWER_STEP_INDEX = indexOfStep('power');
+const LOGISTICS_STEP_INDEX = indexOfStep('logistics');
+
+/** Row-cell keys the validators report without a table name: the electrical table is on Power. */
 const ELECTRICAL_CELL_KEYS: readonly string[] = ['equipment', 'quantity', 'wattage', 'runningTimePerDay'];
 
-/** Row-cell keys of the gas table, which sits on Compliance. */
+/** Row-cell keys of the gas table, which sits on the Power, water and gas page. */
 const GAS_CELL_KEYS: readonly string[] = ['equipmentType', 'gasType', 'cylinderSize', 'cylinderCount'];
 
-/** Row-cell keys of the vehicles table, which sits on Logistics. */
+/** Row-cell keys of the vehicles table, which sits on the staff, set-up and pack-up page. */
 const VEHICLE_CELL_KEYS: readonly string[] = ['registrationNumber', 'vehicleType', 'vehicleTypeOther'];
 
 const STEP_INDEX_BY_KEY: ReadonlyMap<string, number> = new Map(
@@ -158,12 +197,41 @@ const STEP_INDEX_BY_KEY: ReadonlyMap<string, number> = new Map(
   ),
 );
 
+/** False only for the Food step when the vendor has not ticked a food category. */
+export function isVendorRegisterStepShown(
+  stepIndex: number,
+  state: VendorRegisterFormState,
+): boolean {
+  return stepIndex !== FOOD_STEP_INDEX || isFoodRetailer(state);
+}
+
+/** Step indexes the vendor walks through, in order, with Food left out when it does not apply. */
+export function shownVendorRegisterStepIndexes(state: VendorRegisterFormState): number[] {
+  return VENDOR_REGISTER_STEPS.map((_, index) => index).filter((index) =>
+    isVendorRegisterStepShown(index, state),
+  );
+}
+
+/** The next shown step after this one, or null at the end. */
+export function nextShownStepIndex(stepIndex: number, state: VendorRegisterFormState): number | null {
+  return shownVendorRegisterStepIndexes(state).find((index) => index > stepIndex) ?? null;
+}
+
+/** The previous shown step before this one, or null at the start. */
+export function previousShownStepIndex(
+  stepIndex: number,
+  state: VendorRegisterFormState,
+): number | null {
+  const before = shownVendorRegisterStepIndexes(state).filter((index) => index < stepIndex);
+  return before.length > 0 ? before[before.length - 1] : null;
+}
+
 /** Step an error key belongs to. A key that names no field goes to the last step, where the summary is. */
 export function stepIndexOfErrorKey(key: string): number {
   const known = STEP_INDEX_BY_KEY.get(key);
   if (known !== undefined) return known;
-  if (ELECTRICAL_CELL_KEYS.includes(key)) return STAND_STEP_INDEX;
-  if (GAS_CELL_KEYS.includes(key)) return COMPLIANCE_STEP_INDEX;
+  if (ELECTRICAL_CELL_KEYS.includes(key)) return POWER_STEP_INDEX;
+  if (GAS_CELL_KEYS.includes(key)) return POWER_STEP_INDEX;
   if (VEHICLE_CELL_KEYS.includes(key)) return LOGISTICS_STEP_INDEX;
   return LAST_VENDOR_REGISTER_STEP_INDEX;
 }

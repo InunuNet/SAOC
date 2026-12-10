@@ -1,8 +1,15 @@
 // "Check your answers": every answered field of the vendor registration, grouped by page, for the
 // top of the last page. Pure and client-safe. Labels follow the page wording; a field with no
-// answer is left out. The review page's own fields (terms, signature) are not listed.
+// answer is left out. The welcome page and the final page (terms, signature) are not listed; Food is listed only for a food vendor.
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
-import { VENDOR_REGISTER_STEPS, type VendorRegisterStepId } from './vendor-register-steps';
+import {
+  isVendorRegisterStepShown,
+  VENDOR_REGISTER_STEPS,
+  type VendorRegisterStepId,
+} from './vendor-register-steps';
+
+/** Pages with no answers of their own: the welcome page, this summary and the final page. */
+const PAGES_WITHOUT_ANSWERS: readonly VendorRegisterStepId[] = ['start', 'check', 'agree'];
 
 export interface VendorReviewRow {
   fieldKey: string;
@@ -125,7 +132,7 @@ export function buildVendorReviewGroups(state: VendorRegisterFormState): VendorR
   const values = state as unknown as Record<string, unknown>; // read-only lookup by field key
   const groups: VendorReviewGroup[] = [];
   VENDOR_REGISTER_STEPS.forEach((step, stepIndex) => {
-    if (step.id === 'review') return;
+    if (PAGES_WITHOUT_ANSWERS.includes(step.id) || !isVendorRegisterStepShown(stepIndex, state)) return;
     const rows: VendorReviewRow[] = [];
     for (const fieldKey of step.fieldKeys) {
       const label = FIELD_LABELS[fieldKey];

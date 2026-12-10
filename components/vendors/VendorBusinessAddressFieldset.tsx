@@ -9,10 +9,10 @@ import { VendorCheckboxField } from './VendorCheckboxField';
 import { VendorCountryField } from './VendorCountryField';
 import { VendorFormField } from './VendorFormField';
 
-// VAT/registration-country/address fields, extracted out of VendorBusinessIdentityFieldset.tsx
+// VAT fields (business page) and registration-country/address fields (address page), extracted out of VendorBusinessIdentityFieldset.tsx
 // to keep both components under this project's 150-line-per-component convention (see
-// .claude/rules/coding.md). Rendered immediately after VendorBusinessIdentityFieldset within
-// the "Contact & business details" section -- no own <h2>.
+// .claude/rules/coding.md). The VAT fields render at the end of
+// VendorBusinessIdentityFieldset; the address fields have their own page.
 interface VendorBusinessAddressFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -24,7 +24,7 @@ const VAT_REGISTERED_OPTIONS = [
   { value: 'false', label: 'No' },
 ];
 
-export function VendorBusinessAddressFieldset({
+export function VendorVatFields({
   state,
   onFieldChange,
   disabled,
@@ -53,6 +53,17 @@ export function VendorBusinessAddressFieldset({
           maxLength={50}
         />
       ) : null}
+    </>
+  );
+}
+
+export function VendorBusinessAddressFieldset({
+  state,
+  onFieldChange,
+  disabled,
+}: VendorBusinessAddressFieldsetProps) {
+  return (
+    <>
       <VendorCountryField
         fieldKey="countryOfBusinessRegistration"
         label="Which country is your business registered in?"

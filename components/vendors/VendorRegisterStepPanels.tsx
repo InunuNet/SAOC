@@ -12,6 +12,7 @@ import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorAgreementIntro } from './VendorAgreementIntro';
 import { VendorBoothFieldset, VendorVehicleFields } from './VendorBoothFieldset';
 import { VendorBoothPositionFieldset, VendorTablesChairsFields } from './VendorBoothPositionFieldset';
+import { VendorBusinessAddressFieldset } from './VendorBusinessAddressFieldset';
 import { VendorBoothUtilitiesFieldset } from './VendorBoothUtilitiesFieldset';
 import { VendorCategoryFieldset } from './VendorCategoryFieldset';
 import { VendorCheckboxField } from './VendorCheckboxField';
@@ -34,7 +35,7 @@ import { VendorStorageFieldset } from './VendorStorageFieldset';
 import { VENDOR_TERMS_HEADING_ID, VendorTermsFieldset } from './VendorTermsFieldset';
 import { VendorWasteFieldset } from './VendorWasteFieldset';
 
-// The seven step panels of the vendor registration form. All seven stay mounted so a field keeps
+// The step panels of the vendor registration form. All of them stay mounted so a field keeps
 // its state and its DOM id while another page is showing; the others are `hidden`. Each section
 // opens with Lee-Ann's note as its first element (round 1 F4, copy-blocks.golden.json).
 const TERMS_LINK_HREF = '/national-show/vendors/terms';
@@ -112,23 +113,52 @@ function TermsCheckbox({ state, onFieldChange, disabled }: CommonProps) {
   );
 }
 
-function BusinessPanel(common: CommonProps) {
+const START_HELPER_LINES = [
+  'The form has 11 short steps (12 if you sell food) and takes about 20 to 30 minutes.',
+  'Your answers are saved on this device as you go, so you can stop and come back later.',
+  'It helps to have these ready: your company registration and VAT numbers if you have them, your insurance policy numbers, a logo and product photos, and the names and phone numbers of your contact people.',
+];
+
+function StartPanel() {
   return (
     <>
       <VendorAgreementIntro />
-      <VendorSection heading="Vendor & business details">
-        <VendorContactFieldset {...common} />
-      </VendorSection>
-      <VendorSection heading="Vendor category & products">
-        <VendorCategoryFieldset {...common} />
-      </VendorSection>
+      <ul className="list-disc space-y-2 pl-6 font-sans text-[16px] text-ink">
+        {START_HELPER_LINES.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
     </>
   );
 }
 
-function StandPanel(
-  p: CommonProps & { standPrices?: VendorStandPriceQuote[] | null; summary: VendorOrderSummary },
-) {
+function BusinessPanel(common: CommonProps) {
+  return (
+    <VendorSection heading="Vendor & business details">
+      <VendorContactFieldset {...common} />
+    </VendorSection>
+  );
+}
+
+function AddressPanel(common: CommonProps) {
+  return (
+    <VendorSection heading="Business address">
+      <div className="space-y-5">
+        <VendorBusinessAddressFieldset {...common} />
+      </div>
+    </VendorSection>
+  );
+}
+
+function SellPanel(common: CommonProps) {
+  return (
+    <VendorSection heading="Vendor category & products">
+      <VendorCategoryFieldset {...common} />
+    </VendorSection>
+  );
+}
+
+function StandPanel(p: CommonProps & { standPrices?: VendorStandPriceQuote[] | null }) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   return (
     <>
@@ -139,10 +169,25 @@ function StandPanel(
       <VendorSection heading="Tables, chairs & display equipment" notes={TABLES_CHAIRS_NOTES}>
         <VendorTablesChairsFields {...common} />
       </VendorSection>
-      <VendorOrderSummaryFull summary={p.summary} />
+    </>
+  );
+}
+
+function PowerPanel(common: CommonProps) {
+  return (
+    <>
       <VendorSection heading="Electricity & water" notes={[ELECTRICITY_NOTE]}>
         <VendorBoothUtilitiesFieldset {...common} />
       </VendorSection>
+      {isGasEquipmentApplicable() ? (
+        <VendorSection heading="Gas and oil cooking & heat-producing equipment" notes={GAS_NOTES}>
+          <VendorGasEquipmentTable
+            value={common.state.gasEquipmentEntries}
+            onChange={(rows) => common.onFieldChange('gasEquipmentEntries', rows)}
+            disabled={common.disabled}
+          />
+        </VendorSection>
+      ) : null}
     </>
   );
 }
@@ -163,7 +208,7 @@ function LogisticsPanel(common: CommonProps) {
   );
 }
 
-function MarketingPanel(common: CommonProps) {
+function ListingPanel(common: CommonProps) {
   return (
     <>
       <VendorSection heading="Marketing & programme listing" notes={[MARKETING_NOTE]}>
@@ -176,7 +221,7 @@ function MarketingPanel(common: CommonProps) {
   );
 }
 
-function CompliancePanel(common: CommonProps) {
+function OnDayPanel(common: CommonProps) {
   return (
     <>
       <VendorSection heading="Waste, cleaning and environmental impacts" notes={[WASTE_NOTE]}>
@@ -188,31 +233,27 @@ function CompliancePanel(common: CommonProps) {
       <VendorSection heading="Insurance" notes={INSURANCE_NOTES}>
         <VendorInsuranceFields {...common} />
       </VendorSection>
-      {isFoodRetailer(common.state) ? (
-        <VendorSection heading="Food vendors">
-          <VendorDocumentsFieldset {...common} />
-        </VendorSection>
-      ) : null}
-      {isGasEquipmentApplicable() ? (
-        <VendorSection heading="Gas and oil cooking & heat-producing equipment" notes={GAS_NOTES}>
-          <VendorGasEquipmentTable
-            value={common.state.gasEquipmentEntries}
-            onChange={(rows) => common.onFieldChange('gasEquipmentEntries', rows)}
-            disabled={common.disabled}
-          />
-        </VendorSection>
-      ) : null}
     </>
   );
 }
 
-function ReviewPanel(
-  p: CommonProps & { summary: VendorOrderSummary; onGoToStep: (stepIndex: number) => void },
-) {
+function FoodPanel(common: CommonProps) {
+  if (!isFoodRetailer(common.state)) return null;
+  return (
+    <VendorSection heading="Food vendors">
+      <VendorDocumentsFieldset {...common} />
+    </VendorSection>
+  );
+}
+
+function CheckPanel(p: CommonProps & { onGoToStep: (stepIndex: number) => void }) {
+  return <VendorCheckAnswers state={p.state} onChange={p.onGoToStep} disabled={p.disabled} />;
+}
+
+function AgreePanel(p: CommonProps & { summary: VendorOrderSummary }) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   return (
     <>
-      <VendorCheckAnswers state={p.state} onChange={p.onGoToStep} disabled={p.disabled} />
       <VendorSection heading="Confirmation of booking" notes={[CONFIRMATION_NOTE]} />
       <VendorSection heading="Vendor declaration">
         <VendorDeclarationList />
@@ -232,22 +273,37 @@ function ReviewPanel(
 function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps): ReactNode {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   switch (id) {
+    case 'start':
+      return <StartPanel />;
     case 'business':
       return <BusinessPanel {...common} />;
+    case 'address':
+      return <AddressPanel {...common} />;
+    case 'sell':
+      return <SellPanel {...common} />;
     case 'contacts':
       return <VendorContactsFieldset {...common} />;
     case 'stand':
-      return <StandPanel {...common} standPrices={p.standPrices} summary={p.summary} />;
+      return <StandPanel {...common} standPrices={p.standPrices} />;
+    case 'power':
+      return <PowerPanel {...common} />;
     case 'logistics':
       return <LogisticsPanel {...common} />;
-    case 'marketing':
-      return <MarketingPanel {...common} />;
-    case 'compliance':
-      return <CompliancePanel {...common} />;
-    case 'review':
-      return <ReviewPanel {...common} summary={p.summary} onGoToStep={p.onGoToStep} />;
+    case 'listing':
+      return <ListingPanel {...common} />;
+    case 'onday':
+      return <OnDayPanel {...common} />;
+    case 'food':
+      return <FoodPanel {...common} />;
+    case 'check':
+      return <CheckPanel {...common} onGoToStep={p.onGoToStep} />;
+    case 'agree':
+      return <AgreePanel {...common} summary={p.summary} />;
   }
 }
+
+/** Pages whose questions are all optional or that ask nothing carry no "(optional)" line. */
+const PAGES_WITHOUT_OPTIONAL_LINE: readonly VendorRegisterStepId[] = ['start', 'check', 'agree'];
 
 export function VendorRegisterStepPanels(props: VendorRegisterStepPanelsProps) {
   return (
@@ -267,7 +323,7 @@ export function VendorRegisterStepPanels(props: VendorRegisterStepPanelsProps) {
           >
             {step.title}
           </h2>
-          {step.id === 'review' ? null : (
+          {PAGES_WITHOUT_OPTIONAL_LINE.includes(step.id) ? null : (
             <p className="font-sans text-[16px] text-ink">
               Questions marked (optional) can be left blank.
             </p>

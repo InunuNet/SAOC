@@ -12,32 +12,44 @@ sees is the total Ozow charges.
 - Initiate refuses with 409 when the client's `expectedAmountCents` is not the current total.
 - Details: `docs/vendor-stand-payment-settlement.md`, "Vendor round 1 F1".
 
-## F4 -- the seven-page registration form
+## F4 -- the stepped registration form (restructured 10 Dec)
 
-The registration form is seven pages, in this order: Business details, Contacts, Stand, Logistics,
-Marketing, Compliance, Review and submit (`lib/vendor-register-steps.ts`). The progress list shows
-"Step n of 7". Each page holds headed sections (`components/vendors/VendorSection.tsx`): an h3,
-then Lee-Ann's note for the section as the first element, one paragraph per paragraph of her text,
-then the fields. All copy comes from `copy-blocks.golden.json`; vendor-facing text says "stand".
+The form is "Before you start" plus 11 numbered steps, or 12 when a food category is ticked, in
+this order: Your business, Address, What you will sell, Contact people, Your stand, Power water
+and gas, Staff set-up and pack-up, Your show listing, On the day, Food (food vendors only), Check
+your answers, Agree and send (`lib/vendor-register-steps.ts`). The progress line reads "Step n of
+11" (or 12) with the step name; the welcome page reads "Before you start". Each step has one
+"Save and continue" button ("Start" on the welcome page, "Submit registration" on the last), and
+Back is a text link at the top. Focus moves to the step heading. A failed submit jumps to the
+earliest step with an error. Lee-Ann's headings, notes, declaration and terms are verbatim and
+only moved to the step where their questions live (`copy-blocks.golden.json`, `page` per section;
+"Business address" is our own heading). Vendor-facing text says "stand".
 
-| Page | Sections |
+| Step | Sections |
 |------|----------|
-| Business details | Agreement intro (scroll box), Vendor & business details, Vendor category & products (with the permit fields) |
-| Contacts | Contacts |
-| Stand | Stand requirements (size with price, position), Tables, chairs & display equipment, Electricity & water |
-| Logistics | Staff & exhibitor passes, Vehicles, delivery & loading, Storage & security |
-| Marketing | Marketing & programme listing, Online presence (website and social handles) |
-| Compliance | Waste, cleaning and environmental impacts, Customer payment methods, Insurance, Food vendors (food retailers only), Gas and oil cooking & heat-producing equipment (gas gate) |
-| Review and submit | Confirmation of booking, Vendor declaration, Terms and conditions (scroll box), terms checkbox, Vendor / Authorised Representative, payment reference, order summary, Submit |
+| Before you start | Her agreement intro, shown in full, plus three plain helper lines |
+| Your business | Vendor & business details (identity, VAT) |
+| Address | Business address (country, physical, postal) |
+| What you will sell | Vendor category & products (with the permit fields) |
+| Contact people | Contacts |
+| Your stand | Stand requirements, Tables, chairs & display equipment |
+| Power, water and gas | Electricity & water, Gas and oil cooking & heat-producing equipment |
+| Staff, set-up and pack-up | Staff & exhibitor passes, Vehicles, delivery & loading, Storage & security |
+| Your show listing | Marketing & programme listing, Online presence |
+| On the day | Waste, cleaning and environmental impacts, Customer payment methods, Insurance |
+| Food | Food vendors (skipped unless a food category is ticked) |
+| Check your answers | Every answered field by step, each with Change |
+| Agree and send | Confirmation of booking, Vendor declaration, Terms and conditions (scroll box), terms checkbox, Vendor / Authorised Representative, payment reference, order summary, Submit |
 
 Behaviour worth knowing:
 
-- **Drafts.** `DRAFT_VERSION` is 2. A v1 draft (four pages) reopens on page 1 with its fields kept;
-  any other version is dropped. The terms acceptance is never restored.
-- **Error routing.** Electrical-equipment cell errors route to Stand; gas-equipment cell errors
-  route to Compliance.
-- **Scroll boxes.** The agreement intro and the terms box are focusable regions (role, tabindex,
-  aria-labelledby). They track no scroll position, so the terms checkbox is never disabled.
+- **Drafts.** `DRAFT_VERSION` is 4. A v3 (seven-page) or older draft keeps every field and
+  reopens on "Before you start"; any other version is dropped. The terms acceptance is never
+  restored.
+- **Error routing.** Electrical and gas cell errors route to Power, water and gas; vehicle cell
+  errors to Staff, set-up and pack-up.
+- **Scroll boxes.** The terms box is a focusable region (role, tabindex, aria-labelledby). It
+  tracks no scroll position, so the terms checkbox is never disabled.
 - **Preselected size.** `VendorRegisterForm` takes `initialBoothSize`. The register page maps the
   application's `indicativeBoothCount` (1, 2, 3) to single, double, triple; a restored draft wins.
 - **Code layout.** `VendorBoothFieldset.tsx` exports the stand-size radio and `VendorVehicleFields`

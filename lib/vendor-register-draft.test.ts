@@ -8,6 +8,7 @@ import {
   VENDOR_REGISTER_DRAFT_PREFIX,
 } from './vendor-register-draft';
 import { INITIAL_STATE } from './vendor-register-form-initial-state';
+import { LAST_VENDOR_REGISTER_STEP_INDEX } from './vendor-register-steps';
 
 const KEY = 'abcdef0123456789';
 
@@ -61,9 +62,12 @@ test('a corrupt, foreign-version or mistyped draft is ignored or repaired', () =
   assert.equal(loadVendorRegisterDraft(storage, KEY), null);
   storage.setItem(key, JSON.stringify({ v: 99, step: 1, state: {} }));
   assert.equal(loadVendorRegisterDraft(storage, KEY), null);
-  storage.setItem(key, JSON.stringify({ v: 2, step: 42, state: { businessName: 7, bio: 'ok' } }));
+  storage.setItem(
+    key,
+    JSON.stringify({ v: 4, savedAt: Date.now(), step: 42, state: { businessName: 7, bio: 'ok' } }),
+  );
   const draft = loadVendorRegisterDraft(storage, KEY);
-  assert.equal(draft?.step, 6, 'step is clamped');
+  assert.equal(draft?.step, LAST_VENDOR_REGISTER_STEP_INDEX, 'step is clamped');
   assert.equal(draft?.state.businessName, INITIAL_STATE.businessName, 'mistyped value dropped');
   assert.equal(draft?.state.bio, 'ok');
 });
@@ -160,8 +164,20 @@ test('a draft is kept for 30 days and dropped after that', () => {
 test('a draft without a valid save time is treated as expired', () => {
   const storage = memoryStorage();
   const key = `${VENDOR_REGISTER_DRAFT_PREFIX}${KEY}`;
-  storage.setItem(key, JSON.stringify({ v: 3, step: 1, state: {} }));
+  storage.setItem(key, JSON.stringify({ v: 4, step: 1, state: {} }));
   assert.equal(loadVendorRegisterDraft(storage, KEY, 0), null);
+});
+
+test('a version 3 (seven-page) draft keeps every field and reopens on the first step', () => {
+  const storage = memoryStorage();
+  const key = `${VENDOR_REGISTER_DRAFT_PREFIX}${KEY}`;
+  const stored = { v: 3, savedAt: 1000, step: 4, state: { businessName: 'Kept', bio: 'Hello' } };
+  storage.setItem(key, JSON.stringify(stored));
+  const draft = loadVendorRegisterDraft(storage, KEY, 2000);
+  assert.equal(draft?.step, 0);
+  assert.equal(draft?.state.businessName, 'Kept');
+  assert.equal(draft?.state.bio, 'Hello');
+  assert.equal(loadVendorRegisterDraft(storage, KEY, 1000 + 31 * DAY_MS), null, 'v3 still expires');
 });
 
 test('a successful submit clears the draft so the next visit starts empty', () => {
