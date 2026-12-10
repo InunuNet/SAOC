@@ -1,6 +1,8 @@
-// Draft of the vendor registration form, kept in sessionStorage so a reload on the same tab
-// does not lose the vendor's work. Pure and client-safe: the storage is injected, and every call
-// swallows a storage failure (private mode, quota, blocked site data) so the form still works.
+// Draft of the vendor registration form, kept in localStorage so closing the tab, or coming back
+// from the approval email in a new tab, does not lose the vendor's work. It is cleared on a
+// successful submit and dropped after 30 days. Pure and client-safe: the storage is injected, and
+// every call swallows a storage failure (private mode, quota, blocked site data) so the form
+// still works.
 // Stored: the step and the field state only. Never the registration code, the honeypot, a
 // file, or the terms acceptance (the vendor re-ticks it on every visit).
 import { INITIAL_STATE } from './vendor-register-form-initial-state';
@@ -10,7 +12,11 @@ import { STAGED_ASSET_REF_PATTERN } from './vendor-staged-marketing-assets';
 
 export const VENDOR_REGISTER_DRAFT_PREFIX = 'saoc:vendor-register-draft:';
 
-const DRAFT_VERSION = 2;
+const DRAFT_VERSION = 3;
+/** The version that stored no save time; its drafts are read as saved now. */
+const UNDATED_DRAFT_VERSION = 2;
+/** A draft older than this is dropped on load. */
+export const VENDOR_REGISTER_DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** The four-step form's drafts: fields are kept, but its step numbers mean other pages now. */
 const LEGACY_DRAFT_VERSION = 1;
 
@@ -100,6 +106,7 @@ export function saveVendorRegisterDraft(
   storage: DraftStorage | null | undefined,
   draftKey: string,
   draft: VendorRegisterDraft,
+  now: number = Date.now(),
 ): void {
   if (!storage || draftKey === '') return;
   try {
@@ -107,7 +114,7 @@ export function saveVendorRegisterDraft(
     const state = { ...draft.state, termsAccepted: false };
     storage.setItem(
       storageKey(draftKey),
-      JSON.stringify({ v: DRAFT_VERSION, step: clampStep(draft.step), state }),
+      JSON.stringify({ v: DRAFT_VERSION, savedAt: now, step: clampStep(draft.step), state }),
     );
   } catch {
     // Storage unavailable or full: the form keeps working without a draft.
@@ -117,6 +124,7 @@ export function saveVendorRegisterDraft(
 export function loadVendorRegisterDraft(
   storage: DraftStorage | null | undefined,
   draftKey: string,
+  now: number = Date.now(),
 ): VendorRegisterDraft | null {
   if (!storage || draftKey === '') return null;
   try {
@@ -125,6 +133,18 @@ export function loadVendorRegisterDraft(
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return null;
     if (parsed.v === DRAFT_VERSION) {
+      const savedAt = parsed.savedAt;
+      const fresh =
+        typeof savedAt === 'number' &&
+        Number.isFinite(savedAt) &&
+        now - savedAt <= VENDOR_REGISTER_DRAFT_MAX_AGE_MS;
+      if (!fresh) {
+        storage.removeItem(storageKey(draftKey));
+        return null;
+      }
+      return { step: clampStep(parsed.step), state: restoreState(parsed.state) };
+    }
+    if (parsed.v === UNDATED_DRAFT_VERSION) {
       return { step: clampStep(parsed.step), state: restoreState(parsed.state) };
     }
     if (parsed.v === LEGACY_DRAFT_VERSION) return { step: 0, state: restoreState(parsed.state) };

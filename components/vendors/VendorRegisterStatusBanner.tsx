@@ -3,17 +3,18 @@ import { CircleAlert } from 'lucide-react';
 import { humaniseFieldError, type VendorRegisterResponseDescription } from '@/lib/vendor-register-response';
 
 // Renders validation-error/rate-limited/error descriptor kinds above the fieldsets. Returns
-// null for kind 'success' -- VendorRegisterSuccess replaces the whole form in that case.
+// null for kind 'success' (VendorRegisterSuccess replaces the whole form) and for
+// 'session-expired' (the re-entry panel above the form carries that message).
 interface VendorRegisterStatusBannerProps {
   descriptor: VendorRegisterResponseDescription;
 }
 
 const bannerClass = 'space-y-2 rounded-sm border-2 border-[var(--status-error)] p-4';
-const headingClass = 'flex items-start gap-2 font-sans text-[15px] font-medium text-[var(--status-error)]';
-const listClass = 'list-disc space-y-1 pl-5 font-sans text-[14px] text-ink/80';
+const headingClass = 'flex items-start gap-2 font-sans text-[16px] font-medium text-[var(--status-error)]';
+const listClass = 'list-disc space-y-1 pl-5 font-sans text-[16px] text-ink';
 
 export function VendorRegisterStatusBanner({ descriptor }: VendorRegisterStatusBannerProps) {
-  if (descriptor.kind === 'success') {
+  if (descriptor.kind === 'success' || descriptor.kind === 'session-expired') {
     return null;
   }
 
@@ -33,7 +34,7 @@ export function VendorRegisterStatusBanner({ descriptor }: VendorRegisterStatusB
       ) : null}
 
       {descriptor.kind === 'rate-limited' ? (
-        <p className="font-sans text-[14px] text-ink/80">
+        <p className="font-sans text-[16px] text-ink">
           Please try again in {descriptor.retryAfterLabel}.
         </p>
       ) : null}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert } from 'lucide-react';
 
 import { LeadEvent } from '@/components/analytics/FunnelEvents';
@@ -126,6 +126,7 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
   const [fieldErrors, setFieldErrors] = useState<string[]>([]);
   const [clientErrors, setClientErrors] = useState<FieldError[]>([]);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const thanksRef = useRef<HTMLDivElement>(null);
 
   function handleChange(key: keyof VendorApplyFormState, value: string | string[]) {
     const next = { ...state, [key]: value };
@@ -202,14 +203,32 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
     }
   }
 
+  // The form is replaced by the thank-you, leaving the page scrolled to the old bottom: bring the
+  // thank-you into view and focus it.
+  useEffect(() => {
+    if (status !== 'success') return;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    thanksRef.current?.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
+    thanksRef.current?.focus({ preventScroll: true });
+  }, [status]);
+
   if (status === 'success') {
     return (
-      <div role="status" className="space-y-3 border border-rule bg-parchment p-8">
+      <div
+        ref={thanksRef}
+        role="status"
+        tabIndex={-1}
+        className="scroll-mt-[121px] space-y-3 border border-rule bg-parchment p-8 outline-none"
+      >
         <LeadEvent form="vendor_apply" />
         <h3 className="font-serif font-normal text-[22px] text-ink">Thank you</h3>
-        <p className="font-sans text-[15px] leading-relaxed text-ink/80">
+        <p className="font-sans text-[16px] leading-relaxed text-ink">
           Your vendor application has been received. The committee will review it and, if
           approved, will email you a link to complete your full registration and agreement.
+        </p>
+        <p className="font-sans text-[16px] leading-relaxed text-ink">
+          We have also sent a confirmation to the email address you gave. If you cannot find it,
+          please check your spam folder.
         </p>
       </div>
     );
@@ -284,7 +303,6 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
           disabled={disabled}
           required
           maxLength={200}
-          showRequirement
           error={errorFor('businessName')}
           autoComplete="organization"
         />
@@ -299,7 +317,6 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
           required={false}
           maxLength={200}
           autoComplete="organization"
-          showRequirement
           error={errorFor('tradingName')}
         />
 
@@ -312,7 +329,6 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
           disabled={disabled}
           required
           maxLength={150}
-          showRequirement
           error={errorFor('contactPersonName')}
           autoComplete="name"
         />
@@ -326,7 +342,6 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
           disabled={disabled}
           required
           maxLength={254}
-          showRequirement
           error={errorFor('contactEmail')}
           autoComplete="email"
         />
@@ -340,7 +355,6 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
           disabled={disabled}
           required
           maxLength={30}
-          showRequirement
           error={errorFor('contactCellPhone')}
           autoComplete="tel"
         />
@@ -354,7 +368,6 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
         onChange={(value) => handleChange('vendorCategory', value)}
         disabled={disabled}
         required
-        showRequirement
         error={errorFor('vendorCategory')}
       />
 

@@ -38,9 +38,11 @@ import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorOrderSummaryBar } from './VendorOrderSummary';
 import { VendorRegisterProgress } from './VendorRegisterProgress';
+import { VendorRegisterUiContext } from './VendorRegisterUiContext';
 import { VendorRegisterStatusBanner } from './VendorRegisterStatusBanner';
 import { VendorRegisterStepPanels } from './VendorRegisterStepPanels';
 import { VendorRegisterSuccess } from './VendorRegisterSuccess';
+import { VendorSessionReentryPanel } from './VendorSessionReentryPanel';
 
 type Status = 'idle' | 'submitting' | 'success' | 'error';
 
@@ -65,20 +67,25 @@ interface VendorRegisterFormProps {
   initialBusinessName?: string;
   /** Per-size stand prices resolved on the server; null or absent shows sizes without prices. */
   standPrices?: VendorStandPriceQuote[] | null;
-  /** Opaque key for this vendor's sessionStorage draft; empty keeps no draft. */
+  /** Opaque key for this vendor's saved draft (localStorage); empty keeps no draft. */
   draftKey?: string;
   /** Stand size the vendor indicated on the application (single, double or triple). */
   initialBoothSize?: string;
 }
 
-/** sessionStorage, or null where it is missing or blocked (private mode, site data off). */
-function browserSessionStorage(): Storage | null {
+/** localStorage, or null where it is missing or blocked (private mode, site data off). */
+function browserDraftStorage(): Storage | null {
   try {
-    return window.sessionStorage;
+    return window.localStorage;
   } catch {
     return null;
   }
 }
+
+const DRAFT_SAVED_NOTE =
+  'Your answers are saved on this device as you go. They are cleared when you submit.';
+const REENTRY_VERIFIED_NOTICE =
+  'Thank you, your code was accepted. Please choose your photo again.';
 
 export function VendorRegisterForm({
   initialBusinessName,
@@ -96,6 +103,11 @@ export function VendorRegisterForm({
   const [hp, setHp] = useState(''); // honeypot -- never sent to the API
   const [status, setStatus] = useState<Status>('idle');
   const [descriptor, setDescriptor] = useState<VendorRegisterResponseDescription | null>(null);
+  // The 4-hour registration session ended: answers stay, the vendor re-enters the code in place.
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [notice, setNotice] = useState('');
+  const reentryRef = useRef<HTMLDivElement>(null);
+  const pendingSubmit = useRef(false);
   const bannerRef = useRef<HTMLDivElement>(null);
   const focusStepHeading = useRef(false);
   // Submit stays disabled until React has attached the onSubmit handler, so a pre-hydration
@@ -127,9 +139,9 @@ export function VendorRegisterForm({
   // The draft is read after mount, never during render, so the server and first client render
   // agree. The saved step and fields come back; the terms acceptance never does.
   useEffect(() => {
-    const draft = loadVendorRegisterDraft(browserSessionStorage(), draftKey);
+    const draft = loadVendorRegisterDraft(browserDraftStorage(), draftKey);
     if (draft) {
-      // Restoring from sessionStorage is an external-system read that exists only after mount.
+      // Restoring from localStorage is an external-system read that exists only after mount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setState({
         ...draft.state,
@@ -142,7 +154,7 @@ export function VendorRegisterForm({
 
   useEffect(() => {
     if (!restored || status === 'success') return;
-    saveVendorRegisterDraft(browserSessionStorage(), draftKey, { step, state });
+    saveVendorRegisterDraft(browserDraftStorage(), draftKey, { step, state });
   }, [restored, status, draftKey, step, state]);
 
   // A step change by Next or Back moves focus to the new step's heading.
@@ -165,6 +177,20 @@ export function VendorRegisterForm({
       bannerRef.current?.focus({ preventScroll: true });
     }
   }, [descriptor]);
+
+  // The re-entry panel sits above the form; bring it into view and focus its heading.
+  useEffect(() => {
+    if (!sessionExpired) return;
+    const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
+    reentryRef.current?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    reentryRef.current?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+  }, [sessionExpired]);
+
+  const uiContext = useMemo(
+    () => ({ markOptional: true, onSessionExpired: handleUploadSessionExpired }),
+    // handleUploadSessionExpired only touches refs and state setters, so it never goes stale.
+    [],
+  );
 
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
     setState((prev) => applyVendorRegisterFieldChange(prev, key, value));
@@ -233,6 +259,12 @@ export function VendorRegisterForm({
       return;
     }
 
+    await sendRegistration();
+  }
+
+  // POSTs the registration. A 403 means the session ended: nothing is lost, and the re-entry
+  // panel asks for the code again, then calls this once more.
+  async function sendRegistration() {
     setStatus('submitting');
     setDescriptor(null);
 
@@ -244,9 +276,13 @@ export function VendorRegisterForm({
       });
       const body = await res.json().catch(() => undefined);
       const result = describeVendorRegistrationResponse(res.status, body);
-      if (result.kind === 'success') clearVendorRegisterDraft(browserSessionStorage(), draftKey);
+      if (result.kind === 'success') clearVendorRegisterDraft(browserDraftStorage(), draftKey);
       if (result.kind === 'validation-error') {
         setStep(firstStepWithErrors(result.fieldErrors) ?? step);
+      }
+      if (result.kind === 'session-expired') {
+        pendingSubmit.current = true;
+        setSessionExpired(true);
       }
       setDescriptor(result);
       setStatus(result.kind === 'success' ? 'success' : 'error');
@@ -254,6 +290,24 @@ export function VendorRegisterForm({
       setDescriptor(describeVendorRegistrationResponse(0, undefined));
       setStatus('error');
     }
+  }
+
+  // An upload that finds the session ended opens the same panel; nothing is resent afterwards.
+  function handleUploadSessionExpired() {
+    pendingSubmit.current = false;
+    setNotice('');
+    setSessionExpired(true);
+  }
+
+  function handleReentryVerified() {
+    setSessionExpired(false);
+    setDescriptor(null);
+    if (pendingSubmit.current) {
+      pendingSubmit.current = false;
+      void sendRegistration();
+      return;
+    }
+    setNotice(REENTRY_VERIFIED_NOTICE);
   }
 
   const succeeded = status === 'success' && descriptor?.kind === 'success';
@@ -268,6 +322,7 @@ export function VendorRegisterForm({
   const showBanner =
     stepDescriptor !== null &&
     stepDescriptor.kind !== 'success' &&
+    stepDescriptor.kind !== 'session-expired' &&
     (stepDescriptor.kind !== 'validation-error' || stepDescriptor.fieldErrors.length > 0);
 
   return (
@@ -283,6 +338,18 @@ export function VendorRegisterForm({
           <VendorRegisterSuccess descriptor={descriptor} />
         </>
       ) : (
+        <VendorRegisterUiContext.Provider value={uiContext}>
+        {sessionExpired ? (
+          <div ref={reentryRef} className="mb-8">
+            <VendorSessionReentryPanel
+              initialBusinessName={state.businessName}
+              onVerified={handleReentryVerified}
+            />
+          </div>
+        ) : null}
+        <p role="status" aria-live="polite" className="mb-4 font-sans text-[16px] text-ink empty:hidden">
+          {notice}
+        </p>
         <form
           method="post"
           onSubmit={handleSubmit}
@@ -291,6 +358,7 @@ export function VendorRegisterForm({
           noValidate
         >
           <VendorRegisterProgress steps={VENDOR_REGISTER_STEPS} currentIndex={step} />
+          <p className="font-sans text-[16px] text-ink">{DRAFT_SAVED_NOTE}</p>
 
           <VendorFieldErrorsContext.Provider value={fieldErrors}>
             <VendorRegisterStepPanels
@@ -300,6 +368,7 @@ export function VendorRegisterForm({
               standPrices={standPrices}
               summary={summary}
               currentIndex={step}
+              onGoToStep={goToStep}
               banner={
                 showBanner && stepDescriptor ? (
                   <div ref={bannerRef} tabIndex={-1}>
@@ -355,6 +424,7 @@ export function VendorRegisterForm({
             )}
           </div>
         </form>
+        </VendorRegisterUiContext.Provider>
       )}
     </div>
   );

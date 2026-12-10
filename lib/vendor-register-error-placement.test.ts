@@ -93,6 +93,8 @@ const SUMMARY_ONLY_KEYS = [
   'vehicleHeight',
   'vehicleLength',
   'vehicleRegistrations',
+  // No longer asked on the form (10 Dec usability redesign); the server still validates it.
+  'paymentReference',
 ];
 
 test('the enumeration finds the keys the validators produce', () => {
@@ -181,6 +183,7 @@ test('every placed key is shown by a rendered element', () => {
         disabled: false,
         summary: buildVendorOrderSummary(open, null),
         currentIndex: 0,
+        onGoToStep: () => {},
         banner: null,
       }),
     ),

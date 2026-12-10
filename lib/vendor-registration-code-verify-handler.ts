@@ -27,7 +27,8 @@ import { decideVendorRegistrationCodeVerifyRateLimit } from './vendor-registrati
 export const GENERIC_CODE_VERIFICATION_ERROR_MESSAGE =
   "That code didn't match. Double-check the business name and 4-digit code, or call the show office.";
 
-const RATE_LIMITED_MESSAGE = 'Too many attempts. Please wait before trying again, or call the show office.';
+const RATE_LIMITED_MESSAGE =
+  'Too many attempts. Please wait 15 minutes before trying again, or contact the show office.';
 
 /** The internal, HttpOnly-cookie-delivered session artifact -- F3's HMAC token, repointed to a
  *  new role. The cookie NAME is defined here (rather than in the route) so the register page,

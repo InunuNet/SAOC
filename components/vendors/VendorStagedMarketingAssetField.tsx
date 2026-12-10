@@ -8,6 +8,7 @@ import {
   MARKETING_ASSET_ALLOWED_MIME_TYPES,
   MARKETING_ASSET_MAX_BYTES,
 } from '@/lib/vendor-marketing-upload';
+import { useVendorRegisterUi } from './VendorRegisterUiContext';
 
 // Round 1 F6 (ADR-4) -- one optional logo/product-photo slot on the Marketing page. The file is
 // POSTed to /api/vendors/register/marketing-asset (staging, gated by the registration session
@@ -25,9 +26,20 @@ interface VendorStagedMarketingAssetFieldProps {
 const ALLOWED_MIME_TYPES: readonly string[] = MARKETING_ASSET_ALLOWED_MIME_TYPES;
 const BYTES_PER_MB = 1024 * 1024;
 const MAX_MB = MARKETING_ASSET_MAX_BYTES / BYTES_PER_MB;
+export const PHOTO_TOO_LARGE_MESSAGE = `This photo is too large (over ${MAX_MB} MB). Please choose a smaller photo, or take a screenshot of it and upload that.`;
+const SESSION_ENDED_UPLOAD_MESSAGE = 'Your registration session has ended. Enter your code again above, then choose the photo again.';
 
 const TRIGGER_CLASS =
   'inline-flex min-h-[50px] cursor-pointer items-center justify-center rounded-[length:var(--radius-button)] border-[length:var(--border-primary)] border-primary bg-transparent px-[26px] py-[14px] font-sans text-[14px] font-bold uppercase leading-none tracking-[0.12em] text-ink transition-colors duration-150 hover:bg-primary/5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ring-focus)] peer-disabled:cursor-not-allowed peer-disabled:opacity-60';
+
+const WRONG_TYPE_MESSAGE = 'Please choose a JPEG, PNG, or WEBP image.';
+
+/** What is wrong with a chosen photo, or null when it can be uploaded. Checked before any upload. */
+export function photoFileProblem(mimeType: string, sizeBytes: number): string | null {
+  if (!ALLOWED_MIME_TYPES.includes(mimeType)) return WRONG_TYPE_MESSAGE;
+  if (sizeBytes > MARKETING_ASSET_MAX_BYTES) return PHOTO_TOO_LARGE_MESSAGE;
+  return null;
+}
 
 type UploadStatus = 'idle' | 'uploading' | 'success' | 'error';
 
@@ -55,6 +67,7 @@ export function VendorStagedMarketingAssetField({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { onSessionExpired } = useVendorRegisterUi();
   // The input stays enabled while an upload runs (a disabled input would drop keyboard focus,
   // WCAG 2.4.3), so a second choice is refused here instead.
   const inFlightRef = useRef(false);
@@ -74,9 +87,11 @@ export function VendorStagedMarketingAssetField({
     e.target.value = '';
     if (!file || inFlightRef.current) return;
 
-    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
+    // Checked here so a photo the server would refuse is never sent, and the message says what to do.
+    const problem = photoFileProblem(file.type, file.size);
+    if (problem) {
       setStatus('error');
-      setErrorMessage('Please choose a JPEG, PNG, or WEBP image.');
+      setErrorMessage(problem);
       return;
     }
 
@@ -106,10 +121,9 @@ export function VendorStagedMarketingAssetField({
         onChange({ ref, fileName: file.name });
       } else {
         setStatus('error');
+        if (res.status === 403) onSessionExpired?.();
         setErrorMessage(
-          res.status === 403
-            ? 'Your registration session has ended. Please reload the page and enter your code again.'
-            : 'Upload failed. Please try again.',
+          res.status === 403 ? SESSION_ENDED_UPLOAD_MESSAGE : 'Upload failed. Please try again.',
         );
       }
     } catch {
@@ -163,7 +177,7 @@ export function VendorStagedMarketingAssetField({
           <img src={previewUrl} alt="" className="h-20 w-20 rounded-sm object-cover" />
         ) : null}
         {uploaded && fileName ? (
-          <p className="flex min-w-0 max-w-full items-center gap-2 font-sans text-[13px] text-ink">
+          <p className="flex min-w-0 max-w-full items-center gap-2 font-sans text-[14px] text-ink">
             <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
             <span className="truncate" title={fileName}>
               {fileName}
@@ -194,16 +208,16 @@ export function VendorStagedMarketingAssetField({
             Remove
           </button>
         ) : null}
-        <p className="font-sans text-[13px] text-muted">
+        <p className="font-sans text-[14px] text-ink">
           JPEG, PNG or WEBP, up to {MAX_MB} MB
         </p>
       </div>
-      <p role="status" aria-live="polite" data-upload-status className="font-sans text-[13px] text-ink">
+      <p role="status" aria-live="polite" data-upload-status className="font-sans text-[14px] text-ink">
         {statusText}
       </p>
       {status === 'error' && errorMessage ? (
-        <p role="alert" className="flex items-start gap-2 font-sans text-[13px] text-[var(--status-error)]">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <p role="alert" className="flex items-start gap-2 font-sans text-[14px] text-[var(--status-error)]">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>{errorMessage}</span>
         </p>
       ) : null}

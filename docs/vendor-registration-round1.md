@@ -217,3 +217,27 @@ pinned by legacy checks. Removing them needs those checks retired first. Stored
   staged route; `token-canonicality` drops the resume token; `by-id-env.test.ts` asserts the staged route's
   environment scoping.
 - `nos-naming-theme` allowlist gains two entries for Lee-Ann's verbatim agreement and insurance text (F4).
+
+## 10 Dec usability redesign (Brad mandate)
+
+Source: `scratch/vendor-usability-decisions-2026-12-10.md` and the designer report of the same date.
+
+### Old to new field map
+
+| Old | New |
+|-----|-----|
+| `paymentReference` box on the review page | Removed from the form. The server still accepts and validates it; an error on it shows in the summary only. |
+| Draft in `sessionStorage`, version 2 | Draft in `localStorage`, version 3 with `savedAt`; expires after 30 days; v2 and v1 drafts still load. |
+| Review page started at "Confirmation of booking" | Starts with "Check your answers": every answered field by page, each page with a Change button. |
+| A 403 on submit showed an error banner | Shows the re-entry panel; answers are kept and the submit is resent after the code is re-verified. |
+| Photo over 5 MB failed after upload | Refused in the browser first with a plain message. |
+| Optional questions unmarked | Every non-review step says "Questions marked (optional) can be left blank." |
+| Stand payment: price change silent | Plain notice when the price changed; Pay Now explains the Ozow redirect. |
+| Apply thank-you box | Takes focus, 16px text, and mentions the confirmation email and spam folder. |
+
+Wording of the declaration and the terms is unchanged.
+
+### Not in this change
+
+Linked error summary, slot hour chips, approval and payment emails, prefill from the application,
+selects instead of number boxes, removing the sticky bar, and the P3 date items.

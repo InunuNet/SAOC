@@ -50,12 +50,16 @@ interface InitiateResponse {
 const CENTS_PER_RAND = 100;
 
 /**
- * Sentence telling the vendor the price changed after the page loaded. WORDING GAP: no approved
- * sentence exists yet, so this stays null and nothing is rendered; the refreshed row prices and
- * the aria-live total carry the change. Set it only to text Brad has approved. It renders in a
- * role="status" paragraph directly above the Total / Pay Now block.
+ * Sentence telling the vendor the price changed after the page loaded (10 Dec usability redesign,
+ * Brad mandate P1-9). It renders in a role="status" paragraph directly above the Total / Pay Now
+ * block, beside the refreshed row prices and the aria-live total.
  */
-const PRICE_CHANGED_NOTICE: string | null = null;
+const PRICE_CHANGED_NOTICE =
+  'The price for your stand has changed since you opened this page. Please check the new total before you pay.';
+
+/** Said just above Pay Now, so the move to the bank payment page is not a surprise. */
+const OZOW_REDIRECT_NOTICE =
+  'When you press Pay Now you will be taken to Ozow to pay securely. You will come back here afterwards.';
 
 /**
  * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
@@ -158,7 +162,7 @@ export function VendorStandPaymentForm({
           {shownOrder.lines.map((line) => (
             <li
               key={line.key}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 font-sans text-[14px] text-ink"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 font-sans text-[16px] text-ink"
             >
               <span>
                 {line.label}
@@ -175,7 +179,7 @@ export function VendorStandPaymentForm({
         </ul>
       ) : (
       <fieldset className="space-y-3">
-        <legend className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
+        <legend className="nos-form-label">
           Stand size
         </legend>
         {VENDOR_STAND_BOOTH_SIZES.map((size) => {
@@ -183,7 +187,7 @@ export function VendorStandPaymentForm({
           return (
           <label
             key={size}
-            className="flex items-center gap-3 border border-rule bg-ivory px-4 py-3 font-sans text-[14px] text-ink"
+            className="flex items-center gap-3 border border-rule bg-ivory px-4 py-3 font-sans text-[16px] text-ink"
           >
             <input
               type="radio"
@@ -192,7 +196,7 @@ export function VendorStandPaymentForm({
               checked={boothSize === size}
               disabled={!hydrated}
               onChange={() => setBoothSize(size)}
-              className="outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
+              className="size-6 accent-primary outline-primary focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
             />
             <span>{VENDOR_STAND_BOOTH_SIZE_LABELS[size]}</span>
             {quote ? (
@@ -201,7 +205,7 @@ export function VendorStandPaymentForm({
                   {formatRand(quote.amount)}
                 </strong>
                 {quote.regularAmount !== null ? (
-                  <span className="block font-sans text-[12px] text-muted">
+                  <span className="block font-sans text-[14px] text-ink">
                     {`Early-bird ${formatRand(quote.amount)}, then ${formatRand(quote.regularAmount)}`}
                   </span>
                 ) : null}
@@ -213,13 +217,13 @@ export function VendorStandPaymentForm({
       </fieldset>
       )}
 
-      <div className="border border-rule bg-bone px-4 py-3 font-sans text-[13px] text-ink" role="note">
+      <div className="border border-rule bg-bone px-4 py-3 font-sans text-[16px] text-ink" role="note">
         {VENDOR_STAND_FORFEITURE_NOTICE}
       </div>
 
       {error && (
         <p
-          className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] px-4 py-3 font-sans text-[14px] font-medium text-[var(--status-error)]"
+          className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] px-4 py-3 font-sans text-[16px] font-medium text-[var(--status-error)]"
           role="alert"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
@@ -227,11 +231,13 @@ export function VendorStandPaymentForm({
         </p>
       )}
 
-      {priceChanged && PRICE_CHANGED_NOTICE ? (
-        <p role="status" className="font-sans text-[14px] text-ink">
+      {priceChanged ? (
+        <p role="status" className="font-sans text-[16px] font-medium text-ink">
           {PRICE_CHANGED_NOTICE}
         </p>
       ) : null}
+
+      <p className="font-sans text-[16px] text-ink">{OZOW_REDIRECT_NOTICE}</p>
 
       <div data-catalogue-total="" className="nk-checkout-total">
         {totalRand !== null ? (

@@ -667,7 +667,7 @@ test('end to end with a stale quote: the form shows the current amounts, does no
   assert.equal(findAll(render(), (n) => n.type === RedirectStub).length, 1, 'then it redirects');
 });
 
-test('the price-changed sentence is an unset wording gap: nothing extra is rendered', async () => {
+test('the price-changed sentence is shown once the price has changed (10 Dec usability, P1-9)', async () => {
   const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
   const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
   const respond = async (body) => {
@@ -678,7 +678,12 @@ test('the price-changed sentence is an unset wording gap: nothing extra is rende
   const [form] = findAll(render(), (n) => n.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(findAll(render(), (n) => n.props?.role === 'status'), []);
+  const notices = findAll(render(), (n) => n.props?.role === 'status');
+  assert.equal(notices.length, 1);
+  assert.equal(
+    notices[0].props.children,
+    'The price for your stand has changed since you opened this page. Please check the new total before you pay.',
+  );
 });
 
 // ---- form: hydration and double submit -----------------------------------------------------

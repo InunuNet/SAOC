@@ -74,7 +74,7 @@ test('steps advance only past a valid step, and the draft restores on remount', 
   assert.equal(doc.getElementById('vendor-register-submit'), null, 'Submit only on the last step');
 
   // The draft is written for this key and holds the typed value, never the terms acceptance.
-  const stored = dom.window.sessionStorage.getItem(`saoc:vendor-register-draft:${DRAFT_KEY}`);
+  const stored = dom.window.localStorage.getItem(`saoc:vendor-register-draft:${DRAFT_KEY}`);
   assert.ok(stored, 'draft saved');
   assert.match(stored, /Cape Orchids/);
 
@@ -94,17 +94,17 @@ test('steps advance only past a valid step, and the draft restores on remount', 
   });
 });
 
-test('no draft key keeps nothing in sessionStorage', async () => {
+test('no draft key keeps nothing in localStorage', async () => {
   const { act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { VendorRegisterForm } = await import('./VendorRegisterForm');
-  dom.window.sessionStorage.clear();
+  dom.window.localStorage.clear();
   const root = createRoot(byId('root'));
   await act(async () => {
     root.render(createElement(VendorRegisterForm));
   });
   await type(byId('vendor-register-businessName'), 'Nobody');
-  assert.equal(dom.window.sessionStorage.length, 0);
+  assert.equal(dom.window.localStorage.length, 0);
   await act(async () => {
     root.unmount();
   });

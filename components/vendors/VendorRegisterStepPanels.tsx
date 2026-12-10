@@ -26,9 +26,9 @@ import { VendorOrderSummaryFull } from './VendorOrderSummary';
 import {
   VendorInsuranceFields,
   VendorPaymentMethodsField,
-  VendorPaymentReferenceField,
 } from './VendorPaymentFieldset';
 import { VendorSection } from './VendorSection';
+import { VendorCheckAnswers } from './VendorCheckAnswers';
 import { VendorStaffPassesFieldset } from './VendorStaffPassesFieldset';
 import { VendorStorageFieldset } from './VendorStorageFieldset';
 import { VENDOR_TERMS_HEADING_ID, VendorTermsFieldset } from './VendorTermsFieldset';
@@ -77,6 +77,8 @@ interface VendorRegisterStepPanelsProps {
   standPrices?: VendorStandPriceQuote[] | null;
   summary: VendorOrderSummary;
   currentIndex: number;
+  /** Goes to a page by index; the Change links in Check your answers use it. */
+  onGoToStep: (stepIndex: number) => void;
   /** The error banner for the current step, or null. Rendered at the top of that step's panel. */
   banner: ReactNode;
 }
@@ -201,10 +203,13 @@ function CompliancePanel(common: CommonProps) {
   );
 }
 
-function ReviewPanel(p: CommonProps & { summary: VendorOrderSummary }) {
+function ReviewPanel(
+  p: CommonProps & { summary: VendorOrderSummary; onGoToStep: (stepIndex: number) => void },
+) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   return (
     <>
+      <VendorCheckAnswers state={p.state} onChange={p.onGoToStep} disabled={p.disabled} />
       <VendorSection heading="Confirmation of booking" notes={[CONFIRMATION_NOTE]} />
       <VendorSection heading="Vendor declaration">
         <VendorDeclarationList />
@@ -216,7 +221,6 @@ function ReviewPanel(p: CommonProps & { summary: VendorOrderSummary }) {
       <VendorSection heading="Vendor / Authorised Representative">
         <VendorSignatureBlock {...common} />
       </VendorSection>
-      <VendorPaymentReferenceField {...common} />
       <VendorOrderSummaryFull summary={p.summary} />
     </>
   );
@@ -238,7 +242,7 @@ function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps)
     case 'compliance':
       return <CompliancePanel {...common} />;
     case 'review':
-      return <ReviewPanel {...common} summary={p.summary} />;
+      return <ReviewPanel {...common} summary={p.summary} onGoToStep={p.onGoToStep} />;
   }
 }
 
@@ -260,6 +264,11 @@ export function VendorRegisterStepPanels(props: VendorRegisterStepPanelsProps) {
           >
             {step.title}
           </h2>
+          {step.id === 'review' ? null : (
+            <p className="font-sans text-[16px] text-ink">
+              Questions marked (optional) can be left blank.
+            </p>
+          )}
           {index === props.currentIndex ? props.banner : null}
           {stepContent(step.id, props)}
         </section>

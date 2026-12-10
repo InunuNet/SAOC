@@ -7,8 +7,9 @@ import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
 
 // Lee-Ann's source form, section 5 ("Payment & terms"), fields 29-31 -- labels verbatim from
 // contracts/golden/vendor-form-ui/field-spec.golden.json (section: "payment"). The seven-page form
-// splits it three ways (round 1 F4): on-site payment methods and the insurance numbers sit on
-// the Compliance page, the payment reference on the review page.
+// puts the on-site payment methods and the insurance numbers on the Compliance page. The stand
+// fee payment reference is no longer asked on the form (10 Dec usability redesign): the stand is
+// paid online afterwards. The server still accepts the field.
 interface VendorPaymentFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -62,27 +63,6 @@ export function VendorInsuranceFields({ state, onFieldChange, disabled }: Vendor
         disabled={disabled}
         required={false}
         maxLength={100}
-      />
-    </div>
-  );
-}
-
-export function VendorPaymentReferenceField({
-  state,
-  onFieldChange,
-  disabled,
-}: VendorPaymentFieldsetProps) {
-  return (
-    <div className="space-y-5">
-      <VendorFormField
-        fieldKey="paymentReference"
-        label="Stand fee payment reference / proof of payment"
-        htmlType="text"
-        value={state.paymentReference}
-        onChange={(v) => onFieldChange('paymentReference', v)}
-        disabled={disabled}
-        required={false}
-        maxLength={200}
       />
     </div>
   );

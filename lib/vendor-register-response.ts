@@ -11,6 +11,7 @@ export type VendorRegisterResponseDescription =
   | { kind: 'success'; id: string; message: string }
   | { kind: 'validation-error'; message: string; fieldErrors: string[] }
   | { kind: 'rate-limited'; message: string; retryAfterMs: number; retryAfterLabel: string }
+  | { kind: 'session-expired'; message: string }
   | { kind: 'error'; message: string };
 
 interface SuccessBody {
@@ -218,6 +219,9 @@ export function humaniseFieldError(rawMessage: string): string {
  * reached at all), mirroring TicketPurchaseForm's own catch-block treatment of a network
  * failure.
  */
+export const SESSION_EXPIRED_MESSAGE =
+  'For your security, please enter your code again. Your answers are kept.';
+
 export function describeVendorRegistrationResponse(
   status: number,
   body: unknown,
@@ -245,6 +249,12 @@ export function describeVendorRegistrationResponse(
       retryAfterMs: body.retryAfterMs,
       retryAfterLabel: formatRetryAfter(body.retryAfterMs),
     };
+  }
+
+  // The registration session lasts four hours; past that the server answers 403. The form keeps
+  // every answer and asks for the code again in place.
+  if (status === 403) {
+    return { kind: 'session-expired', message: SESSION_EXPIRED_MESSAGE };
   }
 
   if (isGenericErrorBody(body)) {

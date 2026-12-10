@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CircleAlert } from 'lucide-react';
 
@@ -90,7 +91,7 @@ export function VendorRegistrationCodeEntryForm({
 
   return (
     <form method="post" onSubmit={handleSubmit} className="space-y-6" noValidate>
-      <p className="font-sans text-[15px] leading-relaxed text-ink/80">
+      <p className="font-sans text-[16px] leading-relaxed text-ink">
         Enter your business name and the 4-digit code from your approval email to continue to
         the full registration form.
       </p>
@@ -114,10 +115,11 @@ export function VendorRegistrationCodeEntryForm({
         disabled={disabled || !hydrated}
         required
         maxLength={200}
+        hint="Type your business name the way it appears on your approval email."
       />
 
       <div className="space-y-1.5">
-        <label htmlFor="vendor-register-code-entry-code" className="font-mono text-[11px] tracking-[0.16em] text-muted">
+        <label htmlFor="vendor-register-code-entry-code" className="nos-form-label">
           4-digit code
         </label>
         <input
@@ -139,6 +141,14 @@ export function VendorRegistrationCodeEntryForm({
       <Button type="submit" disabled={disabled || !hydrated}>
         {disabled ? 'Checking…' : 'Continue'}
       </Button>
+
+      <p className="font-sans text-[16px] leading-relaxed text-ink">
+        Cannot find your code, or it is not working?{' '}
+        <Link href="/national-show/contact" className="underline underline-offset-4 text-primary-800">
+          Contact the show office
+        </Link>
+        .
+      </p>
     </form>
   );
 }

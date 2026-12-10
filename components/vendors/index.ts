@@ -22,7 +22,6 @@ export { VendorMarketingFieldset } from './VendorMarketingFieldset';
 export {
   VendorInsuranceFields,
   VendorPaymentMethodsField,
-  VendorPaymentReferenceField,
 } from './VendorPaymentFieldset';
 export { VendorDeclarationList, VendorSignatureBlock } from './VendorDeclarationFieldset';
 export { VendorRegisterStatusBanner } from './VendorRegisterStatusBanner';

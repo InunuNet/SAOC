@@ -73,7 +73,7 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
       />
       <p
         aria-live="polite"
-        className={`font-sans text-[13px] ${bioWordCount === 0 || bioInBounds ? 'text-muted' : 'text-[var(--status-error)]'}`}
+        className={`font-sans text-[14px] ${bioWordCount === 0 || bioInBounds ? 'text-ink' : 'text-[var(--status-error)]'}`}
       >
         {bioWordCount} word{bioWordCount === 1 ? '' : 's'} (needs {BIO_MIN_WORDS}–{BIO_MAX_WORDS})
       </p>
@@ -91,8 +91,12 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
         >
           Logo and product photos
         </h3>
-        <p className="font-sans text-[14px] text-ink/80">
+        <p className="font-sans text-[16px] text-ink">
           Optional: upload your logo and up to three product photos.
+        </p>
+        <p className="font-sans text-[16px] text-ink">
+          Press Choose image under a slot, then pick a photo from your phone or computer. Each photo
+          can be up to 5 MB.
         </p>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
           {UPLOAD_SLOTS.map(({ assetSlot, label }) => (

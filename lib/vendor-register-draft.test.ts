@@ -134,3 +134,40 @@ test('a tampered stored reference is dropped on restore', () => {
   const draft = loadVendorRegisterDraft(storage, KEY);
   assert.deepEqual(draft?.state.marketingAssets, INITIAL_STATE.marketingAssets);
 });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+test('a draft saved in one visit is restored by a new visit that reads the same storage', () => {
+  const first = memoryStorage();
+  saveVendorRegisterDraft(first, KEY, { step: 4, state: { ...INITIAL_STATE, bio: 'Hello' } }, 1000);
+  // A new tab or a later visit sees the same stored entries through a fresh Storage object.
+  const second = memoryStorage();
+  for (const [k, v] of first.map) second.setItem(k, v);
+  const draft = loadVendorRegisterDraft(second, KEY, 1000 + DAY_MS);
+  assert.equal(draft?.step, 4);
+  assert.equal(draft?.state.bio, 'Hello');
+});
+
+test('a draft is kept for 30 days and dropped after that', () => {
+  const storage = memoryStorage();
+  const key = `${VENDOR_REGISTER_DRAFT_PREFIX}${KEY}`;
+  saveVendorRegisterDraft(storage, KEY, { step: 1, state: INITIAL_STATE }, 0);
+  assert.ok(loadVendorRegisterDraft(storage, KEY, 30 * DAY_MS), 'day 30 is still kept');
+  assert.equal(loadVendorRegisterDraft(storage, KEY, 30 * DAY_MS + 1), null);
+  assert.equal(storage.map.has(key), false, 'an expired draft is removed from storage');
+});
+
+test('a draft without a valid save time is treated as expired', () => {
+  const storage = memoryStorage();
+  const key = `${VENDOR_REGISTER_DRAFT_PREFIX}${KEY}`;
+  storage.setItem(key, JSON.stringify({ v: 3, step: 1, state: {} }));
+  assert.equal(loadVendorRegisterDraft(storage, KEY, 0), null);
+});
+
+test('a successful submit clears the draft so the next visit starts empty', () => {
+  const storage = memoryStorage();
+  saveVendorRegisterDraft(storage, KEY, { step: 6, state: { ...INITIAL_STATE, bio: 'x' } });
+  clearVendorRegisterDraft(storage, KEY);
+  assert.equal(storage.map.size, 0);
+  assert.equal(loadVendorRegisterDraft(storage, KEY), null);
+});

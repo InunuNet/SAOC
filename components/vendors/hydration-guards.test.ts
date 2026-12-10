@@ -98,7 +98,8 @@ test('code entry: verify success refreshes the route instead of reloading the do
   assert.match(source, /useTransition\(/);
 });
 
-const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Event'] as const;
+// `self` is read by next/link's idle-callback shim, which the contact link now mounts.
+const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'self'] as const;
 
 test('code entry: refresh that leaves the form mounted shows the error, re-enables inputs and retries', async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/' });
