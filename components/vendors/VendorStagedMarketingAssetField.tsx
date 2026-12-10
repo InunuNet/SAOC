@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 
 import type { VendorMarketingAssetFormValue } from '@/lib/vendor-register-form-payload';
@@ -54,6 +54,10 @@ export function VendorStagedMarketingAssetField({
   const [status, setStatus] = useState<UploadStatus>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // The input stays enabled while an upload runs (a disabled input would drop keyboard focus,
+  // WCAG 2.4.3), so a second choice is refused here instead.
+  const inFlightRef = useRef(false);
   const id = `vendor-register-marketing-upload-${assetSlot}`;
   const labelId = `${id}-label`;
 
@@ -66,7 +70,9 @@ export function VendorStagedMarketingAssetField({
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    // Clearing the value lets choosing the same file again fire change.
+    e.target.value = '';
+    if (!file || inFlightRef.current) return;
 
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
       setStatus('error');
@@ -74,6 +80,7 @@ export function VendorStagedMarketingAssetField({
       return;
     }
 
+    inFlightRef.current = true;
     setStatus('uploading');
     setErrorMessage(null);
 
@@ -108,6 +115,8 @@ export function VendorStagedMarketingAssetField({
     } catch {
       setStatus('error');
       setErrorMessage('Upload failed. Please check your connection and try again.');
+    } finally {
+      inFlightRef.current = false;
     }
   }
 
@@ -119,6 +128,9 @@ export function VendorStagedMarketingAssetField({
     setStatus('idle');
     setErrorMessage(null);
     onChange(null);
+    // The Remove button unmounts with the value, so focus moves to this slot's file input.
+    if (inputRef.current) inputRef.current.value = '';
+    inputRef.current?.focus();
   }
 
   const statusText =
@@ -161,10 +173,12 @@ export function VendorStagedMarketingAssetField({
         ) : null}
         <input
           id={id}
+          ref={inputRef}
           type="file"
           accept={ALLOWED_MIME_TYPES.join(',')}
           onChange={handleFileChange}
-          disabled={disabled || status === 'uploading'}
+          disabled={disabled}
+          aria-busy={status === 'uploading'}
           className="peer sr-only"
         />
         <label htmlFor={id} className={TRIGGER_CLASS}>
