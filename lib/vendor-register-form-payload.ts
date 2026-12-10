@@ -186,8 +186,26 @@ export type VendorRegisterFieldChangeHandler = (
     | VendorElectricalEquipmentEntryFormRow[]
     | VendorGasEquipmentEntryFormRow[]
     | VendorVehicleFormRow[]
-    | VendorMarketingAssetsFormState,
+    | VendorMarketingAssetsFormState
+    // An updater, accepted for `marketingAssets` only: each slot's upload finishes on its own
+    // schedule, so it must merge into the latest state, never a snapshot taken at render.
+    | ((prev: VendorMarketingAssetsFormState) => VendorMarketingAssetsFormState),
 ) => void;
+
+/** Applies one field change to the form state; `marketingAssets` may be an updater function. */
+export function applyVendorRegisterFieldChange(
+  prev: VendorRegisterFormState,
+  key: keyof VendorRegisterFormState,
+  value: Parameters<VendorRegisterFieldChangeHandler>[1],
+): VendorRegisterFormState {
+  if (typeof value === 'function') {
+    if (key !== 'marketingAssets') {
+      throw new Error(`An updater function is only valid for marketingAssets, not ${key}.`);
+    }
+    return { ...prev, marketingAssets: value(prev.marketingAssets) };
+  }
+  return { ...prev, [key]: value };
+}
 
 function omitBlank(value: string): string | undefined {
   return value === '' ? undefined : value;

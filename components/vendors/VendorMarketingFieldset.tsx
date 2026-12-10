@@ -102,7 +102,7 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
               label={label}
               value={state.marketingAssets[assetSlot]}
               onChange={(value) =>
-                onFieldChange('marketingAssets', { ...state.marketingAssets, [assetSlot]: value })
+                onFieldChange('marketingAssets', (latest) => ({ ...latest, [assetSlot]: value }))
               }
               disabled={disabled}
             />

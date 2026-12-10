@@ -309,6 +309,38 @@ describe('handleVendorRegistration: staged marketing assets (round 1 F6)', () =>
     assert.ok(order.includes('write'));
   });
 
+  it('three staged refs in one submission are all promoted and all written (D1)', async () => {
+    const refs = {
+      logo: LOGO_REF,
+      'product-photo-1': `product-photo-1.${'b'.repeat(32)}.jpg`,
+      'product-photo-2': `product-photo-2.${'c'.repeat(32)}.webp`,
+    };
+    const fields = {
+      logo: 'logo',
+      'product-photo-1': 'productPhoto1',
+      'product-photo-2': 'productPhoto2',
+    } as const;
+    const h = harness({
+      attachMarketingAssets: async (id, got) => {
+        assert.deepEqual(got, refs);
+        const patch: Record<string, string | Date> = {};
+        const promotedPaths: string[] = [];
+        for (const [slot, ref] of Object.entries(got)) {
+          const target = `vendor-marketing/${id}/${ref}`;
+          patch[`${fields[slot as keyof typeof fields]}Path`] = target;
+          promotedPaths.push(target);
+        }
+        return { ok: true, patch, promotedPaths };
+      },
+    });
+    const res = await handleVendorRegistration({ ...VALID_INPUT, marketingAssets: refs }, h.deps);
+    assert.equal(res.status, 201);
+    const doc = h.written[0].doc as unknown as Record<string, unknown>;
+    assert.equal(doc.logoPath, `vendor-marketing/${ID}/${refs.logo}`);
+    assert.equal(doc.productPhoto1Path, `vendor-marketing/${ID}/${refs['product-photo-1']}`);
+    assert.equal(doc.productPhoto2Path, `vendor-marketing/${ID}/${refs['product-photo-2']}`);
+  });
+
   it('no refs: attach is not called and no asset fields are written', async () => {
     const h = harness();
     const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 
 import { Button } from '@/components/nos/Button';
 import {
+  applyVendorRegisterFieldChange,
   buildVendorRegistrationPayload,
   type VendorRegisterFieldChangeHandler,
   type VendorRegisterFormState,
@@ -166,7 +167,7 @@ export function VendorRegisterForm({
   }, [descriptor]);
 
   const handleFieldChange: VendorRegisterFieldChangeHandler = (key, value) => {
-    setState((prev) => ({ ...prev, [key]: value }));
+    setState((prev) => applyVendorRegisterFieldChange(prev, key, value));
     setEdited((prev) => {
       const keys = new Set(prev.for === descriptor ? prev.keys : NO_EDITED_KEYS);
       keys.add(key);
