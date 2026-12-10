@@ -62,7 +62,7 @@ exibitors R3500 depnding o nthe form selection choice when registring remember t
 exibitor for where is it."*
 
 **Question for Brad:** is R3500 a new figure that replaces the confirmed regular/early-bird
-booth-size model (R1450/R2900/R4350 or R1160/R2320/R3480 — see field-mapping table below), a
+booth-size model (superseded 9 Dec 2026: now R3,500 / R6,500 / R9,680 — see field-mapping table below), a
 second additional product, or something with no
 existing product at all? What do "Same", "Indoor/Outdoors" and "Full Access" mean? Which
 existing field (if any) is "the vendor exhibitor" Brad refers to, or does one need to be
@@ -81,7 +81,7 @@ Researched read-only across `app/(marketing)/national-show/vendors/**`,
 
 | Form | Field | Values | Drives price today? |
 |---|---|---|---|
-| Stand-payment page (`VendorStandPaymentForm.tsx`) | `boothSize` (numeric) | `1 \| 2 \| 3` | **YES — the ONLY price-driving FORM field in the entire vendor flow.** Feeds `resolveVendorStandPrice()` directly. Two tiers apply, both confirmed 2026-09-01: regular R1450/R2900/R4350, or early-bird R1160/R2320/R3480 (20% discount, `VENDOR_STAND_EARLY_BIRD_DISCOUNT_PERCENT`, `lib/vendor-stand-pricing.ts:40`). The tier is chosen by `isWithinEarlyBirdWindow(now, cutoffIso)` against a 90-day-before-show cutoff (`VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW`, `lib/vendor-stand-pricing.ts:59`) — a time-derived axis, not a second form field. See `lib/vendor-stand-pricing.ts:37-40,122-135`. |
+| Stand-payment page (`VendorStandPaymentForm.tsx`) | `boothSize` (numeric) | `1 \| 2 \| 3` | **YES — the ONLY price-driving FORM field in the entire vendor flow.** Feeds `resolveVendorStandPrice()` directly. Since 9 Dec 2026 (Lee-Ann's updated vendor form, Brad's ruling) the price is one explicit table, `VENDOR_STAND_PRICE_ZAR_CENTS` in `lib/vendor-stand-pricing.ts`: single R3,500.00, double R6,500.00, triple R9,680.00. There is no early-bird discount: the early-bird path never discounts, and whether an early-bird price exists is an open question for Lee-Ann. The 90-day cutoff (`VENDOR_STAND_EARLY_BIRD_CUTOFF_DAYS_BEFORE_SHOW`) is still derived so the price resolves only when the active show is known, but it no longer changes the price — a time-derived axis, not a second form field. See `lib/vendor-stand-pricing.ts:37-40,122-135`. |
 | Registration form (`VendorBoothFieldset.tsx`) | `boothSize` (string) | `single \| double \| triple` | NO — explicitly disconnected from price (`VendorStandPaymentForm.tsx:28-33` comment: independent of `VendorSubmission.boothSize`). |
 | Registration form (`VendorBoothPositionFieldset.tsx`) | `boothType` | `standard-in-row \| corner \| end-of-row \| no-preference` | NO — row-position preference only. |
 | Application + registration forms (`VendorCategoryFieldset.tsx` / `VendorApplyForm.tsx`) | `vendorCategory` | 14-item product-category checklist (orchids, succulents, books, food-beverage-retailer, etc.) | NO. |

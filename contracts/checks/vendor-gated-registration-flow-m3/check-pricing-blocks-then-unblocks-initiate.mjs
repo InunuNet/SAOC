@@ -6,7 +6,7 @@ import { withExpectedAmount } from '../_shared/with-expected-amount.mjs';
 // -- no route/page/token code changes between the two runs.
 //
 // REVISED 2026-09-01 by vendor-stand-early-bird-pricing (M1/F1): Brad confirmed all six
-// prices (R1450/stand standard, 20% early-bird) and the 90-day cutoff rule the same day M3
+// prices (since replaced: 9 Dec 2026 per-size table, no early-bird) and the 90-day cutoff rule the same day M3
 // shipped this check against council-blocked null prices. The flat, settable
 // VENDOR_STAND_PRICE_ZAR this check originally mutated no longer exists -- prices can never
 // be null again (they're derived from one confirmed rate). The refusal mechanism this check
@@ -76,17 +76,17 @@ assert(initiateCalls.length === 0, `expected zero gateway initiate() calls while
 
 // The exact same request, unchanged, once a real show (and therefore a real cutoff) exists.
 // Show opens 2026-10-01 -> cutoff derives to ~2026-07-03 (SAST) -- safely in the past relative
-// to the real clock, so boothSize 2 resolves to the confirmed REGULAR-tier price (R2900).
+// to the real clock, so boothSize 2 resolves to the confirmed table price (R6,500).
 setShowWindowFixture({ startDate: new Date('2026-10-01T00:00:00Z'), endDate: new Date('2026-10-04T23:59:59Z') });
 const okResult = await callInitiate(token, 2);
 assert(okResult.status === 200, `expected 200 once a show is configured, got ${okResult.status} (${JSON.stringify(okResult.body)})`);
 assert(
-  vendorStandOrders.get('sub-pricing')?.amount === 2900,
-  `created order amount should be the confirmed price (R1450 x 2 = 2900), got ${vendorStandOrders.get('sub-pricing')?.amount}`,
+  vendorStandOrders.get('sub-pricing')?.amount === 6500,
+  `created order amount should be the confirmed double-stand price (R6,500 = 650000 cents), got ${vendorStandOrders.get('sub-pricing')?.amount}`,
 );
 assert(
-  initiateCalls.at(-1)?.amountFormatted === '2900.00',
-  `provider.initiate() should have been called with the server-derived amount "2900.00", got "${initiateCalls.at(-1)?.amountFormatted}"`,
+  initiateCalls.at(-1)?.amountFormatted === '6500.00',
+  `provider.initiate() should have been called with the server-derived amount "6500.00", got "${initiateCalls.at(-1)?.amountFormatted}"`,
 );
 
 if (failures.length > 0) {

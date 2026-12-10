@@ -63,10 +63,10 @@ function assert(condition, label) {
 }
 
 // vendor-stand-early-bird-pricing (M1/F1) replaced the flat, settable VENDOR_STAND_PRICE_ZAR
-// with a confirmed R1450-per-stand rate derived from the active show's window -- this check's
+// with a confirmed per-size price table derived from the active show's window -- this check's
 // subject (settlement idempotency/guards) is unrelated to pricing, so it just needs a real,
 // resolvable show window (regular tier -- past cutoff -- so boothSize-1 amounts are the
-// confirmed R1450 = 145000 cents). See contracts/golden/vendor-stand-early-bird-pricing/README.md.
+// confirmed R3,500 = 350000 cents). See contracts/golden/vendor-stand-early-bird-pricing/README.md.
 setShowWindowFixture({ startDate: new Date('2026-10-01T00:00:00Z'), endDate: new Date('2026-10-04T23:59:59Z') });
 
 function mintToken(vendorSubmissionId) {
@@ -105,7 +105,7 @@ const dupReference = await seedPendingOrder('sub-dup', 'payfast');
 // counted against the settlement-specific assertion below.
 timestampNowCallCount = 0;
 
-const paidNotification = { reference: dupReference, rawStatus: 'paid', grossAmountCents: 145000, gatewayPaymentId: 'pf-1' };
+const paidNotification = { reference: dupReference, rawStatus: 'paid', grossAmountCents: 350000, gatewayPaymentId: 'pf-1' };
 const settle1 = await callItn(payfastItnPost, paidNotification);
 assert(settle1.status === 200, `expected first settlement to be acknowledged 200, got ${settle1.status}`);
 assert(vendorStandOrders.get('sub-dup')?.status === 'paid', 'order should flip to paid on first settlement.');
@@ -152,13 +152,13 @@ assert(!vendorSubmissions.get('sub-tamper')?.paymentReceived, 'paymentReceived m
 resetAllCollections();
 resetPaymentsFixture();
 const cross1Reference = await seedPendingOrder('sub-cross-1', 'payfast');
-await callItn(ozowItnPost, { reference: cross1Reference, rawStatus: 'paid', grossAmountCents: 145000, gatewayPaymentId: 'oz-1' });
+await callItn(ozowItnPost, { reference: cross1Reference, rawStatus: 'paid', grossAmountCents: 350000, gatewayPaymentId: 'oz-1' });
 assert(vendorStandOrders.get('sub-cross-1')?.status === 'pending', 'an Ozow notification must not be able to settle a PayFast-created order.');
 
 resetAllCollections();
 resetPaymentsFixture();
 const cross2Reference = await seedPendingOrder('sub-cross-2', 'ozow');
-await callItn(payfastItnPost, { reference: cross2Reference, rawStatus: 'paid', grossAmountCents: 145000, gatewayPaymentId: 'pf-3' });
+await callItn(payfastItnPost, { reference: cross2Reference, rawStatus: 'paid', grossAmountCents: 350000, gatewayPaymentId: 'pf-3' });
 assert(vendorStandOrders.get('sub-cross-2')?.status === 'pending', 'a PayFast notification must not be able to settle an Ozow-created order.');
 
 // =============================================================================================
@@ -167,7 +167,7 @@ assert(vendorStandOrders.get('sub-cross-2')?.status === 'pending', 'a PayFast no
 resetAllCollections();
 resetPaymentsFixture();
 const atomicReference = await seedPendingOrder('sub-atomic', 'payfast');
-await callItn(payfastItnPost, { reference: atomicReference, rawStatus: 'paid', grossAmountCents: 145000, gatewayPaymentId: 'pf-4' });
+await callItn(payfastItnPost, { reference: atomicReference, rawStatus: 'paid', grossAmountCents: 350000, gatewayPaymentId: 'pf-4' });
 const orderPaid = vendorStandOrders.get('sub-atomic')?.status === 'paid';
 const submissionPaid = vendorSubmissions.get('sub-atomic')?.paymentReceived === true;
 assert(
@@ -185,7 +185,7 @@ assert(orderPaid && submissionPaid, 'expected both the order and the submission 
 
 // 5a. Pre-read copy: a notification it must reject never spends a confirm round trip. With only
 //     the in-transaction copy left the order still stays unsettled, but confirm WOULD be called.
-const GUARD_PAID = { rawStatus: 'paid', grossAmountCents: 145000 };
+const GUARD_PAID = { rawStatus: 'paid', grossAmountCents: 350000 };
 
 resetAllCollections();
 resetPaymentsFixture();

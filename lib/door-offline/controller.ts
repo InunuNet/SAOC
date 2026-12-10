@@ -20,6 +20,7 @@ import {
   type SyncDeps,
 } from './sync';
 import { StoreError, type StoreFailureKind } from './store';
+import { wipeWithRetry } from './wipe-retry';
 
 export const ONLINE_SCAN_TIMEOUT_MS = 5_000;
 const CHECKIN_PATH = '/api/admin/checkin';
@@ -93,6 +94,11 @@ export interface ControllerDeps extends SyncDeps {
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
   requestPersistence: () => Promise<boolean>;
+  /**
+   * Runs on every signed-out path (401/403 in a pull, an upload or a scan) before the list is
+   * wiped: forget the confirmed uid, purge the stored door shell and tell the other tabs.
+   */
+  onSignedOut?: () => Promise<void>;
 }
 
 const INITIAL_STATE: DoorState = {
@@ -199,17 +205,18 @@ export class DoorController {
     this.deps.signal = this.abort.signal;
     if (this.timer !== null) this.deps.clearTimer(this.timer);
     this.timer = null;
+    try {
+      await this.deps.onSignedOut?.();
+    } catch (error) {
+      this.update({ storageFailure: failureOf(error) }); // the steps below still run
+    }
     this.update({ signInNeeded: true });
     try {
       await this.deps.store.setSignedOut();
     } catch (error) {
       this.update({ storageFailure: failureOf(error) });
     }
-    try {
-      await this.deps.store.wipeList();
-    } catch (error) {
-      this.update({ storageFailure: failureOf(error) });
-    }
+    if (!(await wipeWithRetry(this.deps.store))) this.update({ storageFailure: 'failed' });
     await this.refreshFromStore();
   }
 

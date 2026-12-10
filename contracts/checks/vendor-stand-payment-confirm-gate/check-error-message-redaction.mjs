@@ -93,7 +93,7 @@ async function seedPendingOrder(vendorSubmissionId) {
 }
 
 async function callItnCapturingErrorLogs(reference) {
-  const payload = { reference, rawStatus: 'paid', grossAmountCents: 145000, gatewayPaymentId: `pf-${reference}` };
+  const payload = { reference, rawStatus: 'paid', grossAmountCents: 350000, gatewayPaymentId: `pf-${reference}` };
   const capturedErrorLogs = [];
   const originalConsoleError = console.error;
   console.error = (...args) => {

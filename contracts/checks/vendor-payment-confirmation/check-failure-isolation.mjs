@@ -78,7 +78,7 @@ async function seedPendingOrder(vendorSubmissionId) {
 }
 
 async function callItn(reference) {
-  const payload = { reference, rawStatus: 'paid', grossAmountCents: 145000, gatewayPaymentId: `pf-${reference}` };
+  const payload = { reference, rawStatus: 'paid', grossAmountCents: 350000, gatewayPaymentId: `pf-${reference}` };
   const res = await payfastItnPost(new Request("http://localhost/itn", { method: "POST", body: JSON.stringify(payload) }));
   return { status: res.status, body: await res.json() };
 }

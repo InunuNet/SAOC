@@ -5,7 +5,6 @@ import {
 } from '@/lib/vendor-register-form-payload';
 import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
-import { VendorPermitFieldset } from './VendorPermitFieldset';
 
 // M2 F13 (vendor-gated-registration-flow) -- Lee-Ann's 26 Aug source form, "VENDOR CATEGORY &
 // PRODUCTS" section, 14-item closed set, no 'Other'. Byte-identical (value + order) to
@@ -36,22 +35,10 @@ const VENDOR_CATEGORY_OPTIONS = [
   { value: 'food-beverage-retailer', label: 'Food and beverage retailer' },
 ];
 
-// M2 F14/F19 (vendor-gated-registration-flow) -- the 6-item Food Vendor certification
-// checklist, labels verbatim from the 26 Aug source doc's "FOOD VENDORS" section. See the M2
-// golden README's "Food certification: checklist, not blanket attestation".
-const FOOD_VENDOR_CERTIFICATION_OPTIONS = [
-  { value: 'mobile-coa', label: 'Mobile certificate of acceptability' },
-  { value: 'perishable-foodstuff-licence', label: 'Perishable Foodstuff Licence' },
-  { value: 'hawker-informal-trading-permit', label: 'Hawker/Informal Trading Permit' },
-  { value: 'mobile-gas-compliance-certificate', label: 'Mobile gas certificate of compliance' },
-  { value: 'fire-safety-compliance', label: 'Fire safety compliance' },
-  { value: 'vehicle-fitness-certificate', label: 'Certificate of fitness for vehicles' },
-];
-
 export function VendorCategoryFieldset({ state, onFieldChange, disabled }: VendorCategoryFieldsetProps) {
   return (
     <div className="space-y-5">
-      <h2 className="font-serif font-normal text-[20px] text-ink">Products &amp; category</h2>
+      <h3 className="font-serif font-normal text-[20px] text-ink">Products &amp; category</h3>
 
       <VendorCheckboxGroupField
         fieldKey="vendorCategory"
@@ -72,20 +59,6 @@ export function VendorCategoryFieldset({ state, onFieldChange, disabled }: Vendo
         required
         maxLength={2000}
       />
-      <VendorPermitFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
-      {isFoodRetailer(state) ? (
-        <VendorFormField
-          fieldKey="foodHandlingCertificateNumber"
-          label="Food handling / health certificate number (food retailers only)"
-          htmlType="text"
-          value={state.foodHandlingCertificateNumber}
-          onChange={(v) => onFieldChange('foodHandlingCertificateNumber', v)}
-          disabled={disabled}
-          required={false}
-          placeholder="Certificate reference number"
-          maxLength={100}
-        />
-      ) : null}
       {isFoodRetailer(state) ? (
         <VendorFormField
           fieldKey="foodItemList"
@@ -96,29 +69,6 @@ export function VendorCategoryFieldset({ state, onFieldChange, disabled }: Vendo
           disabled={disabled}
           required={false}
           maxLength={1000}
-        />
-      ) : null}
-      {isFoodRetailer(state) ? (
-        <VendorFormField
-          fieldKey="foodHealthTradingDocumentation"
-          label="Food health / trading documentation (food retailers only)"
-          htmlType="textarea"
-          value={state.foodHealthTradingDocumentation}
-          onChange={(v) => onFieldChange('foodHealthTradingDocumentation', v)}
-          disabled={disabled}
-          required={false}
-          maxLength={500}
-        />
-      ) : null}
-      {isFoodRetailer(state) ? (
-        <VendorCheckboxGroupField
-          fieldKey="foodVendorCertifications"
-          label="I hereby certify that as a food vendor I have the following certifications"
-          options={FOOD_VENDOR_CERTIFICATION_OPTIONS}
-          value={state.foodVendorCertifications}
-          onChange={(v) => onFieldChange('foodVendorCertifications', v)}
-          disabled={disabled}
-          required={false}
         />
       ) : null}
     </div>

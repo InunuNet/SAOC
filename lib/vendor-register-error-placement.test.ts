@@ -5,18 +5,13 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { VendorBoothFieldset } from '../components/vendors/VendorBoothFieldset';
-import { VendorCategoryFieldset } from '../components/vendors/VendorCategoryFieldset';
 import { VendorContactFieldset } from '../components/vendors/VendorContactFieldset';
-import { VendorDeclarationFieldset } from '../components/vendors/VendorDeclarationFieldset';
 import { VendorElectricalEquipmentTable } from '../components/vendors/VendorElectricalEquipmentTable';
 import { VendorGasEquipmentTable } from '../components/vendors/VendorGasEquipmentTable';
+import { VendorRegisterStepPanels } from '../components/vendors/VendorRegisterStepPanels';
 import { VendorFieldErrorsContext } from '../components/vendors/VendorFieldErrorsContext';
-import { VendorMarketingFieldset } from '../components/vendors/VendorMarketingFieldset';
-import { VendorPaymentFieldset } from '../components/vendors/VendorPaymentFieldset';
-import { VendorStorageFieldset } from '../components/vendors/VendorStorageFieldset';
-import { VendorWasteFieldset } from '../components/vendors/VendorWasteFieldset';
 import { BIO_WORD_COUNT_ERROR } from './vendor-bio';
+import { buildVendorOrderSummary } from './vendor-order-summary';
 import { INITIAL_STATE } from './vendor-register-form-initial-state';
 import {
   placeVendorRegisterErrors,
@@ -168,23 +163,21 @@ test('every placed key is shown by a rendered element', () => {
   };
   const placeable = Object.keys(INITIAL_STATE);
   const errors = new Map(placeable.map((key) => [key, `error for ${key}`]));
-  const props = { state: open, onFieldChange: () => {}, disabled: false };
-  const html = [
-    VendorContactFieldset,
-    VendorCategoryFieldset,
-    VendorBoothFieldset,
-    VendorStorageFieldset,
-    VendorWasteFieldset,
-    VendorMarketingFieldset,
-    VendorPaymentFieldset,
-    VendorDeclarationFieldset,
-  ]
-    .map((component) =>
-      renderToStaticMarkup(
-        createElement(VendorFieldErrorsContext.Provider, { value: errors }, createElement(component, props)),
-      ),
-    )
-    .join('');
+  // All four step panels stay mounted, so one render covers every field of the form.
+  const html = renderToStaticMarkup(
+    createElement(
+      VendorFieldErrorsContext.Provider,
+      { value: errors },
+      createElement(VendorRegisterStepPanels, {
+        state: open,
+        onFieldChange: () => {},
+        disabled: false,
+        summary: buildVendorOrderSummary(open, null),
+        currentIndex: 0,
+        banner: null,
+      }),
+    ),
+  );
   const missing = placeable.filter(
     (key) => vendorRegisterErrorTarget(key).kind !== 'summary' && !html.includes(`id="vendor-register-${key}-error"`),
   );

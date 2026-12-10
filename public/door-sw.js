@@ -16,11 +16,16 @@ const LOGIN_PATH = '/admin/login';
 const STATIC_PREFIX = '/_next/static/';
 // Keep in step with lib/door-offline/door-shell.ts (a contract check compares them).
 const CACHE_PREFIX = 'door-shell-';
-const CACHE_FORMAT = 'v1-';
+const CACHE_FORMAT = 'v2-';
 const PURGE_MARKER_CACHE = 'door-purge-marker';
 const MARKER_KEY = '/door-purge-marker';
 const MANIFEST_KEY = '/door-shell-manifest';
-const MANIFEST_VERSION = 1;
+const MANIFEST_VERSION = 2;
+// The ACTIVE account key, written by the page after the server confirmed a uid. A shell is served
+// only when its manifest carries exactly this key (fail closed).
+const ACCOUNT_MARKER_CACHE = 'door-account-marker';
+const ACCOUNT_KEY = '/door-account-marker';
+const REBUILD_MESSAGE = 'door-rebuild-shell';
 // One generation older than the newest stays so a page still running on the previous build keeps
 // finding its files; everything older goes.
 const GENERATIONS_KEPT = 2;
@@ -287,6 +292,8 @@ async function readManifest(cache) {
       typeof manifest.builtAt === 'number' &&
       Number.isInteger(manifest.generation) &&
       Number.isInteger(manifest.purgeGen) &&
+      typeof manifest.accountKey === 'string' &&
+      manifest.accountKey !== '' &&
       Array.isArray(manifest.assets);
     return valid ? manifest : null;
   } catch {
@@ -309,18 +316,34 @@ function nextEpoch(previous, nowMs) {
   return `${purgeCountOf(previous) + 1}-${nowMs}-${Math.random()}`;
 }
 
+/** The active account key, or '' when absent or unreadable (fail closed). */
+async function readAccountKey(cacheStorage) {
+  try {
+    if (!(await cacheStorage.has(ACCOUNT_MARKER_CACHE))) return '';
+    const hit = await (await cacheStorage.open(ACCOUNT_MARKER_CACHE)).match(ACCOUNT_KEY);
+    return hit ? (await hit.text()).trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Complete shell caches, newest first (highest build generation). A cache without a manifest is a
  * half-build, and a cache completed under an earlier purge count is never served, even while its
- * deletion still waits for the lock. Neither test reads a clock.
+ * deletion still waits for the lock. A shell is also served only for the account the page
+ * confirmed: its manifest accountKey must equal a non-empty marker. Neither test reads a clock.
  */
 async function completeShells(cacheStorage) {
   const purges = purgeCountOf(await readEpoch(cacheStorage));
+  const accountKey = await readAccountKey(cacheStorage);
+  if (accountKey === '') return [];
   const shells = [];
   for (const name of await shellCacheNames(cacheStorage)) {
     const cache = await cacheStorage.open(name);
     const manifest = await readManifest(cache);
-    if (manifest !== null && manifest.purgeGen === purges) shells.push({ name, cache, manifest });
+    if (manifest !== null && manifest.purgeGen === purges && manifest.accountKey === accountKey) {
+      shells.push({ name, cache, manifest });
+    }
   }
   return shells.sort((a, b) => b.manifest.generation - a.manifest.generation);
 }
@@ -350,6 +373,8 @@ async function pruneCaches(cacheStorage) {
 async function purgeShell(cacheStorage, nowMs, withLock) {
   const marker = await cacheStorage.open(PURGE_MARKER_CACHE);
   await marker.put(MARKER_KEY, new Response(nextEpoch(await readEpoch(cacheStorage), nowMs)));
+  // The account marker goes with the shell: no sign-out path leaves a key behind.
+  await cacheStorage.delete(ACCOUNT_MARKER_CACHE);
   const sweep = async () => {
     for (const name of await shellCacheNames(cacheStorage)) await cacheStorage.delete(name);
   };
@@ -445,6 +470,8 @@ async function buildLocked(outer) {
   const epoch = outer.epoch ?? (await readEpoch(outer.cacheStorage));
   const deps = { ...outer, epoch };
   await assertNotPurged(deps);
+  const accountKey = await readAccountKey(outer.cacheStorage);
+  if (accountKey === '') return { skipped: 'no-account' };
   const document = await openDocument(deps);
   if (!isStorableDocument(document)) throw new Error('door-sw: the door page was not served');
   const html = await document.clone().text();
@@ -476,11 +503,16 @@ async function buildLocked(outer) {
       }
     }
     await guardedPut(cs, epoch, cache, DOOR_PATH, document.clone());
+    // The account changed while this build ran: what it fetched belongs to the old account.
+    if ((await readAccountKey(cs)) !== accountKey) {
+      throw new PurgedError('door-sw: the account changed during the build');
+    }
     const manifest = {
       version: MANIFEST_VERSION,
       builtAt: deps.now(), // for support only; no decision reads it
       generation: await nextGeneration(cs),
       purgeGen: purgeCountOf(epoch),
+      accountKey,
       assets: paths,
     };
     await guardedPut(cs, epoch, cache, MANIFEST_KEY, new Response(JSON.stringify(manifest)));
@@ -630,6 +662,12 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
     const { withLock } = workerDeps();
     event.waitUntil(withLock ? withLock(() => pruneCaches(caches)) : Promise.resolve());
   });
+  // The page asks for a rebuild after it bound a new account. No payload is trusted.
+  self.addEventListener('message', (event) => {
+    if (event.data && event.data.type === REBUILD_MESSAGE) {
+      event.waitUntil(buildShell(workerDeps()).catch(() => undefined));
+    }
+  });
   self.addEventListener('fetch', (event) => {
     handleFetchEvent(event, workerDeps());
   });
@@ -637,6 +675,8 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    ACCOUNT_KEY,
+    ACCOUNT_MARKER_CACHE,
     CACHE_FORMAT,
     carriesStaffIdentity,
     CACHE_PREFIX,
@@ -666,6 +706,7 @@ if (typeof module !== 'undefined' && module.exports) {
     isStorableDocument,
     pruneCaches,
     purgeShell,
+    readAccountKey,
     respondToAsset,
     respondToDocument,
   };

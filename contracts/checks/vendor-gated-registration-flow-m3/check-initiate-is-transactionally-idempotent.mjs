@@ -36,10 +36,10 @@ function assert(condition, label) {
 }
 
 // vendor-stand-early-bird-pricing (M1/F1) replaced the flat, settable VENDOR_STAND_PRICE_ZAR
-// with a confirmed R1450-per-stand rate derived from the active show's window -- this check's
+// with a confirmed per-size price table derived from the active show's window -- this check's
 // subject (transactional idempotency) is unrelated to pricing, so it just needs a real,
-// resolvable show window (regular tier -- past cutoff -- so amounts are the confirmed R1450 x
-// boothSize figures below) rather than settable price cells. See
+// resolvable show window (amounts are the confirmed per-size table prices: R3,500 single,
+// R6,500 double, R9,680 triple) rather than settable price cells. See
 // contracts/golden/vendor-stand-early-bird-pricing/README.md.
 setShowWindowFixture({ startDate: new Date('2026-10-01T00:00:00Z'), endDate: new Date('2026-10-04T23:59:59Z') });
 
@@ -91,8 +91,8 @@ assert(
 );
 const afterRetry = vendorStandOrders.get('sub-idem');
 assert(
-  afterRetry?.boothSize === 3 && afterRetry?.amount === 4350,
-  `expected the retry to overwrite boothSize/amount on the same doc (boothSize 3, amount 4350 = R1450 x 3), got boothSize=${afterRetry?.boothSize} amount=${afterRetry?.amount}`,
+  afterRetry?.boothSize === 3 && afterRetry?.amount === 9680,
+  `expected the retry to overwrite boothSize/amount on the same doc (boothSize 3, amount 9680 = the triple-stand price, R9,680), got boothSize=${afterRetry?.boothSize} amount=${afterRetry?.amount}`,
 );
 assert(
   afterRetry?.standOrderRef === 'VSO-sub-idem',

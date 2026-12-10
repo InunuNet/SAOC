@@ -7,13 +7,17 @@ export const DOOR_SW_SCOPE = '/admin/door';
 export const DOOR_PAGE_PATH = '/admin/door';
 const STATIC_PREFIX = '/_next/static/';
 
-// These four equal the constants in public/door-sw.js; contracts/checks/door-service-worker
-// compares the two files.
+// These equal the constants in public/door-sw.js; contracts/checks/door-service-worker and
+// lib/door-offline/shell-account.test.ts compare the two files.
 export const SHELL_CACHE_PREFIX = 'door-shell-';
 export const PURGE_MARKER_CACHE = 'door-purge-marker';
 export const PURGE_MARKER_KEY = '/door-purge-marker';
 export const SHELL_MANIFEST_KEY = '/door-shell-manifest';
-const MANIFEST_VERSION = 1;
+/** The active account key: the worker serves a shell only when its manifest carries this value. */
+export const ACCOUNT_MARKER_CACHE = 'door-account-marker';
+export const ACCOUNT_MARKER_KEY = '/door-account-marker';
+export const SHELL_MANIFEST_VERSION = 2;
+const MANIFEST_VERSION = SHELL_MANIFEST_VERSION;
 // Same name as LOCK_NAME in public/door-sw.js: the page's purge sweep and the worker's builds
 // take turns on it.
 const SHELL_LOCK_NAME = 'door-shell';
@@ -36,6 +40,8 @@ interface ShellManifest {
   generation: number;
   /** The purge count the shell was built under; it serves only while no later purge began. */
   purgeGen: number;
+  /** The account the shell was built for (hash of the uid); the worker compares it to the marker. */
+  accountKey: string;
   assets: string[];
 }
 
@@ -47,6 +53,8 @@ function isManifest(value: unknown): value is ShellManifest {
     typeof candidate.builtAt === 'number' &&
     Number.isInteger(candidate.generation) &&
     Number.isInteger(candidate.purgeGen) &&
+    typeof candidate.accountKey === 'string' &&
+    candidate.accountKey !== '' &&
     Array.isArray(candidate.assets) &&
     candidate.assets.every((entry) => typeof entry === 'string')
   );
@@ -168,6 +176,10 @@ export async function purgeDoorShell(
       if (name.startsWith(SHELL_CACHE_PREFIX)) await cacheStorage.delete(name);
     }
   };
+  const clearingMarker = cacheStorage.delete(ACCOUNT_MARKER_CACHE).then(
+    () => undefined,
+    () => undefined, // the epoch above already unserves every stored page
+  );
   const sweeping = (locks === undefined ? sweep() : locks.request(SHELL_LOCK_NAME, sweep)).catch(
     () => undefined, // storage refused: the epoch above already unserves every stored page
   );
@@ -175,7 +187,7 @@ export async function purgeDoorShell(
   const bound = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, waitMs);
   });
-  await Promise.race([sweeping, bound]);
+  await Promise.race([Promise.all([clearingMarker, sweeping]), bound]);
   clearTimeout(timer);
 }
 
@@ -187,11 +199,20 @@ async function purgeCount(cacheStorage: CacheStorage): Promise<number> {
   return Number.isInteger(count) && count >= 0 ? count : 0;
 }
 
+/** The active account key, or '' when absent (fail closed). */
+export async function readAccountMarker(cacheStorage: CacheStorage): Promise<string> {
+  if (!(await cacheStorage.keys()).includes(ACCOUNT_MARKER_CACHE)) return '';
+  const stored = await (await cacheStorage.open(ACCOUNT_MARKER_CACHE)).match(ACCOUNT_MARKER_KEY);
+  return stored === undefined ? '' : (await stored.text()).trim();
+}
+
 async function newestManifest(
   cacheStorage: CacheStorage,
 ): Promise<{ cache: Cache; manifest: ShellManifest } | null> {
   let best: { cache: Cache; manifest: ShellManifest } | null = null;
   const purges = await purgeCount(cacheStorage);
+  const accountKey = await readAccountMarker(cacheStorage);
+  if (accountKey === '') return null;
   for (const name of await cacheStorage.keys()) {
     if (!name.startsWith(SHELL_CACHE_PREFIX)) continue;
     const cache = await cacheStorage.open(name);
@@ -201,6 +222,7 @@ async function newestManifest(
     if (
       isManifest(parsed) &&
       parsed.purgeGen === purges &&
+      parsed.accountKey === accountKey &&
       (best === null || parsed.generation > best.manifest.generation)
     ) {
       best = { cache, manifest: parsed };
