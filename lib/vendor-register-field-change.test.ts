@@ -37,7 +37,8 @@ test('three slot uploads that finish together all reach the state and the payloa
   for (const slot of SLOTS) {
     assert.equal(finished.marketingAssets[slot]?.ref, `${slot}.${REV}.png`, slot);
   }
-  const payload = buildVendorRegistrationPayload(finished);
+  // buildVendorRegistrationPayload returns `unknown`; the payload is a plain JSON object.
+  const payload = buildVendorRegistrationPayload(finished) as Record<string, unknown>;
   assert.deepEqual(payload.marketingAssets, {
     logo: `logo.${REV}.png`,
     'product-photo-1': `product-photo-1.${REV}.png`,
