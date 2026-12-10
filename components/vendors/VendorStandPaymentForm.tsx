@@ -64,7 +64,7 @@ const PRICE_CHANGED_NOTICE =
 
 /** Said just above Pay Now, so the move to the bank payment page is not a surprise. */
 const PAYMENT_REDIRECT_NOTICE =
-  'When you press Pay Now you will be taken to the secure payment page of your bank. You will come back here afterwards.';
+  "When you press Pay Now you will be taken to our secure payment partner's page to pay. You will come back here afterwards.";
 
 /**
  * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
