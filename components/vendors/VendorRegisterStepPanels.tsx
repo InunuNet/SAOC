@@ -126,7 +126,9 @@ function BusinessPanel(common: CommonProps) {
   );
 }
 
-function StandPanel(p: CommonProps & { standPrices?: VendorStandPriceQuote[] | null }) {
+function StandPanel(
+  p: CommonProps & { standPrices?: VendorStandPriceQuote[] | null; summary: VendorOrderSummary },
+) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   return (
     <>
@@ -137,6 +139,7 @@ function StandPanel(p: CommonProps & { standPrices?: VendorStandPriceQuote[] | n
       <VendorSection heading="Tables, chairs & display equipment" notes={TABLES_CHAIRS_NOTES}>
         <VendorTablesChairsFields {...common} />
       </VendorSection>
+      <VendorOrderSummaryFull summary={p.summary} />
       <VendorSection heading="Electricity & water" notes={[ELECTRICITY_NOTE]}>
         <VendorBoothUtilitiesFieldset {...common} />
       </VendorSection>
@@ -190,7 +193,7 @@ function CompliancePanel(common: CommonProps) {
           <VendorDocumentsFieldset {...common} />
         </VendorSection>
       ) : null}
-      {isGasEquipmentApplicable(common.state) ? (
+      {isGasEquipmentApplicable() ? (
         <VendorSection heading="Gas and oil cooking & heat-producing equipment" notes={GAS_NOTES}>
           <VendorGasEquipmentTable
             value={common.state.gasEquipmentEntries}
@@ -234,7 +237,7 @@ function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps)
     case 'contacts':
       return <VendorContactsFieldset {...common} />;
     case 'stand':
-      return <StandPanel {...common} standPrices={p.standPrices} />;
+      return <StandPanel {...common} standPrices={p.standPrices} summary={p.summary} />;
     case 'logistics':
       return <LogisticsPanel {...common} />;
     case 'marketing':

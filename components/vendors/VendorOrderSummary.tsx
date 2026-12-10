@@ -1,7 +1,5 @@
 'use client';
 
-import { ChevronDown } from 'lucide-react';
-import { useRef, type FocusEvent } from 'react';
 
 import { formatRand } from '@/components/nos/cheapest-admission';
 import type { VendorOrderLine, VendorOrderSummary as Summary } from '@/lib/vendor-order-summary';
@@ -62,7 +60,7 @@ function Lines({ summary }: { summary: Summary }) {
   );
 }
 
-/** Step 4: the full summary above the terms checkbox and Submit. */
+/** The order summary with the running total: on the stand page and on the check page. */
 export function VendorOrderSummaryFull({ summary }: { summary: Summary }) {
   return (
     <section data-vendor-order-summary="" className="space-y-3 border border-rule bg-parchment p-5">
@@ -78,45 +76,5 @@ export function VendorOrderSummaryFull({ summary }: { summary: Summary }) {
         {ORDER_SUMMARY_PAYMENT_NOTE}
       </p>
     </section>
-  );
-}
-
-/** Steps 1 to 3: a sticky, collapsible bar that keeps the running total in view. */
-export function VendorOrderSummaryBar({ summary }: { summary: Summary }) {
-  const barRef = useRef<HTMLDetailsElement>(null);
-
-  // Focus moving out of the open bar (into a field, say) closes it, so it never covers the field.
-  function handleBlur(e: FocusEvent<HTMLDetailsElement>) {
-    const bar = barRef.current;
-    if (!bar || !bar.open) return;
-    // A focus event's relatedTarget is a Node (or null) in every browser; the DOM lib types it
-    // as the wider EventTarget.
-    if (bar.contains(e.relatedTarget as Node | null)) return;
-    bar.open = false;
-  }
-
-  return (
-    <details
-      ref={barRef}
-      onBlur={handleBlur}
-      data-vendor-order-summary-bar=""
-      className="group sticky bottom-0 z-10 border border-rule bg-parchment p-3"
-    >
-      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-4 font-sans text-[15px] font-semibold text-ink">
-        <span>Your total</span>
-        <span className="flex items-center gap-2">
-          <span aria-live="polite" className="tabular-nums">
-            {totalText(summary)}
-          </span>
-          <ChevronDown
-            aria-hidden="true"
-            className="size-5 shrink-0 transition-transform motion-reduce:transition-none group-open:rotate-180"
-          />
-        </span>
-      </summary>
-      <div className="max-h-[40vh] space-y-3 overflow-y-auto pt-3">
-        <Lines summary={summary} />
-      </div>
-    </details>
   );
 }

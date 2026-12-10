@@ -11,7 +11,7 @@ export { VendorContactFieldset } from './VendorContactFieldset';
 export { VendorContactsFieldset } from './VendorContactsFieldset';
 export { VendorDocumentsFieldset } from './VendorDocumentsFieldset';
 export { VendorRegisterProgress } from './VendorRegisterProgress';
-export { VendorOrderSummaryFull, VendorOrderSummaryBar } from './VendorOrderSummary';
+export { VendorOrderSummaryFull } from './VendorOrderSummary';
 export { VendorRegisterStepPanels } from './VendorRegisterStepPanels';
 export { VendorCategoryFieldset } from './VendorCategoryFieldset';
 export { VendorBoothFieldset } from './VendorBoothFieldset';

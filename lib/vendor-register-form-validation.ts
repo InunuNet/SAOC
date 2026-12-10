@@ -145,7 +145,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
       }
     }
   }
-  if (isGasEquipmentApplicable(state)) {
+  if (isGasEquipmentApplicable()) {
     for (const row of state.gasEquipmentEntries) {
       const touched = [row.equipmentType, row.gasType, row.cylinderSize, row.cylinderCount].some(
         (value) => value.trim() !== '',

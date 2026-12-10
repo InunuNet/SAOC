@@ -249,13 +249,13 @@ export function isFoodRetailer(state: VendorRegisterFormState): boolean {
 }
 
 /**
- * M2 F14/F17 (vendor-gated-registration-flow) — shared render-gate + payload-exclusion guard
- * for the repeating gasEquipmentEntries table. Gated on isFoodRetailer(state), same as the
- * food-only fields in VendorCategoryFieldset -- see golden "Gas equipment gating" for why this
- * is a flagged judgement call, not something the source document states explicitly.
+ * Shared render-gate + payload guard for the repeating gasEquipmentEntries table. 10 Dec usability
+ * redesign: the gas question is asked of every vendor, not only food retailers (a superset of what
+ * was captured before, and a safety question for any stall). Kept as a function so the render,
+ * validation and payload sites keep one switch.
  */
-export function isGasEquipmentApplicable(state: VendorRegisterFormState): boolean {
-  return isFoodRetailer(state);
+export function isGasEquipmentApplicable(): boolean {
+  return true;
 }
 
 /**
@@ -416,7 +416,7 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     electricalOutletsRequired: isElectricalEquipmentApplicable(state)
       ? toOptionalInt(state.electricalOutletsRequired)
       : undefined,
-    gasEquipmentEntries: isGasEquipmentApplicable(state)
+    gasEquipmentEntries: isGasEquipmentApplicable()
       ? buildGasEquipmentEntries(state.gasEquipmentEntries)
       : undefined,
     waterRequired: toOptionalBoolean(state.waterRequired),
