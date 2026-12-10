@@ -18,7 +18,7 @@ test('match: no mismatch, size and real amount shown', () => {
   assert.equal(result.sizeLabel, 'Stand size paid');
   assert.equal(result.sizeKey, 'double');
   assert.equal(result.statusNote, null);
-  assert.equal(result.amountText, 'R1500.00');
+  assert.equal(result.amountText, 'R1,500.00');
 });
 
 test('mismatch up: paid triple, registered double', () => {
@@ -66,7 +66,7 @@ test('unpaid order shows the selected size with status, no amount, no mismatch',
 
 test('paid with an amount but no size still shows the amount, no size row, no mismatch', () => {
   const result = compareStandSize({ boothSize: 'double' }, paid(undefined, 1500));
-  assert.equal(result.amountText, 'R1500.00');
+  assert.equal(result.amountText, 'R1,500.00');
   assert.equal(result.sizeLabel, null);
   assert.equal(result.sizeKey, null);
   assert.equal(result.mismatch, null);

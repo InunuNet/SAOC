@@ -1,3 +1,4 @@
+import { formatRandWithCents } from '@/components/nos/cheapest-admission';
 import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import type { VendorStandOrderStatus } from '@/types/index';
 
@@ -9,7 +10,6 @@ import type { VendorStandOrderStatus } from '@/types/index';
 const REGISTERED_SIZE_COUNTS: Readonly<Record<string, number>> = { single: 1, double: 2, triple: 3 };
 const SIZE_WORDS: Readonly<Record<number, string>> = { 1: 'single', 2: 'double', 3: 'triple' };
 const STAND_ORDER_STATUSES: readonly VendorStandOrderStatus[] = ['pending', 'paid', 'failed', 'cancelled'];
-const AMOUNT_DECIMALS = 2;
 
 /** List marker for a paid order whose size differs from the registered size. */
 export const PAID_SIZE_MISMATCH_MARKER = 'Stand size differs';
@@ -79,7 +79,7 @@ export function compareStandSize(
 
   const paid = order.status === 'paid';
   const amountText =
-    paid && order.amount !== null ? `R${order.amount.toFixed(AMOUNT_DECIMALS)}` : null;
+    paid && order.amount !== null ? formatRandWithCents(order.amount) : null;
   if (order.boothCount === null) return { ...empty, amountText };
 
   const registered = registeredBoothCount(submission);
