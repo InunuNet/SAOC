@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 
+import { Button } from '@/components/nos/Button';
 import { Card } from '@/components/nos/Card';
 import type { VendorRegisterResponseDescription } from '@/lib/vendor-register-response';
 
@@ -50,8 +51,15 @@ export function VendorRegisterSuccess({ descriptor }: VendorRegisterSuccessProps
         Please quote this number in any follow-up correspondence.
       </p>
       <p className="font-sans text-[15px] leading-relaxed text-ink/80">
-        We will email you a link to pay for your stand.
+        {descriptor.paymentUrl
+          ? 'We have also emailed you this payment link, so you can pay now or later.'
+          : 'We will email you a link to pay for your stand.'}
       </p>
+      {descriptor.paymentUrl ? (
+        <Button as="a" href={descriptor.paymentUrl} data-vendor-register-pay-now="">
+          Pay for your stand now
+        </Button>
+      ) : null}
     </Card>
     </div>
   );

@@ -8,7 +8,7 @@ const MS_PER_HOUR = 60 * MS_PER_MINUTE;
  * copy the submitter reads -- see contracts/golden/vendor-form-ui/README.md.
  */
 export type VendorRegisterResponseDescription =
-  | { kind: 'success'; id: string; message: string }
+  | { kind: 'success'; id: string; message: string; paymentUrl?: string }
   | { kind: 'validation-error'; message: string; fieldErrors: string[] }
   | { kind: 'rate-limited'; message: string; retryAfterMs: number; retryAfterLabel: string }
   | { kind: 'session-expired'; message: string }
@@ -17,6 +17,7 @@ export type VendorRegisterResponseDescription =
 interface SuccessBody {
   success: true;
   id: string;
+  paymentUrl?: unknown;
 }
 
 interface ValidationErrorBody {
@@ -231,6 +232,9 @@ export function describeVendorRegistrationResponse(
       kind: 'success',
       id: body.id,
       message: 'Your vendor registration has been received.',
+      ...(typeof body.paymentUrl === 'string' && body.paymentUrl.startsWith('https://')
+        ? { paymentUrl: body.paymentUrl }
+        : {}),
     };
   }
 

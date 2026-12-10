@@ -87,7 +87,7 @@ export interface VendorRegistrationHandlerDeps {
 export interface VendorRegistrationHandlerResult {
   status: number;
   body:
-    | { success: true; id: string }
+    | { success: true; id: string; paymentUrl?: string }
     | { error: string; fieldErrors?: string[] }
     | { error: string; retryAfterMs: number };
 }
@@ -239,9 +239,14 @@ export async function handleVendorRegistration(
     deps.onEmailError,
   );
 
-  // 8. Zero authorization meaning: exactly { success, id }, never the submitted payload
+  // 8. Zero authorization meaning: { success, id } (plus the vendor's own payment link), never the submitted payload
   // echoed back, never a status/roles/admin-flavoured key of any kind.
-  return { status: 201, body: { success: true, id: submissionId } };
+  // The same link that was stored and emailed (one mint, one email) is also shown to the vendor
+  // who just submitted, so they can pay now. It is never minted or sent a second time.
+  return {
+    status: 201,
+    body: link === null ? { success: true, id: submissionId } : { success: true, id: submissionId, paymentUrl: link.paymentUrl },
+  };
 }
 
 /** Fallback only -- decideVendorRegistrationRateLimit always returns a non-null retryAfterMs

@@ -95,13 +95,12 @@ export function VendorRegistrationCodeEntryForm({
   // same rate-limited verify endpoint a typed code uses (no separate path, nothing logged); if the
   // check fails the form and its error stay on screen for a retry.
   const autoChecked = useRef(false);
-  const [autoChecking, setAutoChecking] = useState(false);
+  const fromLink = initialBusinessName.trim() !== '' && /^\d{4}$/.test(initialCodeId);
   useEffect(() => {
     if (!hydrated || autoChecked.current) return;
-    if (initialBusinessName.trim() === '' || !/^\d{4}$/.test(initialCodeId)) return;
+    if (!fromLink) return;
     autoChecked.current = true;
-    setAutoChecking(true);
-    void verify().finally(() => setAutoChecking(false));
+    void verify();
     // verify closes over the initial values only; it runs once, guarded by the ref above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
@@ -110,7 +109,7 @@ export function VendorRegistrationCodeEntryForm({
 
   return (
     <form method="post" onSubmit={handleSubmit} className="space-y-6" noValidate>
-      {autoChecking || (busy && autoChecked.current && status !== 'error') ? (
+      {fromLink && busy ? (
         <p role="status" className="font-sans text-[16px] font-medium text-ink">
           Checking your code…
         </p>

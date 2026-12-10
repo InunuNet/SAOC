@@ -126,7 +126,9 @@ describe('handleVendorRegistration: automatic payment link', () => {
     const h = harness();
     const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body, { success: true, id: ID });
+    assert.deepEqual(res.body, { success: true, id: ID, paymentUrl: PAYMENT_URL });
+    assert.equal(count(h, 'issuePaymentLink'), 1, 'one mint');
+    assert.equal(count(h, 'sendPaymentLinkEmail'), 1, 'one email');
     assert.equal(h.written.length, 1);
     assert.equal(h.written[0].id, ID);
     const doc = h.written[0].doc;
@@ -144,7 +146,9 @@ describe('handleVendorRegistration: automatic payment link', () => {
     ]);
     for (const value of Object.values(doc)) assert.notEqual(value, undefined);
     assert.equal(JSON.stringify(res.body).includes(h.link.record.nonce), false);
-    assert.equal(JSON.stringify(res.body).includes(PAYMENT_URL), false);
+    // 10 Dec: the vendor who just submitted gets their own link back (the pay-now button): the
+    // same URL that was mailed, never a second mint. Only the stored record's secret stays out.
+    assert.equal(JSON.stringify(res.body).includes(PAYMENT_URL), true);
   });
 
   it('mails the vendor the URL for the contact on the submission, once', async () => {
@@ -180,6 +184,7 @@ describe('handleVendorRegistration: automatic payment link', () => {
     const h = harness({ issuePaymentLink: async () => null });
     const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
     assert.equal(res.status, 201);
+    assert.deepEqual(res.body, { success: true, id: ID }, 'no link means no pay-now link');
     assert.equal(h.written[0].doc.standPaymentLink, null);
     assert.equal(count(h, 'sendPaymentLinkEmail'), 0);
     assert.deepEqual(h.marked, [ID]);
@@ -300,7 +305,7 @@ describe('handleVendorRegistration: staged marketing assets (round 1 F6)', () =>
       h.deps,
     );
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body, { success: true, id: ID });
+    assert.deepEqual(res.body, { success: true, id: ID, paymentUrl: PAYMENT_URL });
     assert.equal(h.written.length, 1);
     assert.equal(h.written[0].doc.logoPath, `vendor-marketing/${ID}/${LOGO_REF}`);
     const order = h.order.filter((n) => n !== 'attachMarketingAssets');
