@@ -32,11 +32,10 @@ import {
   validateVendorRegisterStep,
   VENDOR_REGISTER_STEPS,
 } from '@/lib/vendor-register-steps';
-import { needsScrollClearOfBar } from '@/lib/vendor-register-focus-clearance';
 import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
+import type { VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
-import { VendorOrderSummaryBar } from './VendorOrderSummary';
 import { VendorRegisterProgress } from './VendorRegisterProgress';
 import { VendorRegisterUiContext } from './VendorRegisterUiContext';
 import { VendorRegisterStatusBanner } from './VendorRegisterStatusBanner';
@@ -57,9 +56,6 @@ const subscribeNever = () => () => {};
 const NO_FIELD_ERRORS: ReadonlyMap<string, string> = new Map();
 const NO_EDITED_KEYS: ReadonlySet<string> = new Set();
 
-// A focused control scrolls into view clear of the sticky total bar (WCAG 2.4.11).
-const CLEAR_OF_TOTAL_BAR_CLASS = '[&_:is(input,select,textarea,button,a,summary)]:scroll-mb-[86px]';
-
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 interface VendorRegisterFormProps {
@@ -71,6 +67,8 @@ interface VendorRegisterFormProps {
   draftKey?: string;
   /** Stand size the vendor indicated on the application (single, double or triple). */
   initialBoothSize?: string;
+  /** Answers from the application (contact, trading name, categories); a saved draft wins. */
+  initialAnswers?: VendorRegisterPrefill;
 }
 
 /** localStorage, or null where it is missing or blocked (private mode, site data off). */
@@ -92,9 +90,11 @@ export function VendorRegisterForm({
   standPrices,
   draftKey = '',
   initialBoothSize,
+  initialAnswers,
 }: VendorRegisterFormProps = {}) {
   const [state, setState] = useState<VendorRegisterFormState>({
     ...INITIAL_STATE,
+    ...initialAnswers,
     businessName: initialBusinessName ?? '',
     boothSize: initialBoothSize ?? INITIAL_STATE.boothSize,
   });
@@ -220,18 +220,6 @@ export function VendorRegisterForm({
     goToStep(step + 1);
   }
 
-  // Chromium skips scrolling a field that is already partly in view, so nudge one that the
-  // sticky total bar would cover.
-  function handleFocusClearOfBar(e: React.FocusEvent<HTMLFormElement>) {
-    const bar = document.querySelector('[data-vendor-order-summary-bar]');
-    const control = e.target;
-    if (!bar || bar.contains(control)) return;
-    const barTop = bar.getBoundingClientRect().top;
-    if (!needsScrollClearOfBar(control.getBoundingClientRect(), barTop)) return;
-    const reduceMotion = window.matchMedia(REDUCED_MOTION_QUERY).matches;
-    control.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (status === 'submitting') return;
@@ -353,8 +341,7 @@ export function VendorRegisterForm({
         <form
           method="post"
           onSubmit={handleSubmit}
-          onFocus={handleFocusClearOfBar}
-          className={`space-y-8 ${CLEAR_OF_TOTAL_BAR_CLASS}`}
+          className="space-y-8"
           noValidate
         >
           <VendorRegisterProgress steps={VENDOR_REGISTER_STEPS} currentIndex={step} />
@@ -379,7 +366,6 @@ export function VendorRegisterForm({
             />
           </VendorFieldErrorsContext.Provider>
 
-          {isLastStep ? null : <VendorOrderSummaryBar summary={summary} />}
 
           {/* Honeypot -- visually hidden, tab-unreachable, aria-hidden. Mirrors ContactForm.tsx. */}
           <div className="hidden" aria-hidden="true">

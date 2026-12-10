@@ -1,3 +1,4 @@
+import { buildVendorRegisterPrefill, type VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import { getSecret } from '@/lib/secrets';
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
@@ -94,6 +95,7 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
               standPrices={standPrices}
               draftKey={session.draftKey}
               initialBoothSize={session.initialBoothSize}
+              initialAnswers={session.prefill}
             />
           ) : (
             <VendorRegistrationCodeEntryForm
@@ -117,7 +119,13 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
  */
 type VendorRegistrationSession =
   | { usable: false }
-  | { usable: true; verifiedBusinessName: string; draftKey: string; initialBoothSize: string };
+  | {
+      usable: true;
+      verifiedBusinessName: string;
+      draftKey: string;
+      initialBoothSize: string;
+      prefill: VendorRegisterPrefill;
+    };
 
 /** The application's stand count (1, 2 or 3) as the registration form's size value. */
 const BOOTH_SIZE_BY_COUNT: Readonly<Record<number, string>> = {
@@ -189,6 +197,7 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     initialBoothSize: typeof data.indicativeBoothCount === 'number'
       ? (BOOTH_SIZE_BY_COUNT[data.indicativeBoothCount] ?? '')
       : '',
+    prefill: buildVendorRegisterPrefill(data),
   };
 }
 
