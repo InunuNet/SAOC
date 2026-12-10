@@ -58,16 +58,13 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   electricalOutletsRequired: '',
   electricalEquipmentEntries: [],
   gasEquipmentEntries: [],
+  bringsGasEquipment: '',
 
   waterRequired: '',
   waterIntendedUse: '',
   wastewaterDrainageRequired: '',
   wastewaterDrainageDetails: '',
-  staffCountSetupDay: '',
-  staffCountDay1: '',
-  staffCountDay2: '',
-  staffCountDay3: '',
-  staffCountBreakdownDay: '',
+  staffCount: '',
 
   setupDay: '',
   setupSlot: '',

@@ -1,6 +1,8 @@
 import { phoneProblemSentence } from './phone';
 import { vendorExtraOverCapSentenceFor } from './vendor-stand-extras-caps';
 import { nosOrigin } from './site-hosts';
+import { gasAnswerSentenceFor } from './vendor-gas-answer';
+import { STAFF_COUNT_SENTENCE } from './vendor-staff-count';
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
@@ -171,6 +173,9 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   // VendorDeclarationFieldset.tsx:66; *Handle VendorContactFieldset.tsx:48,58,68,78,88;
   // wasteTypes VendorWasteFieldset.tsx:41; marketingPermission VendorMarketingFieldset.tsx:66.
   boothSize: 'Stand size',
+  staffCount: 'Number of staff',
+  bringsGasEquipment: 'Gas, open-flame or heat-producing equipment',
+  gasEquipmentEntries: 'Gas equipment you will bring',
   staffCountSetupDay: 'Setup Day',
   staffCountDay1: 'Day 1',
   staffCountDay2: 'Day 2',
@@ -231,6 +236,13 @@ export function humaniseFieldError(rawMessage: string): string {
   const phoneSentence = phoneProblemSentence(rawMessage);
   if (phoneSentence !== null) {
     return phoneSentence;
+  }
+  const gasSentence = gasAnswerSentenceFor(rawMessage);
+  if (gasSentence !== null) {
+    return gasSentence;
+  }
+  if (key === 'staffCount') {
+    return STAFF_COUNT_SENTENCE;
   }
   if (key === 'indicativeBoothCount') {
     return 'Choose a stand size.';

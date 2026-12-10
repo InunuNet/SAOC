@@ -5,6 +5,16 @@ import {
   isPostalAddressFieldApplicable,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import {
+  GAS_ANSWER_REQUIRED_ERROR,
+  GAS_ROWS_REQUIRED_ERROR,
+  isGasRowTouched,
+} from '@/lib/vendor-gas-answer';
+import {
+  isStaffCountText,
+  STAFF_COUNT_ERROR,
+  STAFF_COUNT_REQUIRED_ERROR,
+} from '@/lib/vendor-staff-count';
 import { capCountError } from '@/lib/vendor-stand-extras-caps';
 import { isValidPhone } from '@/lib/phone';
 import { phoneProblemMessage } from '@/lib/phone';
@@ -136,21 +146,11 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
     if (problem !== null) errors.push(problem);
   }
 
-  // F1 (vendor-form-copy-20261007) -- the 5-row per-day staff breakdown, replacing the single
-  // staffPerDay check above (deprecated in place on the server schema, retired from this
-  // live-form input-state layer). Same strict-whole-number convention as tableCount/chairCount.
-  const staffCountFields: Array<{ key: keyof VendorRegisterFormState; label: string }> = [
-    { key: 'staffCountSetupDay', label: 'staffCountSetupDay' },
-    { key: 'staffCountDay1', label: 'staffCountDay1' },
-    { key: 'staffCountDay2', label: 'staffCountDay2' },
-    { key: 'staffCountDay3', label: 'staffCountDay3' },
-    { key: 'staffCountBreakdownDay', label: 'staffCountBreakdownDay' },
-  ];
-  for (const { key, label } of staffCountFields) {
-    const value = (state[key] as string).trim();
-    if (value !== '' && !STRICT_INTEGER_PATTERN.test(value)) {
-      errors.push(`${label} must be a non-negative integer`);
-    }
+  // One staff number, 1 to 10 (lib/vendor-staff-count.ts), required.
+  if (state.staffCount.trim() === '') {
+    errors.push(STAFF_COUNT_REQUIRED_ERROR);
+  } else if (!isStaffCountText(state.staffCount)) {
+    errors.push(STAFF_COUNT_ERROR);
   }
 
   // Round 1 F5 -- the same set-up and vehicle rules the server applies to the payload.
@@ -182,7 +182,15 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
       }
     }
   }
-  if (isGasEquipmentApplicable()) {
+  if (state.bringsGasEquipment === '') {
+    errors.push(GAS_ANSWER_REQUIRED_ERROR);
+  } else if (
+    state.bringsGasEquipment === 'true' &&
+    !state.gasEquipmentEntries.some((row) => isGasRowTouched(row))
+  ) {
+    errors.push(GAS_ROWS_REQUIRED_ERROR);
+  }
+  if (isGasEquipmentApplicable() && state.bringsGasEquipment === 'true') {
     for (const row of state.gasEquipmentEntries) {
       const touched = [row.equipmentType, row.gasType, row.cylinderSize, row.cylinderCount].some(
         (value) => value.trim() !== '',

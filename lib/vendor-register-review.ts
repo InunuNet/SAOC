@@ -85,6 +85,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   waterIntendedUse: 'What the water is for',
   wastewaterDrainageRequired: 'Drainage needed',
   wastewaterDrainageDetails: 'Drainage details',
+  staffCount: 'Number of staff',
   staffCountSetupDay: 'Staff on set-up day',
   staffCountDay1: 'Staff on show day 1',
   staffCountDay2: 'Staff on show day 2',
@@ -112,7 +113,8 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   foodVendorCertifications: 'Food certificates',
   foodHandlingCertificateNumber: 'Food handling certificate number',
   foodHealthTradingDocumentation: 'Health and trading documents',
-  gasEquipmentEntries: 'Gas and heat equipment',
+  bringsGasEquipment: 'Bringing gas, open-flame or heat-producing equipment',
+  gasEquipmentEntries: 'Gas equipment you will bring',
 };
 
 const ASSET_LABELS: Readonly<Record<string, string>> = {

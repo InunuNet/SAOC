@@ -27,6 +27,8 @@ import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import { capCountError } from './vendor-stand-extras-caps.ts';
+import { GAS_ROWS_REQUIRED_ERROR } from './vendor-gas-answer.ts';
+import { isStaffCount, STAFF_COUNT_ERROR } from './vendor-staff-count.ts';
 import { setupChoiceErrors } from './vendor-setup-slots.ts';
 import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
 import { FIELD_MAX_LENGTHS } from './vendor-field-limits.ts';
@@ -277,6 +279,9 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
   );
   validateOptionalNonNegativeInteger(record.gasCylinderCount, 'gasCylinderCount', errors);
+  if (record.staffCount !== undefined && record.staffCount !== null && !isStaffCount(record.staffCount)) {
+    errors.push(STAFF_COUNT_ERROR);
+  }
   validateOptionalNonNegativeInteger(record.staffCountSetupDay, 'staffCountSetupDay', errors);
   validateOptionalNonNegativeInteger(record.staffCountDay1, 'staffCountDay1', errors);
   validateOptionalNonNegativeInteger(record.staffCountDay2, 'staffCountDay2', errors);
@@ -605,6 +610,7 @@ export function validateVendorSubmissionInput(input: unknown): {
 
   validateElectricalEquipmentEntries(record.electricalEquipmentEntries, errors);
   validateGasEquipmentEntries(record.gasEquipmentEntries, errors);
+  validateGasAnswer(record, errors);
 
   validateOptionalStringMaxLength(
     record,
@@ -1014,6 +1020,21 @@ function validateOptionalNonNegativeInteger(
   }
 }
 
+// The Yes/No above the gas table. Unanswered (a legacy record or an older client) is accepted;
+// Yes with no rows is refused. No with rows is not an error: the builder drops the rows.
+function validateGasAnswer(record: Record<string, unknown>, errors: string[]): void {
+  const answer = record.bringsGasEquipment;
+  if (answer === undefined || answer === null) return;
+  if (typeof answer !== 'boolean') {
+    errors.push('bringsGasEquipment must be a boolean');
+    return;
+  }
+  const rows = record.gasEquipmentEntries;
+  if (answer && !(Array.isArray(rows) && rows.length > 0)) {
+    errors.push(GAS_ROWS_REQUIRED_ERROR);
+  }
+}
+
 function validateOptionalBoolean(
   record: Record<string, unknown>,
   field: string,
@@ -1174,6 +1195,7 @@ export function buildVendorSubmission(
     gasSafetyInformation: input.gasSafetyInformation,
     foodPreparationOnSite: input.foodPreparationOnSite,
     foodCookingOnSite: input.foodCookingOnSite,
+    staffCount: input.staffCount ?? null,
     staffCountSetupDay: input.staffCountSetupDay,
     staffCountDay1: input.staffCountDay1,
     staffCountDay2: input.staffCountDay2,
@@ -1207,7 +1229,11 @@ export function buildVendorSubmission(
     electricalEquipmentEntries: sanitizeElectricalEquipmentEntries(
       input.electricalEquipmentEntries,
     ),
-    gasEquipmentEntries: sanitizeGasEquipmentEntries(input.gasEquipmentEntries),
+    bringsGasEquipment: input.bringsGasEquipment ?? null,
+    gasEquipmentEntries:
+      input.bringsGasEquipment === false
+        ? []
+        : sanitizeGasEquipmentEntries(input.gasEquipmentEntries),
     carRegistrationNumber: input.carRegistrationNumber,
     suvBakkieRegistrationNumber: input.suvBakkieRegistrationNumber,
     panelVanRegistrationNumber: input.panelVanRegistrationNumber,

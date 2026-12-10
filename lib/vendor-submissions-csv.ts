@@ -220,7 +220,7 @@ function computed(header: string, value: Column['value']): Column {
   return { header, value };
 }
 
-// ---------------------------------------------------------------- columns (83, golden order)
+// ---------------------------------------------------------------- columns (84, golden order)
 
 const COLUMNS: readonly Column[] = [
   computed('submissionId', (row) => row.id),
@@ -291,6 +291,7 @@ const COLUMNS: readonly Column[] = [
   field('waterIntendedUse', 'waterIntendedUse'),
   flag('wastewaterDrainageRequired', 'wastewaterDrainageRequired'),
   field('wastewaterDrainageDetails', 'wastewaterDrainageDetails'),
+  field('numberOfStaff', 'staffCount'),
   field('staffSetupDay', 'staffCountSetupDay'),
   field('staffDay1', 'staffCountDay1'),
   field('staffDay2', 'staffCountDay2'),

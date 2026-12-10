@@ -48,6 +48,8 @@ async function mountAgreePage() {
       vendorCategory: ['orchids'],
       boothSize: 'single',
       powerRequired: 'false' as const,
+      bringsGasEquipment: 'false' as const,
+      staffCount: '2',
       signatureFullName: 'Jo Grower',
       termsAccepted: true,
     },

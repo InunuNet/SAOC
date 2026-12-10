@@ -13,6 +13,7 @@ import {
 import { INITIAL_STATE } from './vendor-register-form-initial-state';
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 import { LAST_VENDOR_REGISTER_STEP_INDEX } from './vendor-register-steps';
+import { highestLegacyStaffCount } from './vendor-staff-count';
 import { STAGED_ASSET_REF_PATTERN } from './vendor-staged-marketing-assets';
 
 export const VENDOR_REGISTER_DRAFT_PREFIX = 'saoc:vendor-register-draft:';
@@ -124,6 +125,10 @@ function restoreState(stored: unknown): VendorRegisterFormState {
       }
       restored[key] = value;
     }
+  }
+  if (isRecord(stored) && restored.staffCount === '') {
+    // A draft saved with per-day staff counts comes back as the highest of them.
+    restored.staffCount = highestLegacyStaffCount(stored);
   }
   restored.termsAccepted = false;
   // Every key came from INITIAL_STATE with a matching type, so the object has the state's shape.

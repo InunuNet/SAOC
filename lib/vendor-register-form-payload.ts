@@ -118,24 +118,19 @@ export interface VendorRegisterFormState {
   // isFoodRetailer(state) -- see golden "Gas equipment gating".
   electricalEquipmentEntries: VendorElectricalEquipmentEntryFormRow[];
   gasEquipmentEntries: VendorGasEquipmentEntryFormRow[];
+  // The Yes/No at the top of the gas section: does the vendor bring any gas, open-flame or
+  // heat-producing equipment? Unanswered until chosen. No hides the table and sends no rows.
+  bringsGasEquipment: '' | 'true' | 'false';
 
   waterRequired: '' | 'true' | 'false';
   waterIntendedUse: string;
   wastewaterDrainageRequired: '' | 'true' | 'false';
   wastewaterDrainageDetails: string;
 
-  // F1 (vendor-form-copy-20261007) -- the 5-row per-day staff breakdown from Lee-Ann's
-  // 2026-10-07 source doc's "STAFF & EXHIBITOR PASSES" table, replacing the single combined
-  // per-day count field this live form previously collected (deprecated in place on
-  // VendorSubmission/the server schema -- never removed there; only retired from this
-  // live-form input-state layer, since the current source no longer asks for one combined
-  // number). Wired onto the already-validated staffCountSetupDay/Day1/Day2/Day3/BreakdownDay
-  // server fields.
-  staffCountSetupDay: string;
-  staffCountDay1: string;
-  staffCountDay2: string;
-  staffCountDay3: string;
-  staffCountBreakdownDay: string;
+  // Brad, 11 Dec 2026: one staff number, 1 to 10 (lib/vendor-staff-count.ts). The five per-day
+  // keys are gone from the form; they stay readable on old records, and an old draft holding
+  // them comes back as the highest of the five.
+  staffCount: string;
 
   // Round 1 F5 -- preferred set-up day (ISO date) and 1-hour slot start, and the repeating
   // vehicle rows. They replace the 7 per-type registration fields and loadInSlot, which stay
@@ -258,6 +253,21 @@ export function isFoodRetailer(state: VendorRegisterFormState): boolean {
  */
 export function isGasEquipmentApplicable(): boolean {
   return true;
+}
+
+/** True only when the vendor answered Yes: the table shows and its rows count. */
+export function bringsGas(state: Pick<VendorRegisterFormState, 'bringsGasEquipment'>): boolean {
+  return state.bringsGasEquipment === 'true';
+}
+
+/** Yes sends the rows; No sends an empty list; unanswered sends nothing. */
+function gasEntriesForAnswer(
+  state: VendorRegisterFormState,
+): ReturnType<typeof buildGasEquipmentEntries> | undefined {
+  if (!isGasEquipmentApplicable()) return undefined;
+  if (state.bringsGasEquipment === 'false') return [];
+  if (state.bringsGasEquipment === '') return undefined;
+  return buildGasEquipmentEntries(state.gasEquipmentEntries);
 }
 
 /**
@@ -424,9 +434,8 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     electricalOutletsRequired: isElectricalEquipmentApplicable(state)
       ? toOptionalInt(state.electricalOutletsRequired)
       : undefined,
-    gasEquipmentEntries: isGasEquipmentApplicable()
-      ? buildGasEquipmentEntries(state.gasEquipmentEntries)
-      : undefined,
+    bringsGasEquipment: toOptionalBoolean(state.bringsGasEquipment),
+    gasEquipmentEntries: gasEntriesForAnswer(state),
     waterRequired: toOptionalBoolean(state.waterRequired),
     waterIntendedUse: isWaterIntendedUseFieldApplicable(state)
       ? omitBlank(state.waterIntendedUse)
@@ -435,11 +444,7 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     wastewaterDrainageDetails: isWastewaterDrainageDetailsFieldApplicable(state)
       ? omitBlank(state.wastewaterDrainageDetails)
       : undefined,
-    staffCountSetupDay: toOptionalInt(state.staffCountSetupDay),
-    staffCountDay1: toOptionalInt(state.staffCountDay1),
-    staffCountDay2: toOptionalInt(state.staffCountDay2),
-    staffCountDay3: toOptionalInt(state.staffCountDay3),
-    staffCountBreakdownDay: toOptionalInt(state.staffCountBreakdownDay),
+    staffCount: toOptionalInt(state.staffCount),
     setupDay: omitBlank(state.setupDay),
     setupSlot: omitBlank(state.setupSlot),
     vehicles: buildVehicleEntries(state.vehicles),

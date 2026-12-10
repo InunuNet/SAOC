@@ -154,6 +154,7 @@
         {
           "heading": "Gas and oil cooking & heat-producing equipment",
           "fieldKeys": [
+            "bringsGasEquipment",
             "gasEquipmentEntries"
           ]
         }
@@ -169,11 +170,7 @@
         {
           "heading": "Staff & exhibitor passes",
           "fieldKeys": [
-            "staffCountSetupDay",
-            "staffCountDay1",
-            "staffCountDay2",
-            "staffCountDay3",
-            "staffCountBreakdownDay"
+            "staffCount"
           ]
         },
         {
@@ -366,7 +363,7 @@
     "tableCount": "stand",
     "wattage": "power",
     "electricalEquipmentEntries": "power",
-    "staffCountDay1": "logistics",
+    "staffCount": "logistics",
     "storageRiskAcknowledged": "logistics",
     "bio": "listing",
     "website": "listing",
