@@ -2,7 +2,7 @@ import type {
   VendorRegisterFieldChangeHandler,
   VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
-import { VendorFormField } from './VendorFormField';
+import { VendorCountSelectField } from './VendorCountSelectField';
 
 // Lee-Ann's 2026-10-07 source doc (F1, vendor-form-copy-20261007), "STAFF & EXHIBITOR PASSES"
 // section -- a 2-column table (Day / Number of Staff), rows Setup Day/Day 1/Day 2/Day 3/
@@ -19,6 +19,9 @@ interface VendorStaffPassesFieldsetProps {
   onFieldChange: VendorRegisterFieldChangeHandler;
   disabled: boolean;
 }
+
+// Drop-down ceiling for staff per day; a larger draft value stays selectable.
+const STAFF_COUNT_MAX = 30;
 
 const legendClass = 'nos-form-label';
 
@@ -42,17 +45,14 @@ export function VendorStaffPassesFieldset({
     <fieldset id="vendor-register-staffCounts" className="space-y-3">
       <legend className={legendClass}>Number of Staff</legend>
       {STAFF_COUNT_FIELDS.map(({ key, label }) => (
-        <VendorFormField
+        <VendorCountSelectField
           key={key}
           fieldKey={key}
           label={label}
-          htmlType="number"
-          min={0}
-          step={1}
+          max={STAFF_COUNT_MAX}
           value={state[key] as string}
           onChange={(v) => onFieldChange(key, v)}
           disabled={disabled}
-          required={false}
         />
       ))}
     </fieldset>

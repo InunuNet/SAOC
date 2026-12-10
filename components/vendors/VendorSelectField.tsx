@@ -3,6 +3,7 @@ import { VendorOptionalMark } from './VendorRegisterUiContext';
 import {
   vendorFieldErrorClass,
   vendorFieldInputClass,
+  vendorFieldHintClass,
   vendorFieldInputErrorClass,
   vendorFieldLabelClass,
 } from './VendorFormField';
@@ -17,6 +18,8 @@ interface VendorSelectFieldProps {
   value: string;
   onChange: (value: string) => void;
   disabled: boolean;
+  /** Optional hint line under the label; the select is aria-describedby it. */
+  hint?: string;
 }
 
 export function VendorSelectField({
@@ -27,10 +30,13 @@ export function VendorSelectField({
   value,
   onChange,
   disabled,
+  hint,
 }: VendorSelectFieldProps) {
   const error = useVendorFieldError(fieldKey);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ');
   const fieldClass = error
     ? `${vendorFieldInputClass} ${vendorFieldInputErrorClass} w-full`
     : `${vendorFieldInputClass} w-full`;
@@ -41,6 +47,11 @@ export function VendorSelectField({
         {label}
         <VendorOptionalMark required={false} />
       </label>
+      {hint ? (
+        <p id={hintId} className={vendorFieldHintClass}>
+          {hint}
+        </p>
+      ) : null}
       <select
         id={id}
         name={fieldKey}
@@ -48,7 +59,7 @@ export function VendorSelectField({
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={describedBy || undefined}
         className={fieldClass}
       >
         <option value="">{placeholder}</option>

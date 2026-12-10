@@ -5,6 +5,7 @@ import {
 } from '@/lib/vendor-register-form-payload';
 import { BOOTH_TYPE_OPTIONS } from '@/lib/vendor-booth-type-labels';
 import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
+import { VendorCountSelectField } from './VendorCountSelectField';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
@@ -93,31 +94,23 @@ export function VendorTablesChairsFields({
 }: VendorBoothPositionFieldsetProps) {
   return (
     <>
-      <VendorFormField
+      <VendorCountSelectField
         fieldKey="tableCount"
         label="Number of tables required"
-        htmlType="number"
         hint="R400 per table"
-        min={0}
         max={VENDOR_EXTRA_ITEM_MAX_COUNT}
-        step={1}
         value={state.tableCount}
         onChange={(v) => onFieldChange('tableCount', v)}
         disabled={disabled}
-        required={false}
       />
-      <VendorFormField
+      <VendorCountSelectField
         fieldKey="chairCount"
         label="Number of chairs required"
-        htmlType="number"
         hint="R80 per chair"
-        min={0}
         max={VENDOR_EXTRA_ITEM_MAX_COUNT}
-        step={1}
         value={state.chairCount}
         onChange={(v) => onFieldChange('chairCount', v)}
         disabled={disabled}
-        required={false}
       />
     </>
   );

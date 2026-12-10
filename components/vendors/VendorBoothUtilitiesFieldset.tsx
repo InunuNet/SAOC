@@ -5,6 +5,7 @@ import {
   type VendorRegisterFieldChangeHandler,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import { VendorCountSelectField } from './VendorCountSelectField';
 import { VendorFormField } from './VendorFormField';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 import { VendorElectricalEquipmentTable } from './VendorElectricalEquipmentTable';
@@ -19,6 +20,9 @@ interface VendorBoothUtilitiesFieldsetProps {
   onFieldChange: VendorRegisterFieldChangeHandler;
   disabled: boolean;
 }
+
+// Drop-down ceiling for plug points; a larger draft value stays selectable.
+const ELECTRICAL_OUTLETS_MAX = 20;
 
 const YES_NO_OPTIONS = [
   { value: 'true', label: 'Yes' },
@@ -42,16 +46,13 @@ export function VendorBoothUtilitiesFieldset({
         required
       />
       {isElectricalEquipmentApplicable(state) ? (
-        <VendorFormField
+        <VendorCountSelectField
           fieldKey="electricalOutletsRequired"
           label="Number of electrical outlets required"
-          htmlType="number"
-          min={0}
-          step={1}
+          max={ELECTRICAL_OUTLETS_MAX}
           value={state.electricalOutletsRequired}
           onChange={(v) => onFieldChange('electricalOutletsRequired', v)}
           disabled={disabled}
-          required={false}
         />
       ) : null}
       {isElectricalEquipmentApplicable(state) ? (
