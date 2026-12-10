@@ -26,7 +26,7 @@ interface VendorRadioGroupFieldProps {
 }
 
 const legendClass = 'nos-form-label';
-const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
+const optionLabelClass = 'flex min-h-11 items-start gap-2 py-2.5 font-sans text-[15px] leading-6 text-ink';
 const detailLabelClass = 'flex min-h-11 flex-col gap-1 font-sans text-[15px] text-ink';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const radioClass =

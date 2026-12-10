@@ -21,6 +21,8 @@ interface VendorCheckboxFieldProps {
    * list number beside the row lines up with the first line of text.
    */
   alignTop?: boolean;
+  /** Opt-in: leave off the "(optional)" mark, for a tick box that is plainly a choice. */
+  hideOptionalMark?: boolean;
 }
 
 const checkboxClass =
@@ -40,6 +42,7 @@ export function VendorCheckboxField({
   required,
   error: errorProp,
   alignTop = false,
+  hideOptionalMark = false,
 }: VendorCheckboxFieldProps) {
   const error = useVendorFieldError(fieldKey, errorProp);
   const id = `vendor-register-${fieldKey}`;
@@ -61,7 +64,7 @@ export function VendorCheckboxField({
       />
       <span className={alignTop ? 'self-baseline' : undefined}>
         {labelContent ?? label}
-        <VendorOptionalMark required={required} />
+        {hideOptionalMark ? null : <VendorOptionalMark required={required} />}
       </span>
     </label>
   );

@@ -7,7 +7,7 @@ import {
   vendorRegisterFieldElementId,
 } from '@/lib/vendor-register-focus-field';
 import { rawErrorKey, vendorRegisterErrorTarget } from '@/lib/vendor-register-field-errors';
-import { humaniseFieldError, type VendorRegisterResponseDescription } from '@/lib/vendor-register-response';
+import { summaryErrorLines, type VendorRegisterResponseDescription } from '@/lib/vendor-register-response';
 
 // Renders validation-error/rate-limited/error descriptor kinds above the fieldsets. Returns
 // null for kind 'success' (VendorRegisterSuccess replaces the whole form) and for
@@ -34,9 +34,9 @@ export function VendorRegisterStatusBanner({ descriptor }: VendorRegisterStatusB
 
       {descriptor.kind === 'validation-error' ? (
         <ul className={listClass}>
-          {descriptor.fieldErrors.map((message) => (
-            <li key={message}>
-              <ErrorLine message={message} />
+          {summaryErrorLines(descriptor.fieldErrors).map(({ raw, text }) => (
+            <li key={raw}>
+              <ErrorLine raw={raw} text={text} />
             </li>
           ))}
         </ul>
@@ -53,9 +53,8 @@ export function VendorRegisterStatusBanner({ descriptor }: VendorRegisterStatusB
 
 // An error that names a place on the form is a link that moves focus to that field; one that
 // names no place stays plain text.
-function ErrorLine({ message }: { message: string }) {
-  const text = humaniseFieldError(message);
-  const target = vendorRegisterErrorTarget(rawErrorKey(message));
+function ErrorLine({ raw, text }: { raw: string; text: string }) {
+  const target = vendorRegisterErrorTarget(rawErrorKey(raw));
   if (target.kind === 'summary') return <>{text}</>;
   return (
     <a

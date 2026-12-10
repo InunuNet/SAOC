@@ -6,7 +6,7 @@ import {
   type VendorAddressPartKey,
   type VendorAddressPrefix,
 } from '@/lib/vendor-address';
-import { VendorFormField, vendorFieldLabelClass } from './VendorFormField';
+import { VendorFormField } from './VendorFormField';
 import { VendorSelectField } from './VendorSelectField';
 
 // One address as a fieldset of standard fields, each with its own autocomplete token. The
@@ -50,7 +50,7 @@ export function VendorAddressFields({
 
   return (
     <fieldset id={`vendor-register-${prefix}Parts`} className="space-y-4">
-      <legend className={vendorFieldLabelClass}>{legend}</legend>
+      <legend className="font-serif text-[20px] font-normal text-ink">{legend}</legend>
       <VendorFormField
         fieldKey={key('street')}
         label={streetLabel}

@@ -178,8 +178,8 @@ export function VendorStandPaymentForm({
 
   return (
     // method="post" and no action: a pre-hydration submit can never rewrite the URL and drop `?token=`.
-    <form method="post" className="space-y-8" onSubmit={handleSubmit}>
-      <p className="font-sans text-[15px] text-ink">
+    <form method="post" className="space-y-6" onSubmit={handleSubmit}>
+      <p className="font-sans text-[16px] text-ink">
         Stand payment for <strong>{businessName}</strong>.
       </p>
 

@@ -11,7 +11,7 @@ import {
 } from '@/lib/vendor-bio';
 import { MARKETING_PERMISSION_OPTIONS } from '@/lib/vendor-marketing-permission-options';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
-import { VendorFormField, vendorFieldHintClass } from './VendorFormField';
+import { VendorFormField } from './VendorFormField';
 import { VendorStagedMarketingAssetField } from './VendorStagedMarketingAssetField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 
@@ -44,7 +44,7 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
 
   return (
     <div className="space-y-5">
-      <p className={vendorFieldHintClass}>{MARKETING_WHY_WE_ASK}</p>
+      <p className="font-sans text-[16px] text-ink">{MARKETING_WHY_WE_ASK}</p>
       <VendorRadioGroupField
         fieldKey="marketingPermission"
         label="Marketing permission"

@@ -92,6 +92,7 @@ export function VendorBusinessAddressFieldset({
         onChange={(v) => onFieldChange('postalAddressSameAsPhysical', v)}
         disabled={disabled}
         required={false}
+        hideOptionalMark
       />
       {isPostalAddressFieldApplicable(state) ? (
         <VendorAddressFields
