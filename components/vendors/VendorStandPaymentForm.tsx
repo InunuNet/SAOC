@@ -63,8 +63,8 @@ const PRICE_CHANGED_NOTICE =
   'The price for your stand has changed since you opened this page. Please check the new total before you pay.';
 
 /** Said just above Pay Now, so the move to the bank payment page is not a surprise. */
-const OZOW_REDIRECT_NOTICE =
-  'When you press Pay Now you will be taken to Ozow to pay securely. You will come back here afterwards.';
+const PAYMENT_REDIRECT_NOTICE =
+  'When you press Pay Now you will be taken to the secure payment page of your bank. You will come back here afterwards.';
 
 /**
  * F29 (vendor-gated-registration-flow, M3) -- booth-size selector + forfeiture notice + pay
@@ -275,7 +275,7 @@ export function VendorStandPaymentForm({
         </p>
       ) : null}
 
-      <p className="font-sans text-[16px] text-ink">{OZOW_REDIRECT_NOTICE}</p>
+      <p className="font-sans text-[16px] text-ink">{PAYMENT_REDIRECT_NOTICE}</p>
 
       <div data-catalogue-total="" className="nk-checkout-total">
         {totalRand !== null ? (
