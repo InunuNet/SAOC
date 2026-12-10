@@ -59,9 +59,9 @@ test('a success body with a payment link carries it; anything but an https link 
   const withLink = describeVendorRegistrationResponse(201, {
     success: true,
     id: 'abc',
-    paymentUrl: 'https://saoc.co.za/pay?token=x',
+    paymentUrl: 'https://pay.example.test/pay?token=x',
   });
-  assert.equal(withLink.kind === 'success' && withLink.paymentUrl, 'https://saoc.co.za/pay?token=x');
+  assert.equal(withLink.kind === 'success' && withLink.paymentUrl, 'https://pay.example.test/pay?token=x');
   for (const bad of ['javascript:alert(1)', 'http://x.test', 42, null]) {
     const res = describeVendorRegistrationResponse(201, { success: true, id: 'abc', paymentUrl: bad });
     assert.equal(res.kind === 'success' && res.paymentUrl, undefined);

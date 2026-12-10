@@ -228,13 +228,13 @@ test('the success card says the link was emailed only when it was', () => {
   const sent = describeVendorRegistrationResponse(201, {
     success: true,
     id: 'a',
-    paymentUrl: 'https://saoc.co.za/pay?token=x',
+    paymentUrl: 'https://pay.example.test/pay?token=x',
     paymentLinkEmailed: true,
   });
   const failed = describeVendorRegistrationResponse(201, {
     success: true,
     id: 'a',
-    paymentUrl: 'https://saoc.co.za/pay?token=x',
+    paymentUrl: 'https://pay.example.test/pay?token=x',
     paymentLinkEmailed: false,
   });
   assert.equal(sent.kind, 'success');
