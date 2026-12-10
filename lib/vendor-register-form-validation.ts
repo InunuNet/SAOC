@@ -156,6 +156,10 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
     }
   }
 
+  if (state.signatureFullName.trim() === '') {
+    errors.push('signatureFullName is required and must be a non-empty string');
+  }
+
   if (state.termsAccepted !== true) {
     errors.push('termsAccepted must be true');
   }

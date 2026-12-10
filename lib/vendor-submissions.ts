@@ -682,12 +682,13 @@ export function validateVendorSubmissionInput(input: unknown): {
   validateFoodVendorCertifications(record.foodVendorCertifications, errors);
   validateMarketingPermission(record.marketingPermission, errors);
 
-  validateOptionalStringMaxLength(
-    record,
-    'signatureFullName',
-    errors,
-    FIELD_MAX_LENGTHS.signatureFullName,
-  );
+  if (typeof record.signatureFullName !== 'string' || record.signatureFullName.trim() === '') {
+    errors.push('signatureFullName is required and must be a non-empty string');
+  } else if (record.signatureFullName.length > FIELD_MAX_LENGTHS.signatureFullName) {
+    errors.push(
+      `signatureFullName must be at most ${FIELD_MAX_LENGTHS.signatureFullName} characters`,
+    );
+  }
 
   return { valid: errors.length === 0, errors };
 }

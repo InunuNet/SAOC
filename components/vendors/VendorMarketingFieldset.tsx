@@ -9,6 +9,7 @@ import {
   countBioWords,
   isBioWordCountInBounds,
 } from '@/lib/vendor-bio';
+import { MARKETING_PERMISSION_OPTIONS } from '@/lib/vendor-marketing-permission-options';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
 import { VendorFormField } from './VendorFormField';
 import { VendorStagedMarketingAssetField } from './VendorStagedMarketingAssetField';
@@ -31,18 +32,6 @@ const UPLOAD_SLOTS = [
   { assetSlot: 'product-photo-2', label: 'Product photo 2' },
   { assetSlot: 'product-photo-3', label: 'Product photo 3' },
 ] as const;
-
-const MARKETING_PERMISSION_OPTIONS = [
-  {
-    value: 'full',
-    label:
-      'I hereby give the 2027 SAOC National Orchid Show permission to use my business name, logo, supplied photographs and promotional information for reasonable event-related marketing and publicity.',
-  },
-  {
-    value: 'listing-only',
-    label: 'I do not grant permission for use beyond the vendor listing.',
-  },
-];
 
 export function VendorMarketingFieldset({ state, onFieldChange, disabled }: VendorMarketingFieldsetProps) {
   const bioWordCount = countBioWords(state.bio);

@@ -1,16 +1,20 @@
 import type { VendorRegisterFormState } from '@/lib/vendor-register-form-payload';
+import type { VendorOrderSummary } from '@/lib/vendor-order-summary';
 import { buildVendorReviewGroups } from '@/lib/vendor-register-review';
+import { VendorOrderSummaryFull } from './VendorOrderSummary';
 
 // "Check your answers" at the top of the last page: every answered field, grouped by page, each
 // group with a Change button that goes back to that page. The answers stay in the form's state,
 // so nothing is lost by going back.
 interface VendorCheckAnswersProps {
   state: VendorRegisterFormState;
+  /** The full order, shown inside the Your stand group. */
+  summary: VendorOrderSummary;
   onChange: (stepIndex: number) => void;
   disabled: boolean;
 }
 
-export function VendorCheckAnswers({ state, onChange, disabled }: VendorCheckAnswersProps) {
+export function VendorCheckAnswers({ state, summary, onChange, disabled }: VendorCheckAnswersProps) {
   const groups = buildVendorReviewGroups(state);
   return (
     <section
@@ -51,6 +55,7 @@ export function VendorCheckAnswers({ state, onChange, disabled }: VendorCheckAns
               ))}
             </dl>
           )}
+          {group.stepId === 'stand' ? <VendorOrderSummaryFull summary={summary} /> : null}
         </div>
       ))}
     </section>

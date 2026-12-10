@@ -59,7 +59,7 @@ export function VendorSignatureBlock({ state, onFieldChange, disabled }: VendorS
         value={state.signatureFullName}
         onChange={(v) => onFieldChange('signatureFullName', v)}
         disabled={disabled}
-        required={false}
+        required
         maxLength={150}
       />
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">

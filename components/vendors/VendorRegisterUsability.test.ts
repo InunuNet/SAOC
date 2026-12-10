@@ -5,12 +5,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
+import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
 import { buildVendorReviewGroups } from '@/lib/vendor-register-review';
 import {
   describeVendorRegistrationResponse,
   SESSION_EXPIRED_MESSAGE,
 } from '@/lib/vendor-register-response';
-import { VENDOR_REGISTER_STEPS } from '@/lib/vendor-register-steps';
+import { stepAfterSave, VENDOR_REGISTER_STEPS, validateVendorRegisterStep } from '@/lib/vendor-register-steps';
+import { withSignatureDefault } from '@/lib/vendor-register-prefill';
 import { VendorCheckAnswers } from './VendorCheckAnswers';
 import { VendorSessionReentryPanel } from './VendorSessionReentryPanel';
 import { photoFileProblem, PHOTO_TOO_LARGE_MESSAGE } from './VendorStagedMarketingAssetField';
@@ -37,7 +39,8 @@ test('check your answers lists every answered field and Change buttons for each 
     ...INITIAL_STATE,
     businessName: 'Cape Orchids',
     contactEmail: 'a@example.co.za',
-    boothSize: '3x3',
+    boothSize: 'double',
+    adjacentBoothRequested: 'false' as const,
     bio: 'We grow orchids.',
     vendorCategory: ['plants', 'tools'],
     vehicles: [{ registrationNumber: 'CA 1', vehicleType: 'bakkie', vehicleTypeOther: '' }],
@@ -50,14 +53,19 @@ test('check your answers lists every answered field and Change buttons for each 
   const rows = groups.flatMap((g) => g.rows.map((r) => `${g.stepId}:${r.fieldKey}:${r.value}`));
   assert.ok(rows.includes('business:businessName:Cape Orchids'));
   assert.ok(rows.includes('contacts:contactEmail:a@example.co.za'));
-  assert.ok(rows.includes('stand:boothSize:3x3'));
+  assert.ok(rows.includes('stand:boothSize:2 Stands (Double) — 5m x 3m'));
   assert.ok(rows.includes('sell:vendorCategory:plants, tools'));
   assert.ok(rows.includes('logistics:vehicles:1 vehicle'));
   assert.ok(rows.includes('listing:marketingAssets:Logo: logo.png'));
   assert.ok(!rows.some((r) => r.includes(':tradingName:')), 'unanswered fields are left out');
 
   const html = renderToStaticMarkup(
-    createElement(VendorCheckAnswers, { state, onChange: () => undefined, disabled: false }),
+    createElement(VendorCheckAnswers, {
+      state,
+      summary: buildVendorOrderSummary(state, null),
+      onChange: () => undefined,
+      disabled: false,
+    }),
   );
   assert.match(html, /Check your answers/);
   assert.match(html, /Cape Orchids/);
@@ -90,4 +98,47 @@ test('the re-entry panel shows the kept-answers message, the typed business name
   assert.match(html, /value="Cape Orchids"/);
   assert.match(html, /href="\/national-show\/contact"/);
   assert.doesNotMatch(html, /<form[^>]*>[\s\S]*<form/, 'the panel never nests a form');
+});
+
+test('check your answers shows on-page labels, not stored values', () => {
+  const state = { ...INITIAL_STATE, businessName: 'X', boothSize: 'double', adjacentBoothRequested: 'false' as const };
+  const rows = buildVendorReviewGroups(state).flatMap((g) => g.rows);
+  const size = rows.find((r) => r.fieldKey === 'boothSize')?.value ?? '';
+  assert.match(size, /Double/);
+  assert.doesNotMatch(size, /^double$/);
+  assert.equal(rows.find((r) => r.fieldKey === 'adjacentBoothRequested')?.value, 'No');
+});
+
+test('a page opened from Check returns straight to Check once saved', () => {
+  const state = { ...INITIAL_STATE, businessName: 'X' };
+  const check = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'check');
+  const business = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'business');
+  assert.equal(stepAfterSave(business, state, true), check);
+  assert.equal(stepAfterSave(business, state, false), business + 1);
+});
+
+test('the Your stand page and Check both show the order with a live total', () => {
+  const state = { ...INITIAL_STATE, businessName: 'X', boothSize: 'double', tableCount: '2' };
+  const summary = buildVendorOrderSummary(state, null);
+  const html = renderToStaticMarkup(
+    createElement(VendorCheckAnswers, { state, summary, onChange: () => undefined, disabled: false }),
+  );
+  assert.match(html, /Order summary/);
+  assert.match(html, /aria-live="polite"/);
+});
+
+test('the signature name is required and starts as the contact name', () => {
+  const agree = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'agree');
+  const blank = { ...INITIAL_STATE, termsAccepted: true, signatureFullName: '' };
+  assert.ok(
+    validateVendorRegisterStep(blank, agree).some((e) => e.startsWith('signatureFullName')),
+  );
+  const filled = withSignatureDefault({ ...INITIAL_STATE, contactPersonName: ' Ann Smith ' });
+  assert.equal(filled.signatureFullName, 'Ann Smith');
+  const typed = withSignatureDefault({
+    ...INITIAL_STATE,
+    contactPersonName: 'Ann Smith',
+    signatureFullName: 'A. Smith',
+  });
+  assert.equal(typed.signatureFullName, 'A. Smith');
 });

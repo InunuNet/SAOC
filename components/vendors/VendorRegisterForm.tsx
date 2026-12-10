@@ -29,14 +29,15 @@ import {
   errorsForStep,
   firstStepWithErrors,
   LAST_VENDOR_REGISTER_STEP_INDEX,
-  nextShownStepIndex,
   previousShownStepIndex,
   shownVendorRegisterStepIndexes,
+  CHECK_VENDOR_REGISTER_STEP_INDEX,
+  stepAfterSave,
   validateVendorRegisterStep,
   VENDOR_REGISTER_STEPS,
 } from '@/lib/vendor-register-steps';
 import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
-import type { VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
+import { withSignatureDefault, type VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
 import { VendorRegisterProgress } from './VendorRegisterProgress';
@@ -95,13 +96,17 @@ export function VendorRegisterForm({
   initialBoothSize,
   initialAnswers,
 }: VendorRegisterFormProps = {}) {
-  const [state, setState] = useState<VendorRegisterFormState>({
-    ...INITIAL_STATE,
-    ...initialAnswers,
-    businessName: initialBusinessName ?? '',
-    boothSize: initialBoothSize ?? INITIAL_STATE.boothSize,
-  });
+  const [state, setState] = useState<VendorRegisterFormState>(() =>
+    withSignatureDefault({
+      ...INITIAL_STATE,
+      ...initialAnswers,
+      businessName: initialBusinessName ?? '',
+      boothSize: initialBoothSize ?? INITIAL_STATE.boothSize,
+    }),
+  );
   const [step, setStep] = useState(0);
+  // True while a page opened from Check your answers (Change) is being fixed.
+  const [returnToCheck, setReturnToCheck] = useState(false);
   const [restored, setRestored] = useState(false);
   const [hp, setHp] = useState(''); // honeypot -- never sent to the API
   const [status, setStatus] = useState<Status>('idle');
@@ -146,10 +151,12 @@ export function VendorRegisterForm({
     if (draft) {
       // Restoring from localStorage is an external-system read that exists only after mount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setState({
-        ...draft.state,
-        businessName: draft.state.businessName || (initialBusinessName ?? ''),
-      });
+      setState(
+        withSignatureDefault({
+          ...draft.state,
+          businessName: draft.state.businessName || (initialBusinessName ?? ''),
+        }),
+      );
       setStep(draft.step);
     }
     setRestored(true);
@@ -220,11 +227,23 @@ export function VendorRegisterForm({
       });
       return;
     }
-    goToStep(nextShownStepIndex(step, state) ?? step);
+    const target = stepAfterSave(step, state, returnToCheck);
+    setReturnToCheck(false);
+    goToStep(target);
+  }
+
+  function handleChangeFromCheck(stepIndex: number) {
+    setReturnToCheck(true);
+    goToStep(stepIndex);
   }
 
   function handleBack() {
-    goToStep(previousShownStepIndex(step, state) ?? step);
+    // Back from a page opened by Change goes back to Check, where the vendor came from.
+    const target = returnToCheck
+      ? CHECK_VENDOR_REGISTER_STEP_INDEX
+      : (previousShownStepIndex(step, state) ?? step);
+    setReturnToCheck(false);
+    goToStep(target);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -335,7 +354,7 @@ export function VendorRegisterForm({
       {succeeded ? (
         <>
           <LeadEvent form="vendor_register" />
-          <VendorRegisterSuccess descriptor={descriptor} />
+          <VendorRegisterSuccess descriptor={descriptor} businessName={state.businessName} />
         </>
       ) : (
         <VendorRegisterUiContext.Provider value={uiContext}>
@@ -362,7 +381,7 @@ export function VendorRegisterForm({
               type="button"
               disabled={disabled}
               onClick={handleBack}
-              className="min-h-11 font-sans text-[16px] underline underline-offset-4 text-primary-800 disabled:opacity-60"
+              className="min-h-11 min-w-11 px-2 font-sans text-[16px] underline underline-offset-4 text-primary-800 disabled:opacity-60"
             >
               Back
             </button>
@@ -381,7 +400,7 @@ export function VendorRegisterForm({
               standPrices={standPrices}
               summary={summary}
               currentIndex={step}
-              onGoToStep={goToStep}
+              onGoToStep={handleChangeFromCheck}
               banner={
                 showBanner && stepDescriptor ? (
                   <div ref={bannerRef} tabIndex={-1}>
@@ -420,7 +439,11 @@ export function VendorRegisterForm({
               </Button>
             ) : (
               <Button id="vendor-register-next" type="submit" variant="primary" disabled={!hydrated}>
-                {step === 0 ? 'Start' : 'Save and continue'}
+                {step === 0
+                  ? 'Start'
+                  : returnToCheck
+                    ? 'Save and go back to check your answers'
+                    : 'Save and continue'}
               </Button>
             )}
           </div>

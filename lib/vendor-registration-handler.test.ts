@@ -29,6 +29,7 @@ const VALID_INPUT = {
   paymentMethodsAccepted: [],
   wasteTypes: [],
   termsAccepted: true,
+  signatureFullName: 'Jo Grower',
   storageRiskAcknowledged: false,
   tradingNameSameAsBusiness: false,
   postalAddressSameAsPhysical: false,

@@ -19,6 +19,16 @@ export type VendorRegisterPrefill = Partial<
 
 const TEXT_FIELDS = ['tradingName', 'contactPersonName', 'contactEmail', 'contactCellPhone'] as const;
 
+/**
+ * The signature's full name starts as the main contact's name. A name already typed (a saved
+ * draft) wins; the contact name only fills an empty box.
+ */
+export function withSignatureDefault(state: VendorRegisterFormState): VendorRegisterFormState {
+  if (state.signatureFullName.trim() !== '') return state;
+  const contact = state.contactPersonName.trim();
+  return contact === '' ? state : { ...state, signatureFullName: contact };
+}
+
 export function buildVendorRegisterPrefill(application: Record<string, unknown>): VendorRegisterPrefill {
   const prefill: VendorRegisterPrefill = {};
   for (const field of TEXT_FIELDS) {

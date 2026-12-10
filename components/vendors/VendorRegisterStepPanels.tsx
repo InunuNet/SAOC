@@ -158,7 +158,9 @@ function SellPanel(common: CommonProps) {
   );
 }
 
-function StandPanel(p: CommonProps & { standPrices?: VendorStandPriceQuote[] | null }) {
+function StandPanel(
+  p: CommonProps & { standPrices?: VendorStandPriceQuote[] | null; summary: VendorOrderSummary },
+) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   return (
     <>
@@ -169,6 +171,7 @@ function StandPanel(p: CommonProps & { standPrices?: VendorStandPriceQuote[] | n
       <VendorSection heading="Tables, chairs & display equipment" notes={TABLES_CHAIRS_NOTES}>
         <VendorTablesChairsFields {...common} />
       </VendorSection>
+      <VendorOrderSummaryFull summary={p.summary} />
     </>
   );
 }
@@ -246,8 +249,17 @@ function FoodPanel(common: CommonProps) {
   );
 }
 
-function CheckPanel(p: CommonProps & { onGoToStep: (stepIndex: number) => void }) {
-  return <VendorCheckAnswers state={p.state} onChange={p.onGoToStep} disabled={p.disabled} />;
+function CheckPanel(
+  p: CommonProps & { onGoToStep: (stepIndex: number) => void; summary: VendorOrderSummary },
+) {
+  return (
+    <VendorCheckAnswers
+      state={p.state}
+      summary={p.summary}
+      onChange={p.onGoToStep}
+      disabled={p.disabled}
+    />
+  );
 }
 
 function AgreePanel(p: CommonProps & { summary: VendorOrderSummary }) {
@@ -284,7 +296,7 @@ function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps)
     case 'contacts':
       return <VendorContactsFieldset {...common} />;
     case 'stand':
-      return <StandPanel {...common} standPrices={p.standPrices} />;
+      return <StandPanel {...common} standPrices={p.standPrices} summary={p.summary} />;
     case 'power':
       return <PowerPanel {...common} />;
     case 'logistics':
@@ -296,7 +308,7 @@ function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps)
     case 'food':
       return <FoodPanel {...common} />;
     case 'check':
-      return <CheckPanel {...common} onGoToStep={p.onGoToStep} />;
+      return <CheckPanel {...common} onGoToStep={p.onGoToStep} summary={p.summary} />;
     case 'agree':
       return <AgreePanel {...common} summary={p.summary} />;
   }

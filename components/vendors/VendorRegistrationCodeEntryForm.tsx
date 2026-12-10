@@ -105,6 +105,17 @@ export function VendorRegistrationCodeEntryForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
+  // The page hero can fill a phone's first screen, so an error below it would go unseen: bring
+  // the message into view and focus it whenever a new one appears.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const showError = (status === 'error' || refreshFailed) && Boolean(errorText);
+  useEffect(() => {
+    if (!showError) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    errorRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    errorRef.current?.focus({ preventScroll: true });
+  }, [showError, errorText]);
+
   const disabled = busy;
 
   return (
@@ -120,10 +131,12 @@ export function VendorRegistrationCodeEntryForm({
         the full registration form.
       </p>
 
-      {(status === 'error' || refreshFailed) && errorText ? (
+      {showError ? (
         <p
+          ref={errorRef}
+          tabIndex={-1}
           role="alert"
-          className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] p-4 font-sans text-[15px] font-medium text-[var(--status-error)]"
+          className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] p-4 font-sans text-[16px] font-medium text-[var(--status-error)] outline-none"
         >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           <span>{errorText}</span>

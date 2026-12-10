@@ -178,6 +178,8 @@ function indexOfStep(id: VendorRegisterStepId): number {
   return VENDOR_REGISTER_STEPS.findIndex((step) => step.id === id);
 }
 
+/** The "Check your answers" page: a page opened from its Change button returns here. */
+export const CHECK_VENDOR_REGISTER_STEP_INDEX = indexOfStep('check');
 const FOOD_STEP_INDEX = indexOfStep('food');
 const POWER_STEP_INDEX = indexOfStep('power');
 const LOGISTICS_STEP_INDEX = indexOfStep('logistics');
@@ -215,6 +217,21 @@ export function shownVendorRegisterStepIndexes(state: VendorRegisterFormState): 
 /** The next shown step after this one, or null at the end. */
 export function nextShownStepIndex(stepIndex: number, state: VendorRegisterFormState): number | null {
   return shownVendorRegisterStepIndexes(state).find((index) => index > stepIndex) ?? null;
+}
+
+/**
+ * Where "Save and continue" goes. A page opened from Check your answers (Change) goes straight
+ * back to Check, so fixing one answer never means walking the pages in between again.
+ */
+export function stepAfterSave(
+  stepIndex: number,
+  state: VendorRegisterFormState,
+  returnToCheck: boolean,
+): number {
+  if (returnToCheck && stepIndex !== CHECK_VENDOR_REGISTER_STEP_INDEX) {
+    return CHECK_VENDOR_REGISTER_STEP_INDEX;
+  }
+  return nextShownStepIndex(stepIndex, state) ?? stepIndex;
 }
 
 /** The previous shown step before this one, or null at the start. */

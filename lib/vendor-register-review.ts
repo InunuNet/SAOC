@@ -2,6 +2,18 @@
 // top of the last page. Pure and client-safe. Labels follow the page wording; a field with no
 // answer is left out. The welcome page and the final page (terms, signature) are not listed; Food is listed only for a food vendor.
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
+import { getBoothTypeLabel } from './vendor-booth-type-labels';
+import { vendorCategoryLabels } from './vendor-category-labels';
+import { MARKETING_PERMISSION_OPTIONS } from './vendor-marketing-permission-options';
+import { VENDOR_STAND_SIZE_OPTIONS } from './vendor-stand-size-options';
+import { VENDOR_SETUP_DAYS } from './vendor-setup-slots';
+import {
+  ENTITY_TYPE_LABELS,
+  FOOD_CERTIFICATION_LABELS,
+  humanise,
+  PAYMENT_METHOD_LABELS,
+  WASTE_TYPE_LABELS,
+} from './vendor-submission-labels';
 import {
   isVendorRegisterStepShown,
   VENDOR_REGISTER_STEPS,
@@ -110,13 +122,51 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
+/** Stored slug to the words the form shows, for the single-choice fields. */
+function singleChoiceLabel(key: string, value: string): string {
+  switch (key) {
+    case 'boothSize':
+      return VENDOR_STAND_SIZE_OPTIONS.find((o) => o.value === value)?.label ?? humanise(value);
+    case 'boothType':
+      return getBoothTypeLabel(value) ?? humanise(value);
+    case 'businessEntityType':
+      return ENTITY_TYPE_LABELS[value] ?? humanise(value);
+    case 'marketingPermission':
+      return MARKETING_PERMISSION_OPTIONS.find((o) => o.value === value)?.label ?? humanise(value);
+    case 'setupDay':
+      return VENDOR_SETUP_DAYS.find((d) => d.value === value)?.label ?? humanise(value);
+    default:
+      return value;
+  }
+}
+
+/** Stored slugs to the words the form shows, for the multi-choice fields. */
+function multiChoiceLabels(key: string, items: readonly string[]): string {
+  const table: Readonly<Record<string, string>> | null =
+    key === 'wasteTypes'
+      ? WASTE_TYPE_LABELS
+      : key === 'paymentMethodsAccepted'
+        ? PAYMENT_METHOD_LABELS
+        : key === 'foodVendorCertifications'
+          ? FOOD_CERTIFICATION_LABELS
+          : null;
+  if (key === 'vendorCategory') return vendorCategoryLabels(items);
+  return items.map((item) => table?.[item] ?? humanise(item)).join(', ');
+}
+
 /** The answer as one line of text, or '' when the field is unanswered. */
 function describeValue(key: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? 'Yes' : '';
-  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'string') {
+    const text = value.trim();
+    // The Yes/No questions store 'true' / 'false'.
+    if (text === 'true') return 'Yes';
+    if (text === 'false') return 'No';
+    return singleChoiceLabel(key, text);
+  }
   if (Array.isArray(value)) {
     if (value.length === 0) return '';
-    if (value.every((item) => typeof item === 'string')) return value.join(', ');
+    if (value.every((item) => typeof item === 'string')) return multiChoiceLabels(key, value);
     return plural(value.length, key === 'vehicles' ? 'vehicle' : 'item');
   }
   if (value !== null && typeof value === 'object') {
