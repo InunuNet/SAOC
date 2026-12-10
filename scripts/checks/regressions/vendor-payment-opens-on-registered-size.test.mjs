@@ -74,7 +74,25 @@ function loadPricing(globals) {
     { '../../lib/checkout-reservation': checkout, '../../lib/demo-ticket-type': {} },
     globals,
   );
-  return { pricing, quote, formatRand: rand.formatRand };
+  return { pricing, quote, rand, formatRand: rand.formatRand };
+}
+
+// Round 1 F2/F4: the page and the route price the whole registered order (stand, tables, chairs)
+// through lib/vendor-order-charge.ts. The module and its three imports are pure, so the test loads
+// them for real and keeps proving that the route charges what the page rendered.
+function loadOrderCharge(real, deployEnv) {
+  const orderPricing = runModule('lib/vendor-order-pricing.ts', { './vendor-stand-pricing': real.pricing }, {});
+  const paidSize = runModule('lib/vendor-stand-paid-size.ts', { '@/lib/deploy-env': deployEnv, '@/components/nos/cheapest-admission': real.rand }, {});
+  return runModule(
+    'lib/vendor-order-charge.ts',
+    {
+      './vendor-order-pricing': orderPricing,
+      './vendor-stand-price-quote': real.quote,
+      './vendor-stand-paid-size': paidSize,
+      './vendor-stand-pricing': real.pricing,
+    },
+    {},
+  );
 }
 
 // Values built inside the vm context have that realm's prototypes; deepEqual needs plain ones.
@@ -173,6 +191,11 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
       '@/lib/vendor-stand-pricing': real.pricing,
       '@/lib/vendor-stand-price-quote': real.quote,
       '@/lib/vendor-stand-price-quotes-now': priceQuotesNow,
+      '@/lib/vendor-order-charge': loadOrderCharge(real, deployEnv),
+      '@/lib/show-window-lookup': {
+        resolveShowWindowLookup: async () => () => ({ startDate: showStart, endDate: showStart }),
+      },
+      '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
       '@/lib/payments/pending-hold': pendingHold,
       '@/lib/vendor-stand-payment-token': {
         verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: 'sub-1', nonce: 'nonce-1' }),
@@ -391,7 +414,11 @@ test('leaving the preselected size alone POSTs that size', async () => {
 
 const SUBMISSION_ID = 'sub-1';
 
-function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
+// Round 1 F2/F4: the route prices the size STORED on the submission and ignores the body's size
+// for a registered one, so each fixture stores the size under test.
+const STORED_SIZE_NAME = { 1: 'single', 2: 'double', 3: 'triple' };
+
+function loadRoute({ nowIso, testMode = false, showStart = SHOW_START, storedSize = 1 }) {
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
   const sandbox = runModule('lib/ozow-sandbox-test-mode-shared.ts', {}, {});
@@ -402,7 +429,8 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
   const handoffs = [];
   const snapshot = (collection) => ({
     exists: collection === 'vendorSubmissions',
-    data: () => (collection === 'vendorSubmissions' ? approved('single') : undefined),
+    data: () =>
+      collection === 'vendorSubmissions' ? approved(STORED_SIZE_NAME[storedSize]) : undefined,
   });
   const db = {
     collection: (name) => ({ doc: (id) => ({ name, id, get: async () => snapshot(name) }) }),
@@ -470,6 +498,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
       '@/lib/vendor-stand-orders': orders,
       '@/lib/vendor-stand-pricing': real.pricing,
+      '@/lib/vendor-order-charge': loadOrderCharge(real, deployEnv),
       '@/lib/vendor-stand-price-quote': real.quote,
       '@/lib/vendor-stand-payment-token': {
         verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: SUBMISSION_ID, nonce: 'nonce-1' }),
@@ -521,7 +550,7 @@ test('the real route charges exactly what the page rendered, every size, both si
   for (const [label, nowIso] of INSTANTS) {
     const quotes = await pageQuotes(nowIso);
     for (const quote of quotes) {
-      const { post, writes, handoffs } = loadRoute({ nowIso });
+      const { post, writes, handoffs } = loadRoute({ nowIso, storedSize: quote.size });
       const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
       const body = await res.json();
       assert.equal(res.status, 200, `${label}, size ${quote.size}`);
@@ -537,7 +566,7 @@ test('the real route charges exactly what the page rendered, every size, both si
 test('page open across the cutoff: the amount is unchanged, so it is accepted (no early-bird step)', async () => {
   const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
   for (const quote of shown) {
-    const { post, writes } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+    const { post, writes } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT, storedSize: quote.size });
     const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
     assert.equal(res.status, 200, `size ${quote.size}`);
     assert.equal(writes.length, 1);
@@ -556,7 +585,7 @@ const staleQuotes = (quotes) =>
 test('a stale amount is refused, nothing is written or handed to the gateway', async () => {
   const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
   for (const quote of shown) {
-    const { post, writes, handoffs } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+    const { post, writes, handoffs } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT, storedSize: quote.size });
     const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
     const body = await res.json();
     assert.equal(res.status, 409, `size ${quote.size}`);
@@ -582,7 +611,7 @@ test('a request without a usable expectedAmountCents is refused the same way (no
 });
 
 test('an expected amount for a different size than the one submitted is refused', async () => {
-  const { post, writes } = loadRoute({ nowIso: '2026-12-04T10:00:00Z' });
+  const { post, writes } = loadRoute({ nowIso: '2026-12-04T10:00:00Z', storedSize: 3 });
   const res = await post({ boothSize: 3, expectedAmountCents: 350000 });
   assert.equal(res.status, 409);
   assert.equal(writes.length, 0);
@@ -608,7 +637,7 @@ test('the R0.01 test-charge setting neither causes nor hides a mismatch', async 
 
 test('end to end with a stale quote: the form shows the current amounts, does not redirect, and a second press pays them', async () => {
   const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
-  const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+  const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT, storedSize: 2 });
   const respond = async (body) => {
     const res = await route.post(body);
     return { ok: res.status < 400, status: res.status, json: () => res.json() };
@@ -734,7 +763,7 @@ test('page quote and route charge agree, at the table price, on both sides of th
         const want = PRICE_CENTS[quote.size];
         const where = `${label} at ${nowIso} size ${quote.size}`;
         assert.equal(quote.amountCents, want, `page: ${where}`);
-        const { post } = loadRoute({ nowIso, showStart });
+        const { post } = loadRoute({ nowIso, showStart, storedSize: quote.size });
         const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
         assert.equal(res.status, 200, `route: ${where}`);
         assert.equal((await res.json()).amount, (want / 100).toFixed(2), `route: ${where}`);
