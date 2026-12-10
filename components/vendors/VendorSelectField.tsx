@@ -1,4 +1,5 @@
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 import {
   vendorFieldErrorClass,
   vendorFieldInputClass,
@@ -38,6 +39,7 @@ export function VendorSelectField({
     <div className="space-y-1.5">
       <label htmlFor={id} className={vendorFieldLabelClass}>
         {label}
+        <VendorOptionalMark required={false} />
       </label>
       <select
         id={id}

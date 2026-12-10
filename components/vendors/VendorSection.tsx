@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 // (round 1 F4: copy-blocks.golden.json). A section without a note puts its fields right after the
 // heading.
 export const vendorSectionHeadingClass = 'font-serif font-normal text-[20px] text-ink';
-export const vendorSectionNoteClass = 'font-sans text-[13px] leading-relaxed text-ink/70';
+export const vendorSectionNoteClass = 'font-sans text-[16px] leading-relaxed text-ink';
 
 interface VendorSectionProps {
   heading: string;

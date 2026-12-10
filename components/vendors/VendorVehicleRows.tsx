@@ -10,6 +10,7 @@ import {
   VENDOR_VEHICLE_TYPE_OPTIONS,
 } from '@/lib/vendor-vehicles';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 import {
   vendorFieldErrorClass,
   vendorFieldInputClass,
@@ -30,7 +31,7 @@ const EMPTY_ROW: VendorVehicleFormRow = { registrationNumber: '', vehicleType: '
 const GROUP_ID = 'vendor-register-vehicles';
 const ERROR_ID = `${GROUP_ID}-error`;
 const buttonClass =
-  'rounded-sm border border-rule bg-ivory px-3 py-1.5 font-sans text-[13px] font-medium text-ink transition-colors hover:bg-bone focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50';
+  'min-h-11 rounded-sm border border-ink/40 bg-ivory px-4 py-2 font-sans text-[14px] font-semibold text-ink transition-colors hover:bg-bone focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50';
 
 function registrationInputId(index: number): string {
   return `${GROUP_ID}-${index}-registrationNumber`;
@@ -72,7 +73,10 @@ export function VendorVehicleRows({ value, onChange, disabled }: VendorVehicleRo
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? ERROR_ID : undefined}
     >
-      <legend className={vendorFieldLabelClass}>Vehicles</legend>
+      <legend className={vendorFieldLabelClass}>
+        Vehicles
+        <VendorOptionalMark required={false} />
+      </legend>
       {rows.map((row, index) => {
         const base = `${GROUP_ID}-${index}`;
         return (

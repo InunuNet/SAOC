@@ -3,6 +3,7 @@
 import { SearchableCombobox } from '@/components/forms/SearchableCombobox';
 import { COUNTRIES_DISPLAY_ORDER, filterCountries } from '@/lib/countries';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { useVendorRegisterUi } from './VendorRegisterUiContext';
 import {
   vendorFieldErrorClass,
   vendorFieldInputClass,
@@ -35,13 +36,16 @@ export function VendorCountryField({
   placeholder,
 }: VendorCountryFieldProps) {
   const error = useVendorFieldError(fieldKey);
+  const { markOptional } = useVendorRegisterUi();
+  // The country is always optional, so the tag goes into the label text (the combobox takes a string).
+  const shownLabel = markOptional ? `${label} (optional)` : label;
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
   const combobox = (
     <SearchableCombobox
       id={id}
       name={fieldKey}
-      label={label}
+      label={shownLabel}
       labelClass={vendorFieldLabelClass}
       inputClass={`${vendorFieldInputClass} ${error ? `${vendorFieldInputErrorClass} ` : ''}w-full`}
       options={COUNTRIES_DISPLAY_ORDER}

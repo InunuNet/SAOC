@@ -1,5 +1,6 @@
 import type { VendorGasEquipmentEntryFormRow } from '@/lib/vendor-register-form-payload';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 
 // M2 F14/F17 (vendor-gated-registration-flow) -- repeating-row editor for the "Equipment type /
 // Gas type / Cylinder size / Cylinder count" gas table. Rendered only when
@@ -17,13 +18,13 @@ const EMPTY_ROW: VendorGasEquipmentEntryFormRow = {
   cylinderCount: '',
 };
 
-const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
-const labelClass = 'block font-mono text-[10.5px] tracking-[0.12em] text-muted';
+const legendClass = 'nos-form-label';
+const labelClass = 'block nos-form-label';
 const inputClass =
-  'w-full rounded-sm border border-rule bg-ivory px-3 py-2 font-sans text-[14px] text-ink outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+  'w-full rounded-sm border border-rule bg-ivory px-3 py-2 font-sans text-[15px] text-ink outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const buttonClass =
-  'rounded-sm border border-rule bg-ivory px-3 py-1.5 font-sans text-[13px] font-medium text-ink transition-colors hover:bg-bone focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50';
+  'min-h-11 rounded-sm border border-ink/40 bg-ivory px-4 py-2 font-sans text-[14px] font-semibold text-ink transition-colors hover:bg-bone focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:cursor-not-allowed disabled:opacity-50';
 
 export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGasEquipmentTableProps) {
   const error = useVendorFieldError('gasEquipmentEntries');
@@ -44,7 +45,10 @@ export function VendorGasEquipmentTable({ value, onChange, disabled }: VendorGas
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? errorId : undefined}
     >
-      <legend className={legendClass}>Gas equipment (equipment type / gas type / cylinder size / cylinder count)</legend>
+      <legend className={legendClass}>
+        Gas equipment (equipment type / gas type / cylinder size / cylinder count)
+        <VendorOptionalMark required={false} />
+      </legend>
       {value.map((row, index) => (
         <div key={index} className="grid grid-cols-1 gap-2 border border-rule-soft p-3 sm:grid-cols-4">
           <div>

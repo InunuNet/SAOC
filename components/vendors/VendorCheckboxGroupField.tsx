@@ -2,10 +2,11 @@
 // outer <fieldset id="vendor-register-<key>"> + <legend>, each option
 // <input id="vendor-register-<key>-<optionValue>"> with its own <label htmlFor>.
 //
-// Opt-in accessibility props (VendorApplyForm uses them; other callers do not, so their legends
-// do not change): `showRequirement` swaps the legend to the shared `.nos-form-label` class (R82: no visible suffix), `error` renders a linked
-// inline message. A fieldset takes no required-state ARIA attribute, so the requirement is stated in the legend.
+// The legend uses the shared `.nos-form-label` class. `error` renders a linked inline message. A
+// fieldset takes no required-state ARIA attribute, so an optional group's legend says "(optional)"
+// inside the 7-page registration form (VendorRegisterUiContext).
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 
 interface VendorCheckboxGroupOption {
   value: string;
@@ -20,12 +21,10 @@ interface VendorCheckboxGroupFieldProps {
   onChange: (value: string[]) => void;
   disabled: boolean;
   required: boolean;
-  showRequirement?: boolean;
   error?: string;
 }
 
-const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
-const requirementLegendClass = 'nos-form-label';
+const legendClass = 'nos-form-label';
 const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
 // Native control (exempt from WCAG 1.4.11); the label row keeps a 44px hit area.
 const checkboxClass =
@@ -39,7 +38,7 @@ export function VendorCheckboxGroupField({
   value,
   onChange,
   disabled,
-  showRequirement = false,
+  required,
   error: errorProp,
 }: VendorCheckboxGroupFieldProps) {
   const error = useVendorFieldError(fieldKey, errorProp);
@@ -61,8 +60,9 @@ export function VendorCheckboxGroupField({
       aria-invalid={error ? true : undefined}
       aria-describedby={error ? errorId : undefined}
     >
-      <legend className={showRequirement ? requirementLegendClass : legendClass}>
+      <legend className={legendClass}>
         {label}
+        <VendorOptionalMark required={required} />
       </legend>
       <div className="grid auto-rows-fr grid-cols-1 gap-2 sm:grid-cols-2">
         {options.map((option) => {

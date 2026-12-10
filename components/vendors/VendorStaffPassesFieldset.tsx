@@ -20,7 +20,7 @@ interface VendorStaffPassesFieldsetProps {
   disabled: boolean;
 }
 
-const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
+const legendClass = 'nos-form-label';
 
 const STAFF_COUNT_FIELDS: Array<{
   key: keyof VendorRegisterFormState;

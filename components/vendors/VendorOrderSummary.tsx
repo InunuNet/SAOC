@@ -39,11 +39,11 @@ function LineItem({ line }: { line: VendorOrderLine }) {
       </span>
       <span className="text-right whitespace-nowrap">
         {line.lineAmountCents === null ? (
-          <span className="text-muted">Rate to be confirmed</span>
+          <span className="text-ink">Rate to be confirmed</span>
         ) : (
           <>
             <strong className="font-semibold tabular-nums">{rand(line.lineAmountCents)}</strong>
-            {earlyBird ? <span className="block text-[12px] text-muted">{earlyBird}</span> : null}
+            {earlyBird ? <span className="block text-[14px] text-ink">{earlyBird}</span> : null}
           </>
         )}
       </span>
@@ -74,7 +74,7 @@ export function VendorOrderSummaryFull({ summary }: { summary: Summary }) {
           {totalText(summary)}
         </span>
       </div>
-      <p className="font-sans text-[13px] leading-relaxed text-ink/70">
+      <p className="font-sans text-[14px] leading-relaxed text-ink">
         {ORDER_SUMMARY_PAYMENT_NOTE}
       </p>
     </section>

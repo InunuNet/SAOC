@@ -5,12 +5,13 @@
 // htmlType 'tel' renders the shared PhoneField (country-code picker + number); the value is the
 // normalised "+<dial><digits>" form.
 //
-// Opt-in accessibility props (the vendor application form uses them; VendorRegisterForm does not,
-// so its labels do not change): `showRequirement` swaps the label to the shared `.nos-form-label` class and
-// puts aria-required on a required input (R82: no visible suffix; the one optional field's label
-// says so in its own text), `error` renders a linked inline message (aria-describedby + aria-invalid).
+// Every label uses the shared `.nos-form-label` class (14px, full ink). `error` renders a linked
+// inline message (aria-describedby + aria-invalid). Inside the 7-page registration form an
+// optional field's label also carries an "(optional)" tag (VendorRegisterUiContext); the short
+// application form keeps its own convention of marking only the exception in the label text.
 import { PhoneField } from '@/components/forms/PhoneField';
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
 
 interface VendorFormFieldProps {
   fieldKey: string;
@@ -28,20 +29,19 @@ interface VendorFormFieldProps {
   pattern?: string;
   autoComplete?: string;
   inputMode?: 'numeric' | 'tel' | 'email' | 'text';
-  showRequirement?: boolean;
   error?: string;
   /** Optional hint line under the label; the input is aria-describedby it. */
   hint?: string;
   inputClassName?: string;
 }
 
-export const vendorFieldLabelClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
-const requirementLabelClass = 'nos-form-label';
+// One label style across the application and the registration form: 14px, full ink.
+export const vendorFieldLabelClass = 'nos-form-label';
 export const vendorFieldInputClass =
   'block rounded-[8px] border border-muted bg-ivory px-3.5 py-2.5 font-sans text-[15px] text-ink placeholder:text-muted outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 export const vendorFieldInputErrorClass = 'aria-invalid:border-[var(--status-error)]';
 export const vendorFieldErrorClass = 'font-sans text-[14px] text-[var(--status-error)]';
-export const vendorFieldHintClass = 'font-sans text-[14px] text-muted';
+export const vendorFieldHintClass = 'font-sans text-[14px] text-ink';
 
 export function VendorFormField({
   fieldKey,
@@ -59,7 +59,6 @@ export function VendorFormField({
   pattern,
   autoComplete,
   inputMode,
-  showRequirement = false,
   error: errorProp,
   hint,
   inputClassName,
@@ -75,8 +74,9 @@ export function VendorFormField({
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className={showRequirement ? requirementLabelClass : vendorFieldLabelClass}>
+      <label htmlFor={id} className={vendorFieldLabelClass}>
         {label}
+        <VendorOptionalMark required={required} />
       </label>
       {hint ? (
         <p id={hintId} className={vendorFieldHintClass}>

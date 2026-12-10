@@ -13,7 +13,7 @@ export function VendorTermsFieldset() {
       role="region"
       tabIndex={0}
       aria-labelledby={VENDOR_TERMS_HEADING_ID}
-      className="max-h-[11rem] space-y-3 overflow-y-auto border border-rule-soft bg-parchment p-4 text-[13.5px] leading-relaxed text-ink/80 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
+      className="max-h-[22rem] space-y-3 overflow-y-auto border border-rule-soft bg-parchment p-4 text-[15px] leading-relaxed text-ink outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px]"
     >
       <p>
         By completing and submitting this Vendor Registration Form, I/We confirm that I/We have

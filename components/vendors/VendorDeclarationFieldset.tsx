@@ -28,7 +28,7 @@ const DECLARATION_POINTS = [
 
 export function VendorDeclarationList() {
   return (
-    <ol className="list-decimal space-y-2 pl-5 font-sans text-[14.5px] leading-relaxed text-ink/90">
+    <ol className="list-decimal space-y-2 pl-5 font-sans text-[16px] leading-relaxed text-ink">
       {DECLARATION_POINTS.map((point) => (
         <li key={point}>{point}</li>
       ))}
@@ -53,21 +53,21 @@ export function VendorSignatureBlock({ state, onFieldChange, disabled }: VendorS
       />
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
-          <dt className="font-mono text-[10.5px] tracking-[0.12em] text-muted">Position</dt>
-          <dd className="font-sans text-[14px] text-ink">{state.contactPosition || '—'}</dd>
+          <dt className="nos-form-label">Position</dt>
+          <dd className="font-sans text-[15px] text-ink">{state.contactPosition || '—'}</dd>
         </div>
         <div>
-          <dt className="font-mono text-[10.5px] tracking-[0.12em] text-muted">Business name</dt>
-          <dd className="font-sans text-[14px] text-ink">{state.businessName || '—'}</dd>
+          <dt className="nos-form-label">Business name</dt>
+          <dd className="font-sans text-[15px] text-ink">{state.businessName || '—'}</dd>
         </div>
         <div>
           {/* @qa finding, 2026-09-01: this block only renders on the live, unsubmitted form, so
               there is no real submittedAt to show; the browser clock is today's date, and the
               label says so rather than "(date of submission)". */}
-          <dt className="font-mono text-[10.5px] tracking-[0.12em] text-muted">
+          <dt className="nos-form-label">
             Today&apos;s date
           </dt>
-          <dd className="font-sans text-[14px] text-ink">{sastDisplayDate(new Date())}</dd>
+          <dd className="font-sans text-[15px] text-ink">{sastDisplayDate(new Date())}</dd>
         </div>
       </dl>
     </div>
