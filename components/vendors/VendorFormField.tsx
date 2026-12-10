@@ -30,6 +30,8 @@ interface VendorFormFieldProps {
   inputMode?: 'numeric' | 'tel' | 'email' | 'text';
   showRequirement?: boolean;
   error?: string;
+  /** Optional hint line under the label; the input is aria-describedby it. */
+  hint?: string;
   inputClassName?: string;
 }
 
@@ -39,6 +41,7 @@ export const vendorFieldInputClass =
   'block rounded-[8px] border border-muted bg-ivory px-3.5 py-2.5 font-sans text-[15px] text-ink placeholder:text-muted outline-none transition-colors focus:border-ink/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 export const vendorFieldInputErrorClass = 'aria-invalid:border-[var(--status-error)]';
 export const vendorFieldErrorClass = 'font-sans text-[14px] text-[var(--status-error)]';
+export const vendorFieldHintClass = 'font-sans text-[14px] text-muted';
 
 export function VendorFormField({
   fieldKey,
@@ -58,12 +61,15 @@ export function VendorFormField({
   inputMode,
   showRequirement = false,
   error: errorProp,
+  hint,
   inputClassName,
 }: VendorFormFieldProps) {
   const error = useVendorFieldError(fieldKey, errorProp);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
-  const describedBy = error ? errorId : undefined;
+  const hintId = `${id}-hint`;
+  const describedIds = [hint ? hintId : null, error ? errorId : null].filter(Boolean);
+  const describedBy = describedIds.length > 0 ? describedIds.join(' ') : undefined;
   const baseClass = error ? `${vendorFieldInputClass} ${vendorFieldInputErrorClass}` : vendorFieldInputClass;
   const fieldClass = `${baseClass} ${inputClassName ?? 'w-full'}`;
 
@@ -72,6 +78,11 @@ export function VendorFormField({
       <label htmlFor={id} className={showRequirement ? requirementLabelClass : vendorFieldLabelClass}>
         {label}
       </label>
+      {hint ? (
+        <p id={hintId} className={vendorFieldHintClass}>
+          {hint}
+        </p>
+      ) : null}
       {htmlType === 'tel' ? (
         <PhoneField
           id={id}

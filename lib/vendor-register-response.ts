@@ -118,8 +118,8 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   citesPermitNumber: 'CITES permit number',
   foodHandlingCertificateNumber: 'Food handling certificate number',
   foodItemList: 'Food item list',
-  boothCount: 'Number of booths',
-  boothType: 'Booth type',
+  boothCount: 'Number of stands',
+  boothType: 'Stand type',
   tableCount: 'Number of tables',
   chairCount: 'Number of chairs',
   powerRequired: 'Power required',
@@ -143,7 +143,7 @@ const VENDOR_FIELD_LABELS: Record<string, string> = {
   // otherVehicleDescription VendorBoothFieldset.tsx:88; signatureFullName
   // VendorDeclarationFieldset.tsx:66; *Handle VendorContactFieldset.tsx:48,58,68,78,88;
   // wasteTypes VendorWasteFieldset.tsx:41; marketingPermission VendorMarketingFieldset.tsx:66.
-  boothSize: 'Booth size',
+  boothSize: 'Stand size',
   staffCountSetupDay: 'Setup Day',
   staffCountDay1: 'Day 1',
   staffCountDay2: 'Day 2',

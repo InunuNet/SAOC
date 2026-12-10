@@ -66,7 +66,7 @@ expect(r.mismatch === null && r.notice === null, 'match must not flag a mismatch
 expect(r.amountText === 'R1500.00', `paid amount must come from order.amount, got ${r.amountText}.`);
 // Mismatch up and down.
 r = compareStandSize({ boothSize: 'double' }, order('paid', 3));
-expect(r.mismatch === 'up' && /triple booth; registered as double/.test(r.notice ?? ''), 'paid triple vs double must flag up with a notice.');
+expect(r.mismatch === 'up' && /triple stand; registered as double/.test(r.notice ?? ''), 'paid triple vs double must flag up with a notice.');
 expect(hasPaidSizeMismatch({ boothSize: 'double' }, order('paid', 3)) === true, 'list helper must flag up.');
 r = compareStandSize({ boothSize: 'triple' }, order('paid', 1));
 expect(r.mismatch === 'down', 'paid single vs triple must flag down.');
@@ -113,7 +113,7 @@ expect(Object.keys(map).length === 1, 'only the mismatching vendor may be flagge
 // Rendered components.
 const inertRouter = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}, forward() {}, hmrRefresh() {} };
 const text = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-const MARKER = 'Booth size differs';
+const MARKER = 'Stand size differs';
 const count = (hay, needle) => hay.split(needle).length - 1;
 const SUBMISSION = {
   id: 'v1', businessName: 'Fynbos Pottery', contactPersonName: 'Jane', contactEmail: 'j@example.com',
@@ -149,29 +149,29 @@ const tableEnd = closed.indexOf('</table>');
 const tableHtml = closed.slice(tableStart, tableEnd);
 const outsideTable = closed.slice(tableEnd);
 expect(tableStart >= 0 && count(tableHtml, MARKER) === 1, 'desktop table cell must render the marker exactly once.');
-expect(text(outsideTable).includes('Stand payment Paid · ' + MARKER), 'mobile card must render "Paid · Booth size differs".');
+expect(text(outsideTable).includes('Stand payment Paid · ' + MARKER), 'mobile card must render "Paid · Stand size differs".');
 expect(count(text(closed), MARKER) === 2, 'closed list must show the marker in the table and the card only.');
 // List open: the drawer Stand section and Payment section, each separately.
 const opened = renderTable(true, true);
 const drawerStart = opened.indexOf('role="dialog"');
 const drawer = drawerStart >= 0 ? opened.slice(drawerStart) : '';
-const standSection = drawer.slice(drawer.indexOf('Booth size</dt>'), drawer.indexOf('Booth number'));
+const standSection = drawer.slice(drawer.indexOf('Stand size</dt>'), drawer.indexOf('Stand number'));
 const paymentSection = drawer.slice(drawer.indexOf('Stand payment</dt>'), drawer.indexOf('Office payment'));
-expect(drawer.length > 0 && count(standSection, MARKER) === 1, 'drawer Stand section must render the marker beside the booth size.');
+expect(drawer.length > 0 && count(standSection, MARKER) === 1, 'drawer Stand section must render the marker beside the stand size.');
 expect(drawer.length > 0 && count(paymentSection, MARKER) === 1, 'drawer Payment section must render the marker beside the stand payment status.');
 // No mismatch: no marker anywhere.
 expect(count(text(renderTable(false, true)), MARKER) === 0, 'no mismatch must render no marker anywhere.');
 
 // Detail: sizes use the registration form labels; the amount shows with or without a size.
 let d = text(renderDetail(order('paid', 3)));
-expect(d.includes('Booth size paid 3 Booths (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple booth/.test(d), 'detail must show the paid size by its label, the real amount and the notice.');
+expect(d.includes('Stand size paid 3 Stands (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple stand/.test(d), 'detail must show the paid size by its label, the real amount and the notice.');
 expect(!d.includes('0.01'), 'detail must not show the gateway amount.');
 d = text(renderDetail(order('pending', 3)));
-expect(d.includes('Booth size selected 3 Booths (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid'), 'unpaid detail must show the labelled size with a pending note and no amount.');
+expect(d.includes('Stand size selected 3 Stands (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid'), 'unpaid detail must show the labelled size with a pending note and no amount.');
 d = text(renderDetail(order('paid', undefined, 1500)));
-expect(d.includes('Amount paid R1500.00') && !d.includes('Booth size paid'), 'paid order without a size must still show the amount.');
+expect(d.includes('Amount paid R1500.00') && !d.includes('Stand size paid'), 'paid order without a size must still show the amount.');
 d = text(renderDetail(null));
-expect(!d.includes('Amount paid') && !d.includes('Booth size paid') && !d.includes('Booth size selected'), 'no order must add no rows.');
+expect(!d.includes('Amount paid') && !d.includes('Stand size paid') && !d.includes('Stand size selected'), 'no order must add no rows.');
 
 // Real pages against a fake Firestore.
 const AdminDetailPage = (await import('../../../app/admin/(shell)/vendors/[id]/page.tsx')).default;
@@ -206,23 +206,23 @@ const findElement = (node, type) => {
   return findElement(node.props?.children, type);
 };
 const DETAIL_SUBS = { v1: rawSubmission('Fynbos Pottery', 'double'), v2: rawSubmission('Karoo Clay', 'single') };
-const OTHER_ORDER = 'Booth size paid';
+const OTHER_ORDER = 'Stand size paid';
 
 // Detail: paid mismatch shows the paid size, the real amount and the notice, from the real page.
 let page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 3 }) });
 d = text(page.html);
 expect(findElement(page.element, VendorSubmissionDetail) !== null, 'detail page must render VendorSubmissionDetail.');
-expect(d.includes('Booth size paid 3 Booths (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple booth/.test(d), 'detail page: a paid mismatch must show the paid size, the real amount and the notice.');
+expect(d.includes('Stand size paid 3 Stands (Triple) — 7m x 3m') && d.includes('Amount paid R1500.00') && /Check Paid for a triple stand/.test(d), 'detail page: a paid mismatch must show the paid size, the real amount and the notice.');
 expect(!d.includes('0.01'), 'detail page must not show the gateway amount.');
 expect(page.reads.join() === 'vendorSubmissions/v1,vendorStandOrders/v1', `detail page must read exactly the submission and its order, read: ${page.reads.join()}.`);
 // Detail: a match shows the size and amount and no notice.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ boothSize: 2 }) });
 d = text(page.html);
-expect(d.includes('Booth size paid 2 Booths (Double)') && d.includes('Amount paid R1500.00') && !/Check Paid for a/.test(d), 'detail page: a matching order must show no mismatch notice.');
+expect(d.includes('Stand size paid 2 Stands (Double)') && d.includes('Amount paid R1500.00') && !/Check Paid for a/.test(d), 'detail page: a matching order must show no mismatch notice.');
 // Detail: an unpaid order shows the selected size and no amount.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ status: 'pending', boothSize: 3 }) });
 d = text(page.html);
-expect(d.includes('Booth size selected 3 Booths (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid') && !/Check Paid for a/.test(d), 'detail page: an unpaid order must show the selected size, no amount, no notice.');
+expect(d.includes('Stand size selected 3 Stands (Triple) — 7m x 3m (stand payment pending)') && !d.includes('Amount paid') && !/Check Paid for a/.test(d), 'detail page: an unpaid order must show the selected size, no amount, no notice.');
 // Detail: environment filter, both directions.
 page = await detailPage('v1', 'live', DETAIL_SUBS, { v1: rawOrder({ issuedInTestMode: true }) });
 expect(!text(page.html).includes(OTHER_ORDER) && !text(page.html).includes('Amount paid'), 'detail page: a beta order must not show on live.');
