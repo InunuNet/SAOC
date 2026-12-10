@@ -6,6 +6,7 @@ import { initAdmin } from '@/lib/firebase-admin';
 import { NosHero } from '@/components/nos/NosHero';
 import {
   VendorStandPaymentForm,
+  type VendorStandOrdersBySize,
   type VendorStandPaymentOrder,
 } from '@/components/vendors/VendorStandPaymentForm';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
@@ -21,7 +22,7 @@ import { isStandAttemptInFlight } from '@/lib/stand-order-standing';
 import type { VendorStandBoothSizeValue } from '@/lib/vendor-stand-pricing';
 import { buildVendorStandPriceQuotes, type VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { deriveVendorStandEarlyBirdCutoffIso } from '@/lib/vendor-stand-pricing';
-import { resolveVendorOrderCharge } from '@/lib/vendor-order-charge';
+import { resolveVendorOrderCharge, resolveVendorOrdersBySize } from '@/lib/vendor-order-charge';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { buildPageMetadata } from '@/lib/seo';
@@ -46,7 +47,7 @@ import { SiteLink } from '@/components/ui/SiteLink';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Vendor stand payment',
   image: nosOgImage('Vendor stand payment — National Orchid Show'),
-  description: 'Complete payment for your stand at the 2027 National Orchid Show.',
+  description: 'Complete payment for the 2027 National Orchid Show.',
   path: '/national-show/vendors/payment',
   noIndex: true,
 });
@@ -78,6 +79,8 @@ interface UsabilityResult {
   prices: VendorStandPriceQuote[] | null;
   /** The registered order as the charge prices it; null for a legacy record with no size. */
   order: VendorStandPaymentOrder | null;
+  /** A legacy record with no size: the whole order for each size the vendor may choose. */
+  orderBySize: VendorStandOrdersBySize | null;
   /** The stored order cannot be charged (invalid counts, prices not set): the vendor is sent to SAOC. */
   orderRefused: boolean;
 }
@@ -100,7 +103,7 @@ export default async function VendorStandPaymentPage({
   const resolvedSearchParams = await searchParams;
   const token = typeof resolvedSearchParams.token === 'string' ? resolvedSearchParams.token : '';
 
-  const { usable, paid, businessName, awaitingConfirmation, registeredBoothSize, prices, order, orderRefused } =
+  const { usable, paid, businessName, awaitingConfirmation, registeredBoothSize, prices, order, orderBySize, orderRefused } =
     await resolveUsability(token);
 
   return (
@@ -112,7 +115,7 @@ export default async function VendorStandPaymentPage({
       <NosHero
         route="/national-show/vendors/payment"
         title="Vendor stand payment"
-        lede="Complete payment for your stand at the 2027 National Orchid Show."
+        lede="Complete payment for the 2027 National Orchid Show."
         priority
       />
 
@@ -133,6 +136,7 @@ export default async function VendorStandPaymentPage({
             initialBoothSize={registeredBoothSize ?? undefined}
             prices={prices}
             order={order}
+            orderBySize={orderBySize}
           />
         ) : paid ? (
           <p className="font-sans text-[15px] text-ink">{ALREADY_PAID_MESSAGE}</p>
@@ -167,6 +171,7 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     registeredBoothSize: null,
     prices: null,
     order: null,
+    orderBySize: null,
     orderRefused: false,
   };
   if (!token) return fallback;
@@ -229,6 +234,10 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     registeredBoothSize: registeredBoothSizeFromStored(data?.boothSize),
     prices: buildVendorStandPriceQuotes(now, cutoffIso),
     order: charge.ok ? { lines: charge.lines, totalCents: charge.totalCents } : null,
+    orderBySize:
+      !charge.ok && charge.reason === 'size-required'
+        ? resolveVendorOrdersBySize({ submission: data ?? {}, now, cutoffIso })
+        : null,
     orderRefused: !charge.ok && charge.reason !== 'size-required',
     // The gateway reported Pending, or a fresh attempt is still inside the 30 minute window
     // (SEC-22, D2): the pending notice shows instead of a form that initiate would refuse.

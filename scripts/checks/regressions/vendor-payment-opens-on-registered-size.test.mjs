@@ -137,7 +137,7 @@ function fixedClock(iso) {
   };
 }
 
-async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart = SHOW_START) {
+async function renderPageLoose(submission, nowIso = '2026-12-04T10:00:00Z', showStart = SHOW_START) {
   const FormStub = () => undefined;
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
@@ -212,6 +212,11 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
   );
   const tree = await exportsOf.default({ searchParams: Promise.resolve({ token: 'tok' }) });
   const forms = findAll(tree, (node) => node.type === FormStub);
+  return { forms, tree, real };
+}
+
+async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart = SHOW_START) {
+  const { forms, real } = await renderPageLoose(submission, nowIso, showStart);
   assert.equal(forms.length, 1, 'the payment form must render');
   return { props: forms[0].props, real };
 }
@@ -418,7 +423,7 @@ const SUBMISSION_ID = 'sub-1';
 // for a registered one, so each fixture stores the size under test.
 const STORED_SIZE_NAME = { 1: 'single', 2: 'double', 3: 'triple' };
 
-function loadRoute({ nowIso, testMode = false, showStart = SHOW_START, storedSize = 1 }) {
+function loadRoute({ nowIso, testMode = false, showStart = SHOW_START, storedSize = 1, stored = null }) {
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
   const sandbox = runModule('lib/ozow-sandbox-test-mode-shared.ts', {}, {});
@@ -430,7 +435,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START, storedSiz
   const snapshot = (collection) => ({
     exists: collection === 'vendorSubmissions',
     data: () =>
-      collection === 'vendorSubmissions' ? approved(STORED_SIZE_NAME[storedSize]) : undefined,
+      collection === 'vendorSubmissions' ? (stored ?? approved(STORED_SIZE_NAME[storedSize])) : undefined,
   });
   const db = {
     collection: (name) => ({ doc: (id) => ({ name, id, get: async () => snapshot(name) }) }),
@@ -781,4 +786,79 @@ test('noon SAST on 25 June charges the single stand price, R3,500, with no disco
   const showStart = new Date('2027-09-23T00:00:00+02:00');
   const [single] = await pageQuotes('2027-06-25T10:00:00Z', showStart);
   assert.equal(single.amount, 3500);
+});
+
+// ---- legacy record with no stored size but stored tables and chairs (Grok QA r1, #400) --------
+const SIZELESS_WITH_EXTRAS = { status: 'approved', businessName: 'Legacy Co', boothCount: 4, tableCount: 2, chairCount: 4 };
+const DOUBLE_WITH_EXTRAS_CENTS = 762000; // R6,500 stand + 2 tables at R400 + 4 chairs at R80
+
+test('a sizeless record with extras: the page quotes every size with the stored extras included', async () => {
+  const { props } = await renderPage(SIZELESS_WITH_EXTRAS);
+  assert.equal(props.order, null);
+  assert.deepEqual(plain(props.orderBySize[2].totalCents), DOUBLE_WITH_EXTRAS_CENTS);
+  assert.deepEqual(
+    [1, 2, 3].map((size) => plain(props.orderBySize[size].totalCents)),
+    [350000 + 112000, 650000 + 112000, 968000 + 112000],
+  );
+});
+
+test('a sizeless record choosing Double posts the server total and the real route accepts it', async () => {
+  const { props } = await renderPage(SIZELESS_WITH_EXTRAS);
+  const { render, posts } = mountForm({
+    initialBoothSize: undefined,
+    prices: props.prices,
+    orderBySize: props.orderBySize,
+  });
+  radios(render()).find((r) => r.props.value === 2).props.onChange();
+  const [form] = findAll(render(), (node) => node.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 2, expectedAmountCents: DOUBLE_WITH_EXTRAS_CENTS });
+  const { post, writes, handoffs } = loadRoute({ nowIso: '2026-12-04T10:00:00Z', stored: SIZELESS_WITH_EXTRAS });
+  const res = await post(posts[0].body);
+  assert.equal(res.status, 200);
+  assert.equal(writes.length, 1);
+  assert.equal(handoffs.length, 1);
+});
+
+test('a 409 that carries the order is always applied, so a second Pay Now succeeds', async () => {
+  const { props } = await renderPage(SIZELESS_WITH_EXTRAS);
+  const stale = { ...props.orderBySize, 2: { ...props.orderBySize[2], totalCents: DOUBLE_WITH_EXTRAS_CENTS - 8000 } };
+  const { post } = loadRoute({ nowIso: '2026-12-04T10:00:00Z', stored: SIZELESS_WITH_EXTRAS });
+  // The mounted form posts to the real route; the route's own answer goes back to the form.
+  const respond = async (body) => {
+    const res = await post(body);
+    return { ok: res.status >= 200 && res.status < 300, status: res.status, json: async () => res.json() };
+  };
+  const { render, posts } = mountForm(
+    { initialBoothSize: 2, prices: props.prices, orderBySize: stale },
+    { respond },
+  );
+  const submit = async () => {
+    const [form] = findAll(render(), (node) => node.type === 'form');
+    form.props.onSubmit({ preventDefault: noop });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await submit();
+  assert.equal(posts[0].body.expectedAmountCents, stale[2].totalCents);
+  await submit();
+  assert.equal(posts[1].body.expectedAmountCents, DOUBLE_WITH_EXTRAS_CENTS, 'the 409 order was not applied');
+});
+
+test('unchargeable stored counts show the contact message and no payment form', async () => {
+  for (const extras of [{ tableCount: 51 }, { chairCount: 1.5 }, { tableCount: -1 }, { chairCount: '2' }]) {
+    for (const size of [undefined, 'double']) {
+      const submission = { status: 'approved', businessName: 'Bad Counts', boothSize: size, ...extras };
+      const { forms, tree } = await renderPageLoose(submission);
+      assert.equal(forms.length, 0, `form rendered for ${JSON.stringify(extras)} size ${size}`);
+      assert.ok(JSON.stringify(tree).includes('Please contact SAOC about your stand order.'));
+      assert.ok(!JSON.stringify(tree).includes('Pay Now'));
+    }
+  }
+});
+
+test('the payment page heading is the golden UI word', async () => {
+  const { tree } = await renderPageLoose(approved('single'));
+  assert.ok(JSON.stringify(tree).includes('Complete payment for the 2027 National Orchid Show.'));
+  assert.ok(!JSON.stringify(tree).includes('for your stand at the 2027'));
 });

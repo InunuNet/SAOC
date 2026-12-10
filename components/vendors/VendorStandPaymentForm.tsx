@@ -25,6 +25,9 @@ export interface VendorStandPaymentOrder {
   totalCents: number;
 }
 
+/** Legacy records with no stored size: the whole order for each size the vendor may choose. */
+export type VendorStandOrdersBySize = Record<VendorStandBoothSizeValue, VendorStandPaymentOrder>;
+
 interface VendorStandPaymentFormProps {
   token: string;
   businessName: string;
@@ -34,6 +37,8 @@ interface VendorStandPaymentFormProps {
   prices?: VendorStandPriceQuote[] | null;
   /** The registered order, shown read-only. Null (or absent) = a legacy record with no size. */
   order?: VendorStandPaymentOrder | null;
+  /** Legacy records with no size: stand plus stored tables and chairs, per size. */
+  orderBySize?: VendorStandOrdersBySize | null;
 }
 
 interface InitiateResponse {
@@ -72,11 +77,13 @@ export function VendorStandPaymentForm({
   initialBoothSize = 1,
   prices = null,
   order = null,
+  orderBySize = null,
 }: VendorStandPaymentFormProps) {
   const hydrated = useHydrated();
   const [boothSize, setBoothSize] = useState<VendorStandBoothSizeValue>(initialBoothSize);
   const [quotes, setQuotes] = useState<VendorStandPriceQuote[] | null>(prices);
   const [shownOrder, setShownOrder] = useState<VendorStandPaymentOrder | null>(order);
+  const [sizeOrders, setSizeOrders] = useState<VendorStandOrdersBySize | null>(orderBySize);
   const [priceChanged, setPriceChanged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // Set synchronously before the first await so two submit events in the same tick cannot both
@@ -93,7 +100,11 @@ export function VendorStandPaymentForm({
   const quoteFor = (size: VendorStandBoothSizeValue) =>
     quotes?.find((quote) => quote.size === size) ?? null;
   const selectedQuote = quoteFor(boothSize);
-  const totalRand = shownOrder ? shownOrder.totalCents / CENTS_PER_RAND : (selectedQuote?.amount ?? null);
+  // The order the charge will be: the registered one, or for a sizeless record the one for the size
+  // chosen (stand plus the stored extras), so what is shown and posted equals the server total.
+  const chosenOrder = shownOrder ?? sizeOrders?.[boothSize] ?? null;
+  const extraLines = shownOrder ? [] : (chosenOrder?.lines.filter((l) => l.key !== 'stand') ?? []);
+  const totalRand = chosenOrder ? chosenOrder.totalCents / CENTS_PER_RAND : (selectedQuote?.amount ?? null);
 
   async function handlePay() {
     setSubmitting(true);
@@ -109,7 +120,9 @@ export function VendorStandPaymentForm({
         body: JSON.stringify(
           shownOrder
             ? { token, expectedAmountCents: shownOrder.totalCents }
-            : {
+            : chosenOrder
+              ? { token, boothSize, expectedAmountCents: chosenOrder.totalCents }
+              : {
                 token,
                 boothSize,
                 ...(selectedQuote ? { expectedAmountCents: selectedQuote.amountCents } : {}),
@@ -121,7 +134,11 @@ export function VendorStandPaymentForm({
         // Never redirect on a price change: show the current amounts and let the vendor press
         // Pay Now again deliberately. Quotes the server could not price leave the page as is.
         if (body.quotes) setQuotes(body.quotes);
-        if (body.order && shownOrder) setShownOrder(body.order);
+        if (body.order) {
+          const fresh = body.order;
+          if (shownOrder) setShownOrder(fresh);
+          else setSizeOrders((current) => (current ? { ...current, [boothSize]: fresh } : current));
+        }
         setPriceChanged(true);
         return;
       }
@@ -216,6 +233,27 @@ export function VendorStandPaymentForm({
         })}
       </fieldset>
       )}
+
+      {extraLines.length > 0 ? (
+        <ul data-registered-extras="" className="space-y-2 border border-rule bg-ivory px-4 py-3">
+          {extraLines.map((extra) => (
+            <li
+              key={extra.key}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 font-sans text-[16px] text-ink"
+            >
+              <span>
+                {`${extra.label} × ${extra.quantity}`}
+                {extra.unitAmountCents !== null
+                  ? ` at ${formatRand(extra.unitAmountCents / CENTS_PER_RAND)} each`
+                  : ''}
+              </span>
+              <strong className="font-semibold tabular-nums">
+                {extra.lineAmountCents === null ? '' : formatRand(extra.lineAmountCents / CENTS_PER_RAND)}
+              </strong>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       <div className="border border-rule bg-bone px-4 py-3 font-sans text-[16px] text-ink" role="note">
         {VENDOR_STAND_FORFEITURE_NOTICE}

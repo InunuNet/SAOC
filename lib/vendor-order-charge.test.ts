@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { resolveVendorOrderCharge } from './vendor-order-charge';
+import { resolveVendorOrderCharge, resolveVendorOrdersBySize } from './vendor-order-charge';
 
 const NOW = new Date('2026-12-09T10:00:00Z');
 const CUTOFF = '2027-06-01T00:00:00Z';
@@ -63,4 +63,23 @@ test('no cutoff means pricing is not configured', () => {
     cutoffIso: null,
   });
   assert.equal(result.ok, false);
+});
+
+test('invalid counts are refused even when the record has no size', () => {
+  for (const bad of [51, 1.5]) {
+    assert.deepEqual(charge({ tableCount: bad }), { ok: false, reason: 'order-invalid' }, String(bad));
+    assert.deepEqual(charge({ chairCount: bad }, 2), { ok: false, reason: 'order-invalid' }, String(bad));
+  }
+});
+
+test('a record with no size is priced per size with its stored extras', () => {
+  const orders = resolveVendorOrdersBySize({
+    submission: { boothCount: 4, tableCount: 2, chairCount: 4 },
+    now: NOW,
+    cutoffIso: CUTOFF,
+  });
+  assert.ok(orders);
+  assert.equal(orders[2].totalCents, 650000 + 2 * 40000 + 4 * 8000);
+  assert.equal(orders[2].totalCents, 762000);
+  assert.equal(resolveVendorOrdersBySize({ submission: { boothSize: 'single' }, now: NOW, cutoffIso: CUTOFF }), null);
 });

@@ -59,11 +59,13 @@ export function resolveVendorOrderCharge(input: VendorOrderChargeInput): VendorO
   const registered = asBoothSize(registeredBoothCount(input.submission));
   const requested = registered === null ? asBoothSize(input.requestedBoothSize) : null;
   const boothSize = registered ?? requested;
-  if (boothSize === null) return { ok: false, reason: 'size-required' };
 
+  // Counts are judged first: an unchargeable stored order is refused whether or not a size is
+  // known, so a sizeless record with bad counts never shows a Pay Now it could not honour.
   const tableCount = storedCount(input.submission.tableCount);
   const chairCount = storedCount(input.submission.chairCount);
   if (tableCount === null || chairCount === null) return { ok: false, reason: 'order-invalid' };
+  if (boothSize === null) return { ok: false, reason: 'size-required' };
 
   const stand = resolveVendorStandPrice(boothSize, input.now, input.cutoffIso);
   if (!stand.ok) return { ok: false, reason: 'not-configured' };
@@ -87,4 +89,26 @@ export function resolveVendorOrderCharge(input: VendorOrderChargeInput): VendorO
     amount: totalCents / CENTS_PER_RAND,
     tier: stand.tier,
   };
+}
+
+export interface VendorOrderForSize {
+  lines: VendorOrderLine[];
+  totalCents: number;
+}
+
+/**
+ * For a record with no stored size: the whole order (stand plus the stored tables and chairs) for
+ * each size the vendor may choose, priced by the same function the server charges from. Null when
+ * the record has a size, or the order cannot be charged.
+ */
+export function resolveVendorOrdersBySize(
+  input: Omit<VendorOrderChargeInput, 'requestedBoothSize'>,
+): Record<VendorStandBoothSizeValue, VendorOrderForSize> | null {
+  const orders = {} as Record<VendorStandBoothSizeValue, VendorOrderForSize>;
+  for (const size of VENDOR_STAND_BOOTH_SIZES) {
+    const charge = resolveVendorOrderCharge({ ...input, requestedBoothSize: size });
+    if (!charge.ok || charge.sizeSource !== 'requested') return null;
+    orders[size] = { lines: charge.lines, totalCents: charge.totalCents };
+  }
+  return orders;
 }
