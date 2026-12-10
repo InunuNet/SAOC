@@ -82,6 +82,8 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
         id="vendor-register-marketingAssets"
         role="group"
         aria-labelledby="vendor-register-marketingAssets-heading"
+        aria-invalid={assetsError ? true : undefined}
+        aria-describedby={assetsError ? 'vendor-register-marketingAssets-error' : undefined}
         className="space-y-4"
       >
         <h3
@@ -108,7 +110,11 @@ export function VendorMarketingFieldset({ state, onFieldChange, disabled }: Vend
           ))}
         </div>
         {assetsError ? (
-          <p role="alert" className="font-sans text-[14px] text-[var(--status-error)]">
+          <p
+            id="vendor-register-marketingAssets-error"
+            role="alert"
+            className="font-sans text-[14px] text-[var(--status-error)]"
+          >
             {assetsError}
           </p>
         ) : null}
