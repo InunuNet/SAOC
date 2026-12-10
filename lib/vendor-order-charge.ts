@@ -9,6 +9,7 @@ import {
   priceVendorOrder,
   type VendorOrderLine,
 } from './vendor-order-pricing';
+import { VENDOR_SIZELESS_EXTRAS_CAPS } from './vendor-stand-extras-caps';
 import { vendorStandAmountToCents } from './vendor-stand-price-quote';
 import { registeredBoothCount } from './vendor-stand-paid-size';
 import {
@@ -48,11 +49,17 @@ function asBoothSize(value: unknown): VendorStandBoothSizeValue | null {
   return VENDOR_STAND_BOOTH_SIZES.find((size) => size === value) ?? null;
 }
 
-/** A stored count: absent means 0; anything but a whole number from 0 to the cap is invalid. */
-function storedCount(value: unknown): number | null {
+/**
+ * A stored count: absent means 0; anything but a whole number from 0 to the ceiling is invalid.
+ * A record with a registered size is charged as stored, up to the old engineering ceiling, so no
+ * order saved before the per-size caps is refused. New registrations are held to the per-size
+ * caps when they are submitted (lib/vendor-stand-extras-caps.ts). A record with no stored size
+ * uses the Triple caps.
+ */
+function storedCount(value: unknown, ceiling: number): number | null {
   if (value === undefined || value === null) return 0;
   if (typeof value !== 'number' || !Number.isInteger(value)) return null;
-  return value >= 0 && value <= VENDOR_EXTRA_ITEM_MAX_COUNT ? value : null;
+  return value >= 0 && value <= ceiling ? value : null;
 }
 
 export function resolveVendorOrderCharge(input: VendorOrderChargeInput): VendorOrderChargeResult {
@@ -62,8 +69,15 @@ export function resolveVendorOrderCharge(input: VendorOrderChargeInput): VendorO
 
   // Counts are judged first: an unchargeable stored order is refused whether or not a size is
   // known, so a sizeless record with bad counts never shows a Pay Now it could not honour.
-  const tableCount = storedCount(input.submission.tableCount);
-  const chairCount = storedCount(input.submission.chairCount);
+  const sized = registered !== null;
+  const tableCount = storedCount(
+    input.submission.tableCount,
+    sized ? VENDOR_EXTRA_ITEM_MAX_COUNT : VENDOR_SIZELESS_EXTRAS_CAPS.tables,
+  );
+  const chairCount = storedCount(
+    input.submission.chairCount,
+    sized ? VENDOR_EXTRA_ITEM_MAX_COUNT : VENDOR_SIZELESS_EXTRAS_CAPS.chairs,
+  );
   if (tableCount === null || chairCount === null) return { ok: false, reason: 'order-invalid' };
   if (boothSize === null) return { ok: false, reason: 'size-required' };
 

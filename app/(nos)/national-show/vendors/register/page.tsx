@@ -225,8 +225,8 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
   return {
     usable: true,
     verifiedBusinessName: typeof data.businessName === 'string' ? data.businessName : '',
-    draftKey: vendorRegisterDraftKey(verification.applicationId, currentGeneration),
-    formBinding: vendorRegisterFormBinding(secret, verification.applicationId, currentGeneration),
+    draftKey: vendorRegisterDraftKey(verification.applicationId),
+    formBinding: vendorRegisterFormBinding(secret, verification.applicationId),
     initialBoothSize: typeof data.indicativeBoothCount === 'number'
       ? (BOOTH_SIZE_BY_COUNT[data.indicativeBoothCount] ?? '')
       : '',

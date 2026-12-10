@@ -79,17 +79,21 @@ function seedApplications(): void {
   }
 }
 
-function sessionFor(applicationId: string): string {
+function sessionFor(applicationId: string, generation: number = GENERATION): string {
   return tokenMod.mintVendorRegistrationToken({
     applicationId,
     secret: SECRET,
     now: new Date(),
-    generation: GENERATION,
+    generation,
   }).token;
 }
 
-async function register(sessionApp: string, body: Record<string, unknown>): Promise<Response> {
-  hooks.cookie = sessionFor(sessionApp);
+async function register(
+  sessionApp: string,
+  body: Record<string, unknown>,
+  generation: number = GENERATION,
+): Promise<Response> {
+  hooks.cookie = sessionFor(sessionApp, generation);
   ipCounter += 1;
   return route.POST(
     new NextRequest('http://localhost/api/vendors/register', {
@@ -101,7 +105,7 @@ async function register(sessionApp: string, body: Record<string, unknown>): Prom
 }
 
 function bindingFor(applicationId: string): string {
-  return binding.vendorRegisterFormBinding(SECRET, applicationId, GENERATION);
+  return binding.vendorRegisterFormBinding(SECRET, applicationId);
 }
 
 beforeEach(() => {
@@ -118,6 +122,29 @@ describe('register route: form binding', () => {
     assert.deepEqual(await response.json(), { error: 'form-session-mismatch' });
     assert.equal(state.store.writes.length, 0);
     assert.equal(state.store.get('vendorApplications', APP_B)?.['registrationTokenConsumedAt'], undefined);
+    assert.equal(state.store.all('vendorSubmissions').length, 0);
+  });
+
+  test('same application, re-entered after a reissue (newer generation): 201 with the answers kept', async () => {
+    const form = bindingFor(APP_B); // rendered before the session expired, at the old generation
+    state.store.seed('vendorApplications', APP_B, {
+      status: 'approved',
+      deployEnv: 'live',
+      registrationCodeGeneration: GENERATION + 1,
+    });
+    const response = await register(APP_B, { ...VALID_INPUT, formFor: form }, GENERATION + 1);
+    assert.equal(response.status, 201, await response.clone().text());
+    assert.equal(state.store.all('vendorSubmissions').length, 1);
+  });
+
+  test('a stale session generation is still refused by the claim, not by the binding', async () => {
+    state.store.seed('vendorApplications', APP_B, {
+      status: 'approved',
+      deployEnv: 'live',
+      registrationCodeGeneration: GENERATION + 1,
+    });
+    const response = await register(APP_B, { ...VALID_INPUT, formFor: bindingFor(APP_B) });
+    assert.notEqual(response.status, 201);
     assert.equal(state.store.all('vendorSubmissions').length, 0);
   });
 

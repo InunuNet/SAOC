@@ -18,6 +18,7 @@ import { VendorRegisterSubmittingNote } from './VendorRegisterSubmittingNote';
 import { validateVendorRegisterFormClientSide } from '@/lib/vendor-register-form-validation';
 import {
   placeVendorRegisterErrors,
+  liveStandCapErrors,
   withoutEditedFields,
 } from '@/lib/vendor-register-field-errors';
 import {
@@ -142,7 +143,7 @@ export function VendorRegisterForm({
 
   // A field is marked while the current error list reports it and the vendor has not edited it
   // since; the summary keeps listing the error until the next submit.
-  const fieldErrors = useMemo(
+  const submitErrors = useMemo(
     () =>
       descriptor?.kind === 'validation-error'
         ? withoutEditedFields(
@@ -152,6 +153,11 @@ export function VendorRegisterForm({
         : NO_FIELD_ERRORS,
     [descriptor, edited],
   );
+  // Tables and chairs over the stand's room show at once, e.g. after a smaller stand is chosen.
+  const fieldErrors = useMemo(() => {
+    const live = liveStandCapErrors(state);
+    return live.size === 0 ? submitErrors : new Map([...submitErrors, ...live]);
+  }, [submitErrors, state]);
 
   const summary = useMemo(() => buildVendorOrderSummary(state, standPrices), [state, standPrices]);
 

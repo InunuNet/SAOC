@@ -1,6 +1,8 @@
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
 import { VENDOR_ADDRESS_ERROR_KEYS } from '@/lib/vendor-address';
+import { foldPhoneErrors } from '@/lib/phone';
 import { humaniseFieldError } from '@/lib/vendor-register-response';
+import { capCountError } from '@/lib/vendor-stand-extras-caps';
 
 /**
  * Where the registration form shows one reported error, most specific place first:
@@ -99,7 +101,7 @@ export function placeVendorRegisterErrors(rawErrors: readonly string[]): {
 } {
   const sentences = new Map<string, string[]>();
   const unplaced: string[] = [];
-  for (const raw of rawErrors) {
+  for (const raw of foldPhoneErrors(rawErrors)) {
     const target = vendorRegisterErrorTarget(rawErrorKey(raw));
     if (target.kind === 'summary') {
       unplaced.push(raw);
@@ -119,4 +121,24 @@ export function placeVendorRegisterErrors(rawErrors: readonly string[]): {
     placed.set(id, parts.join(' '));
   }
   return { placed, unplaced };
+}
+
+/**
+ * Tables and chairs over the room on the chosen stand, as the sentence for each field. Worked out
+ * from the live answers rather than from a submit result, so changing the stand size to a smaller
+ * one shows the error at once and never changes the number the vendor chose.
+ */
+export function liveStandCapErrors(state: {
+  boothSize: string;
+  tableCount: string;
+  chairCount: string;
+}): Map<string, string> {
+  const live = new Map<string, string>();
+  for (const field of ['tableCount', 'chairCount'] as const) {
+    const text = state[field].trim();
+    if (!/^\d+$/.test(text)) continue;
+    const problem = capCountError(field, Number(text), state.boothSize);
+    if (problem !== null) live.set(field, humaniseFieldError(problem));
+  }
+  return live;
 }

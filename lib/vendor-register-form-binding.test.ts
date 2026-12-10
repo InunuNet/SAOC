@@ -9,18 +9,17 @@ import { describeVendorRegistrationResponse } from './vendor-register-response.t
 
 const SECRET = 'binding-test-secret';
 
-test('the binding is stable and valid only for its own application and generation', () => {
-  const a = vendorRegisterFormBinding(SECRET, 'AppA', 1);
-  assert.equal(a, vendorRegisterFormBinding(SECRET, 'AppA', 1));
-  assert.ok(isVendorRegisterFormBindingValid(SECRET, 'AppA', 1, a));
-  assert.equal(isVendorRegisterFormBindingValid(SECRET, 'AppB', 1, a), false);
-  assert.equal(isVendorRegisterFormBindingValid(SECRET, 'AppA', 2, a), false);
-  assert.equal(isVendorRegisterFormBindingValid('other-secret', 'AppA', 1, a), false);
+test('the binding is stable and valid only for its own application, whatever the code generation', () => {
+  const a = vendorRegisterFormBinding(SECRET, 'AppA');
+  assert.equal(a, vendorRegisterFormBinding(SECRET, 'AppA'));
+  assert.ok(isVendorRegisterFormBindingValid(SECRET, 'AppA', a));
+  assert.equal(isVendorRegisterFormBindingValid(SECRET, 'AppB', a), false);
+  assert.equal(isVendorRegisterFormBindingValid('other-secret', 'AppA', a), false);
 });
 
 test('missing, empty and non-string values are refused', () => {
   for (const bad of [undefined, null, '', 0, {}, ['x'], 'short']) {
-    assert.equal(isVendorRegisterFormBindingValid(SECRET, 'AppA', 1, bad), false);
+    assert.equal(isVendorRegisterFormBindingValid(SECRET, 'AppA', bad), false);
   }
 });
 

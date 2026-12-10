@@ -12,6 +12,8 @@ export const DEFAULT_DIAL_COUNTRY = 'South Africa';
 export const DEFAULT_DIAL_CODE = '27';
 
 export const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
+const E164_MIN_DIGITS = 8;
+const E164_MAX_DIGITS = 15;
 const PHONE_INPUT_CHARACTERS = /^[+\d\s().-]*$/;
 const DIGITS_ONLY = /^\d+$/;
 const MAX_DIAL_CODE_LENGTH = 4;
@@ -240,4 +242,65 @@ export function interpretTyped(text: string, currentDial: string): TypedPhone {
   const split = DIGITS_ONLY.test(digits) ? splitDigits(digits) : null;
   if (split !== null) return { ...split, unknownCode: null };
   return { dial: currentDial, national: text, unknownCode: compact.replace(/^00/, '+') };
+}
+
+export type PhoneProblem = 'sa-format' | 'too-long' | 'too-short' | 'unrecognised';
+
+/** Plain copy for each way a phone number can be wrong, shown beside the field. */
+export const PHONE_PROBLEM_MESSAGES: Readonly<Record<PhoneProblem, string>> = {
+  'sa-format': 'Enter a 10-digit number, like 082 123 4567.',
+  'too-long': 'Check the number: it looks too long.',
+  'too-short': 'Check the number: it looks too short.',
+  unrecognised: 'Check the number: it has a country code or character we do not recognise.',
+};
+
+/** What is wrong with `value`, or null when isValidPhone accepts it. */
+export function phoneProblem(typed: string): PhoneProblem | null {
+  if (isValidPhone(typed)) return null;
+  const value: string = typed; // isValidPhone is a type guard, so its false branch narrows to never
+  const split = splitPhone(value);
+  if (split === null) return 'unrecognised';
+  if (split.dial === '27') return 'sa-format';
+  const expected = expectedNationalLength(split.dial);
+  if (expected !== null) {
+    return split.national.length > expected ? 'too-long' : 'too-short';
+  }
+  const digits = value.length - 1;
+  if (digits > E164_MAX_DIGITS) return 'too-long';
+  if (digits < E164_MIN_DIGITS) return 'too-short';
+  return 'unrecognised';
+}
+
+/**
+ * The raw validator message that says what is wrong with a phone number, e.g.
+ * "contactCellPhone phone-problem sa-format". Validators push it just before the long-standing
+ * "<field> must be a valid phone number" message, which stays for every caller that matches it.
+ */
+export function phoneProblemMessage(field: string, value: string): string {
+  return `${field} phone-problem ${phoneProblem(value) ?? 'unrecognised'}`;
+}
+
+const PROBLEM_MARKER = /^\S+ phone-problem ([a-z-]+)$/;
+
+/** The plain sentence for a raw message from phoneProblemMessage, or null if it is not one. */
+export function phoneProblemSentence(rawMessage: string): string | null {
+  const found = PROBLEM_MARKER.exec(rawMessage);
+  if (found === null) return null;
+  const problem = found[1] as PhoneProblem; // regex output; unknown values fall back below
+  return PHONE_PROBLEM_MESSAGES[problem] ?? PHONE_PROBLEM_MESSAGES.unrecognised;
+}
+
+const LEGACY_PHONE_SUFFIX = ' must be a valid phone number';
+
+/**
+ * Drops the plain "must be a valid phone number" message of a field that also has a
+ * phone-problem message, so each bad number is listed once, with what to fix.
+ */
+export function foldPhoneErrors(rawErrors: readonly string[]): string[] {
+  const explained = new Set(
+    rawErrors.filter((raw) => PROBLEM_MARKER.test(raw)).map((raw) => raw.split(' ')[0]),
+  );
+  return rawErrors.filter(
+    (raw) => !(raw.endsWith(LEGACY_PHONE_SUFFIX) && explained.has(raw.split(' ')[0])),
+  );
 }

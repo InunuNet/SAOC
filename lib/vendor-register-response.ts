@@ -1,3 +1,5 @@
+import { phoneProblemSentence } from './phone';
+import { vendorExtraOverCapSentenceFor } from './vendor-stand-extras-caps';
 import { nosOrigin } from './site-hosts';
 
 const MS_PER_MINUTE = 60_000;
@@ -222,6 +224,14 @@ export function humaniseFieldError(rawMessage: string): string {
   }
   const label = VENDOR_FIELD_LABELS[key];
 
+  const overCapSentence = vendorExtraOverCapSentenceFor(rawMessage);
+  if (overCapSentence !== null) {
+    return overCapSentence;
+  }
+  const phoneSentence = phoneProblemSentence(rawMessage);
+  if (phoneSentence !== null) {
+    return phoneSentence;
+  }
   if (key === 'indicativeBoothCount') {
     return 'Choose a stand size.';
   }

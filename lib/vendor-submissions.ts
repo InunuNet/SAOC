@@ -14,7 +14,7 @@
  */
 
 import { isKnownCountry } from './countries.ts';
-import { isValidPhone } from './phone.ts';
+import { isValidPhone, phoneProblemMessage } from './phone.ts';
 import {
   composeVendorAddress,
   isVendorInSouthAfrica,
@@ -26,7 +26,7 @@ import {
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
-import { VENDOR_EXTRA_ITEM_MAX_COUNT } from './vendor-order-pricing.ts';
+import { capCountError } from './vendor-stand-extras-caps.ts';
 import { setupChoiceErrors } from './vendor-setup-slots.ts';
 import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
 import { FIELD_MAX_LENGTHS } from './vendor-field-limits.ts';
@@ -247,6 +247,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     record.contactCellPhone.length > 0 &&
     !isValidPhone(record.contactCellPhone)
   ) {
+    errors.push(phoneProblemMessage('contactCellPhone', record.contactCellPhone));
     errors.push('contactCellPhone must be a valid phone number');
   }
 
@@ -264,8 +265,9 @@ export function validateVendorSubmissionInput(input: unknown): {
   // M2 F15 (vendor-gated-registration-flow) -- tightened from required to optional; see
   // types/index.ts's own flagged judgement-call comment on VendorSubmission.boothCount.
   validateOptionalNonNegativeInteger(record.boothCount, 'boothCount', errors);
-  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
-  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors, VENDOR_EXTRA_ITEM_MAX_COUNT);
+  validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors);
+  validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors);
+  validateExtrasWithinStandCaps(record, errors);
   validateOptionalNonNegativeInteger(record.staffPerDay, 'staffPerDay', errors);
 
   // F1 (vendor-registration-form-rebuild) — new optional numeric fields.
@@ -872,6 +874,7 @@ function validateOptionalPhone(
     return;
   }
   if (!isValidPhone(value)) {
+    errors.push(phoneProblemMessage(field, value));
     errors.push(`${field} must be a valid phone number`);
   }
 }
@@ -978,6 +981,18 @@ function validateProductLiabilityInsuranceStatus(value: unknown, errors: string[
 function validatePositiveInteger(value: unknown, field: string, errors: string[]): void {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
     errors.push(`${field} is required and must be a positive integer`);
+  }
+}
+
+// Tables and chairs are capped by the stand size in the same submission (Single 2/6, Double 3/9,
+// Triple 4/12); an unreadable size uses the Triple caps. A count that is not a whole number is
+// already reported by validateOptionalNonNegativeInteger.
+function validateExtrasWithinStandCaps(record: Record<string, unknown>, errors: string[]): void {
+  for (const field of ['tableCount', 'chairCount'] as const) {
+    const count = record[field];
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) continue;
+    const problem = capCountError(field, count, record.boothSize);
+    if (problem !== null) errors.push(problem);
   }
 }
 

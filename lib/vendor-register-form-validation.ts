@@ -5,8 +5,9 @@ import {
   isPostalAddressFieldApplicable,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
-import { VENDOR_EXTRA_ITEM_MAX_COUNT } from '@/lib/vendor-order-pricing';
+import { capCountError } from '@/lib/vendor-stand-extras-caps';
 import { isValidPhone } from '@/lib/phone';
+import { phoneProblemMessage } from '@/lib/phone';
 import { isVendorInSouthAfrica, validateVendorAddressParts } from '@/lib/vendor-address';
 import { setupChoiceErrors } from '@/lib/vendor-setup-slots';
 import { validateVehicleEntries } from '@/lib/vendor-vehicles';
@@ -76,6 +77,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   if (contactCellPhone === '') {
     errors.push('contactCellPhone is required and must be a non-empty string');
   } else if (!isValidPhone(contactCellPhone)) {
+    errors.push(phoneProblemMessage('contactCellPhone', contactCellPhone));
     errors.push('contactCellPhone must be a valid phone number');
   }
   const contactEmail = state.contactEmail.trim();
@@ -86,6 +88,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   }
   const alternativeContactNumber = state.alternativeContactNumber.trim();
   if (alternativeContactNumber !== '' && !isValidPhone(alternativeContactNumber)) {
+    errors.push(phoneProblemMessage('alternativeContactNumber', alternativeContactNumber));
     errors.push('alternativeContactNumber must be a valid phone number');
   }
   const accountsContactEmail = state.accountsContactEmail.trim();
@@ -100,6 +103,7 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   if (emergencyContactCellPhone === '') {
     errors.push('emergencyContactCellPhone is required and must be a non-empty string');
   } else if (!isValidPhone(emergencyContactCellPhone)) {
+    errors.push(phoneProblemMessage('emergencyContactCellPhone', emergencyContactCellPhone));
     errors.push('emergencyContactCellPhone must be a valid phone number');
   }
   if (state.productDescription.trim() === '') {
@@ -119,15 +123,17 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
   const tableCount = state.tableCount.trim();
   if (tableCount !== '' && !STRICT_INTEGER_PATTERN.test(tableCount)) {
     errors.push('tableCount must be a non-negative integer');
-  } else if (Number(tableCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
-    errors.push(`tableCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
+  } else {
+    const problem = capCountError('tableCount', Number(tableCount), state.boothSize);
+    if (problem !== null) errors.push(problem);
   }
 
   const chairCount = state.chairCount.trim();
   if (chairCount !== '' && !STRICT_INTEGER_PATTERN.test(chairCount)) {
     errors.push('chairCount must be a non-negative integer');
-  } else if (Number(chairCount) > VENDOR_EXTRA_ITEM_MAX_COUNT) {
-    errors.push(`chairCount must be at most ${VENDOR_EXTRA_ITEM_MAX_COUNT}`);
+  } else {
+    const problem = capCountError('chairCount', Number(chairCount), state.boothSize);
+    if (problem !== null) errors.push(problem);
   }
 
   // F1 (vendor-form-copy-20261007) -- the 5-row per-day staff breakdown, replacing the single
