@@ -12,8 +12,10 @@ import {
   SESSION_EXPIRED_MESSAGE,
 } from '@/lib/vendor-register-response';
 import { stepAfterSave, VENDOR_REGISTER_STEPS, validateVendorRegisterStep } from '@/lib/vendor-register-steps';
+import { placeVendorRegisterErrors, vendorRegisterErrorTarget } from '@/lib/vendor-register-field-errors';
 import { withSignatureDefault } from '@/lib/vendor-register-prefill';
 import { VendorCheckAnswers } from './VendorCheckAnswers';
+import { VendorRegisterSuccess } from './VendorRegisterSuccess';
 import { VendorSessionReentryPanel } from './VendorSessionReentryPanel';
 import { photoFileProblem, PHOTO_TOO_LARGE_MESSAGE } from './VendorStagedMarketingAssetField';
 
@@ -197,4 +199,61 @@ test('ticking Food on a Change opens Food first, then returns to Check', () => {
   const answered = { ...withFood, foodVendorCertifications: ['mobile-coa'] };
   assert.equal(stepAfterSave(sell, answered, true), check, 'a Food page already filled is skipped');
   assert.equal(stepAfterSave(sell, { ...INITIAL_STATE, businessName: 'X' }, true), check);
+});
+
+test('step 8 blocks a bio under 20 words and the error names the bio field', () => {
+  const listing = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'listing');
+  const short = { ...INITIAL_STATE, bio: 'We grow orchids and sell them.' };
+  const errors = validateVendorRegisterStep(short, listing);
+  assert.deepEqual(errors, ['bio must be between 20 and 100 words']);
+  assert.equal(describeVendorRegistrationResponse(400, { error: 'x', fieldErrors: errors }).kind, 'validation-error');
+  assert.equal(validateVendorRegisterStep({ ...INITIAL_STATE, bio: '' }, listing).length, 0, 'empty stays optional');
+  const ok = { ...INITIAL_STATE, bio: Array.from({ length: 20 }, () => 'word').join(' ') };
+  assert.equal(validateVendorRegisterStep(ok, listing).length, 0);
+  const long = { ...INITIAL_STATE, bio: Array.from({ length: 101 }, () => 'w').join(' ') };
+  assert.equal(validateVendorRegisterStep(long, listing).length, 1);
+});
+
+test('a text field over the server cap is caught on its own step', () => {
+  const business = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'business');
+  const state = { ...INITIAL_STATE, businessName: 'x'.repeat(201) };
+  assert.deepEqual(validateVendorRegisterStep(state, business), [
+    'businessName must be at most 200 characters',
+  ]);
+});
+
+test('the success card says the link was emailed only when it was', () => {
+  const sent = describeVendorRegistrationResponse(201, {
+    success: true,
+    id: 'a',
+    paymentUrl: 'https://saoc.co.za/pay?token=x',
+    paymentLinkEmailed: true,
+  });
+  const failed = describeVendorRegistrationResponse(201, {
+    success: true,
+    id: 'a',
+    paymentUrl: 'https://saoc.co.za/pay?token=x',
+    paymentLinkEmailed: false,
+  });
+  assert.equal(sent.kind, 'success');
+  assert.equal(failed.kind, 'success');
+  if (sent.kind !== 'success' || failed.kind !== 'success') return;
+  const html = (descriptor: typeof sent) =>
+    renderToStaticMarkup(createElement(VendorRegisterSuccess, { descriptor, businessName: 'Cape' }));
+  const sentHtml = html(sent);
+  const failedHtml = html(failed);
+  assert.match(sentHtml, /We have also emailed you this payment link/);
+  assert.doesNotMatch(failedHtml, /have also emailed/);
+  assert.match(
+    failedHtml,
+    /We could not send the email just now\. Use the button below to pay\. The office has been told\./,
+  );
+  assert.match(failedHtml, /data-vendor-register-pay-now/, 'the Pay button stays');
+});
+
+test('the short-bio error links to the bio field and the summary names it', () => {
+  const placed = placeVendorRegisterErrors(['bio must be between 20 and 100 words']);
+  assert.equal(placed.unplaced.length, 0);
+  assert.equal(placed.placed.get('bio'), 'Vendor bio is invalid.');
+  assert.deepEqual(vendorRegisterErrorTarget('bio'), { kind: 'field', id: 'bio' });
 });

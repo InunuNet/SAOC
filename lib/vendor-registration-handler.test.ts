@@ -127,7 +127,7 @@ describe('handleVendorRegistration: automatic payment link', () => {
     const h = harness();
     const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body, { success: true, id: ID, paymentUrl: PAYMENT_URL });
+    assert.deepEqual(res.body, { success: true, id: ID, paymentUrl: PAYMENT_URL, paymentLinkEmailed: true });
     assert.equal(count(h, 'issuePaymentLink'), 1, 'one mint');
     assert.equal(count(h, 'sendPaymentLinkEmail'), 1, 'one email');
     assert.equal(h.written.length, 1);
@@ -193,6 +193,11 @@ describe('handleVendorRegistration: automatic payment link', () => {
     Object.assign(h.deps, recorded(h, 'sendPaymentLinkEmail', async () => { throw boom; }));
     const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
     assert.equal(res.status, 201);
+    assert.deepEqual(
+      res.body,
+      { success: true, id: ID, paymentUrl: PAYMENT_URL, paymentLinkEmailed: false },
+      'the flag is false and carries no error detail',
+    );
     assert.deepEqual(h.marked, [ID]);
     assert.equal(count(h, 'sendAdminNotice'), 1);
     assert.ok(h.errors.includes(boom));
@@ -323,7 +328,7 @@ describe('handleVendorRegistration: staged marketing assets (round 1 F6)', () =>
       h.deps,
     );
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body, { success: true, id: ID, paymentUrl: PAYMENT_URL });
+    assert.deepEqual(res.body, { success: true, id: ID, paymentUrl: PAYMENT_URL, paymentLinkEmailed: true });
     assert.equal(h.written.length, 1);
     assert.equal(h.written[0].doc.logoPath, `vendor-marketing/${ID}/${LOGO_REF}`);
     const order = h.order.filter((n) => n !== 'attachMarketingAssets');

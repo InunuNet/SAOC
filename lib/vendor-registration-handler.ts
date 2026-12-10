@@ -92,7 +92,7 @@ export interface VendorRegistrationHandlerDeps {
 export interface VendorRegistrationHandlerResult {
   status: number;
   body:
-    | { success: true; id: string; paymentUrl?: string }
+    | { success: true; id: string; paymentUrl?: string; paymentLinkEmailed?: boolean }
     | { error: string; fieldErrors?: string[] }
     | { error: string; retryAfterMs: number };
 }
@@ -257,7 +257,16 @@ export async function handleVendorRegistration(
   // who just submitted, so they can pay now. It is never minted or sent a second time.
   return {
     status: 201,
-    body: link === null ? { success: true, id: submissionId } : { success: true, id: submissionId, paymentUrl: link.paymentUrl },
+    body:
+      link === null
+        ? { success: true, id: submissionId }
+        : {
+            success: true,
+            id: submissionId,
+            paymentUrl: link.paymentUrl,
+            // Only whether the send worked, so the page does not claim an email that failed.
+            paymentLinkEmailed: paymentLinkEmailSent,
+          },
   };
 }
 

@@ -14,6 +14,9 @@ interface VendorRegisterSuccessProps {
   businessName: string;
 }
 
+const EMAIL_NOT_SENT_MESSAGE =
+  'We could not send the email just now. Use the button below to pay. The office has been told.';
+
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 // Logo and product-photo uploads moved onto the Marketing page (round 1 F6): they are staged
@@ -48,7 +51,9 @@ export function VendorRegisterSuccess({ descriptor, businessName }: VendorRegist
       ) : null}
       <p className="font-sans text-[16px] leading-relaxed text-ink">
         {descriptor.paymentUrl
-          ? 'We have also emailed you this payment link, so you can pay now or later.'
+          ? descriptor.paymentLinkEmailed
+            ? 'We have also emailed you this payment link, so you can pay now or later.'
+            : EMAIL_NOT_SENT_MESSAGE
           : 'We will email you a link to pay for your stand.'}
       </p>
       {descriptor.paymentUrl ? (

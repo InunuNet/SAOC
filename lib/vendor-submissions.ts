@@ -21,8 +21,8 @@ import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
 import { VENDOR_EXTRA_ITEM_MAX_COUNT } from './vendor-order-pricing.ts';
 import { setupChoiceErrors } from './vendor-setup-slots.ts';
 import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
+import { FIELD_MAX_LENGTHS } from './vendor-field-limits.ts';
 import {
-  BIO_MAX_CHARACTERS,
   BIO_WORD_COUNT_ERROR,
   isBioWordCountInBounds,
 } from './vendor-bio.ts';
@@ -158,79 +158,6 @@ export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --
 // a direct POST bypassing the browser must be rejected the same way a truncated keystroke is.
-const FIELD_MAX_LENGTHS: Record<string, number> = {
-  businessName: 200,
-  tradingName: 200,
-  contactPersonName: 150,
-  contactCellPhone: 30,
-  contactEmail: 254,
-  physicalAddress: 500,
-  cipcNumber: 50,
-  vatNumber: 50,
-  website: 300,
-  socialMediaHandle: 200,
-  productDescription: 2000,
-  vendorCategoryOther: 100,
-  phytosanitaryPermitNumber: 100,
-  citesPermitNumber: 100,
-  foodHandlingCertificateNumber: 100,
-  foodItemList: 1000,
-  electricalLoad: 100,
-  vehicleRegistrations: 150,
-  loadInSlot: 100,
-  loadOutSlot: 100,
-  bio: BIO_MAX_CHARACTERS,
-  paymentReference: 200,
-
-  // F1 (vendor-registration-form-rebuild) additions. See contract-f1.yaml.
-  businessEntityTypeOther: 100,
-  countryOfBusinessRegistration: 100,
-  postalAddress: 500,
-  contactPosition: 150,
-  alternativeContactNumber: 30,
-  accountsContactName: 150,
-  accountsContactEmail: 254,
-  emergencyContactName: 150,
-  emergencyContactRelationship: 100,
-  emergencyContactCellPhone: 30,
-  livePlantTypesOther: 100,
-  importCountryOfOrigin: 200,
-  foodHealthTradingDocumentation: 500,
-  boothPositionRequest: 300,
-  adjacentBoothVendorName: 200,
-  specialDisplayRequirements: 1000,
-  electricalEquipmentList: 1000,
-  electricalEquipmentContinuousDetails: 500,
-  waterIntendedUse: 300,
-  wastewaterDrainageDetails: 500,
-  gasEquipmentType: 200,
-  gasFuelType: 100,
-  gasCylinderSize: 100,
-  gasSafetyInformation: 1000,
-  vehicleTypeOther: 100,
-  vehicleHeight: 50,
-  vehicleLength: 50,
-  wasteTypesOther: 100,
-  specialWasteRequirements: 500,
-
-  // M2 F14/F15 additions. See the M2 golden README and the F14 fixture.
-  facebookHandle: 200,
-  instagramHandle: 200,
-  tiktokHandle: 200,
-  youtubeHandle: 200,
-  otherSocialMediaHandle: 200,
-  carRegistrationNumber: 50,
-  suvBakkieRegistrationNumber: 50,
-  panelVanRegistrationNumber: 50,
-  deliveryVanRegistrationNumber: 50,
-  truckRegistrationNumber: 50,
-  trailerRegistrationNumber: 50,
-  otherVehicleRegistrationNumber: 50,
-  otherVehicleDescription: 100,
-  publicLiabilityInsurancePolicyNumber: 100,
-  productLiabilityInsurancePolicyNumber: 100,
-  signatureFullName: 150,
-};
 
 // M2 F15 -- per-row string maxLengths for the two repeating equipment tables. Kept as a
 // separate, smaller table rather than folded into FIELD_MAX_LENGTHS above, since these apply

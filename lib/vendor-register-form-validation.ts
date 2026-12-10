@@ -9,6 +9,8 @@ import { isValidPhone } from '@/lib/phone';
 import { setupChoiceErrors } from '@/lib/vendor-setup-slots';
 import { validateVehicleEntries } from '@/lib/vendor-vehicles';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
+import { BIO_WORD_COUNT_ERROR, isBioWordCountInBounds } from '@/lib/vendor-bio';
+import { FIELD_MAX_LENGTHS } from '@/lib/vendor-field-limits';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
 
@@ -17,6 +19,19 @@ function isPositiveWholeNumber(raw: string): boolean {
   return STRICT_INTEGER_PATTERN.test(value) && Number(value) > 0;
 }
 const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
+
+/** The server's per-field character caps, applied to the trimmed text the payload sends. */
+function maxLengthErrors(state: VendorRegisterFormState): string[] {
+  const errors: string[] = [];
+  for (const [key, max] of Object.entries(FIELD_MAX_LENGTHS)) {
+    // Keys of the cap table that are also form-state keys; others (legacy) are not in state.
+    const value: unknown = (state as unknown as Record<string, unknown>)[key];
+    if (typeof value === 'string' && value.trim().length > max) {
+      errors.push(`${key} must be at most ${max} characters`);
+    }
+  }
+  return errors;
+}
 
 /**
  * Pure client-side pre-submit validator. Mirrors validateVendorSubmissionInput()'s error
@@ -155,6 +170,13 @@ export function validateVendorRegisterFormClientSide(state: VendorRegisterFormSt
       }
     }
   }
+
+  // The bio is optional, but a non-empty one must be 20-100 words: the server's exact rule.
+  if (state.bio.trim() !== '' && !isBioWordCountInBounds(state.bio)) {
+    errors.push(BIO_WORD_COUNT_ERROR);
+  }
+
+  errors.push(...maxLengthErrors(state));
 
   if (state.signatureFullName.trim() === '') {
     errors.push('signatureFullName is required and must be a non-empty string');
