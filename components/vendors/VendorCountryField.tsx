@@ -57,10 +57,10 @@ export function VendorCountryField({
 }: VendorCountryFieldProps) {
   const serverError = useVendorFieldError(fieldKey);
   const { markOptional } = useVendorRegisterUi();
-  // Yes/No is derived from `value`, so a draft restored after mount is shown as it will be sent:
-  // South Africa or empty is Yes, any other country is No. Only "No chosen, no country yet" is local.
-  const [noChosen, setNoChosen] = useState(false);
-  const otherCountry = (value !== '' && value !== SOUTH_AFRICA) || (noChosen && value === '');
+  // Yes/No is derived purely from `value`, so what is shown is always what will be sent: exactly
+  // South Africa is Yes; anything else, including empty (No chosen, no country picked yet), is No.
+  // A new form starts with value "South Africa" (INITIAL_STATE), so it opens on Yes.
+  const otherCountry = value !== SOUTH_AFRICA;
   const [unmatched, setUnmatched] = useState<string | null>(null);
   const error = serverError ?? (unmatched !== null ? COUNTRY_NOT_IN_LIST_MESSAGE : undefined);
   // The country is always optional, so the tag goes into the label text (the combobox takes a string).
@@ -70,7 +70,6 @@ export function VendorCountryField({
   const groupId = `${id}-registered-in-sa`;
 
   function choose(inSouthAfrica: boolean) {
-    setNoChosen(!inSouthAfrica);
     setUnmatched(null);
     onChange(inSouthAfrica ? SOUTH_AFRICA : '');
   }
@@ -91,6 +90,8 @@ export function VendorCountryField({
               name={`${fieldKey}-registered-in-sa`}
               checked={option.checked}
               onChange={() => choose(option.id === 'yes')}
+              // A click on the already-checked radio fires no change, but must still write the answer.
+              onClick={() => choose(option.id === 'yes')}
               disabled={disabled}
               className={radioClass}
             />

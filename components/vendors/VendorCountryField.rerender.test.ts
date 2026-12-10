@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { JSDOM } from 'jsdom';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 
-// Yes/No follows the `value` prop: a draft restored after mount (value changes after the first
-// render) must show what will be sent, in both directions.
+// Yes/No is derived from the stored value alone: what the control shows is what is submitted.
 const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
   url: 'http://localhost/',
   pretendToBeVisual: true,
@@ -19,6 +18,7 @@ dom.window.HTMLElement.prototype.scrollIntoView = () => {};
 
 const doc = dom.window.document;
 const ID = 'vendor-register-countryOfBusinessRegistration';
+let stored = '';
 
 function radio(answer: 'yes' | 'no'): HTMLInputElement {
   const el = doc.getElementById(`${ID}-registered-in-sa-${answer}`);
@@ -26,11 +26,107 @@ function radio(answer: 'yes' | 'no'): HTMLInputElement {
   return el as HTMLInputElement;
 }
 
-test('value changing after mount moves Yes/No and the country list with it', async () => {
+async function mount(initial: string) {
   const { act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { VendorCountryField } = await import('./VendorCountryField');
-  const root = createRoot(doc.getElementById('root') as HTMLElement);
+  const { INITIAL_STATE } = await import('@/lib/vendor-register-form-initial-state');
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const root = createRoot(host);
+  const initialValue = initial === 'default' ? INITIAL_STATE.countryOfBusinessRegistration : initial;
+  stored = initialValue;
+  function Harness() {
+    const [value, setValue] = useState(initialValue);
+    return createElement(VendorCountryField, {
+      fieldKey: 'countryOfBusinessRegistration',
+      label: 'Which country is your business registered in?',
+      value,
+      onChange: (next: string) => {
+        stored = next;
+        setValue(next);
+      },
+      disabled: false,
+    });
+  }
+  await act(async () => root.render(createElement(Harness)));
+  return {
+    act,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+async function click(act: (fn: () => Promise<void>) => Promise<void>, el: HTMLElement) {
+  await act(async () => {
+    el.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+}
+
+test('c: a fresh form shows Yes and stores South Africa', async () => {
+  const view = await mount('default');
+  assert.equal(radio('yes').checked, true);
+  assert.equal(stored, 'South Africa');
+  assert.equal(doc.querySelector('[role="combobox"]'), null);
+  await view.unmount();
+});
+
+test('a: No then a reload from the draft shows No and stores empty', async () => {
+  const first = await mount('default');
+  await click(first.act, radio('no'));
+  assert.equal(stored, '');
+  assert.equal(radio('no').checked, true);
+  assert.ok(doc.getElementById(ID), 'the empty country list is shown');
+  await first.unmount();
+
+  const reloaded = await mount(stored);
+  assert.equal(radio('no').checked, true);
+  assert.equal(radio('yes').checked, false);
+  assert.equal(stored, '');
+  assert.ok(doc.getElementById(ID));
+  await reloaded.unmount();
+});
+
+test('b: a restored France, then clearing the combobox, keeps No and stores empty', async () => {
+  const view = await mount('France');
+  assert.equal(radio('no').checked, true);
+  const input = doc.getElementById(ID) as HTMLInputElement | null;
+  assert.ok(input);
+  assert.equal(input.value, 'France');
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')?.set;
+  assert.ok(setter);
+  await view.act(async () => {
+    setter.call(input, '');
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  });
+  assert.equal(stored, '');
+  assert.equal(radio('no').checked, true);
+  assert.equal(radio('yes').checked, false);
+  await view.unmount();
+});
+
+test('d: from No, clicking Yes stores South Africa; clicking Yes again keeps it', async () => {
+  const view = await mount('');
+  assert.equal(radio('no').checked, true);
+  await click(view.act, radio('yes'));
+  assert.equal(stored, 'South Africa');
+  assert.equal(radio('yes').checked, true);
+  assert.equal(doc.querySelector('[role="combobox"]'), null);
+  await click(view.act, radio('yes'));
+  assert.equal(stored, 'South Africa');
+  assert.equal(radio('yes').checked, true);
+  await view.unmount();
+});
+
+test('a value changing after mount moves Yes/No with it', async () => {
+  const { act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { VendorCountryField } = await import('./VendorCountryField');
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const root = createRoot(host);
   const element = (value: string) =>
     createElement(VendorCountryField, {
       fieldKey: 'countryOfBusinessRegistration',
@@ -39,23 +135,13 @@ test('value changing after mount moves Yes/No and the country list with it', asy
       onChange: () => undefined,
       disabled: false,
     });
-
-  await act(async () => root.render(element('')));
-  assert.equal(radio('yes').checked, true);
-  assert.equal(doc.querySelector('[role="combobox"]'), null);
-
-  await act(async () => root.render(element('France')));
-  assert.equal(radio('no').checked, true);
-  assert.equal(radio('yes').checked, false);
-  const input = doc.getElementById(ID) as HTMLInputElement | null;
-  assert.ok(input);
-  assert.equal(input.value, 'France');
-
   await act(async () => root.render(element('South Africa')));
   assert.equal(radio('yes').checked, true);
-  assert.equal(doc.querySelector('[role="combobox"]'), null);
-
-  await act(async () => root.render(element('')));
+  await act(async () => root.render(element('France')));
+  assert.equal(radio('no').checked, true);
+  assert.equal((doc.getElementById(ID) as HTMLInputElement).value, 'France');
+  await act(async () => root.render(element('South Africa')));
   assert.equal(radio('yes').checked, true);
   await act(async () => root.unmount());
+  host.remove();
 });
