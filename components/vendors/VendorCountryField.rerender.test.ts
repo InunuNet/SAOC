@@ -107,16 +107,38 @@ test('b: a restored France, then clearing the combobox, keeps No and stores empt
   await view.unmount();
 });
 
-test('d: from No, clicking Yes stores South Africa; clicking Yes again keeps it', async () => {
-  const view = await mount('');
+test('d: from No (empty or France), clicking Yes stores South Africa, and again keeps it', async () => {
+  for (const start of ['', 'France']) {
+    const view = await mount(start);
+    assert.equal(radio('no').checked, true);
+    await click(view.act, radio('yes'));
+    assert.equal(stored, 'South Africa', `from "${start}"`);
+    assert.equal(radio('yes').checked, true);
+    assert.equal(doc.querySelector('[role="combobox"]'), null);
+    await click(view.act, radio('yes'));
+    assert.equal(stored, 'South Africa');
+    assert.equal(radio('yes').checked, true);
+    await view.unmount();
+  }
+});
+
+test('e: with France chosen, clicking No again keeps France and No', async () => {
+  const view = await mount('France');
+  await click(view.act, radio('no'));
+  assert.equal(stored, 'France');
   assert.equal(radio('no').checked, true);
-  await click(view.act, radio('yes'));
-  assert.equal(stored, 'South Africa');
-  assert.equal(radio('yes').checked, true);
-  assert.equal(doc.querySelector('[role="combobox"]'), null);
-  await click(view.act, radio('yes'));
-  assert.equal(stored, 'South Africa');
-  assert.equal(radio('yes').checked, true);
+  assert.equal((doc.getElementById(ID) as HTMLInputElement).value, 'France');
+  await view.unmount();
+});
+
+test('f: with France chosen, clicking the No label keeps France', async () => {
+  const view = await mount('France');
+  const label = radio('no').closest('label');
+  assert.ok(label);
+  await click(view.act, label as HTMLElement);
+  assert.equal(stored, 'France');
+  assert.equal(radio('no').checked, true);
+  assert.equal((doc.getElementById(ID) as HTMLInputElement).value, 'France');
   await view.unmount();
 });
 

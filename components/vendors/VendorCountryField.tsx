@@ -70,6 +70,9 @@ export function VendorCountryField({
   const groupId = `${id}-registered-in-sa`;
 
   function choose(inSouthAfrica: boolean) {
+    // Yes is idempotent. No clears the country only when switching from Yes; once a country is
+    // chosen or typed under No, a repeat No click (radio or label) must not wipe it.
+    if (!inSouthAfrica && value !== SOUTH_AFRICA) return;
     setUnmatched(null);
     onChange(inSouthAfrica ? SOUTH_AFRICA : '');
   }
