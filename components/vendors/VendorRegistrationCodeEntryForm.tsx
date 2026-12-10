@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CircleAlert } from 'lucide-react';
@@ -55,6 +55,10 @@ export function VendorRegistrationCodeEntryForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await verify();
+  }
+
+  async function verify() {
     if (busy) return;
 
     setStatus('submitting');
@@ -87,10 +91,31 @@ export function VendorRegistrationCodeEntryForm({
     }
   }
 
+  // The approval email's link carries ?name=&code=. Opening it checks the code once through the
+  // same rate-limited verify endpoint a typed code uses (no separate path, nothing logged); if the
+  // check fails the form and its error stay on screen for a retry.
+  const autoChecked = useRef(false);
+  const [autoChecking, setAutoChecking] = useState(false);
+  useEffect(() => {
+    if (!hydrated || autoChecked.current) return;
+    if (initialBusinessName.trim() === '' || !/^\d{4}$/.test(initialCodeId)) return;
+    autoChecked.current = true;
+    setAutoChecking(true);
+    void verify().finally(() => setAutoChecking(false));
+    // verify closes over the initial values only; it runs once, guarded by the ref above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated]);
+
   const disabled = busy;
 
   return (
     <form method="post" onSubmit={handleSubmit} className="space-y-6" noValidate>
+      {autoChecking || (busy && autoChecked.current && status !== 'error') ? (
+        <p role="status" className="font-sans text-[16px] font-medium text-ink">
+          Checking your code…
+        </p>
+      ) : null}
+
       <p className="font-sans text-[16px] leading-relaxed text-ink">
         Enter your business name and the 4-digit code from your approval email to continue to
         the full registration form.

@@ -34,9 +34,10 @@ import { nosOgImage } from '@/app/(nos)/national-show/og-image';
  * found, wrong status, already consumed -- renders the two-field code-entry form instead. Fails
  * closed: the default branch is the gate, not access.
  *
- * `?name=&code=` search params (carried by the approval email's convenience link) only
- * PREFILL the code-entry form's two inputs -- the vendor still must submit through the
- * rate-limited verify-code endpoint; the link is never itself a bypass.
+ * `?name=&code=` search params (carried by the approval email's convenience link) fill the
+ * code-entry form's two inputs and the form submits them once on load -- through the same
+ * rate-limited verify-code endpoint a typed code uses; the link is never itself a bypass, and
+ * a failed check leaves the form and its error on screen.
  */
 // noIndex: this route is reachable only behind the gate described above, so it is not public
 // content and has nothing to rank for. It is also excluded from the sitemap, and carries no
