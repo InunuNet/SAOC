@@ -228,7 +228,8 @@ export function VendorRegisterForm({
       return;
     }
     const target = stepAfterSave(step, state, returnToCheck);
-    setReturnToCheck(false);
+    // Still on the way back to Check while the Food page comes first.
+    setReturnToCheck(returnToCheck && target !== CHECK_VENDOR_REGISTER_STEP_INDEX);
     goToStep(target);
   }
 

@@ -136,7 +136,6 @@ function singleChoiceLabel(key: string, value: string): string {
     case 'setupDay':
       return VENDOR_SETUP_DAYS.find((d) => d.value === value)?.label ?? humanise(value);
     case 'setupSlot':
-    case 'loadOutSlot':
       return setupSlotLabel(value);
     default:
       return value;

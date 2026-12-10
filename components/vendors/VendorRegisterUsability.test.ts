@@ -179,6 +179,22 @@ test('check your answers shows the form wording for every coded field', () => {
   assert.equal(rows.get('marketingPermission'), 'I do not grant permission for use beyond the vendor listing.');
   assert.equal(rows.get('setupDay'), 'Thursday 23 September 2027');
   assert.equal(rows.get('setupSlot'), '09:00–10:00');
-  assert.equal(rows.get('loadOutSlot'), '16:00–17:00');
+  assert.equal(rows.get('loadOutSlot'), '16:00', 'free text stays as typed');
   assert.equal(rows.get('boothType'), 'End-of-row');
+});
+
+test('ticking Food on a Change opens Food first, then returns to Check', () => {
+  const sell = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'sell');
+  const food = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'food');
+  const check = VENDOR_REGISTER_STEPS.findIndex((s) => s.id === 'check');
+  const withFood = {
+    ...INITIAL_STATE,
+    businessName: 'X',
+    vendorCategory: ['food-beverage-retailer'],
+  };
+  assert.equal(stepAfterSave(sell, withFood, true), food);
+  assert.equal(stepAfterSave(food, withFood, true), check);
+  const answered = { ...withFood, foodVendorCertifications: ['mobile-coa'] };
+  assert.equal(stepAfterSave(sell, answered, true), check, 'a Food page already filled is skipped');
+  assert.equal(stepAfterSave(sell, { ...INITIAL_STATE, businessName: 'X' }, true), check);
 });

@@ -219,19 +219,37 @@ export function nextShownStepIndex(stepIndex: number, state: VendorRegisterFormS
   return shownVendorRegisterStepIndexes(state).find((index) => index > stepIndex) ?? null;
 }
 
+/** True when the vendor has put something in any field of this page. */
+function stepHasAnswer(state: VendorRegisterFormState, stepIndex: number): boolean {
+  return VENDOR_REGISTER_STEPS[stepIndex].fieldKeys.some((key) => {
+    // Step field keys are form-state keys by contract, so the lookup is safe.
+    const value: unknown = state[key as keyof VendorRegisterFormState];
+    if (typeof value === 'string') return value.trim() !== '';
+    if (typeof value === 'boolean') return value;
+    if (Array.isArray(value)) return value.length > 0;
+    return value !== null && value !== undefined && typeof value === 'object';
+  });
+}
+
 /**
  * Where "Save and continue" goes. A page opened from Check your answers (Change) goes straight
- * back to Check, so fixing one answer never means walking the pages in between again.
+ * back to Check, so fixing one answer never means walking the pages in between again. The one
+ * detour: ticking Food and beverage retailer opens the Food page, which has nothing in it yet,
+ * so that page comes first and then Check.
  */
 export function stepAfterSave(
   stepIndex: number,
   state: VendorRegisterFormState,
   returnToCheck: boolean,
 ): number {
-  if (returnToCheck && stepIndex !== CHECK_VENDOR_REGISTER_STEP_INDEX) {
-    return CHECK_VENDOR_REGISTER_STEP_INDEX;
+  if (!returnToCheck || stepIndex === CHECK_VENDOR_REGISTER_STEP_INDEX) {
+    return nextShownStepIndex(stepIndex, state) ?? stepIndex;
   }
-  return nextShownStepIndex(stepIndex, state) ?? stepIndex;
+  const foodIsNew =
+    stepIndex < FOOD_STEP_INDEX &&
+    shownVendorRegisterStepIndexes(state).includes(FOOD_STEP_INDEX) &&
+    !stepHasAnswer(state, FOOD_STEP_INDEX);
+  return foodIsNew ? FOOD_STEP_INDEX : CHECK_VENDOR_REGISTER_STEP_INDEX;
 }
 
 /** The previous shown step before this one, or null at the start. */
