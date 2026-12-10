@@ -13,7 +13,7 @@ const CENTS_PER_RAND = 100;
 const NO_TOTAL = '—';
 
 export const ORDER_SUMMARY_PAYMENT_NOTE =
-  'You pay for your stand on the payment page once your registration has been reviewed.';
+  'We will email you a link to pay for your stand.';
 
 function rand(cents: number): string {
   return formatRand(cents / CENTS_PER_RAND);
