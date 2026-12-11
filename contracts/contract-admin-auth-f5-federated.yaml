@@ -53,7 +53,7 @@ autonomy: high
 # `email` scope" section. ZERO agent_review assertions.
 #
 # EXTERNAL PREREQUISITES THIS GATE CANNOT SATISFY OR VERIFY (documented only, per
-# docs-admin-access-f5-additions.golden.md and check-docs-complete.sh):
+# the deleted docs golden and check):
 #   - Microsoft: an Entra ID (Azure AD) app registration — requires a Microsoft tenant, which
 #     this project does not currently have evidence of possessing. See README.md decision #2.
 #   - Apple: a PAID Apple Developer Program membership (99 USD/year, confirmed live via Apple's
@@ -76,37 +76,20 @@ features:
       Microsoft and Apple sign-in — thin addition on F4's provider-agnostic plumbing; new
       surface area is the login UI paths, Apple's email scope, and provider-specific console
       prerequisites, all documented not scripted
-    status: pending
+    status: retired  # login buttons removed per Brad 2026-12-11: providers never configured
 
 goldens:
   - contracts/golden/admin-auth-f5-federated/README.md
-  - contracts/golden/admin-auth-f5-federated/login-microsoft-apple-buttons.golden.md
-  - contracts/golden/admin-auth-f5-federated/docs-admin-access-f5-additions.golden.md
 
 assertions:
   phase: 4
   checks:
     # ---------- structural: login UI offers both paths, reuses existing plumbing ----------
-    - id: A-STRUCT-01
-      description: >-
-        app/admin/login/page.tsx constructs OAuthProvider('microsoft.com') and
-        OAuthProvider('apple.com'), both funnel through the existing /api/admin/session route
-        (no parallel session-mint path per provider), and the Apple path calls
-        addScope('email') explicitly. Currently RED — none of this exists in the login page yet.
-      command: bash contracts/checks/admin-auth-f5-federated/check-login-microsoft-apple-structural.sh
-      timeout_seconds: 30
+    # A-STRUCT-01 RETIRED: removed per Brad 2026-12-11: providers never configured.
+    # The Microsoft and Apple login buttons and their check script/golden were deleted.
 
-    # ---------- docs ----------
-    - id: A-DOCS-01
-      description: >-
-        docs/admin-access.md documents Microsoft's Entra app registration + the tenant
-        decision (any Microsoft account via the 'common' endpoint, not restricted to a single
-        tenant — see README.md decision #2) and Apple's paid-Developer-Program requirement,
-        Services ID / private key / Key ID / Team ID / Return URL, and the private-email-relay
-        interaction with the email-based allowlist. See
-        docs-admin-access-f5-additions.golden.md for exact required text.
-      command: bash contracts/checks/admin-auth-f5-federated/check-docs-complete.sh
-      timeout_seconds: 30
+    # A-DOCS-01 RETIRED: removed per Brad 2026-12-11: providers never configured.
+    # The Microsoft and Apple docs sections, check script and golden were deleted.
 
     # ---------- gates ----------
     - id: A-GATE-01

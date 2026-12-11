@@ -8,8 +8,6 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   GoogleAuthProvider,
-  OAuthProvider,
-  type AuthProvider,
 } from 'firebase/auth';
 
 import { wipeDoorListBestEffort } from '@/components/admin/useAdminSignOut';
@@ -30,7 +28,7 @@ import { LoginFormFields } from './LoginFormFields';
 
 const SESSION_ERROR_MESSAGE = 'Session creation failed';
 
-export type FederatedProviderId = 'google.com' | 'microsoft.com' | 'apple.com';
+export type FederatedProviderId = 'google.com';
 
 /**
  * The one function every sign-in path converges on — POSTs an idToken to the existing
@@ -49,34 +47,6 @@ async function mintSession(idToken: string): Promise<void> {
     // Status only — the body may carry the gate's refusal reason; keep it server-side.
     console.error('mintSession failed', { status: response.status });
     throw new Error(SESSION_ERROR_MESSAGE);
-  }
-}
-
-/**
- * This file intentionally exceeds the project's 150-line component cap. Below this point
- * are module-level auth helpers, not JSX — `contracts/checks/admin-auth-f5-federated/
- * check-login-microsoft-apple-structural.sh` (A-STRUCT-01) greps THIS FILE specifically for
- * the OAuthProvider literals and the /api/admin/session call; moving them into an imported
- * helper module would let the check pass against an import that is never actually invoked
- * on the sign-in path, which is exactly the failure the file-scoped grep exists to catch. A
- * strong assertion beats a tidy line count here. Decided 2026-08-17, orchestrator.
- *
- * Explicit literal branch per provider — not a parametrised `new OAuthProvider(id)` — so
- * each provider's requirements (Apple's explicit scopes) stay grep-able in source (F5
- * A-STRUCT-01).
- */
-function createFederatedProvider(id: FederatedProviderId): AuthProvider {
-  switch (id) {
-    case 'google.com':
-      return new GoogleAuthProvider();
-    case 'microsoft.com':
-      return new OAuthProvider('microsoft.com');
-    case 'apple.com': {
-      const provider = new OAuthProvider('apple.com');
-      provider.addScope('email');
-      provider.addScope('name');
-      return provider;
-    }
   }
 }
 
@@ -183,8 +153,7 @@ export default function AdminLoginPage() {
 
     try {
       const auth = getAuth(getFirebaseApp());
-      const provider = createFederatedProvider(id);
-      const userCredential = await signInWithPopup(auth, provider);
+      const userCredential = await signInWithPopup(auth, new GoogleAuthProvider());
       const idToken = await userCredential.user.getIdToken();
       await mintSession(idToken);
       router.push(postSignInPath());

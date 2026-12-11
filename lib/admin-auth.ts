@@ -66,8 +66,7 @@ export function isAdminToken(decoded: DecodedIdToken | null | undefined): boolea
  * Classifies why a decoded token failed `isAdminToken()`, and logs that refusal
  * server-side — WARNING level, `reason` and the attempted `email` only, never the ID
  * token or any other claim. This is the log the "Reading the reason field" and
- * `docs/admin-access.md` "Apple sign-in" (privaterelay.appleid.com capture fallback)
- * sections both depend on; it must never travel to the browser (see `mintSession()` in
+ * `docs/admin-access.md` sections both depend on; it must never travel to the browser (see `mintSession()` in
  * `app/admin/login/page.tsx`, which reads only `response.status`, never the body).
  */
 export function classifyRefusal(decoded: DecodedIdToken): Extract<AdminAuthResult, { ok: false }> {
