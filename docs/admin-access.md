@@ -407,6 +407,27 @@ Example workflow:
 
 This is an operator-discipline control, not a technical barrier. It sharpens the warning from F3's existing refusal path and makes the dangerous shape explicit at the moment it matters.
 
+## Google sign-in on our own domain
+
+Google's account chooser shows the verified OAuth brand (name and logo) only when the
+sign-in runs on our own domain. Otherwise it shows `saoc-webapp.firebaseapp.com`.
+
+- **authDomain per host.** `lib/firebase-auth-domain.ts` chooses the Firebase `authDomain` at
+  runtime from the page's hostname, for exactly four hosts: `saoc.co.za`, `beta.saoc.co.za`,
+  `nos.saoc.co.za` and `beta.nos.saoc.co.za`. Every other host (localhost, dev, `*.hosted.app`)
+  falls back to `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`.
+- **Proxying.** `next.config.ts` rewrites `/__/auth/*` and `/__/firebase/*` to
+  `saoc-webapp.firebaseapp.com`. `proxy.ts` lets those paths skip the beta wall, so the
+  Google popup works on the walled beta hosts.
+- **Google Cloud redirect URIs.** The OAuth web client in Google Cloud (Google Auth Platform
+  → Clients → "Web client (auto created by Google Service)") lists these Authorized redirect
+  URIs, added 2026-12-11: the `firebaseapp.com` handler, plus
+  `https://<host>/__/auth/handler` for each of the four hosts above.
+- **Adding a new host needs all three:** add it to the allowlist in
+  `lib/firebase-auth-domain.ts`, register `https://<host>/__/auth/handler` on that OAuth
+  client, and list the host in Firebase Auth → Authorized domains. Missing any one breaks
+  Google sign-in on that host.
+
 ## Microsoft and Apple sign-in (removed)
 
 Microsoft and Apple sign-in were removed on 2026-12-11 because they were never configured.
