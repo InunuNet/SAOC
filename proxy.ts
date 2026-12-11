@@ -68,6 +68,14 @@ const EXEMPT_PATHS = new Set<string>([
   '/api/admin/reconcile-orders',
 ]);
 
+// Exact prefixes with the trailing slash, so /__/authx or /__/auth itself never match.
+const FIREBASE_AUTH_PROXY_PREFIXES = ['/__/auth/', '/__/firebase/'];
+
+export function isFirebaseAuthProxyPath(pathname: string): boolean {
+  if (pathname.includes('..')) return false;
+  return FIREBASE_AUTH_PROXY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
 export function isExemptPath(pathname: string): boolean {
   return EXEMPT_PATHS.has(pathname);
 }
@@ -473,6 +481,9 @@ function exemptHostAllowed(request: NextRequest): boolean {
 // everything except the exempt paths: no page, no API, no redirect.
 export async function proxy(request: NextRequest): Promise<Response> {
   const { pathname, search } = request.nextUrl;
+  // The Firebase sign-in handler and its init config (rewritten upstream by next.config.ts): no
+  // wall, redirect or host routing, on any host, so the popup and iframe reach the rewrite as is.
+  if (isFirebaseAuthProxyPath(pathname)) return NextResponse.next();
   const isProduction = process.env.NODE_ENV === 'production';
   const context = strictHostContext(request);
   const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);
