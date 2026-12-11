@@ -32,7 +32,7 @@ The allowlist, with the reason recorded for each:
 |---|---|
 | NAV-1 underline links: the Header nav items (`components/chrome/Header.tsx`) and the MobileMenu drawer nav rows (`components/chrome/MobileMenu.tsx`) | The nav design's own underline focus ruling ([`nav-focus-underline.md`](nav-focus-underline.md)); F1b owns the nav. |
 | Admin `FOCUS_RING_ON_DARK` (`components/admin/tokens.ts`, `focus-visible:outline-offset-[-4px]`) | Codi ruling: an inset ring on dark table headers (inset -4px, `accent-soft`), because an outset ring would clip there. |
-| Provider sign-in buttons: `GoogleSignInButton`, `AppleSignInButton`, `MicrosoftSignInButton` under `app/admin/login/` (three entries) | Third-party brand buttons whose className carries the provider's brand hex values (tracked by `check-no-new-colours.mjs`, A6). Admin-only. |
+| Provider sign-in button: `GoogleSignInButton` under `app/admin/login/` (one entry) | Third-party brand buttons whose className carries the provider's brand hex values (tracked by `check-no-new-colours.mjs`, A6). Admin-only. |
 | Script-focused headings: `ContactForm`, `SponsorEnquiryForm`, `SponsorEnquirySection` (both its document and standalone branches) | Non-interactive headings that script focuses so a screen reader announces the result; nothing a keyboard user tabs to. |
 | `EventCard` row link (`components/events/EventCard.tsx`) | NAV-1-family underline focus: the title underlines and a 2px left bar shows. |
 | `SocietiesClient` search (`app/(marketing)/societies/SocietiesClient.tsx`) | The input's own outline is removed, and the wrapper carries the ring through `focus-within`. |
