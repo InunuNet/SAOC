@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { initAdmin } from '@/lib/firebase-admin';
 import { NosHero } from '@/components/nos/NosHero';
 import { MentionText } from '@/components/mentions/MentionText';
+import { VendorStandStatusRefresher } from '@/components/vendors/VendorStandStatusRefresher';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import {
   resolveVendorStandReturnState,
@@ -74,6 +75,7 @@ export default async function VendorStandPaymentStatusPage({
         <p className="mt-4 font-sans text-[length:var(--fs-body,1rem)] leading-[1.55] text-ink">
           <MentionText own="nos">Please contact SAOC if you believe this is an error.</MentionText>
         </p>
+        {state === 'pending' ? <VendorStandStatusRefresher /> : null}
       </div>
     </>
   );
