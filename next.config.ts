@@ -74,6 +74,8 @@ const RECOVER_HEADERS = [
   { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
 ];
 
+const FIREBASE_AUTH_UPSTREAM = 'https://saoc-webapp.firebaseapp.com';
+
 const nextConfig: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   outputFileTracingExcludes: {
@@ -124,6 +126,21 @@ const nextConfig: NextConfig = {
       { source: '/tickets/recover', headers: RECOVER_HEADERS },
       { source: '/:path((?!tickets/recover/?$).*)', headers: SECURITY_HEADERS },
     ];
+  },
+  // Firebase Auth "custom auth domain": the sign-in handler and its init config are served from
+  // our own host, proxied to the Firebase-hosted copy. proxy.ts lets these paths through untouched.
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: '/__/auth/:path*', destination: `${FIREBASE_AUTH_UPSTREAM}/__/auth/:path*` },
+        {
+          source: '/__/firebase/:path*',
+          destination: `${FIREBASE_AUTH_UPSTREAM}/__/firebase/:path*`,
+        },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   async redirects() {
     return [

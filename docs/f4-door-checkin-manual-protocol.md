@@ -60,7 +60,7 @@ The `/admin/door` page uses a **dvh-budgeted flex column layout** to ensure all 
 
 1. Open the deployed site: **https://saoc-webapp-<staging>.web.app** (or local dev at http://localhost:3000)
 2. Navigate to `/admin/login`
-3. Sign in with your email using Firebase Auth (email/password, Google, Microsoft, or Apple depending on what's provisioned)
+3. Sign in with your email using Firebase Auth (email/password or Google, depending on what's provisioned)
 4. After sign-in completes, your browser will navigate to `/admin` (the admin home page)
 
 ### Step 2: Open the door scanner
