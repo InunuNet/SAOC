@@ -15,6 +15,8 @@ import {
 import { stepAfterSave, VENDOR_REGISTER_STEPS, validateVendorRegisterStep } from '@/lib/vendor-register-steps';
 import { placeVendorRegisterErrors, vendorRegisterErrorTarget } from '@/lib/vendor-register-field-errors';
 import { withSignatureDefault } from '@/lib/vendor-register-prefill';
+import { VENDOR_PACK_UP_OPTIONS } from '@/lib/vendor-pack-up-options';
+import { VendorVehicleFields } from './VendorBoothFieldset';
 import { VendorCheckAnswers } from './VendorCheckAnswers';
 import { VendorRegisterSubmittingNote } from './VendorRegisterSubmittingNote';
 import { VendorRegisterSuccess } from './VendorRegisterSuccess';
@@ -276,4 +278,36 @@ test('while sending, a polite live region tells the vendor to wait and keep the 
 test('the last page renders the sending note under the submit button', () => {
   const source = readFileSync(new URL('./VendorRegisterForm.tsx', import.meta.url), 'utf8');
   assert.match(source, /isLastStep \? <VendorRegisterSubmittingNote submitting=\{status === 'submitting'\}/);
+});
+
+test('pack-up is a two-option day choice that saves its label to loadOutSlot', () => {
+  const html = renderToStaticMarkup(
+    createElement(VendorVehicleFields, {
+      state: { ...INITIAL_STATE, loadOutSlot: VENDOR_PACK_UP_OPTIONS[1].value },
+      onFieldChange: () => undefined,
+      disabled: false,
+    }),
+  );
+  assert.match(html, /When will you pack up\?/);
+  assert.match(html, /Pack-up is any time from 4:30 pm on Sunday to 12 pm on Monday\./);
+  assert.match(html, /Sunday 26 September, from 4:30 pm/);
+  assert.match(html, /Monday 27 September, by 12 pm/);
+  assert.doesNotMatch(html, /e\.g\. Sunday 16:00/);
+  assert.equal((html.match(/name="loadOutSlot"/g) ?? []).length, 2, 'two radio options');
+  assert.match(html, /checked="" value="Monday 27 September, by 12 pm"/);
+  assert.doesNotMatch(html, /id="vendor-register-loadOutSlot-[^"]* /, 'option ids have no spaces');
+  assert.deepEqual(
+    VENDOR_PACK_UP_OPTIONS.map((o) => o.value),
+    VENDOR_PACK_UP_OPTIONS.map((o) => o.label),
+    'the stored value is the label text',
+  );
+});
+
+test('a legacy free-text pack-up slot still shows as stored on review', () => {
+  const rows = new Map(
+    buildVendorReviewGroups({ ...INITIAL_STATE, businessName: 'X', loadOutSlot: 'Sunday 16:00–18:00' })
+      .flatMap((g) => g.rows)
+      .map((r) => [r.fieldKey, r.value]),
+  );
+  assert.equal(rows.get('loadOutSlot'), 'Sunday 16:00–18:00');
 });
