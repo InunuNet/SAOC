@@ -7,6 +7,7 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import {
   buildSizeMismatchMap,
+  buildStandAmountMap,
   readStandOrderSizeFacts,
   type StandOrderSizeFacts,
 } from '@/lib/vendor-stand-paid-size';
@@ -14,7 +15,8 @@ import { serializeVendorSubmission } from '@/lib/firestore-serialization';
 import { PageHeader, PageShell } from '@/components/admin/PageHeader';
 import { VendorReviewTable } from '@/components/admin/VendorReviewTable';
 import type { VendorSubmission, VendorStandOrderStatus } from '@/types/index';
-import { requireAdminPage } from '@/lib/admin-page-guard';
+import { requireAdminPage, strictCapabilityAllowed } from '@/lib/admin-page-guard';
+import { BUTTON_SECONDARY } from '@/components/admin/tokens';
 
 /**
  * /admin/vendors — vendor application review listing (mission vendor-registration F6).
@@ -32,7 +34,11 @@ import { requireAdminPage } from '@/lib/admin-page-guard';
 export const dynamic = 'force-dynamic';
 
 export default async function VendorsAdminPage() {
-  await requireAdminPage('review-vendor-applications');
+  const session = await requireAdminPage('review-vendor-applications');
+  // The CSV is personal data: the link shows only to a session the export route will accept.
+  const canExportCsv =
+    (await strictCapabilityAllowed(session.decodedToken, 'review-vendor-applications')) &&
+    (await strictCapabilityAllowed(session.decodedToken, 'export-buyer-data'));
   const { env } = await requestHostContext();
   const [submissions, standOrders] = await Promise.all([
     fetchVendorSubmissions(env),
@@ -41,11 +47,22 @@ export default async function VendorsAdminPage() {
 
   return (
     <PageShell>
-      <PageHeader title="Vendors" />
+      <PageHeader
+        title="Vendors"
+        actions={
+          canExportCsv ? (
+            // eslint-disable-next-line @next/next/no-html-link-for-pages -- API download endpoint, full navigation intended (root catch-all makes the rule match every path)
+            <a href="/api/admin/vendors/export-csv" className={BUTTON_SECONDARY}>
+              Download CSV
+            </a>
+          ) : undefined
+        }
+      />
       <VendorReviewTable
         submissions={submissions}
         standPaymentStatusById={standOrders.statusById}
         sizeMismatchById={buildSizeMismatchMap(submissions, standOrders.sizeById)}
+        standAmountById={buildStandAmountMap(submissions, standOrders.sizeById)}
       />
     </PageShell>
   );

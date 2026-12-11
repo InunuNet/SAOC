@@ -1,3 +1,4 @@
+import { formatRandWithCents } from '@/components/nos/cheapest-admission';
 import { paymentRecordVisibleIn, type DeployEnv } from '@/lib/deploy-env';
 import type { VendorStandOrderStatus } from '@/types/index';
 
@@ -9,12 +10,18 @@ import type { VendorStandOrderStatus } from '@/types/index';
 const REGISTERED_SIZE_COUNTS: Readonly<Record<string, number>> = { single: 1, double: 2, triple: 3 };
 const SIZE_WORDS: Readonly<Record<number, string>> = { 1: 'single', 2: 'double', 3: 'triple' };
 const STAND_ORDER_STATUSES: readonly VendorStandOrderStatus[] = ['pending', 'paid', 'failed', 'cancelled'];
-const AMOUNT_DECIMALS = 2;
 
 /** List marker for a paid order whose size differs from the registered size. */
 export const PAID_SIZE_MISMATCH_MARKER = 'Stand size differs';
 export const PAID_SIZE_MISMATCH_TITLE =
   'The stand size paid for differs from the size registered. Open the vendor to check the stand allocation.';
+
+/** Stand size words as the registration form shows them, for the admin detail page and drawer. */
+export const STAND_SIZE_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+  single: '1 Single Stand — 2.5m x 3m',
+  double: '2 Stands (Double) — 5m x 3m',
+  triple: '3 Stands (Triple) — 7m x 3m',
+};
 
 export interface StandOrderSizeFacts {
   status: VendorStandOrderStatus | null;
@@ -79,7 +86,7 @@ export function compareStandSize(
 
   const paid = order.status === 'paid';
   const amountText =
-    paid && order.amount !== null ? `R${order.amount.toFixed(AMOUNT_DECIMALS)}` : null;
+    paid && order.amount !== null ? formatRandWithCents(order.amount) : null;
   if (order.boothCount === null) return { ...empty, amountText };
 
   const registered = registeredBoothCount(submission);
@@ -141,6 +148,19 @@ export function buildSizeMismatchMap(
     if (hasPaidSizeMismatch(submission, ordersBySubmission[submission.id] ?? null)) {
       map[submission.id] = true;
     }
+  }
+  return map;
+}
+
+/** List page map: submission id to the rand text of its paid order, for the drawer. */
+export function buildStandAmountMap(
+  submissions: ReadonlyArray<{ id: string }>,
+  ordersBySubmission: Readonly<Record<string, StandOrderSizeFacts | null>>,
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const submission of submissions) {
+    const text = compareStandSize({}, ordersBySubmission[submission.id] ?? null).amountText;
+    if (text !== null) map[submission.id] = text;
   }
   return map;
 }

@@ -1145,21 +1145,7 @@ assertions:
       phase: 5
       command: >-
         node contracts/checks/vendor-gated-registration-flow-m2/check-marketing-upload-plan-boundaries.mjs
-    - id: A34
-      description: >-
-        POST /api/vendors/[id]/marketing-asset is rate-limited before any Firestore/Storage
-        call and returns a byte-identical response whether or not the submission id exists --
-        same non-enumerable-existence proof technique as
-        contracts/checks/vendor-f7-payment-path's own handler check, run against
-        lib/vendor-marketing-upload-handler.ts directly.
-        FAILS ON: the rate-limit check happening after any I/O, or the 202 response body/status
-        differing between an existing and a non-existent submission id.
-        PENDING: F18 is not implemented yet (M2 scope beyond F13) -- this
-        check script does not exist yet either. Deliberately routed to phase 5, not
-        phase 4, so it cannot block F13's gate. Write the script when F18 lands.
-      phase: 5
-      command: >-
-        node contracts/checks/vendor-gated-registration-flow-m2/check-marketing-upload-handler-existence-blind.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A34: the post-submit marketing-asset upload handler and its [id] route are removed; uploads go through the staged marketing-asset route
     - id: A35
       description: >-
         VendorCategoryFieldset.tsx renders all 6 food-vendor certification checkbox labels,

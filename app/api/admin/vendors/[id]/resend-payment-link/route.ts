@@ -111,6 +111,8 @@ export async function POST(
         expiresAt,
         issuedBy: session.decodedToken.email ?? null,
       }),
+      // Round 1 F2: a fresh link is the recovery for a failed automatic email; clear the flag.
+      standPaymentLinkEmailFailedAt: null,
     });
   } catch (error) {
     console.error(

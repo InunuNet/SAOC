@@ -223,53 +223,37 @@ function hostsIn(text: string): string[] {
   return [...text.matchAll(/https?:\/\/[^\s"'<>)\\]+/g)].map((match) => new URL(match[0]).host);
 }
 
-async function vendorConfirmationLink(env: 'live' | 'beta' | undefined): Promise<string | undefined> {
+async function vendorConfirmationProps(env: 'live' | 'beta'): Promise<Record<string, unknown>> {
   const { sendVendorRegistrationConfirmationEmail } = await import('../vendor-registration-confirmation');
-  const sent: Array<{ react: { props: { photoUploadUrl?: string } } }> = [];
+  const sent: Array<{ react: { props: Record<string, unknown> } }> = [];
   const mailer = {
     send: async (args: unknown) => {
       sent.push(args as (typeof sent)[number]); // test double records the one argument it is given
     },
   };
-  // env is required by the type; the missing case is exercised on purpose.
-  const input = {
-    businessName: 'Test Orchids',
-    contactPersonName: 'Test Person',
-    contactEmail: 'vendor@example.com',
-    vendorSubmissionId: 'sub-123',
-    env,
-  } as unknown as Parameters<typeof sendVendorRegistrationConfirmationEmail>[0];
-  await sendVendorRegistrationConfirmationEmail(input, { mailer });
+  await sendVendorRegistrationConfirmationEmail(
+    {
+      businessName: 'Test Orchids',
+      contactPersonName: 'Test Person',
+      contactEmail: 'vendor@example.com',
+      vendorSubmissionId: 'sub-123',
+      env,
+    },
+    { mailer },
+  );
   assert.equal(sent.length, 1);
-  return sent[0].react.props.photoUploadUrl;
+  return sent[0].react.props;
 }
 
-test('vendor registration confirmation: the photo link carries exactly the origin passed, beta or live', async () => {
+test('vendor registration confirmation: carries no photo-upload link on beta or live (round 1 F6)', async () => {
   await withEnv({}, async () => {
-    for (const [env, origin, host] of [
-      ['beta', `https://${SITE_HOST_BETA_NOS}`, 'beta.nos.saoc.co.za'],
-      ['live', `https://${SITE_HOST_NOS}`, 'nos.saoc.co.za'],
-    ] as const) {
-      const link = await vendorConfirmationLink(env);
-      assert.ok(link, `no photo link for ${origin}`);
-      assert.deepEqual(hostsIn(link), [host], link);
-      assert.ok(link.startsWith(origin), link);
-    }
-  });
-});
-
-test('vendor registration confirmation: with no origin it never falls back to a live host', async () => {
-  await withEnv({}, async () => {
-    let link: string | undefined;
-    let threw = false;
-    try {
-      link = await vendorConfirmationLink(undefined);
-    } catch {
-      threw = true;
-    }
-    if (!threw && link !== undefined) {
-      for (const host of hostsIn(link)) assert.ok(!(LIVE_HOSTS as readonly string[]).includes(host), `fell back to live host ${host} in ${link}`);
-      assert.ok(!link.startsWith(`https://${SITE_HOST_NOS}`) && !link.startsWith(`https://${SITE_HOST_LIVE}`), link);
+    for (const env of ['beta', 'live'] as const) {
+      const props = await vendorConfirmationProps(env);
+      assert.deepEqual(
+        Object.keys(props).filter((key) => /photo.*url/i.test(key)),
+        [],
+        env,
+      );
     }
   });
 });

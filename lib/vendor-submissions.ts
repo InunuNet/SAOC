@@ -14,12 +14,25 @@
  */
 
 import { isKnownCountry } from './countries.ts';
-import { isValidPhone } from './phone.ts';
+import { isValidPhone, phoneProblemMessage } from './phone.ts';
+import {
+  composeVendorAddress,
+  isVendorInSouthAfrica,
+  parseVendorAddressParts,
+  trimVendorAddressParts,
+  validateVendorAddressParts,
+  type VendorAddressParts,
+} from './vendor-address.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import { capCountError } from './vendor-stand-extras-caps.ts';
+import { GAS_ANSWER_REQUIRED_ERROR, GAS_ROWS_REQUIRED_ERROR } from './vendor-gas-answer.ts';
+import { isStaffCount, STAFF_COUNT_ERROR, STAFF_COUNT_REQUIRED_ERROR } from './vendor-staff-count.ts';
+import { setupChoiceErrors } from './vendor-setup-slots.ts';
+import { storedVehicleRows, validateVehicleEntries } from './vendor-vehicles.ts';
+import { FIELD_MAX_LENGTHS } from './vendor-field-limits.ts';
 import {
-  BIO_MAX_CHARACTERS,
   BIO_WORD_COUNT_ERROR,
   isBioWordCountInBounds,
 } from './vendor-bio.ts';
@@ -40,11 +53,6 @@ import type {
 } from '@/types/index';
 
 export const VENDOR_SUBMISSIONS_COLLECTION = 'vendorSubmissions';
-
-// Once the committee has decided (approved or rejected), the public upload routes stop
-// replacing files. The rule lives in lib/vendor-upload-lock.ts so the admin button, the resend
-// route and the photo page share it with the endpoint.
-export { isUploadLockedStatus } from './vendor-upload-lock.ts';
 
 // M2 F13 (vendor-gated-registration-flow) — replaced (not widened) with the 26 Aug source
 // doc's 14-item list, byte-identical in value and order to VENDOR_APPLICATION_CATEGORIES in
@@ -160,79 +168,6 @@ export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --
 // a direct POST bypassing the browser must be rejected the same way a truncated keystroke is.
-const FIELD_MAX_LENGTHS: Record<string, number> = {
-  businessName: 200,
-  tradingName: 200,
-  contactPersonName: 150,
-  contactCellPhone: 30,
-  contactEmail: 254,
-  physicalAddress: 500,
-  cipcNumber: 50,
-  vatNumber: 50,
-  website: 300,
-  socialMediaHandle: 200,
-  productDescription: 2000,
-  vendorCategoryOther: 100,
-  phytosanitaryPermitNumber: 100,
-  citesPermitNumber: 100,
-  foodHandlingCertificateNumber: 100,
-  foodItemList: 1000,
-  electricalLoad: 100,
-  vehicleRegistrations: 150,
-  loadInSlot: 100,
-  loadOutSlot: 100,
-  bio: BIO_MAX_CHARACTERS,
-  paymentReference: 200,
-
-  // F1 (vendor-registration-form-rebuild) additions. See contract-f1.yaml.
-  businessEntityTypeOther: 100,
-  countryOfBusinessRegistration: 100,
-  postalAddress: 500,
-  contactPosition: 150,
-  alternativeContactNumber: 30,
-  accountsContactName: 150,
-  accountsContactEmail: 254,
-  emergencyContactName: 150,
-  emergencyContactRelationship: 100,
-  emergencyContactCellPhone: 30,
-  livePlantTypesOther: 100,
-  importCountryOfOrigin: 200,
-  foodHealthTradingDocumentation: 500,
-  boothPositionRequest: 300,
-  adjacentBoothVendorName: 200,
-  specialDisplayRequirements: 1000,
-  electricalEquipmentList: 1000,
-  electricalEquipmentContinuousDetails: 500,
-  waterIntendedUse: 300,
-  wastewaterDrainageDetails: 500,
-  gasEquipmentType: 200,
-  gasFuelType: 100,
-  gasCylinderSize: 100,
-  gasSafetyInformation: 1000,
-  vehicleTypeOther: 100,
-  vehicleHeight: 50,
-  vehicleLength: 50,
-  wasteTypesOther: 100,
-  specialWasteRequirements: 500,
-
-  // M2 F14/F15 additions. See the M2 golden README and the F14 fixture.
-  facebookHandle: 200,
-  instagramHandle: 200,
-  tiktokHandle: 200,
-  youtubeHandle: 200,
-  otherSocialMediaHandle: 200,
-  carRegistrationNumber: 50,
-  suvBakkieRegistrationNumber: 50,
-  panelVanRegistrationNumber: 50,
-  deliveryVanRegistrationNumber: 50,
-  truckRegistrationNumber: 50,
-  trailerRegistrationNumber: 50,
-  otherVehicleRegistrationNumber: 50,
-  otherVehicleDescription: 100,
-  publicLiabilityInsurancePolicyNumber: 100,
-  productLiabilityInsurancePolicyNumber: 100,
-  signatureFullName: 150,
-};
 
 // M2 F15 -- per-row string maxLengths for the two repeating equipment tables. Kept as a
 // separate, smaller table rather than folded into FIELD_MAX_LENGTHS above, since these apply
@@ -246,7 +181,13 @@ const MAX_EQUIPMENT_ENTRIES = 20; // engineering ceiling against a pathologicall
 // backdated submittedAt through the type system (see A5/the golden README).
 export type VendorSubmissionDraft = Omit<
   VendorSubmission,
-  'id' | 'status' | 'submittedAt' | 'applicationId'
+  | 'id'
+  | 'status'
+  | 'submittedAt'
+  | 'applicationId'
+  | 'approvalSource'
+  | 'approvedAt'
+  | 'standPaymentLinkEmailFailedAt'
 >;
 
 /**
@@ -278,7 +219,10 @@ export function validateVendorSubmissionInput(input: unknown): {
   );
   // F2 (vendor-registration-form-rebuild) — tightened from optional to required in the same
   // deploy as the UI that collects them; see contract-f2.yaml's deploy-safety sequencing rule.
-  requireNonEmptyString(record, 'physicalAddress', errors, FIELD_MAX_LENGTHS.physicalAddress);
+  if (record.physicalAddressParts === undefined) {
+    requireNonEmptyString(record, 'physicalAddress', errors, FIELD_MAX_LENGTHS.physicalAddress);
+  }
+  validateAddressPartsInput(record, errors);
   requireNonEmptyString(
     record,
     'emergencyContactName',
@@ -305,6 +249,7 @@ export function validateVendorSubmissionInput(input: unknown): {
     record.contactCellPhone.length > 0 &&
     !isValidPhone(record.contactCellPhone)
   ) {
+    errors.push(phoneProblemMessage('contactCellPhone', record.contactCellPhone));
     errors.push('contactCellPhone must be a valid phone number');
   }
 
@@ -324,6 +269,7 @@ export function validateVendorSubmissionInput(input: unknown): {
   validateOptionalNonNegativeInteger(record.boothCount, 'boothCount', errors);
   validateOptionalNonNegativeInteger(record.tableCount, 'tableCount', errors);
   validateOptionalNonNegativeInteger(record.chairCount, 'chairCount', errors);
+  validateExtrasWithinStandCaps(record, errors);
   validateOptionalNonNegativeInteger(record.staffPerDay, 'staffPerDay', errors);
 
   // F1 (vendor-registration-form-rebuild) — new optional numeric fields.
@@ -333,6 +279,11 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
   );
   validateOptionalNonNegativeInteger(record.gasCylinderCount, 'gasCylinderCount', errors);
+  if (record.staffCount === undefined || record.staffCount === null) {
+    errors.push(STAFF_COUNT_REQUIRED_ERROR);
+  } else if (!isStaffCount(record.staffCount)) {
+    errors.push(STAFF_COUNT_ERROR);
+  }
   validateOptionalNonNegativeInteger(record.staffCountSetupDay, 'staffCountSetupDay', errors);
   validateOptionalNonNegativeInteger(record.staffCountDay1, 'staffCountDay1', errors);
   validateOptionalNonNegativeInteger(record.staffCountDay2, 'staffCountDay2', errors);
@@ -654,9 +605,14 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.otherVehicleDescription,
   );
+  // Round 1 F5 -- the legacy vehicle and loadInSlot checks above stay so a direct legacy POST
+  // is unchanged; the form now sends the vehicle rows and the set-up choice below.
+  errors.push(...setupChoiceErrors(record.setupDay, record.setupSlot));
+  errors.push(...validateVehicleEntries(record.vehicles));
 
   validateElectricalEquipmentEntries(record.electricalEquipmentEntries, errors);
   validateGasEquipmentEntries(record.gasEquipmentEntries, errors);
+  validateGasAnswer(record, errors);
 
   validateOptionalStringMaxLength(
     record,
@@ -674,12 +630,13 @@ export function validateVendorSubmissionInput(input: unknown): {
   validateFoodVendorCertifications(record.foodVendorCertifications, errors);
   validateMarketingPermission(record.marketingPermission, errors);
 
-  validateOptionalStringMaxLength(
-    record,
-    'signatureFullName',
-    errors,
-    FIELD_MAX_LENGTHS.signatureFullName,
-  );
+  if (typeof record.signatureFullName !== 'string' || record.signatureFullName.trim() === '') {
+    errors.push('signatureFullName is required and must be a non-empty string');
+  } else if (record.signatureFullName.length > FIELD_MAX_LENGTHS.signatureFullName) {
+    errors.push(
+      `signatureFullName must be at most ${FIELD_MAX_LENGTHS.signatureFullName} characters`,
+    );
+  }
 
   return { valid: errors.length === 0, errors };
 }
@@ -694,6 +651,51 @@ function validateBioWordCount(value: unknown, errors: string[]): void {
   if (!isBioWordCountInBounds(value)) {
     errors.push(BIO_WORD_COUNT_ERROR);
   }
+}
+
+/**
+ * The standard address parts the form sends beside the composed strings. Optional on the wire
+ * (older callers send only the strings), but when present they must be well-formed and obey the
+ * same rules as the form: the physical address needs a street, a suburb or city, and (South
+ * Africa) a 4-digit postal code; the postal address is optional.
+ */
+function validateAddressPartsInput(record: Record<string, unknown>, errors: string[]): void {
+  const inSouthAfrica = isVendorInSouthAfrica(record.countryOfBusinessRegistration);
+  const checks = [
+    { prefix: 'physicalAddress', required: true },
+    { prefix: 'postalAddress', required: false },
+  ] as const;
+  for (const { prefix, required } of checks) {
+    const raw = record[`${prefix}Parts`];
+    if (raw === undefined) continue;
+    const parts = parseVendorAddressParts(raw);
+    if (parts === null) {
+      errors.push(`${prefix}Parts is invalid`);
+      continue;
+    }
+    if (prefix === 'postalAddress' && record.postalAddressSameAsPhysical === true) continue;
+    errors.push(...validateVendorAddressParts(prefix, parts, { inSouthAfrica, required }));
+  }
+}
+
+/** The composed address string for a parts value that already passed validation. */
+function composedFromParts(raw: unknown): string | undefined {
+  const parts = parseVendorAddressParts(raw);
+  return parts === null ? undefined : composeVendorAddress(parts);
+}
+
+/** The parts as stored: trimmed, or undefined (stripped before the write) when none were sent. */
+function storedParts(raw: unknown): VendorAddressParts | undefined {
+  const parts = parseVendorAddressParts(raw);
+  return parts === null ? undefined : trimVendorAddressParts(parts);
+}
+
+/** The postal address string: composed from parts when sent, blank meaning none. */
+function postalAddressString(input: VendorSubmissionDraft): string | undefined {
+  if (input.postalAddressSameAsPhysical === true) return input.postalAddress;
+  const composed = composedFromParts(input.postalAddressParts);
+  if (composed === undefined) return input.postalAddress;
+  return composed === '' ? undefined : composed;
 }
 
 // M2 (vendor-gated-registration-flow) fix pass, 2026-09-01 -- the UI (VendorBoothFieldset.tsx)
@@ -880,6 +882,7 @@ function validateOptionalPhone(
     return;
   }
   if (!isValidPhone(value)) {
+    errors.push(phoneProblemMessage(field, value));
     errors.push(`${field} must be a valid phone number`);
   }
 }
@@ -989,12 +992,50 @@ function validatePositiveInteger(value: unknown, field: string, errors: string[]
   }
 }
 
-function validateOptionalNonNegativeInteger(value: unknown, field: string, errors: string[]): void {
+// Tables and chairs are capped by the stand size in the same submission (Single 2/6, Double 3/9,
+// Triple 4/12); an unreadable size uses the Triple caps. A count that is not a whole number is
+// already reported by validateOptionalNonNegativeInteger.
+function validateExtrasWithinStandCaps(record: Record<string, unknown>, errors: string[]): void {
+  for (const field of ['tableCount', 'chairCount'] as const) {
+    const count = record[field];
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) continue;
+    const problem = capCountError(field, count, record.boothSize);
+    if (problem !== null) errors.push(problem);
+  }
+}
+
+function validateOptionalNonNegativeInteger(
+  value: unknown,
+  field: string,
+  errors: string[],
+  max?: number,
+): void {
   if (value === undefined) {
     return;
   }
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     errors.push(`${field} must be a non-negative integer`);
+    return;
+  }
+  if (max !== undefined && value > max) {
+    errors.push(`${field} must be at most ${max}`);
+  }
+}
+
+// The Yes/No above the gas table is required, like the staff number. Yes with no rows is refused. No with rows is not an error: the builder drops the rows.
+function validateGasAnswer(record: Record<string, unknown>, errors: string[]): void {
+  const answer = record.bringsGasEquipment;
+  if (answer === undefined || answer === null) {
+    errors.push(GAS_ANSWER_REQUIRED_ERROR);
+    return;
+  }
+  if (typeof answer !== 'boolean') {
+    errors.push('bringsGasEquipment must be a boolean');
+    return;
+  }
+  const rows = record.gasEquipmentEntries;
+  if (answer && !(Array.isArray(rows) && rows.length > 0)) {
+    errors.push(GAS_ROWS_REQUIRED_ERROR);
   }
 }
 
@@ -1054,9 +1095,10 @@ function sanitizeGasEquipmentEntries(
  * Builds a `vendorSubmissions/{id}` document (minus the Firestore-assigned `id`). Copies
  * each of the 31 form fields explicitly, field by field — never a `{ ...input }` spread —
  * so that status/submittedAt/id can never survive from a raw, type-system-bypassing input
- * (e.g. a POST body cast through `as any`). `status` is always forced to 'submitted' and
+ * (e.g. a POST body cast through `as any`). `status` is always forced to 'approved' (round 1 F2:
+ * automatic approval of the full registration, with `approvalSource` and `approvedAt`) and
  * `submittedAt` to the injected `now`, regardless of anything present on `input`: a public,
- * unauthenticated submitter must never be able to self-approve or backdate a submission.
+ * unauthenticated submitter must never choose their own status or backdate a submission.
  */
 export function buildVendorSubmission(
   input: VendorSubmissionDraft,
@@ -1074,7 +1116,9 @@ export function buildVendorSubmission(
     contactPersonName: input.contactPersonName,
     contactCellPhone: input.contactCellPhone,
     contactEmail: input.contactEmail,
-    physicalAddress: input.physicalAddress,
+    // With parts, the composed string is rebuilt here so the two can never disagree.
+    physicalAddress: composedFromParts(input.physicalAddressParts) ?? input.physicalAddress,
+    physicalAddressParts: storedParts(input.physicalAddressParts),
     cipcNumber: input.cipcNumber,
     vatNumber: input.vatNumber,
     website: input.website,
@@ -1101,6 +1145,10 @@ export function buildVendorSubmission(
     staffPerDay: input.staffPerDay,
     vehicleRegistrations: input.vehicleRegistrations,
     loadInSlot: input.loadInSlot,
+    setupDay: input.setupDay,
+    setupSlot: input.setupSlot,
+    // Round 1 F5 -- row by row, never a spread; absent stays undefined and is stripped below.
+    vehicles: storedVehicleRows(input.vehicles),
     loadOutSlot: input.loadOutSlot,
     bio: typeof input.bio === 'string' && input.bio.trim() === '' ? undefined : input.bio,
     paymentMethodsAccepted: input.paymentMethodsAccepted,
@@ -1115,7 +1163,9 @@ export function buildVendorSubmission(
     vatRegistered: input.vatRegistered,
     countryOfBusinessRegistration: input.countryOfBusinessRegistration,
     postalAddressSameAsPhysical: input.postalAddressSameAsPhysical,
-    postalAddress: input.postalAddress,
+    postalAddress: postalAddressString(input),
+    postalAddressParts:
+      input.postalAddressSameAsPhysical === true ? undefined : storedParts(input.postalAddressParts),
     contactPosition: input.contactPosition,
     alternativeContactNumber: input.alternativeContactNumber,
     accountsContactName: input.accountsContactName,
@@ -1149,6 +1199,7 @@ export function buildVendorSubmission(
     gasSafetyInformation: input.gasSafetyInformation,
     foodPreparationOnSite: input.foodPreparationOnSite,
     foodCookingOnSite: input.foodCookingOnSite,
+    staffCount: input.staffCount ?? null,
     staffCountSetupDay: input.staffCountSetupDay,
     staffCountDay1: input.staffCountDay1,
     staffCountDay2: input.staffCountDay2,
@@ -1170,8 +1221,8 @@ export function buildVendorSubmission(
 
     // M2 F14 (vendor-gated-registration-flow) — new fields, copied explicitly field-by-field,
     // never via a `{ ...input }` spread. logoPath/productPhoto1-3Path (+ their UploadedAt
-    // fields) are DELIBERATELY absent here -- they are set only by the separate public
-    // marketing-asset upload route (lib/vendor-marketing-upload-handler.ts), mirroring
+    // fields) are DELIBERATELY absent here -- they are set only by the register route's
+    // staged-asset attach step (lib/vendor-staged-marketing-assets.ts), mirroring
     // proofOfPaymentPath's exclusion from this function exactly. See the M2 golden README.
     facebookHandle: input.facebookHandle,
     instagramHandle: input.instagramHandle,
@@ -1182,7 +1233,11 @@ export function buildVendorSubmission(
     electricalEquipmentEntries: sanitizeElectricalEquipmentEntries(
       input.electricalEquipmentEntries,
     ),
-    gasEquipmentEntries: sanitizeGasEquipmentEntries(input.gasEquipmentEntries),
+    bringsGasEquipment: input.bringsGasEquipment ?? null,
+    gasEquipmentEntries:
+      input.bringsGasEquipment === false
+        ? []
+        : sanitizeGasEquipmentEntries(input.gasEquipmentEntries),
     carRegistrationNumber: input.carRegistrationNumber,
     suvBakkieRegistrationNumber: input.suvBakkieRegistrationNumber,
     panelVanRegistrationNumber: input.panelVanRegistrationNumber,
@@ -1198,7 +1253,11 @@ export function buildVendorSubmission(
     signatureFullName: input.signatureFullName,
 
     // Always system-set — never read from `input`, see the function doc comment above.
-    status: 'submitted',
+    // Round 1 (F2): the full registration is approved at creation; only the initial application
+    // needs an admin. approvalSource records how, approvedAt is the same instant as submittedAt.
+    status: 'approved',
+    approvalSource: 'automatic-on-submit',
+    approvedAt: now,
     submittedAt: now,
   });
 }

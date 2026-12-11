@@ -4,6 +4,8 @@
 import type { ReactNode } from 'react';
 
 import { useVendorFieldError } from './VendorFieldErrorsContext';
+import { VendorOptionalMark } from './VendorRegisterUiContext';
+import { vendorSectionNoteClass } from './VendorSection';
 
 interface VendorRadioGroupOption {
   value: string;
@@ -20,14 +22,20 @@ interface VendorRadioGroupFieldProps {
   onChange: (value: string) => void;
   disabled: boolean;
   required: boolean;
+  /** Explicit error sentence; wins over the registration form's error context. */
+  error?: string;
+  /** Optional note under the legend, in the form's note style. */
+  hint?: string;
+  /** Opt-in: one option per row at every width, for long option texts. */
+  stacked?: boolean;
 }
 
-const legendClass = 'font-mono text-[11px] tracking-[0.16em] text-muted';
-const optionLabelClass = 'flex min-h-11 items-center gap-2 font-sans text-[15px] text-ink';
+const legendClass = 'nos-form-label';
+const optionLabelClass = 'flex min-h-11 items-start gap-2 py-2.5 font-sans text-[15px] leading-6 text-ink';
 const detailLabelClass = 'flex min-h-11 flex-col gap-1 font-sans text-[15px] text-ink';
 const errorClass = 'font-sans text-[14px] text-[var(--status-error)]';
 const radioClass =
-  'size-6 shrink-0 border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
+  'size-6 shrink-0 accent-primary border border-rule outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-primary focus-visible:outline-offset-[3px] disabled:opacity-60';
 
 export function VendorRadioGroupField({
   fieldKey,
@@ -38,10 +46,15 @@ export function VendorRadioGroupField({
   onChange,
   disabled,
   required,
+  error: explicitError,
+  hint,
+  stacked = false,
 }: VendorRadioGroupFieldProps) {
-  const error = useVendorFieldError(fieldKey);
+  const error = useVendorFieldError(fieldKey, explicitError);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ');
 
   return (
     <fieldset
@@ -49,14 +62,21 @@ export function VendorRadioGroupField({
       className="space-y-2"
       aria-required={required ? 'true' : undefined}
       aria-invalid={error ? true : undefined}
-      aria-describedby={error ? errorId : undefined}
+      aria-describedby={describedBy || undefined}
     >
       <legend className={legendClass}>
         {label}
+        <VendorOptionalMark required={required} />
       </legend>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      {hint ? (
+        <p id={hintId} className={vendorSectionNoteClass}>
+          {hint}
+        </p>
+      ) : null}
+      <div className={stacked ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 gap-2 sm:grid-cols-3'}>
         {options.map((option) => {
-          const optionId = `${id}-${option.value}`;
+          // A stored value may be a sentence (pack-up), so the DOM id is made space-free.
+          const optionId = `${id}-${option.value.replace(/[^A-Za-z0-9_-]+/g, '-')}`;
           const detail = optionDetails?.[option.value];
           const radio = (
             <input

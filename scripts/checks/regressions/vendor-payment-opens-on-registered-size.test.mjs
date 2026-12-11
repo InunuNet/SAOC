@@ -74,7 +74,25 @@ function loadPricing(globals) {
     { '../../lib/checkout-reservation': checkout, '../../lib/demo-ticket-type': {} },
     globals,
   );
-  return { pricing, quote, formatRand: rand.formatRand };
+  return { pricing, quote, rand, formatRand: rand.formatRand };
+}
+
+// Round 1 F2/F4: the page and the route price the whole registered order (stand, tables, chairs)
+// through lib/vendor-order-charge.ts. The module and its three imports are pure, so the test loads
+// them for real and keeps proving that the route charges what the page rendered.
+function loadOrderCharge(real, deployEnv) {
+  const orderPricing = runModule('lib/vendor-order-pricing.ts', { './vendor-stand-pricing': real.pricing }, {});
+  const paidSize = runModule('lib/vendor-stand-paid-size.ts', { '@/lib/deploy-env': deployEnv, '@/components/nos/cheapest-admission': real.rand }, {});
+  return runModule(
+    'lib/vendor-order-charge.ts',
+    {
+      './vendor-order-pricing': orderPricing,
+      './vendor-stand-price-quote': real.quote,
+      './vendor-stand-paid-size': paidSize,
+      './vendor-stand-pricing': real.pricing,
+    },
+    {},
+  );
 }
 
 // Values built inside the vm context have that realm's prototypes; deepEqual needs plain ones.
@@ -119,7 +137,7 @@ function fixedClock(iso) {
   };
 }
 
-async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart = SHOW_START) {
+async function renderPageLoose(submission, nowIso = '2026-12-04T10:00:00Z', showStart = SHOW_START) {
   const FormStub = () => undefined;
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
@@ -173,6 +191,11 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
       '@/lib/vendor-stand-pricing': real.pricing,
       '@/lib/vendor-stand-price-quote': real.quote,
       '@/lib/vendor-stand-price-quotes-now': priceQuotesNow,
+      '@/lib/vendor-order-charge': loadOrderCharge(real, deployEnv),
+      '@/lib/show-window-lookup': {
+        resolveShowWindowLookup: async () => () => ({ startDate: showStart, endDate: showStart }),
+      },
+      '@/lib/tickets-constants': { NATIONAL_SHOW_ID: 'nos-2027' },
       '@/lib/payments/pending-hold': pendingHold,
       '@/lib/vendor-stand-payment-token': {
         verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: 'sub-1', nonce: 'nonce-1' }),
@@ -189,6 +212,11 @@ async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart
   );
   const tree = await exportsOf.default({ searchParams: Promise.resolve({ token: 'tok' }) });
   const forms = findAll(tree, (node) => node.type === FormStub);
+  return { forms, tree, real };
+}
+
+async function renderPage(submission, nowIso = '2026-12-04T10:00:00Z', showStart = SHOW_START) {
+  const { forms, real } = await renderPageLoose(submission, nowIso, showStart);
   assert.equal(forms.length, 1, 'the payment form must render');
   return { props: forms[0].props, real };
 }
@@ -322,7 +350,7 @@ test('the form opens on the size it is given, and on 1 when given none', () => {
 
 test('each size row shows the server-supplied amount, with no early-bird or "was" price', () => {
   const regular = mountForm({ prices: REGULAR_QUOTES }).render();
-  assert.deepEqual(rowPrices(regular), ['R3500', 'R6500', 'R9680']);
+  assert.deepEqual(rowPrices(regular), ['R3,500', 'R6,500', 'R9,680']);
   assert.ok(findAll(regular, (n) => n.type === 'label').every((l) => !text(l).includes('Early-bird')));
 });
 
@@ -339,17 +367,17 @@ test('Pay Now uses the ticket checkout button and total markup, and the total is
   assert.ok(text(submit).includes('Pay Now'));
   const [block] = findAll(tree, (n) => n.props?.['data-catalogue-total'] !== undefined);
   assert.equal(block.props.className, 'nk-checkout-total');
-  assert.deepEqual(totalOf(tree), { text: 'Total R9680', live: 'polite' });
+  assert.deepEqual(totalOf(tree), { text: 'Total R9,680', live: 'polite' });
 });
 
 test('the total follows the selected size', () => {
   const { render } = mountForm({ prices: REGULAR_QUOTES, initialBoothSize: 3 });
   const first = render();
-  assert.equal(totalOf(first).text, 'Total R9680');
+  assert.equal(totalOf(first).text, 'Total R9,680');
   radios(first).find((r) => r.props.value === 2).props.onChange();
-  assert.equal(totalOf(render()).text, 'Total R6500');
+  assert.equal(totalOf(render()).text, 'Total R6,500');
   radios(first).find((r) => r.props.value === 1).props.onChange();
-  assert.equal(totalOf(render()).text, 'Total R3500');
+  assert.equal(totalOf(render()).text, 'Total R3,500');
 });
 
 test('with no resolvable prices no amount is shown or guessed, and Pay Now remains', () => {
@@ -391,7 +419,11 @@ test('leaving the preselected size alone POSTs that size', async () => {
 
 const SUBMISSION_ID = 'sub-1';
 
-function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
+// Round 1 F2/F4: the route prices the size STORED on the submission and ignores the body's size
+// for a registered one, so each fixture stores the size under test.
+const STORED_SIZE_NAME = { 1: 'single', 2: 'double', 3: 'triple' };
+
+function loadRoute({ nowIso, testMode = false, showStart = SHOW_START, storedSize = 1, stored = null }) {
   const FixedDate = fixedClock(nowIso);
   const real = loadPricing({ Date: FixedDate });
   const sandbox = runModule('lib/ozow-sandbox-test-mode-shared.ts', {}, {});
@@ -402,7 +434,8 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
   const handoffs = [];
   const snapshot = (collection) => ({
     exists: collection === 'vendorSubmissions',
-    data: () => (collection === 'vendorSubmissions' ? approved('single') : undefined),
+    data: () =>
+      collection === 'vendorSubmissions' ? (stored ?? approved(STORED_SIZE_NAME[storedSize])) : undefined,
   });
   const db = {
     collection: (name) => ({ doc: (id) => ({ name, id, get: async () => snapshot(name) }) }),
@@ -470,6 +503,7 @@ function loadRoute({ nowIso, testMode = false, showStart = SHOW_START }) {
       '@/lib/vendor-submissions': { VENDOR_SUBMISSIONS_COLLECTION: 'vendorSubmissions' },
       '@/lib/vendor-stand-orders': orders,
       '@/lib/vendor-stand-pricing': real.pricing,
+      '@/lib/vendor-order-charge': loadOrderCharge(real, deployEnv),
       '@/lib/vendor-stand-price-quote': real.quote,
       '@/lib/vendor-stand-payment-token': {
         verifyVendorStandPaymentToken: () => ({ ok: true, vendorSubmissionId: SUBMISSION_ID, nonce: 'nonce-1' }),
@@ -521,7 +555,7 @@ test('the real route charges exactly what the page rendered, every size, both si
   for (const [label, nowIso] of INSTANTS) {
     const quotes = await pageQuotes(nowIso);
     for (const quote of quotes) {
-      const { post, writes, handoffs } = loadRoute({ nowIso });
+      const { post, writes, handoffs } = loadRoute({ nowIso, storedSize: quote.size });
       const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
       const body = await res.json();
       assert.equal(res.status, 200, `${label}, size ${quote.size}`);
@@ -537,7 +571,7 @@ test('the real route charges exactly what the page rendered, every size, both si
 test('page open across the cutoff: the amount is unchanged, so it is accepted (no early-bird step)', async () => {
   const shown = await pageQuotes(LAST_EARLY_BIRD_INSTANT);
   for (const quote of shown) {
-    const { post, writes } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+    const { post, writes } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT, storedSize: quote.size });
     const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
     assert.equal(res.status, 200, `size ${quote.size}`);
     assert.equal(writes.length, 1);
@@ -556,7 +590,7 @@ const staleQuotes = (quotes) =>
 test('a stale amount is refused, nothing is written or handed to the gateway', async () => {
   const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
   for (const quote of shown) {
-    const { post, writes, handoffs } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+    const { post, writes, handoffs } = loadRoute({ nowIso: FIRST_REGULAR_INSTANT, storedSize: quote.size });
     const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
     const body = await res.json();
     assert.equal(res.status, 409, `size ${quote.size}`);
@@ -582,7 +616,7 @@ test('a request without a usable expectedAmountCents is refused the same way (no
 });
 
 test('an expected amount for a different size than the one submitted is refused', async () => {
-  const { post, writes } = loadRoute({ nowIso: '2026-12-04T10:00:00Z' });
+  const { post, writes } = loadRoute({ nowIso: '2026-12-04T10:00:00Z', storedSize: 3 });
   const res = await post({ boothSize: 3, expectedAmountCents: 350000 });
   assert.equal(res.status, 409);
   assert.equal(writes.length, 0);
@@ -608,13 +642,13 @@ test('the R0.01 test-charge setting neither causes nor hides a mismatch', async 
 
 test('end to end with a stale quote: the form shows the current amounts, does not redirect, and a second press pays them', async () => {
   const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
-  const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
+  const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT, storedSize: 2 });
   const respond = async (body) => {
     const res = await route.post(body);
     return { ok: res.status < 400, status: res.status, json: () => res.json() };
   };
   const { render, posts, RedirectStub } = mountForm({ prices: shown, initialBoothSize: 2 }, { respond });
-  assert.equal(totalOf(render()).text, 'Total R5500');
+  assert.equal(totalOf(render()).text, 'Total R5,500');
 
   const [form] = findAll(render(), (n) => n.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
@@ -624,8 +658,8 @@ test('end to end with a stale quote: the form shows the current amounts, does no
   const refreshed = render();
   assert.equal(findAll(refreshed, (n) => n.type === RedirectStub).length, 0, 'no redirect on a price change');
   assert.equal(route.writes.length + route.handoffs.length, 0, 'nothing was created');
-  assert.deepEqual(rowPrices(refreshed), ['R3500', 'R6500', 'R9680']);
-  assert.deepEqual(totalOf(refreshed), { text: 'Total R6500', live: 'polite' });
+  assert.deepEqual(rowPrices(refreshed), ['R3,500', 'R6,500', 'R9,680']);
+  assert.deepEqual(totalOf(refreshed), { text: 'Total R6,500', live: 'polite' });
   assert.equal(submitOf(refreshed).props.disabled, false, 'Pay Now is available again');
   assert.deepEqual(findAll(refreshed, (n) => n.props?.role === 'alert'), [], 'no error banner');
 
@@ -638,7 +672,7 @@ test('end to end with a stale quote: the form shows the current amounts, does no
   assert.equal(findAll(render(), (n) => n.type === RedirectStub).length, 1, 'then it redirects');
 });
 
-test('the price-changed sentence is an unset wording gap: nothing extra is rendered', async () => {
+test('the price-changed sentence is shown once the price has changed (10 Dec usability, P1-9)', async () => {
   const shown = staleQuotes(await pageQuotes(LAST_EARLY_BIRD_INSTANT));
   const route = loadRoute({ nowIso: FIRST_REGULAR_INSTANT });
   const respond = async (body) => {
@@ -649,7 +683,12 @@ test('the price-changed sentence is an unset wording gap: nothing extra is rende
   const [form] = findAll(render(), (n) => n.type === 'form');
   form.props.onSubmit({ preventDefault: noop });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(findAll(render(), (n) => n.props?.role === 'status'), []);
+  const notices = findAll(render(), (n) => n.props?.role === 'status');
+  assert.equal(notices.length, 1);
+  assert.equal(
+    notices[0].props.children,
+    'The price for your stand has changed since you opened this page. Please check the new total before you pay.',
+  );
 });
 
 // ---- form: hydration and double submit -----------------------------------------------------
@@ -734,7 +773,7 @@ test('page quote and route charge agree, at the table price, on both sides of th
         const want = PRICE_CENTS[quote.size];
         const where = `${label} at ${nowIso} size ${quote.size}`;
         assert.equal(quote.amountCents, want, `page: ${where}`);
-        const { post } = loadRoute({ nowIso, showStart });
+        const { post } = loadRoute({ nowIso, showStart, storedSize: quote.size });
         const res = await post({ boothSize: quote.size, expectedAmountCents: quote.amountCents });
         assert.equal(res.status, 200, `route: ${where}`);
         assert.equal((await res.json()).amount, (want / 100).toFixed(2), `route: ${where}`);
@@ -743,8 +782,83 @@ test('page quote and route charge agree, at the table price, on both sides of th
   }
 });
 
-test('noon SAST on 25 June charges the single stand price, R3500, with no discount', async () => {
+test('noon SAST on 25 June charges the single stand price, R3,500, with no discount', async () => {
   const showStart = new Date('2027-09-23T00:00:00+02:00');
   const [single] = await pageQuotes('2027-06-25T10:00:00Z', showStart);
   assert.equal(single.amount, 3500);
+});
+
+// ---- legacy record with no stored size but stored tables and chairs (Grok QA r1, #400) --------
+const SIZELESS_WITH_EXTRAS = { status: 'approved', businessName: 'Legacy Co', boothCount: 4, tableCount: 2, chairCount: 4 };
+const DOUBLE_WITH_EXTRAS_CENTS = 762000; // R6,500 stand + 2 tables at R400 + 4 chairs at R80
+
+test('a sizeless record with extras: the page quotes every size with the stored extras included', async () => {
+  const { props } = await renderPage(SIZELESS_WITH_EXTRAS);
+  assert.equal(props.order, null);
+  assert.deepEqual(plain(props.orderBySize[2].totalCents), DOUBLE_WITH_EXTRAS_CENTS);
+  assert.deepEqual(
+    [1, 2, 3].map((size) => plain(props.orderBySize[size].totalCents)),
+    [350000 + 112000, 650000 + 112000, 968000 + 112000],
+  );
+});
+
+test('a sizeless record choosing Double posts the server total and the real route accepts it', async () => {
+  const { props } = await renderPage(SIZELESS_WITH_EXTRAS);
+  const { render, posts } = mountForm({
+    initialBoothSize: undefined,
+    prices: props.prices,
+    orderBySize: props.orderBySize,
+  });
+  radios(render()).find((r) => r.props.value === 2).props.onChange();
+  const [form] = findAll(render(), (node) => node.type === 'form');
+  form.props.onSubmit({ preventDefault: noop });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(posts[0].body, { token: 'tok', boothSize: 2, expectedAmountCents: DOUBLE_WITH_EXTRAS_CENTS });
+  const { post, writes, handoffs } = loadRoute({ nowIso: '2026-12-04T10:00:00Z', stored: SIZELESS_WITH_EXTRAS });
+  const res = await post(posts[0].body);
+  assert.equal(res.status, 200);
+  assert.equal(writes.length, 1);
+  assert.equal(handoffs.length, 1);
+});
+
+test('a 409 that carries the order is always applied, so a second Pay Now succeeds', async () => {
+  const { props } = await renderPage(SIZELESS_WITH_EXTRAS);
+  const stale = { ...props.orderBySize, 2: { ...props.orderBySize[2], totalCents: DOUBLE_WITH_EXTRAS_CENTS - 8000 } };
+  const { post } = loadRoute({ nowIso: '2026-12-04T10:00:00Z', stored: SIZELESS_WITH_EXTRAS });
+  // The mounted form posts to the real route; the route's own answer goes back to the form.
+  const respond = async (body) => {
+    const res = await post(body);
+    return { ok: res.status >= 200 && res.status < 300, status: res.status, json: async () => res.json() };
+  };
+  const { render, posts } = mountForm(
+    { initialBoothSize: 2, prices: props.prices, orderBySize: stale },
+    { respond },
+  );
+  const submit = async () => {
+    const [form] = findAll(render(), (node) => node.type === 'form');
+    form.props.onSubmit({ preventDefault: noop });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await submit();
+  assert.equal(posts[0].body.expectedAmountCents, stale[2].totalCents);
+  await submit();
+  assert.equal(posts[1].body.expectedAmountCents, DOUBLE_WITH_EXTRAS_CENTS, 'the 409 order was not applied');
+});
+
+test('unchargeable stored counts show the contact message and no payment form', async () => {
+  for (const extras of [{ tableCount: 51 }, { chairCount: 1.5 }, { tableCount: -1 }, { chairCount: '2' }]) {
+    for (const size of [undefined, 'double']) {
+      const submission = { status: 'approved', businessName: 'Bad Counts', boothSize: size, ...extras };
+      const { forms, tree } = await renderPageLoose(submission);
+      assert.equal(forms.length, 0, `form rendered for ${JSON.stringify(extras)} size ${size}`);
+      assert.ok(JSON.stringify(tree).includes('Please contact SAOC about your stand order.'));
+      assert.ok(!JSON.stringify(tree).includes('Pay Now'));
+    }
+  }
+});
+
+test('the payment page heading is the golden UI word', async () => {
+  const { tree } = await renderPageLoose(approved('single'));
+  assert.ok(JSON.stringify(tree).includes('Complete payment for the 2027 National Orchid Show.'));
+  assert.ok(!JSON.stringify(tree).includes('for your stand at the 2027'));
 });

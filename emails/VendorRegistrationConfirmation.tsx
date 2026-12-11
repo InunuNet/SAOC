@@ -1,9 +1,8 @@
-import EmailShell, { ShellButton, ShellHeading, ShellText } from './_shared/EmailShell';
+import EmailShell, { ShellHeading, ShellText } from './_shared/EmailShell';
 
 interface VendorRegistrationConfirmationProps {
   businessName: string;
   contactPersonName: string;
-  photoUploadUrl?: string;
 }
 
 /**
@@ -13,7 +12,6 @@ interface VendorRegistrationConfirmationProps {
 export default function VendorRegistrationConfirmation({
   businessName,
   contactPersonName,
-  photoUploadUrl,
 }: VendorRegistrationConfirmationProps) {
   return (
     <EmailShell family="B" preview="We received your vendor registration — SAOC">
@@ -22,10 +20,7 @@ export default function VendorRegistrationConfirmation({
       <ShellText>
         Thank you for registering <strong>{businessName}</strong> as a vendor for the National Orchid Show. We have received your submission.
       </ShellText>
-      <ShellText>Our team will review your registration and be in touch.</ShellText>
-      {photoUploadUrl && (
-        <ShellButton href={photoUploadUrl}>Upload your product photos</ShellButton>
-      )}
+      <ShellText>We will email you a link to pay for your stand.</ShellText>
       <ShellText size="small">
         Any phytosanitary/import permit, CITES permit, or food-handling certificate numbers
         you supplied are recorded as submitted and are not verified by SAOC. Ensuring their

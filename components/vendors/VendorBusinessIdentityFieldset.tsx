@@ -3,7 +3,7 @@ import {
   type VendorRegisterFieldChangeHandler,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
-import { VendorBusinessAddressFieldset } from './VendorBusinessAddressFieldset';
+import { VendorVatFields } from './VendorBusinessAddressFieldset';
 import { VendorCheckboxField } from './VendorCheckboxField';
 import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
@@ -36,6 +36,7 @@ export function VendorBusinessIdentityFieldset({
     <>
       <VendorFormField
         fieldKey="businessName"
+        autoComplete="organization"
         label="Vendor / business name"
         htmlType="text"
         value={state.businessName}
@@ -96,7 +97,7 @@ export function VendorBusinessIdentityFieldset({
         placeholder="e.g. 2019/123456/07"
         maxLength={50}
       />
-      <VendorBusinessAddressFieldset state={state} onFieldChange={onFieldChange} disabled={disabled} />
+      <VendorVatFields state={state} onFieldChange={onFieldChange} disabled={disabled} />
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { isValidPhone } from '@/lib/phone';
+import { phoneProblemMessage } from '@/lib/phone';
 import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
 import { humaniseFieldError } from '@/lib/vendor-register-response';
 import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-booth-sizes';
@@ -64,6 +65,7 @@ export function validateVendorApplyFormClientSide(state: VendorApplyFormValues):
   const contactCellPhone = state.contactCellPhone.trim();
   if (requireText(contactCellPhone, 'contactCellPhone', MAX_LENGTHS.contactCellPhone, errors)) {
     if (!isValidPhone(contactCellPhone)) {
+      errors.push(phoneProblemMessage('contactCellPhone', contactCellPhone));
       errors.push('contactCellPhone must be a valid phone number');
     }
   }
@@ -108,10 +110,10 @@ const VENDOR_APPLY_FIELD_LABELS: Record<VendorApplyFieldKey, string> = {
   contactEmail: 'Contact email',
   contactCellPhone: 'Contact cell phone',
   vendorCategory: 'Vendor category & products',
-  indicativeBoothCount: 'Indicative number of stands',
+  indicativeBoothCount: 'Stand size',
 };
 
-const BOOTH_COUNT_MESSAGE = 'Choose 1, 2 or 3 stands.';
+const BOOTH_COUNT_MESSAGE = 'Choose a stand size.';
 const VENDOR_APPLY_GENERIC_ERROR = 'Please check the highlighted fields.';
 
 /**

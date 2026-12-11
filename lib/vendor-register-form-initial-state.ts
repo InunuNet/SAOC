@@ -1,3 +1,4 @@
+import { EMPTY_VENDOR_ADDRESS } from './vendor-address';
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 
 // Extracted out of VendorRegisterForm.tsx to keep that component under this project's
@@ -16,13 +17,13 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   contactEmail: '',
   accountsContactName: '',
   accountsContactEmail: '',
-  physicalAddress: '',
+  physicalAddressParts: { ...EMPTY_VENDOR_ADDRESS },
   postalAddressSameAsPhysical: false,
-  postalAddress: '',
+  postalAddressParts: { ...EMPTY_VENDOR_ADDRESS },
   cipcNumber: '',
   vatRegistered: '',
   vatNumber: '',
-  countryOfBusinessRegistration: '',
+  countryOfBusinessRegistration: 'South Africa',
   website: '',
   emergencyContactName: '',
   emergencyContactRelationship: '',
@@ -57,31 +58,27 @@ export const INITIAL_STATE: VendorRegisterFormState = {
   electricalOutletsRequired: '',
   electricalEquipmentEntries: [],
   gasEquipmentEntries: [],
+  bringsGasEquipment: '',
 
   waterRequired: '',
   waterIntendedUse: '',
   wastewaterDrainageRequired: '',
   wastewaterDrainageDetails: '',
-  staffCountSetupDay: '',
-  staffCountDay1: '',
-  staffCountDay2: '',
-  staffCountDay3: '',
-  staffCountBreakdownDay: '',
+  staffCount: '',
 
-  carRegistrationNumber: '',
-  suvBakkieRegistrationNumber: '',
-  panelVanRegistrationNumber: '',
-  deliveryVanRegistrationNumber: '',
-  truckRegistrationNumber: '',
-  trailerRegistrationNumber: '',
-  otherVehicleRegistrationNumber: '',
-  otherVehicleDescription: '',
-
-  loadInSlot: '',
+  setupDay: '',
+  setupSlot: '',
+  vehicles: [],
   loadOutSlot: '',
   bio: '',
 
   marketingPermission: '',
+  marketingAssets: {
+    logo: null,
+    'product-photo-1': null,
+    'product-photo-2': null,
+    'product-photo-3': null,
+  },
 
   publicLiabilityInsurancePolicyNumber: '',
   productLiabilityInsurancePolicyNumber: '',

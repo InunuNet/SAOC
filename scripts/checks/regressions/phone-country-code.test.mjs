@@ -21,10 +21,12 @@ import {
   normalisePhoneInput,
   splitPhone,
 } from '../../../lib/phone.ts';
-import { isValidMobile } from '../../../lib/registration.ts';
-import { validateSponsorEnquiry } from '../../../lib/sponsor-enquiry.ts';
-import { validateVendorApplicationInput } from '../../../lib/vendor-applications.ts';
-import { validateVendorSubmissionInput } from '../../../lib/vendor-submissions.ts';
+import './ts-extensionless-resolver.mjs';
+
+const { isValidMobile } = await import('../../../lib/registration.ts');
+const { validateSponsorEnquiry } = await import('../../../lib/sponsor-enquiry.ts');
+const { validateVendorApplicationInput } = await import('../../../lib/vendor-applications.ts');
+const { validateVendorSubmissionInput } = await import('../../../lib/vendor-submissions.ts');
 
 const SA_MOBILE = '+27821234567';
 const GOOD_PHONES = [SA_MOBILE, '+447911123456', '+12025550123', '+18761234567'];

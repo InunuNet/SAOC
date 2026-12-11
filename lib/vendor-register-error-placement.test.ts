@@ -55,6 +55,14 @@ function reportedKeys(): Set<string> {
 // for legacy fields the form no longer sends or renders, and the whole-body check.
 const SUMMARY_ONLY_KEYS = [
   'boothCount',
+  // The retired per-day staff counts: the server still checks them on old records only.
+  'staffCountSetupDay',
+  'staffCountDay1',
+  'staffCountDay2',
+  'staffCountDay3',
+  'staffCountBreakdownDay',
+  'carRegistrationNumber',
+  'deliveryVanRegistrationNumber',
   'electricalEquipmentContinuousDetails',
   'electricalEquipmentContinuousOperation',
   'electricalEquipmentList',
@@ -74,18 +82,25 @@ const SUMMARY_ONLY_KEYS = [
   'input',
   'livePlantTypes',
   'livePlantTypesOther',
+  'loadInSlot',
+  'otherVehicleDescription',
+  'otherVehicleRegistrationNumber',
+  'panelVanRegistrationNumber',
   'plantsImportedForEvent',
   'productLiabilityInsuranceStatus',
   'sellsLivePlants',
   'socialMediaHandle',
   'specialWasteRequirements',
   'staffPerDay',
+  'suvBakkieRegistrationNumber',
   'trailerAttached',
+  'trailerRegistrationNumber',
+  'truckRegistrationNumber',
   'vehicleHeight',
   'vehicleLength',
   'vehicleRegistrations',
-  'vehicleType',
-  'vehicleTypeOther',
+  // No longer asked on the form (10 Dec usability redesign); the server still validates it.
+  'paymentReference',
 ];
 
 test('the enumeration finds the keys the validators produce', () => {
@@ -156,6 +171,7 @@ test('every placed key is shown by a rendered element', () => {
     wastewaterDrainageRequired: 'true',
     waterRequired: 'true',
     powerRequired: 'true',
+    bringsGasEquipment: 'true',
     vendorCategory: ['food-beverage-retailer', 'other'],
     wasteTypes: ['other'],
     electricalEquipmentEntries: [{ equipment: '', quantity: '', wattage: '', runningTimePerDay: '' }],
@@ -174,6 +190,7 @@ test('every placed key is shown by a rendered element', () => {
         disabled: false,
         summary: buildVendorOrderSummary(open, null),
         currentIndex: 0,
+        onGoToStep: () => {},
         banner: null,
       }),
     ),

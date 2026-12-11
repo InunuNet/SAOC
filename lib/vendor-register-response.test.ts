@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { humaniseFieldError } from './vendor-register-response.ts';
+import { describeVendorRegistrationResponse, humaniseFieldError } from './vendor-register-response.ts';
 
 const GENERIC = 'Please check the highlighted fields.';
 
@@ -54,3 +54,39 @@ for (const [raw, expected] of CASES) {
     assert.equal(result, expected);
   });
 }
+
+test('a success body with a payment link carries it; anything but an https link is dropped', () => {
+  const withLink = describeVendorRegistrationResponse(201, {
+    success: true,
+    id: 'abc',
+    paymentUrl: 'https://pay.example.test/pay?token=x',
+  });
+  assert.equal(withLink.kind === 'success' && withLink.paymentUrl, 'https://pay.example.test/pay?token=x');
+  for (const bad of ['javascript:alert(1)', 'http://x.test', 42, null]) {
+    const res = describeVendorRegistrationResponse(201, { success: true, id: 'abc', paymentUrl: bad });
+    assert.equal(res.kind === 'success' && res.paymentUrl, undefined);
+  }
+  const none = describeVendorRegistrationResponse(201, { success: true, id: 'abc' });
+  assert.equal(none.kind === 'success' && none.paymentUrl, undefined);
+});
+
+test('a payment link on the configured NOS origin is kept, even over http; other http hosts are not', () => {
+  const previous = process.env.NEXT_PUBLIC_NOS_SITE_URL;
+  process.env.NEXT_PUBLIC_NOS_SITE_URL = 'http://nos.localhost:3002/';
+  try {
+    const local = 'http://nos.localhost:3002/vsp?token=abc';
+    const kept = describeVendorRegistrationResponse(201, { success: true, id: 'abc', paymentUrl: local });
+    assert.equal(kept.kind === 'success' && kept.paymentUrl, local);
+    for (const bad of [
+      'http://nos.localhost:3003/vsp',
+      'http://evil.test/vsp',
+      'http://nos.localhost:3002.evil.test/vsp',
+    ]) {
+      const res = describeVendorRegistrationResponse(201, { success: true, id: 'abc', paymentUrl: bad });
+      assert.equal(res.kind === 'success' && res.paymentUrl, undefined, bad);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_NOS_SITE_URL;
+    else process.env.NEXT_PUBLIC_NOS_SITE_URL = previous;
+  }
+});

@@ -12,9 +12,12 @@ import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { MAX_PRODUCT_PHOTO_COUNT, countProductPhotoPaths } from '@/lib/vendor-product-photos';
-import { decidePhotoLink } from '@/lib/vendor-photo-link-eligibility';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
-import { PAID_SIZE_MISMATCH_MARKER, PAID_SIZE_MISMATCH_TITLE } from '@/lib/vendor-stand-paid-size';
+import {
+  PAID_SIZE_MISMATCH_MARKER,
+  PAID_SIZE_MISMATCH_TITLE,
+  STAND_SIZE_DISPLAY_LABELS,
+} from '@/lib/vendor-stand-paid-size';
 import { DetailDrawer, DetailSection } from './DetailDrawer';
 import { StatusPill } from './StatusPill';
 import { AdminTable } from './table/AdminTable';
@@ -23,8 +26,14 @@ import { TableToolbar, type FilterOption } from './table/TableToolbar';
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, FOCUS_RING } from './tokens';
 import { useDrawerParam } from './useDrawerParam';
 import { VendorPaymentLinkControl } from './VendorPaymentLinkControl';
+import {
+  AUTO_APPROVED_LABEL,
+  PAYMENT_LINK_EMAIL_NOT_SENT_LABEL,
+  isAutoApproved,
+  paymentLinkEmailNotSent,
+  withPaymentLinkEmailCleared,
+} from '@/lib/vendor-auto-approval';
 import { VendorPaymentLinkRevokeControl } from './VendorPaymentLinkRevokeControl';
-import { VendorPhotoLinkControl } from './VendorPhotoLinkControl';
 
 // Stand-payment pill tones reuse StatusPill's existing styles: in-flight reads as "in progress",
 // paid as "settled", anything else as neutral.
@@ -77,6 +86,8 @@ interface VendorReviewTableProps {
   standPaymentStatusById?: Record<string, VendorStandOrderStatus>;
   /** Submission ids whose paid booth size differs from the registered size. */
   sizeMismatchById?: Record<string, boolean>;
+  /** Submission id to the rand text of its paid stand order. */
+  standAmountById?: Record<string, string>;
 }
 
 // Product photos are optional, like the logo (Brad, 4 Dec 2026): the committee sees how many of
@@ -90,6 +101,7 @@ export function VendorReviewTable({
   submissions,
   standPaymentStatusById = {},
   sizeMismatchById = {},
+  standAmountById = {},
 }: VendorReviewTableProps) {
   const [rows, setRows] = useState(submissions);
   // Per vendor, never table-wide (QA r3): one vendor's action finishing must not re-enable
@@ -100,8 +112,6 @@ export function VendorReviewTable({
   // Hotfix (contracts/golden/vendor-stand-payment-link-visibility) -- fetched links, keyed by
   // vendorSubmissionId, so the manual-copy fallback stays visible after a successful fetch.
   const [paymentUrlById, setPaymentUrlById] = useState<Record<string, string>>({});
-  // Photo-resume links (vendor-flow-fixes F2), keyed by vendorSubmissionId, same fallback role.
-  const [photoUrlById, setPhotoUrlById] = useState<Record<string, string>>({});
   // SEC-22: how many links each row has minted here. Part of the revoke control's key, so a new
   // link remounts it: a stale "Payment link disabled." never sits beside a live link.
   const [linkMintsById, setLinkMintsById] = useState<Record<string, number>>({});
@@ -163,6 +173,8 @@ export function VendorReviewTable({
       const paymentUrl = body.paymentUrl;
       setPaymentUrlById((current) => ({ ...current, [id]: paymentUrl }));
       setLinkMintsById((current) => ({ ...current, [id]: (current[id] ?? 0) + 1 }));
+      // The route clears standPaymentLinkEmailFailedAt on success; mirror it so the label goes.
+      setRows((current) => current.map((row) => withPaymentLinkEmailCleared(row, id)));
 
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {
@@ -209,38 +221,6 @@ export function VendorReviewTable({
       return rest;
     });
     return true;
-  }
-
-  // Same per-vendor pending and error state, and copy-with-visible-fallback, as the payment link.
-  // The route ALWAYS mints a fresh link and sends no email.
-  async function handleGetPhotoLink(id: string) {
-    markPending(id);
-    setError(null);
-
-    try {
-      const res = await fetch(`/api/admin/vendors/${id}/resend-photo-link`, { method: 'POST' });
-      const body = await readAdminResponseBody<{ success?: boolean; photoUrl?: string; error?: string }>(res);
-
-      if (!res.ok || !body.success || !body.photoUrl) {
-        setError(body.error ?? 'Failed to generate the photo upload link.');
-        return;
-      }
-
-      const photoUrl = body.photoUrl;
-      setPhotoUrlById((current) => ({ ...current, [id]: photoUrl }));
-
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        try {
-          await navigator.clipboard.writeText(photoUrl);
-        } catch {
-          // Clipboard write blocked -- the URL stays visible inline as a manual-copy fallback.
-        }
-      }
-    } catch {
-      setError('Failed to reach the server. Please try again.');
-    } finally {
-      clearPending(id);
-    }
   }
 
   // F30 -- publishes the allowlisted projection to the public listing. A 'consent-missing'
@@ -390,7 +370,14 @@ export function VendorReviewTable({
       case 'submitted':
         return formatAdminDate(row.submittedAt);
       case 'status':
-        return <StatusPill status={row.status} />;
+        return (
+          <span className="inline-flex max-w-full flex-wrap items-center gap-2">
+            <StatusPill status={row.status} />
+            {isAutoApproved(row) && (
+              <span className="text-[12px] text-muted">{AUTO_APPROVED_LABEL}</span>
+            )}
+          </span>
+        );
       case 'standPayment': {
         const payment = standPaymentOf(row.id);
         return (
@@ -433,11 +420,6 @@ export function VendorReviewTable({
   function renderFooter(row: VendorSubmission): React.ReactNode {
     const actions = AVAILABLE_ACTIONS[row.status] ?? [];
     const standPaymentStatus = standPaymentOf(row.id);
-    const uploadedProductPhotoCount = countUploadedProductPhotos(row);
-    const showPhotoLink = decidePhotoLink({
-      status: row.status,
-      uploadedProductPhotoCount,
-    }).ok;
     const listingState = listingStateById[row.id] ?? (row.listingDocumentId ? 'Published' : null);
     const showListingControls = isVendorListingCandidate(row);
     const listingLines = listingStatusLines(row);
@@ -470,6 +452,14 @@ export function VendorReviewTable({
               onCopyLink={() => handleCopyPaymentLink(row.id)}
             />
           )}
+          {paymentLinkEmailNotSent(row) && standPaymentStatus !== 'paid' && (
+            <span
+              data-payment-link-email-not-sent=""
+              className="self-center text-[13px] font-medium text-[var(--status-warning)]"
+            >
+              {PAYMENT_LINK_EMAIL_NOT_SENT_LABEL}
+            </span>
+          )}
           {row.status === 'approved' && standPaymentStatus !== 'paid' && (
             <VendorPaymentLinkRevokeControl
               key={`${row.id}:${linkMintsById[row.id] ?? 0}`}
@@ -500,13 +490,6 @@ export function VendorReviewTable({
                 {busy ? 'Saving…' : 'Publish to listing'}
               </button>
             ))}
-          {showPhotoLink && (
-            <VendorPhotoLinkControl
-              isPending={busy}
-              photoUrl={photoUrlById[row.id] ?? null}
-              onRequestLink={() => handleGetPhotoLink(row.id)}
-            />
-          )}
         </div>
         <ul className="mt-3 space-y-1 font-sans text-[13px]" data-listing-status="">
           {listingLines.map((line) => (
@@ -535,6 +518,7 @@ export function VendorReviewTable({
             { label: 'Trading name', value: row.tradingName || NOT_PROVIDED },
             { label: 'Category', value: vendorCategoryLabels(row.vendorCategory) },
             { label: 'Status', value: <StatusPill status={row.status} /> },
+            ...(isAutoApproved(row) ? [{ label: 'Registration approval', value: AUTO_APPROVED_LABEL }] : []),
             { label: 'Submitted', value: formatAdminDateTime(row.submittedAt) },
           ]}
         />
@@ -555,7 +539,10 @@ export function VendorReviewTable({
               label: 'Stand size',
               value: (
                 <span className="inline-flex max-w-full items-center gap-2">
-                  {row.boothSize ?? row.boothCount ?? NOT_PROVIDED}
+                  {(row.boothSize ? STAND_SIZE_DISPLAY_LABELS[row.boothSize] : undefined) ??
+                    row.boothSize ??
+                    row.boothCount ??
+                    NOT_PROVIDED}
                   {sizeMismatchById[row.id] ? sizeMismatchMarker() : null}
                 </span>
               ),
@@ -591,6 +578,7 @@ export function VendorReviewTable({
                 </span>
               ),
             },
+            ...(standAmountById[row.id] ? [{ label: 'Amount paid', value: standAmountById[row.id] }] : []),
             { label: 'Office payment', value: row.paymentReceived ? 'Received' : 'Not received' },
           ]}
         />

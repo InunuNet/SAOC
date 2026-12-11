@@ -4,15 +4,17 @@ import {
   type VendorRegisterFieldChangeHandler,
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
+import { isVendorInSouthAfrica } from '@/lib/vendor-address';
+import { VendorAddressFields } from './VendorAddressFields';
 import { VendorBooleanRadioField } from './VendorBooleanRadioField';
 import { VendorCheckboxField } from './VendorCheckboxField';
 import { VendorCountryField } from './VendorCountryField';
 import { VendorFormField } from './VendorFormField';
 
-// VAT/registration-country/address fields, extracted out of VendorBusinessIdentityFieldset.tsx
+// VAT fields (business page) and registration-country/address fields (address page), extracted out of VendorBusinessIdentityFieldset.tsx
 // to keep both components under this project's 150-line-per-component convention (see
-// .claude/rules/coding.md). Rendered immediately after VendorBusinessIdentityFieldset within
-// the "Contact & business details" section -- no own <h2>.
+// .claude/rules/coding.md). The VAT fields render at the end of
+// VendorBusinessIdentityFieldset; the address fields have their own page.
 interface VendorBusinessAddressFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -24,7 +26,7 @@ const VAT_REGISTERED_OPTIONS = [
   { value: 'false', label: 'No' },
 ];
 
-export function VendorBusinessAddressFieldset({
+export function VendorVatFields({
   state,
   onFieldChange,
   disabled,
@@ -53,22 +55,34 @@ export function VendorBusinessAddressFieldset({
           maxLength={50}
         />
       ) : null}
+    </>
+  );
+}
+
+export function VendorBusinessAddressFieldset({
+  state,
+  onFieldChange,
+  disabled,
+}: VendorBusinessAddressFieldsetProps) {
+  const inSouthAfrica = isVendorInSouthAfrica(state.countryOfBusinessRegistration);
+  return (
+    <>
       <VendorCountryField
         fieldKey="countryOfBusinessRegistration"
-        label="Country of business registration"
+        label="Which country is your business registered in?"
         value={state.countryOfBusinessRegistration}
         onChange={(v) => onFieldChange('countryOfBusinessRegistration', v)}
         disabled={disabled}
       />
-      <VendorFormField
-        fieldKey="physicalAddress"
-        label="Physical business address"
-        htmlType="textarea"
-        value={state.physicalAddress}
-        onChange={(v) => onFieldChange('physicalAddress', v)}
+      <VendorAddressFields
+        prefix="physicalAddress"
+        legend="Physical business address"
+        streetLabel="Street address"
+        value={state.physicalAddressParts}
+        onChange={(next) => onFieldChange('physicalAddressParts', next)}
         disabled={disabled}
         required
-        maxLength={500}
+        inSouthAfrica={inSouthAfrica}
       />
 
       <VendorCheckboxField
@@ -78,17 +92,18 @@ export function VendorBusinessAddressFieldset({
         onChange={(v) => onFieldChange('postalAddressSameAsPhysical', v)}
         disabled={disabled}
         required={false}
+        hideOptionalMark
       />
       {isPostalAddressFieldApplicable(state) ? (
-        <VendorFormField
-          fieldKey="postalAddress"
-          label="Postal address"
-          htmlType="textarea"
-          value={state.postalAddress}
-          onChange={(v) => onFieldChange('postalAddress', v)}
+        <VendorAddressFields
+          prefix="postalAddress"
+          legend="Postal address"
+          streetLabel="Street address or PO box"
+          value={state.postalAddressParts}
+          onChange={(next) => onFieldChange('postalAddressParts', next)}
           disabled={disabled}
           required={false}
-          maxLength={500}
+          inSouthAfrica={inSouthAfrica}
         />
       ) : null}
     </>

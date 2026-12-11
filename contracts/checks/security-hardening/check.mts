@@ -76,13 +76,12 @@ const modes: Record<string, () => Promise<void> | void> = {
       same(`xff ${JSON.stringify(c.xff)} fah ${JSON.stringify(c.fah ?? null)}`, clientIpFromHeaders(headers), c.expected);
     }
   },
-  // M2: no direct x-forwarded-for read in app/ and the four routes use the helper
+  // M2: no direct x-forwarded-for read in app/ and the three routes use the helper
   async xffwiring() {
     const routes = [
       'app/api/vendors/register/route.ts',
       'app/api/vendors/register/verify-code/route.ts',
-      'app/api/vendors/[id]/proof-of-payment/route.ts',
-      'app/api/vendors/[id]/marketing-asset/route.ts',
+      'app/api/vendors/register/marketing-asset/route.ts',
     ];
     for (const route of routes) {
       const source = code(route);
@@ -148,22 +147,6 @@ const modes: Record<string, () => Promise<void> | void> = {
     const mod = await import('../../../lib/upload-sniff.ts');
     for (const c of f.sniff) same(`sniff ${c.name}`, mod.sniffFileType(hex(c.hex)), c.expected);
     for (const c of f.matches) same(`matches ${c.hex.slice(0, 8)} ${c.mime}`, mod.matchesDeclaredMime(hex(c.hex), c.mime), c.expected);
-  },
-  // M5: routes cap the streamed body before parsing; handlers sniff
-  uploadwiring() {
-    for (const [route, constant] of [
-      ['app/api/vendors/[id]/proof-of-payment/route.ts', 'PROOF_OF_PAYMENT_MAX_BYTES'],
-      ['app/api/vendors/[id]/marketing-asset/route.ts', 'MARKETING_ASSET_MAX_BYTES'],
-    ] as const) {
-      const source = code(route);
-      mustMatch(`${route} 413`, source, /413/);
-      mustMatch(`${route} streamed cap`, source, /readJsonBodyWithinLimit\(/);
-      mustNotMatch(`${route} unbounded parse`, source, /request\.json\(\)/);
-      mustMatch(`${route} derives limit`, source, new RegExp(`base64BodyLimitBytes\\(\\s*${constant}\\s*\\)`));
-    }
-    for (const handler of ['lib/vendor-proof-of-payment-handler.ts', 'lib/vendor-marketing-upload-handler.ts']) {
-      mustMatch(`${handler} sniffs`, code(handler), /matchesDeclaredMime\(/);
-    }
   },
   // M6: csv
   async csv() {

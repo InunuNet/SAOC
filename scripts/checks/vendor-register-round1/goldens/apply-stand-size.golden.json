@@ -1,0 +1,38 @@
+{
+  "_about": "F3: the first application page (components/vendors/VendorApplyForm.tsx) replaces the 'Indicative number of stands' number box with a Single/Double/Triple choice showing size and price (Brad ruling 2, item 9; meeting 9 Dec: 'booth pricing and sizes require clear display on the initial application page'). The stored field does not change.",
+  "storedField": {
+    "name": "indicativeBoothCount",
+    "type": "number, exactly 1 | 2 | 3 (VENDOR_STAND_BOOTH_SIZES; validateVendorApplicationInput already enforces this)",
+    "change": "none: no migration, every existing application document and every reader keeps working"
+  },
+  "control": {
+    "component": "VendorRadioGroupField (the same control as the registration form's stand size)",
+    "fieldKey": "indicativeBoothCount",
+    "groupId": "vendor-register-indicativeBoothCount",
+    "legend": "Stand size required",
+    "options": [
+      { "value": "1", "label": "1 Single Stand — 2.5m x 3m", "inputId": "vendor-register-indicativeBoothCount-1" },
+      { "value": "2", "label": "2 Stands (Double) — 5m x 3m", "inputId": "vendor-register-indicativeBoothCount-2" },
+      { "value": "3", "label": "3 Stands (Triple) — 7m x 3m", "inputId": "vendor-register-indicativeBoothCount-3" }
+    ],
+    "optionLabelsSource": "BOOTH_SIZE_OPTIONS in components/vendors/VendorBoothFieldset.tsx; move them to one shared module (lib/vendor-stand-size-options.ts) used by both forms so the labels cannot drift",
+    "priceAtOption": "<VendorStandPriceTag quote> per option from server quotes (data-stand-price), exactly as the registration form shows them; none rendered when the quotes are null",
+    "required": true,
+    "noDefault": "no option is pre-selected",
+    "removed": ["the number input", "the hint 'One stand is 2.5m x 3m.' (the size is now in every option label)"]
+  },
+  "page": "app/(nos)/national-show/vendors/apply/page.tsx resolves standPrices with resolveVendorStandPriceQuotes(new Date()) (null on any failure, logged without PII) and passes them to <VendorApplyForm standPrices={...} />.",
+  "payload": "The POST body keeps indicativeBoothCount as a number: Number('2') -> 2.",
+  "validation": "validateVendorApplyFormClientSide keeps its rule (1, 2 or 3); its message for an empty choice becomes 'Choose a stand size.' (UI wording); the field label used in error summaries becomes 'Stand size'.",
+  "errors": "VendorApplyForm passes field errors through its own errorFor(); VendorRadioGroupField reads VendorFieldErrorsContext, so the apply form either provides that context or the radio gains an optional error prop. Either way the error renders under the group with aria-invalid on the fieldset.",
+  "downstream": [
+    { "file": "components/admin/VendorApplicationReviewTable.tsx", "change": "show the size label (e.g. '2 Stands (Double) – 5m x 3m' from VENDOR_STAND_BOOTH_SIZE_LABELS) where it shows the number; column/row label 'Stand size'" },
+    { "file": "components/admin/VendorSubmissionDetail.tsx", "change": "the application row 'Indicative number of stands' becomes 'Stand size' with the size label" },
+    { "file": "lib/vendor-register-response.ts", "change": "field label 'Indicative number of stands' -> 'Stand size'" },
+    { "file": "app/(nos)/national-show/vendors/register/page.tsx", "change": "(F4) passes the application's indicativeBoothCount so boothSize opens on it" }
+  ],
+  "renderCases": [
+    { "standPrices": "quotes for 350000/650000/968000 cents", "expect": { "radios": 3, "priceTags": ["R3,500", "R6,500", "R9,680"], "numberInput": false } },
+    { "standPrices": null, "expect": { "radios": 3, "priceTags": [], "numberInput": false } }
+  ]
+}

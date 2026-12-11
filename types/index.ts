@@ -3,6 +3,7 @@ import type { PortableTextBlock } from '@portabletext/react';
 import type { SanityImageSource } from '@sanity/image-url';
 
 import type { RegistrationDoc } from '@/lib/registration';
+import type { VendorAddressParts } from '@/lib/vendor-address';
 
 export type Society = {
   name: string;
@@ -591,6 +592,13 @@ export type VendorVehicleType =
   | 'trailer'
   | 'other';
 
+export interface VendorVehicleEntry {
+  registrationNumber: string;
+  vehicleType: VendorVehicleType;
+  /** The description when vehicleType is 'other', otherwise null. */
+  vehicleTypeOther: string | null;
+}
+
 export type VendorWasteType =
   | 'general'
   | 'cardboard-packaging'
@@ -652,6 +660,8 @@ export interface VendorSubmission {
   contactCellPhone: string;
   contactEmail: string;
   physicalAddress: string;
+  // Standard address parts behind the composed string above; absent on older documents.
+  physicalAddressParts?: VendorAddressParts;
   cipcNumber?: string;
   vatNumber?: string;
   website?: string;
@@ -666,6 +676,7 @@ export interface VendorSubmission {
   countryOfBusinessRegistration?: string;
   postalAddressSameAsPhysical?: boolean;
   postalAddress?: string;
+  postalAddressParts?: VendorAddressParts;
   contactPosition?: string;
   alternativeContactNumber?: string;
   accountsContactName?: string;
@@ -749,6 +760,9 @@ export interface VendorSubmission {
 
   // F1 (vendor-registration-form-rebuild) — Section 9 additions, alongside the still-live
   // staffPerDay (see contract-f1.yaml's sequencing rule, deferred removal to F6).
+  // Brad, 11 Dec 2026: one staff number (1-10) replaces the per-day counts below, which stay
+  // readable on older documents. Null on a record that predates it.
+  staffCount?: number | null;
   staffCountSetupDay?: number;
   staffCountDay1?: number;
   staffCountDay2?: number;
@@ -761,6 +775,11 @@ export interface VendorSubmission {
   // vehicleRegistrations/loadInSlot/loadOutSlot stay untouched.
   vehicleType?: VendorVehicleType;
   vehicleTypeOther?: string;
+  // Round 1 F5 -- repeating vehicle rows (replace the 7 per-type registration fields, which
+  // stay readable on older documents) and the preferred set-up day and 1-hour slot start.
+  vehicles?: VendorVehicleEntry[];
+  setupDay?: string;
+  setupSlot?: string;
   vehicleHeight?: string;
   vehicleLength?: string;
   trailerAttached?: boolean;
@@ -804,6 +823,9 @@ export interface VendorSubmission {
 
   electricalEquipmentEntries?: VendorElectricalEquipmentEntry[];
   gasEquipmentEntries?: VendorGasEquipmentEntry[];
+  // The Yes/No above the gas table: true shows and requires rows, false stores an empty list,
+  // null on a record that predates the question.
+  bringsGasEquipment?: boolean | null;
 
   carRegistrationNumber?: string;
   suvBakkieRegistrationNumber?: string;
@@ -814,11 +836,10 @@ export interface VendorSubmission {
   otherVehicleRegistrationNumber?: string;
   otherVehicleDescription?: string;
 
-  // Marketing uploads -- set ONLY by the PUBLIC marketing-asset upload route
-  // (app/api/vendors/[id]/marketing-asset/route.ts) via lib/vendor-marketing-upload-handler.ts,
-  // mirroring proofOfPaymentPath/proofOfPaymentUploadedAt's shape and posture exactly (F7).
-  // Never written by buildVendorSubmission from the main registration submission -- see the
-  // golden README's "Why three fields, not an array" for logoPath/productPhoto1-3Path.
+  // Marketing uploads -- logoPath/productPhoto1-3Path. The post-submit [id] upload route that
+  // used to set them is retired (round 1 F8); uploads now arrive through the staged
+  // marketing-asset route (app/api/vendors/register/marketing-asset/route.ts). See the golden
+  // README's "Why three fields, not an array".
   logoPath?: string | null;
   logoUploadedAt?: Date | null;
   productPhoto1Path?: string | null;
@@ -853,9 +874,18 @@ export interface VendorSubmission {
   reviewedBy?: string | null;
   reviewedAt?: Date | null;
 
+  // vendor-register-round1 F2 -- a full registration is approved when it is created. Both are
+  // set by buildVendorSubmission() and absent on documents that predate round 1 (those were
+  // approved by an admin through the review route).
+  approvalSource?: 'automatic-on-submit';
+  approvedAt?: Date | null;
+  // Set (best effort, after the create) when the automatic payment-link email was not sent;
+  // cleared to null by a successful "Get new payment link". Absent on a clean submission.
+  standPaymentLinkEmailFailedAt?: Date | null;
+
   // F7 (vendor-registration) — booth fee payment path, additive-only. proofOfPaymentPath/
-  // proofOfPaymentUploadedAt are set by the PUBLIC proof-of-payment upload route
-  // (app/api/vendors/[id]/proof-of-payment/route.ts) via lib/vendor-proof-of-payment-handler.ts.
+  // proofOfPaymentUploadedAt were set by the public proof-of-payment upload route,
+  // retired in round 1 F8 (kept on the type for records written before).
   // boothNumber/paymentReceived/paymentConfirmedBy/paymentConfirmedAt are office-use fields,
   // set ONLY by the capability-gated admin payment route
   // (app/api/admin/vendors/[id]/payment/route.ts) via lib/vendor-payment.ts's

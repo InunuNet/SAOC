@@ -147,7 +147,12 @@ type StandOrder = {
   gatewayPaymentId?: string | null;
 };
 
-type SubmissionNames = { businessName?: string; contactPersonName?: string; contactEmail?: string };
+type SubmissionNames = {
+  businessName?: string;
+  contactPersonName?: string;
+  contactEmail?: string;
+  paymentReference?: string;
+};
 
 const GATEWAY_DISPLAY_NAMES: Record<string, string> = { ozow: 'Ozow', payfast: 'PayFast' };
 
@@ -665,7 +670,15 @@ export async function POST(
     } else {
       transaction.update(standOrderRef, { status: 'paid', paidAt: now, gatewayPaymentId });
     }
-    transaction.update(submissionRef, { paymentReceived: true });
+    // The vendor is never asked for a payment reference: settlement fills it from the gateway
+    // reference, only when the submission has none (an older vendor-typed value is kept).
+    const hasReference = typeof submission?.paymentReference === 'string' && submission.paymentReference.trim() !== '';
+    transaction.update(
+      submissionRef,
+      hasReference
+        ? { paymentReceived: true }
+        : { paymentReceived: true, paymentReference: notification.reference },
+    );
     // A sandbox (beta) order never publishes to the shared Sanity dataset.
     if (env === 'live') {
       listingSubmissionId = vendorSubmissionId;

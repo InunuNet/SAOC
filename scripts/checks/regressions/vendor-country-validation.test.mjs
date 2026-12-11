@@ -11,7 +11,9 @@ import {
   filterCountries,
   isKnownCountry,
 } from '../../../lib/countries.ts';
-import { validateVendorSubmissionInput } from '../../../lib/vendor-submissions.ts';
+import './ts-extensionless-resolver.mjs';
+
+const { validateVendorSubmissionInput } = await import('../../../lib/vendor-submissions.ts');
 
 const ISO_3166_1_ENTRY_COUNT = 249;
 

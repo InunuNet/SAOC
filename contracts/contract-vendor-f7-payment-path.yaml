@@ -128,8 +128,6 @@ goldens:
   - contracts/golden/vendor-f7-payment-path/README.md
   - contracts/golden/vendor-f7-payment-path/vendors-payment-route-wired.expected.ts.txt
   - contracts/golden/vendor-f7-payment-path/proof-of-payment-route-wired.expected.ts.txt
-  - contracts/checks/vendor-f7-payment-path/tsconfig.typecheck.json
-  - contracts/checks/vendor-f7-payment-path/fixtures/vendor-f7-payment-path-typecheck.ts
   - contracts/checks/vendor-f7-payment-path/fixtures/vendors-payment-route-unwired.fixture.ts.txt
   - contracts/checks/vendor-f7-payment-path/fixtures/proof-of-payment-route-unwired.fixture.ts.txt
 
@@ -140,17 +138,7 @@ assertions:
       description: The whole project still type-checks under strict TypeScript after all seven new/changed files.
       command: pnpm type-check
 
-    - id: A2
-      description: >-
-        Compiler-driven proof (not source-grep) of lib/vendor-payment.ts's,
-        lib/vendor-payment-rate-limit.ts's, and lib/vendor-proof-of-payment-handler.ts's
-        exported shapes, and types/index.ts's six new VendorSubmission fields: fully-typed
-        ProofOfPaymentUploadInput/VendorPaymentUpdateInput/ProofOfPaymentHandlerDeps literals,
-        every narrowed arm of each discriminated-union result, and all six new fields assigned
-        on a VendorSubmission literal alongside every existing field -- either compiles or
-        doesn't.
-      command: >-
-        npx tsc --noEmit -p contracts/checks/vendor-f7-payment-path/tsconfig.typecheck.json
+    # RETIRED 2026-12-10 (round 1 F8), A2: the typecheck fixture pins the deleted proof-of-payment handler and rate-limit module shapes (round 1 F8)
 
     - id: A3
       description: >-
@@ -246,86 +234,17 @@ assertions:
       command: >-
         node --import tsx/esm contracts/checks/vendor-f7-payment-path/check-admin-payment-route-wiring.mjs
 
-    - id: A10
-      description: >-
-        Route-wiring discriminator for the PUBLIC proof-of-payment route -- proves
-        app/api/vendors/[id]/proof-of-payment/route.ts imports and calls the REAL
-        handleProofOfPaymentUpload() (never reimplementing rate-limiting, upload validation, or
-        the existence check inline in the route itself), does NOT import '@/lib/admin-auth' or
-        '@/lib/admin-roles' at all (the inverse of A9's requirement), staying genuinely public,
-        and never returns a route-level 404 (or any other existence-shaped branch) for a
-        missing submission -- which would leak existence at the route layer even if the
-        handler's own response is non-enumerable. Same self-test-before-trust technique as A9.
-        DEFEATING MUTATION: hand-rolling rate-limit/upload/existence logic inline instead of
-        delegating to handleProofOfPaymentUpload(); importing the admin-auth/admin-roles gate
-        at all; or the route itself branching on submission existence.
-      command: >-
-        npx tsx contracts/checks/vendor-f7-payment-path/check-public-proof-of-payment-route-wiring.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A10: the public proof-of-payment upload route and its handler are removed with the post-submit upload flow
 
-    - id: A11
-      description: >-
-        No-PII-in-logs proof for BOTH new routes, extending F6's discipline: no `console.log`
-        call in either file, and no `console.error` call in either file references the
-        submissions array, a Firestore snapshot/docs identifier, any submitted business/contact
-        field (businessName/contactEmail/contactPersonName/contactCellPhone/physicalAddress/
-        cipcNumber/vatNumber), or the raw uploaded file payload (fileBase64) -- a caught error
-        is logged as a generic message plus `error.message` only.
-      command: >-
-        node contracts/checks/vendor-f7-payment-path/check-no-pii-in-logs.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A11: the public proof-of-payment upload route and its handler are removed with the post-submit upload flow
 
-    - id: A13
-      description: >-
-        decideProofOfPaymentRateLimit() delegates to the REAL decideRateLimit()
-        (lib/resend-rate-limit.ts) with PROOF_OF_PAYMENT_RATE_LIMIT_MAX_ATTEMPTS (5) /
-        PROOF_OF_PAYMENT_RATE_LIMIT_WINDOW_MS (1 day) as overrides -- not a reimplementation of
-        the sliding-window arithmetic. Proven by real calls: the boundary is exactly at 5
-        (a 6th attempt within the window is refused with a non-null retryAfterMs, a 5th with
-        only 4 prior recorded is allowed); a different key with an identical-looking
-        priorAttempts array stays allowed; attempts older than the 1-day window are excluded
-        from the count. Mirrors F5's check-rate-limit-decision-wrapper.mjs exactly.
-      command: >-
-        npx tsx contracts/checks/vendor-f7-payment-path/check-rate-limit-decision-wrapper.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A13: the public proof-of-payment upload route and its handler are removed with the post-submit upload flow
 
-    - id: A14
-      description: >-
-        RATE-LIMIT-SHIELDS-EVERYTHING -- a key pre-seeded with exactly
-        PROOF_OF_PAYMENT_RATE_LIMIT_MAX_ATTEMPTS prior attempts, calling
-        handleProofOfPaymentUpload() with an otherwise-fully-valid input against a REAL,
-        EXISTING submission, is refused with 429 BEFORE deps.submissionExists/deps.uploadFile/
-        deps.updateSubmission are ever called (proven to be called exactly ZERO times). A
-        DIFFERENT, unrate-limited key succeeds normally (202, one call each) in the SAME run,
-        proving the 429 wasn't a global failure. Mirrors F5's
-        check-rate-limit-shields-write.mjs exactly. DEFEATING MUTATION: moving the rate-limit
-        check to after the existence check or the upload.
-      command: >-
-        npx tsx contracts/checks/vendor-f7-payment-path/check-rate-limit-shields-handler-calls.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A14: the public proof-of-payment upload route and its handler are removed with the post-submit upload flow
 
-    - id: A15
-      description: >-
-        NON-ENUMERABLE EXISTENCE POSTURE -- proves, via real handleProofOfPaymentUpload()
-        calls, that a rate-limit-clear, validly-shaped request produces a BYTE-FOR-BYTE
-        IDENTICAL response (status 202, `{ accepted: true }`) whether the target submission id
-        exists or not -- an attacker cannot distinguish "real submission id" from "made-up
-        submission id" by response shape or status code. Internal side effects DO differ:
-        uploadFile/updateSubmission are called exactly once when the submission exists, and
-        ZERO times when it does not. DEFEATING MUTATION: returning 404 (or any other
-        status/body distinct from the exists:true case) when the submission does not exist.
-      command: >-
-        npx tsx contracts/checks/vendor-f7-payment-path/check-nonenumerable-existence.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A15: the public proof-of-payment upload route and its handler are removed with the post-submit upload flow
 
-    - id: A16
-      description: >-
-        OVERWRITE SEMANTICS -- proves, via two successive real handleProofOfPaymentUpload()
-        calls against the SAME submissionId (with a deliberately DIFFERENT original file name
-        on the second call), that: both calls succeed (202) and both actually reach
-        updateSubmission exactly once each (a second upload is never refused because a first
-        already exists); both compute the IDENTICAL deterministic storagePath (mime-derived,
-        never filename-derived) -- overwrite, not versioning; and the SECOND call's
-        proofOfPaymentUploadedAt reflects the SECOND call's own injected `now`, not the
-        first's. DEFEATING MUTATION: refusing a second upload for an id that already has
-        proofOfPaymentPath set, or writing the second upload to a distinct, versioned path.
-      command: >-
-        npx tsx contracts/checks/vendor-f7-payment-path/check-overwrite-semantics.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A16: the public proof-of-payment upload route and its handler are removed with the post-submit upload flow
 
     - id: A17
       description: pnpm lint passes with zero errors after all seven new/changed files.

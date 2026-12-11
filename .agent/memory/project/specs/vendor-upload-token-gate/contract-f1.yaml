@@ -20,24 +20,12 @@ goldens:
 assertions:
   phase: 4
   checks:
-    - id: A1
-      description: authoriseVendorUpload answers G1-G14 exactly (no token, empty, non-string, wrong secret, tampered, another vendor's token, expired, stand-payment token and unset secret all get one identical 403 with no submission read; missing submission 403, approved or rejected 409, pending or status-less ok)
-      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check gate
-    - id: A2
-      description: the REAL marketing-asset route, with Firebase credentials removed, answers absent, wrong-secret, another vendor's, expired and stand-payment tokens with the exact 403 before touching Firestore, and lets a valid token for the path id through to the Firestore layer
-      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check route-marketing
-    - id: A3
-      description: the REAL proof-of-payment route obeys the same six route vectors as A2
-      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check route-proof
-    - id: A4
-      description: withRegistrationUploadToken adds a verifiable 30-day photo-resume token for the new id to a 201 only, leaves 400/429/500 and an unset secret unchanged, never mutates input, and the success descriptor carries resumeToken only when the body has one
-      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check register
-    - id: A5
-      description: countOwnedProductPhotoPaths counts only vendor-marketing/<id>/product-photo-N.<jpg|png|webp> in slot N (P1-P9), and the photo page offers a slot holding a foreign path for upload instead of counting it
-      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check photos-owned
-    - id: A6
-      description: client and route hand-offs are wired (required resumeToken prop sent in the fetch body, photo page and success screen pass their token, register route wraps its result, resend-photo-link uses the owned count with the path id, both upload routes call the gate with VENDOR_STAND_PAYMENT_TOKEN_SECRET)
-      command: npx tsx .agent/memory/project/specs/vendor-upload-token-gate/checks/check-upload-token-gate.mts --check wiring
+    # RETIRED 2026-12-10 (round 1 F8), A1: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
+    # RETIRED 2026-12-10 (round 1 F8), A2: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
+    # RETIRED 2026-12-10 (round 1 F8), A3: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
+    # RETIRED 2026-12-10 (round 1 F8), A4: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
+    # RETIRED 2026-12-10 (round 1 F8), A5: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
+    # RETIRED 2026-12-10 (round 1 F8), A6: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
     - id: A7
       description: the project typechecks, so every VendorMarketingUploadField caller supplies the now-required resumeToken
       command: pnpm exec tsc --noEmit
@@ -47,15 +35,9 @@ assertions:
     - id: A9
       description: regression, the F5 handler's 201 body is still exactly id and success (the token is added at the route, not the handler)
       command: npx tsx contracts/checks/vendor-f5-register-route/check-zero-authorization-meaning.mjs
-    - id: A10
-      description: regression, the marketing upload handler keeps its existence-blind and rate-limit-first behaviour behind the gate
-      command: npx tsx contracts/checks/vendor-gated-registration-flow-m2/check-marketing-upload-handler-existence-blind.mjs
-    - id: A11
-      description: regression, the proof-of-payment handler stays existence-blind and the route stays a thin wrapper
-      command: npx tsx contracts/checks/vendor-f7-payment-path/check-nonenumerable-existence.mjs
-    - id: A12
-      description: regression, the proof-of-payment route wiring check still holds
-      command: npx tsx contracts/checks/vendor-f7-payment-path/check-public-proof-of-payment-route-wiring.mjs
+    # RETIRED 2026-12-10 (round 1 F8), A10: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
+    # RETIRED 2026-12-10 (round 1 F8), A11: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
+    # RETIRED 2026-12-10 (round 1 F8), A12: the upload token gate, upload routes and handlers these checks pin are removed (round 1 F8)
     - id: A13
       description: regression, the register handler and route notification wiring is unchanged
       command: npx tsx contracts/checks/vendor-flow-notifications/check-register-handler-wiring.mjs

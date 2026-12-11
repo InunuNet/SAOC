@@ -4,7 +4,11 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
 import { NosHero } from '@/components/nos/NosHero';
-import { VendorStandPaymentForm } from '@/components/vendors/VendorStandPaymentForm';
+import {
+  VendorStandPaymentForm,
+  type VendorStandOrdersBySize,
+  type VendorStandPaymentOrder,
+} from '@/components/vendors/VendorStandPaymentForm';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import { VENDOR_STAND_ORDERS_COLLECTION } from '@/lib/vendor-stand-orders';
 import {
@@ -16,8 +20,11 @@ import { verifyVendorStandPaymentToken } from '@/lib/vendor-stand-payment-token'
 import { decideStandLinkUse } from '@/lib/vendor-stand-payment-link';
 import { isStandAttemptInFlight } from '@/lib/stand-order-standing';
 import type { VendorStandBoothSizeValue } from '@/lib/vendor-stand-pricing';
-import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
-import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
+import { buildVendorStandPriceQuotes, type VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
+import { deriveVendorStandEarlyBirdCutoffIso } from '@/lib/vendor-stand-pricing';
+import { resolveVendorOrderCharge, resolveVendorOrdersBySize } from '@/lib/vendor-order-charge';
+import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
+import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { buildPageMetadata } from '@/lib/seo';
 import { nosOgImage } from '@/app/(nos)/national-show/og-image';
 import { saocUrl } from '@/lib/site-hosts';
@@ -40,7 +47,7 @@ import { SiteLink } from '@/components/ui/SiteLink';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Vendor stand payment',
   image: nosOgImage('Vendor stand payment — National Orchid Show'),
-  description: 'Select your stand size and complete payment for the 2027 National Orchid Show.',
+  description: 'Complete payment for the 2027 National Orchid Show.',
   path: '/national-show/vendors/payment',
   noIndex: true,
 });
@@ -54,8 +61,14 @@ interface VendorStandPaymentPageProps {
   searchParams: Promise<{ token?: string | string[] }>;
 }
 
+// A compact hero (Brad, 11 Dec 2026): 0vw leaves the pick's own height (about 200px) at every desktop width,
+// so the whole payment form, Pay Now included, is on the first screen.
+const COMPACT_HERO_BOX_VW = 0;
+
 /** Same sentence the initiate route (app/api/vendors/stand-payment/initiate/route.ts) answers with. */
 const ALREADY_PAID_MESSAGE = 'This stand has already been paid for.';
+/** Same sentence the initiate route answers with when the stored order cannot be charged. */
+const ORDER_REFUSED_MESSAGE = 'Please contact SAOC about your stand order.';
 
 interface UsabilityResult {
   usable: boolean;
@@ -68,6 +81,12 @@ interface UsabilityResult {
   registeredBoothSize: VendorStandBoothSizeValue | null;
   /** Per-size prices the server will charge today, or null when they cannot be resolved. */
   prices: VendorStandPriceQuote[] | null;
+  /** The registered order as the charge prices it; null for a legacy record with no size. */
+  order: VendorStandPaymentOrder | null;
+  /** A legacy record with no size: the whole order for each size the vendor may choose. */
+  orderBySize: VendorStandOrdersBySize | null;
+  /** The stored order cannot be charged (invalid counts, prices not set): the vendor is sent to SAOC. */
+  orderRefused: boolean;
 }
 
 /**
@@ -88,7 +107,8 @@ export default async function VendorStandPaymentPage({
   const resolvedSearchParams = await searchParams;
   const token = typeof resolvedSearchParams.token === 'string' ? resolvedSearchParams.token : '';
 
-  const { usable, paid, businessName, awaitingConfirmation, registeredBoothSize, prices } = await resolveUsability(token);
+  const { usable, paid, businessName, awaitingConfirmation, registeredBoothSize, prices, order, orderBySize, orderRefused } =
+    await resolveUsability(token);
 
   return (
     <>
@@ -99,11 +119,13 @@ export default async function VendorStandPaymentPage({
       <NosHero
         route="/national-show/vendors/payment"
         title="Vendor stand payment"
-        lede="Select your stand size and complete payment for the 2027 National Orchid Show."
+        lede="Complete payment for the 2027 National Orchid Show."
         priority
+        boxVw={COMPACT_HERO_BOX_VW}
+        className="nos-hero-compact"
       />
 
-      <div className="mx-auto max-w-2xl px-6 py-16 sm:px-8 sm:py-20">
+      <div className="mx-auto max-w-2xl px-6 pb-16 pt-8 sm:px-8 sm:pb-20 sm:pt-10">
         {usable && awaitingConfirmation ? (
           <div role="status" aria-live="polite">
             <h2 className="font-sans text-[15px] font-semibold text-ink">
@@ -111,12 +133,16 @@ export default async function VendorStandPaymentPage({
             </h2>
             <p className="mt-2 font-sans text-[15px] text-ink">{PENDING_NOTICE_BODY}</p>
           </div>
+        ) : usable && orderRefused ? (
+          <p className="font-sans text-[15px] text-ink">{ORDER_REFUSED_MESSAGE}</p>
         ) : usable ? (
           <VendorStandPaymentForm
             token={token}
             businessName={businessName}
             initialBoothSize={registeredBoothSize ?? undefined}
             prices={prices}
+            order={order}
+            orderBySize={orderBySize}
           />
         ) : paid ? (
           <p className="font-sans text-[15px] text-ink">{ALREADY_PAID_MESSAGE}</p>
@@ -150,6 +176,9 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
     awaitingConfirmation: false,
     registeredBoothSize: null,
     prices: null,
+    order: null,
+    orderBySize: null,
+    orderRefused: false,
   };
   if (!token) return fallback;
 
@@ -192,12 +221,30 @@ async function resolveUsability(token: string): Promise<UsabilityResult> {
   }
 
   const now = new Date();
+  const lookupShowWindow = await resolveShowWindowLookup(NATIONAL_SHOW_ID, now);
+  const showWindow = lookupShowWindow(NATIONAL_SHOW_ID);
+  const cutoffIso = showWindow ? deriveVendorStandEarlyBirdCutoffIso(showWindow.startDate) : null;
+  // The same function the initiate route charges from, so what is shown is what is charged. A
+  // legacy record with no stored size ('size-required') keeps the size choice; any other refusal
+  // shows no order and no pay button.
+  const charge = resolveVendorOrderCharge({
+    submission: data ?? {},
+    requestedBoothSize: null,
+    now,
+    cutoffIso,
+  });
   return {
     usable: true,
     paid: false,
     businessName: (data?.businessName as string | undefined) ?? '',
     registeredBoothSize: registeredBoothSizeFromStored(data?.boothSize),
-    prices: await resolveVendorStandPriceQuotes(now),
+    prices: buildVendorStandPriceQuotes(now, cutoffIso),
+    order: charge.ok ? { lines: charge.lines, totalCents: charge.totalCents } : null,
+    orderBySize:
+      !charge.ok && charge.reason === 'size-required'
+        ? resolveVendorOrdersBySize({ submission: data ?? {}, now, cutoffIso })
+        : null,
+    orderRefused: !charge.ok && charge.reason !== 'size-required',
     // The gateway reported Pending, or a fresh attempt is still inside the 30 minute window
     // (SEC-22, D2): the pending notice shows instead of a form that initiate would refuse.
     awaitingConfirmation:

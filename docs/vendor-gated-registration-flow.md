@@ -675,7 +675,7 @@ Full ledger: `contracts/golden/vendor-gated-registration-flow-m2/removed-field-l
 - `lib/vendor-marketing-upload-handler.ts` — Pure orchestrator: `handleMarketingAssetUpload()` implements rate-limit-first, non-enumerable-existence, overwrite-not-refuse semantics. Fully injectable (no Firebase imports), proven without Firestore/Storage.
 - `lib/vendor-marketing-upload-rate-limit.ts` — Rate-limit state and `decideMarketingAssetRateLimit()` decision logic.
 
-**New route:**
+**Retired route (round 1 F8; uploads now use the staged `POST /api/vendors/register/marketing-asset`):**
 
 - `POST /api/vendors/[id]/marketing-asset` — Public, rate-limited, and requires the vendor's photo link token as the body field `resumeToken` (403 without a valid one for this id; see [vendor-flow-fixes.md](vendor-flow-fixes.md#upload-apis-require-the-photo-link)), rate-limited (5 uploads per day per IP). Accepts one slot per request (`slot: 'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3'`); a second upload to the same slot replaces the first (the latest upload wins) without refusal.
 
@@ -729,21 +729,13 @@ The full registration form now renders:
 
 ---
 
-## Photo-resume link and `/register` completion (vendor-flow-fixes)
+## Photo-resume link (retired, round 1 F8)
 
-The 3 product photos are uploaded after the registration code is spent, so a vendor who left before
-uploading them had no route back. `vendor-flow-fixes` adds a signed, single-purpose photo-resume link
-at `/national-show/vendors/photos?token=…`. It is sent in the registration-received email and can be
-re-issued by an admin. It authorises that page only, for one submission id, and it does not reopen the
-single-use registration code. An admin resend bumps `photoLinkGeneration` and so revokes every earlier
-link (vendor-upload-hardening).
-
-- Token: `lib/vendor-photo-resume-token.ts`. It is HMAC-signed with `VENDOR_STAND_PAYMENT_TOKEN_SECRET`
-  under the domain prefix `vendor-photo-resume:v1:`, valid for 30 days, and not single-use.
-- Page: `app/(marketing)/national-show/vendors/photos/page.tsx`, resolved by `lib/vendor-photo-resume-gate.ts`.
-- Admin re-issue: `POST /api/admin/vendors/[id]/resend-photo-link`, gated by `review-vendor-applications`.
-  It returns a fresh `photoUrl`, sends no email and writes only the `photoLinkGeneration` bump, in a transaction.
-- Live count on the page: `lib/vendor-photo-resume-progress.ts` and `components/vendors/VendorPhotoResumeUploads.tsx`.
+The signed photo-resume link, its page (`/national-show/vendors/photos`), the admin
+`resend-photo-link` route and the live-count component were removed in round 1 F8: vendors now
+choose their photos on the Marketing page of the registration form, and the confirmation email
+carries no link. See [vendor-registration-round1.md](vendor-registration-round1.md#f8----the-post-submit-photo-page-and-its-link-email-are-retired).
+The text below about that flow is history.
 
 `/register` also shows "All 3 required product photos have been uploaded. Your registration is complete."
 once all 3 succeed (the logo does not count). `VendorRegisterForm` uses `method="post"` and keeps submit
@@ -783,3 +775,29 @@ Full detail, checks and the open Ozow item are in [vendor-flow-fixes.md](vendor-
 - `contracts/golden/vendor-gated-registration-flow-f1/README.md` — Full decision record, every judgement call, why collections are separate, why the token is stateless-with-transactional-claim
 - `contracts/contract-vendor-gated-registration-flow.yaml` — Contract spec with all features and M1-M3 breakdown
 - `.env.local.example` — Environment variable setup, including `VENDOR_REGISTRATION_TOKEN_SECRET`
+
+## Round 1 F1 -- tables and chairs are priced
+
+`tableCount` and `chairCount` are capped at 50 (server `validateVendorSubmissionInput` and the
+client pre-submit validator). The "rate to be confirmed" disclosure is retired; the inputs show
+"R400 per table" and "R80 per chair" and the order summary totals them. See
+`docs/vendor-stand-payment-settlement.md` (Vendor round 1 F1).
+
+## Round 1 F4 note
+
+The registration form is now seven pages (previously four) with Lee-Ann's section notes; see [vendor-registration-round1.md](vendor-registration-round1.md#f4----the-seven-page-registration-form). Drafts are version 2; v1 drafts reopen on page 1.
+
+## Round 1 F5 note
+
+The seven vehicle registration fields, `otherVehicleDescription` and `loadInSlot` are no longer sent by the form. The Logistics page sends `setupDay`, `setupSlot` and a `vehicles` array instead; the old fields stay accepted and stored on pre-F5 documents. See [vendor-registration-round1.md](vendor-registration-round1.md#f5----vehicles-and-set-up-slots-logistics-page).
+
+## Round 1 F2: full registration auto-approves
+
+A full registration submit is now created with `status: 'approved'` and its stand payment link is minted, stored and emailed at once. Only the short application still needs admin approval. See [vendor-registration-round1.md](vendor-registration-round1.md).
+
+## Round 1 F6: uploads staged before submit
+
+Logo and product photos are staged by `POST /api/vendors/register/marketing-asset` (session
+cookie required) and promoted inside the register create; the success response no longer carries
+a `resumeToken`. The pre-F6 post-submit upload flow remains only for the legacy resume page until
+F8. Details: [vendor-registration-round1.md, F6](vendor-registration-round1.md#f6----logo-and-photos-uploaded-on-the-marketing-page).

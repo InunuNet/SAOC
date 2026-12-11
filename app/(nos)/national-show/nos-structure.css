@@ -175,6 +175,12 @@
 .nos-theme p {
   max-width: 60ch;
 }
+/* The agreement-intro and terms scroll boxes are already bounded by their column, so their
+   paragraphs use the full box width instead of leaving it empty. */
+.nos-theme [data-vendor-agreement-intro] p,
+.nos-theme [data-vendor-terms-box] p {
+  max-width: none;
+}
 /* A smaller note inside .doc-prose takes the column's 60ch, not 60ch of its own smaller font. */
 /* (the legal draft notice) */
 .nos-theme .doc-prose > p.text-muted {
@@ -4815,4 +4821,26 @@ html[data-hub-sticky] {
     padding-right: 0;
     width: var(--hero-copy-end);
   }
+}
+
+/* Compact studio hero (the vendor payment page, Brad 11 Dec 2026): the pick's own height and no taller, so the
+   whole payment form is on the first screen. The copy's own padding and type scale come down at every width so
+   the title and lede fit the short band. */
+.nos-theme .nos-hero-inner.nos-hero-studio.nos-hero-compact .nos-hero-copy {
+  padding-block: 16px;
+  gap: 6px;
+}
+.nos-theme .nos-hero-inner.nos-hero-studio.nos-hero-compact .nos-hero-title {
+  font-size: clamp(30px, 7.5vw, 44px);
+  line-height: 1.05;
+}
+.nos-theme .nos-hero-inner.nos-hero-studio.nos-hero-compact .nos-hero-lede {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+/* The payment form follows the compact hero by 32px, not the site's 64px (48px below 1024px), so Pay Now is on the
+   first screen. One more class than the first-block rule above, and later, so it wins at every width. */
+.nos-theme .nos-hero-inner.nos-hero-compact:not(:has(+ .nos-subnav)) + * {
+  padding-top: 32px;
 }

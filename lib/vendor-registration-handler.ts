@@ -9,6 +9,11 @@ import {
 } from '@/lib/vendor-registration-rate-limit';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import type { VendorRegistrationConfirmationInput } from '@/lib/vendor-registration-confirmation';
+import type { StandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
+import {
+  parseMarketingAssetRefs,
+  type MarketingAssetRefs,
+} from '@/lib/vendor-staged-marketing-assets';
 import type { VendorSubmission } from '@/types/index';
 
 /**
@@ -22,17 +27,57 @@ import type { VendorSubmission } from '@/types/index';
  * offline against this function directly, never by source-grep.
  */
 
-export interface VendorRegistrationWriteResult {
-  id: string;
+/** A freshly minted stand-payment link: the SEC-22 record that is stored and the URL that is mailed. */
+export interface IssuedPaymentLink {
+  record: StandPaymentLinkRecord;
+  paymentUrl: string;
 }
+
+/** The document the route creates: the submission plus its link record (null when none minted). */
+export type VendorRegistrationDocument = Omit<VendorSubmission, 'id'> & {
+  standPaymentLink: StandPaymentLinkRecord | null;
+};
 
 export interface VendorRegistrationHandlerDeps {
   now: Date;
   rateLimitKey: string;
   getPriorAttempts(key: string): VendorRegistrationAttemptRecord[];
   recordAttempt(key: string, at: Date): void;
-  write(doc: Omit<VendorSubmission, 'id'>): Promise<VendorRegistrationWriteResult>;
+  /** Round 1 F2: the id is allocated first so the payment link can be minted for it and stored
+   *  in the same create (route: db.collection(...).doc().id). */
+  allocateSubmissionId(): string;
+  /** Mints the token and builds the SEC-22 record and URL for this id. Null when the signing
+   *  secret is unset. A rejection is treated as null: the submission is never refused for it. */
+  issuePaymentLink(submissionId: string): Promise<IssuedPaymentLink | null>;
+  /** Round 1 F6: promotes the staged logo and photos to this submission's own folder and returns
+   *  the path fields to merge into the one create, plus the promoted paths for cleanup if the
+   *  write then fails. Called only with refs that matched the strict ref pattern. */
+  attachMarketingAssets(
+    submissionId: string,
+    refs: MarketingAssetRefs,
+  ): Promise<
+    | { ok: true; patch: Record<string, string | Date>; promotedPaths: string[] }
+    | { ok: false; error: string }
+  >;
+  /** Best-effort delete of promoted copies when the create fails. Must not throw. */
+  discardPromotedAssets(paths: string[]): Promise<void>;
+  /** Creates the document under the allocated id (route: ref.create(), never set/add). */
+  write(submissionId: string, doc: VendorRegistrationDocument): Promise<void>;
   sendConfirmationEmail(input: Omit<VendorRegistrationConfirmationInput, 'env'>): Promise<void>;
+  /** Round 1 F2: the payment-link email, fired right after the confirmation email. */
+  sendPaymentLinkEmail(input: {
+    businessName: string;
+    contactPersonName: string;
+    contactEmail: string;
+    paymentUrl: string;
+    /** Total to pay in rand, or null when it could not be priced. */
+    amount: number | null;
+  }): Promise<void>;
+  /** Prices the stored order for the payment-link email. Optional; a throw or null leaves the
+   *  amount out of the email, it never blocks the email. */
+  quoteOrderAmount?(submission: Record<string, unknown>): Promise<number | null>;
+  /** Flags standPaymentLinkEmailFailedAt on the stored submission (best effort). */
+  markPaymentLinkEmailFailed(submissionId: string): Promise<void>;
   /** G1 (vendor-flow-notifications) -- admin notice on full registration submitted. Fired
    *  immediately after sendConfirmationEmail, through the SAME onEmailError callback -- no new
    *  error channel. See contracts/golden/vendor-flow-notifications/README.md. */
@@ -47,7 +92,7 @@ export interface VendorRegistrationHandlerDeps {
 export interface VendorRegistrationHandlerResult {
   status: number;
   body:
-    | { success: true; id: string }
+    | { success: true; id: string; paymentUrl?: string; paymentLinkEmailed?: boolean }
     | { error: string; fieldErrors?: string[] }
     | { error: string; retryAfterMs: number };
 }
@@ -78,6 +123,23 @@ export async function handleVendorRegistration(
     };
   }
 
+  // 3a. Round 1 F6: the staged-asset refs are checked against the strict pattern before anything
+  // else touches them; an invalid ref is a 400 and nothing is copied.
+  const rawAssets =
+    typeof rawInput === 'object' && rawInput !== null
+      ? (rawInput as Record<string, unknown>)['marketingAssets']
+      : undefined;
+  const parsedRefs = parseMarketingAssetRefs(rawAssets);
+  if (!parsedRefs.ok) {
+    return {
+      status: 400,
+      body: {
+        error: 'Invalid vendor registration submission.',
+        fieldErrors: [`marketingAssets ${parsedRefs.error}`],
+      },
+    };
+  }
+
   // 4. The REAL F4 validator -- never a second, hand-written validation routine.
   const validation = validateVendorSubmissionInput(rawInput);
   if (!validation.valid) {
@@ -91,11 +153,45 @@ export async function handleVendorRegistration(
   // transformed a second time here.
   const built = buildVendorSubmission(rawInput as VendorSubmissionDraft, deps.now);
 
-  // 6. On a write failure, return 500 immediately and NEVER call sendConfirmationEmail.
-  let writeResult: VendorRegistrationWriteResult;
+  // 6. Round 1 F2: allocate the id, mint the payment link for it, and store both in ONE create.
+  // A missing secret or a throwing mint yields no link (flagged below); it never refuses the
+  // submission. The link is recorded before it is emailed, so no emailed link is unrecorded.
+  const submissionId = deps.allocateSubmissionId();
+  let link: IssuedPaymentLink | null = null;
   try {
-    writeResult = await deps.write(built);
+    link = await deps.issuePaymentLink(submissionId);
+  } catch (error) {
+    deps.onEmailError(error);
+  }
+  // Round 1 F6: promote the staged files under this submission id. A failure refuses the
+  // submission before anything is written, so the vendor can retry.
+  let assetPatch: Record<string, string | Date> = {};
+  let promotedPaths: string[] = [];
+  if (Object.keys(parsedRefs.refs).length > 0) {
+    const attached = await deps.attachMarketingAssets(submissionId, parsedRefs.refs);
+    if (!attached.ok) {
+      return {
+        status: 400,
+        body: {
+          error: 'Invalid vendor registration submission.',
+          fieldErrors: [`marketingAssets ${attached.error}`],
+        },
+      };
+    }
+    assetPatch = attached.patch;
+    promotedPaths = attached.promotedPaths;
+  }
+  const document: VendorRegistrationDocument = {
+    ...built,
+    ...assetPatch,
+    standPaymentLink: link === null ? null : link.record,
+  };
+
+  // On a write failure, return 500 immediately and NEVER send any email.
+  try {
+    await deps.write(submissionId, document);
   } catch {
+    if (promotedPaths.length > 0) await deps.discardPromotedAssets(promotedPaths);
     return { status: 500, body: { error: 'Failed to save vendor registration. Please try again.' } };
   }
 
@@ -108,10 +204,39 @@ export async function handleVendorRegistration(
         businessName: built.businessName,
         contactPersonName: built.contactPersonName,
         contactEmail: built.contactEmail,
-        vendorSubmissionId: writeResult.id,
+        vendorSubmissionId: submissionId,
       }),
     deps.onEmailError,
   );
+
+  // 7a. Round 1 F2: the payment link. No link, or a link email that was not sent, flags the
+  // submission so the admin can see it and use "Get new payment link". Exactly one send, no retry.
+  let paymentLinkEmailSent = false;
+  if (link !== null) {
+    const { paymentUrl } = link;
+    await deliverConfirmationEmailAfterCommit(async () => {
+      let amount: number | null = null;
+      try {
+        amount = deps.quoteOrderAmount ? await deps.quoteOrderAmount({ ...built }) : null;
+      } catch {
+        amount = null;
+      }
+      await deps.sendPaymentLinkEmail({
+        businessName: built.businessName,
+        contactPersonName: built.contactPersonName,
+        contactEmail: built.contactEmail,
+        paymentUrl,
+        amount,
+      });
+      paymentLinkEmailSent = true;
+    }, deps.onEmailError);
+  }
+  if (!paymentLinkEmailSent) {
+    await deliverConfirmationEmailAfterCommit(
+      () => deps.markPaymentLinkEmailFailed(submissionId),
+      deps.onEmailError,
+    );
+  }
 
   // 7b. G1 (vendor-flow-notifications) -- a second, independent admin notice, reusing the
   // SAME injected onEmailError. A rejecting sendAdminNotice must never change the eventual
@@ -121,14 +246,28 @@ export async function handleVendorRegistration(
       deps.sendAdminNotice({
         businessName: built.businessName,
         contactPersonName: built.contactPersonName,
-        vendorSubmissionId: writeResult.id,
+        vendorSubmissionId: submissionId,
       }),
     deps.onEmailError,
   );
 
-  // 8. Zero authorization meaning: exactly { success, id }, never the submitted payload
+  // 8. Zero authorization meaning: { success, id } (plus the vendor's own payment link), never the submitted payload
   // echoed back, never a status/roles/admin-flavoured key of any kind.
-  return { status: 201, body: { success: true, id: writeResult.id } };
+  // The same link that was stored and emailed (one mint, one email) is also shown to the vendor
+  // who just submitted, so they can pay now. It is never minted or sent a second time.
+  return {
+    status: 201,
+    body:
+      link === null
+        ? { success: true, id: submissionId }
+        : {
+            success: true,
+            id: submissionId,
+            paymentUrl: link.paymentUrl,
+            // Only whether the send worked, so the page does not claim an email that failed.
+            paymentLinkEmailed: paymentLinkEmailSent,
+          },
+  };
 }
 
 /** Fallback only -- decideVendorRegistrationRateLimit always returns a non-null retryAfterMs

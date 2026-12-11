@@ -58,7 +58,7 @@ test('a text field shows its error, aria-invalid and aria-describedby', () => {
   assert.match(input, /aria-invalid="true"/);
   assert.match(input, /aria-describedby="vendor-register-businessName-error"/);
   assert.match(html, /<p id="vendor-register-businessName-error"[^>]*>Business name is required\.<\/p>/);
-  assert.doesNotMatch(tagFor(html, 'vendor-register-physicalAddress'), /aria-invalid/);
+  assert.doesNotMatch(tagFor(html, 'vendor-register-cipcNumber'), /aria-invalid/);
 });
 
 test('the stand size radio group shows its error', () => {

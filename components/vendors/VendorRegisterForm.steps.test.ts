@@ -61,12 +61,19 @@ test('steps advance only past a valid step, and the draft restores on remount', 
         draftKey: DRAFT_KEY,
       }));
   });
-  assert.match(currentStepTitle(), /Business details/);
-  assert.equal(doc.getElementById('vendor-register-back'), null, 'no Back on the first step');
+  assert.match(doc.querySelector('[data-vendor-register-progress]')?.textContent ?? '', /Before you start/);
+  assert.equal(doc.getElementById('vendor-register-back'), null, 'no Back on the first page');
 
-  // Next on an empty step 1 stays on step 1 and marks its fields; later steps stay silent.
+  // Start opens step 1 of 11 (Food is not shown): Your business.
   await click('vendor-register-next');
-  assert.match(currentStepTitle(), /Business details/);
+  assert.match(currentStepTitle(), /Your business/);
+  assert.match(doc.querySelector('[data-vendor-register-progress]')?.textContent ?? '', /Step 1 of 11/);
+  assert.ok(doc.getElementById('vendor-register-back'), 'Back is offered after the first page');
+  assert.equal(doc.getElementById('vendor-register-next')?.textContent, 'Save and continue');
+
+  // Save and continue on an empty business page stays put and marks its fields.
+  await click('vendor-register-next');
+  assert.match(currentStepTitle(), /Your business/);
   assert.equal(byId('vendor-register-businessName').getAttribute('aria-invalid'), 'true');
   assert.equal(doc.getElementById('vendor-register-contactPersonName')?.getAttribute('aria-invalid') ?? null, null);
 
@@ -74,7 +81,7 @@ test('steps advance only past a valid step, and the draft restores on remount', 
   assert.equal(doc.getElementById('vendor-register-submit'), null, 'Submit only on the last step');
 
   // The draft is written for this key and holds the typed value, never the terms acceptance.
-  const stored = dom.window.sessionStorage.getItem(`saoc:vendor-register-draft:${DRAFT_KEY}`);
+  const stored = dom.window.localStorage.getItem(`saoc:vendor-register-draft:${DRAFT_KEY}`);
   assert.ok(stored, 'draft saved');
   assert.match(stored, /Cape Orchids/);
 
@@ -94,17 +101,17 @@ test('steps advance only past a valid step, and the draft restores on remount', 
   });
 });
 
-test('no draft key keeps nothing in sessionStorage', async () => {
+test('no draft key keeps nothing in localStorage', async () => {
   const { act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const { VendorRegisterForm } = await import('./VendorRegisterForm');
-  dom.window.sessionStorage.clear();
+  dom.window.localStorage.clear();
   const root = createRoot(byId('root'));
   await act(async () => {
     root.render(createElement(VendorRegisterForm));
   });
   await type(byId('vendor-register-businessName'), 'Nobody');
-  assert.equal(dom.window.sessionStorage.length, 0);
+  assert.equal(dom.window.localStorage.length, 0);
   await act(async () => {
     root.unmount();
   });

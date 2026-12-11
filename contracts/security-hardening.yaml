@@ -35,7 +35,7 @@ assertions:
       description: "M2: clientIpFromHeaders ignores spoofed leading hops and prefers a valid x-fah-client-ip"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts xff
     - id: A6
-      description: "M2: the four vendor routes use the helper and nothing under app/ reads x-forwarded-for directly"
+      description: "M2: the three vendor routes use the helper (two [id] upload routes retired, round 1 F8; staged marketing-asset route added) and nothing under app/ reads x-forwarded-for directly"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts xffwiring
     - id: A7
       description: "M3: event submission guard: caps, typeof, email_verified, society lookup fails closed"
@@ -46,9 +46,7 @@ assertions:
     - id: A9
       description: "M5: magic-byte sniff for pdf/jpeg/png/webp and MIME match"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts sniff
-    - id: A10
-      description: "M5: upload routes check Content-Length (413) before request.json(); handlers sniff before storage"
-      command: pnpm exec tsx contracts/checks/security-hardening/check.mts uploadwiring
+    # RETIRED 2026-12-10 (round 1 F8), A10: the proof-of-payment and [id] marketing-asset upload routes and handlers are removed with the post-submit upload flow
     - id: A11
       description: "M6: csvField neutralises formula leaders and escapes quotes, commas, newlines; export-csv and newsletter share it"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts csv
@@ -78,7 +76,7 @@ assertions:
       command: pnpm type-check
     - id: A20
       description: "ESLint is clean on every touched or new file"
-      command: pnpm exec eslint 'app/api/contact/route.ts' 'app/api/vendors/apply/route.ts' 'app/api/vendors/register/route.ts' 'app/api/vendors/register/verify-code/route.ts' 'app/api/vendors/[id]/proof-of-payment/route.ts' 'app/api/vendors/[id]/marketing-asset/route.ts' 'app/api/events/submit/route.ts' 'app/api/admin/export-csv/route.ts' 'app/api/admin/session/route.ts' 'app/api/draft/route.ts' 'app/api/revalidate/route.ts' 'lib/public-form-rate-limit.ts' 'lib/contact-input.ts' 'lib/request-guards.ts' 'lib/upload-sniff.ts' 'lib/csv-field.ts' 'lib/event-submission-guard.ts' 'lib/recovery-token.ts' 'lib/newsletter.ts' 'lib/payments/ozow.ts' 'lib/payments/payfast.ts' 'lib/vendor-proof-of-payment-handler.ts' 'lib/vendor-marketing-upload-handler.ts'
+      command: pnpm exec eslint 'app/api/contact/route.ts' 'app/api/vendors/apply/route.ts' 'app/api/vendors/register/route.ts' 'app/api/vendors/register/verify-code/route.ts' 'app/api/vendors/register/marketing-asset/route.ts' 'app/api/events/submit/route.ts' 'app/api/admin/export-csv/route.ts' 'app/api/admin/session/route.ts' 'app/api/draft/route.ts' 'app/api/revalidate/route.ts' 'lib/public-form-rate-limit.ts' 'lib/contact-input.ts' 'lib/request-guards.ts' 'lib/upload-sniff.ts' 'lib/csv-field.ts' 'lib/event-submission-guard.ts' 'lib/recovery-token.ts' 'lib/newsletter.ts' 'lib/payments/ozow.ts' 'lib/payments/payfast.ts'
     - id: A21
       description: "Triad gws inbox check is not applicable (this PR sends no new email, see InunuNet/Athanor#1467); declared non-required for the coverage linter, expected to skip"
       type: gws_inbox_check

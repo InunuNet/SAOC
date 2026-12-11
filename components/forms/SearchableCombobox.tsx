@@ -31,6 +31,13 @@ interface SearchableComboboxProps {
   /** Marks the input invalid and points it at the error message that explains why. */
   invalid?: boolean;
   describedBy?: string;
+  /** Maps typed shorthand (e.g. "RSA") to an option; the match is committed like an exact one. */
+  resolveAlias?: (query: string) => string | undefined;
+  /**
+   * When set, typed text with no match is kept on screen (never silently cleared) and reported
+   * here, with null once it matches or is emptied.
+   */
+  onUnmatched?: (text: string | null) => void;
 }
 
 const optionClass = 'min-h-[44px] cursor-pointer px-3.5 py-2.5 font-sans text-[15px] text-ink';
@@ -65,6 +72,8 @@ export function SearchableCombobox({
   listClass = defaultListClass,
   invalid = false,
   describedBy,
+  resolveAlias,
+  onUnmatched,
 }: SearchableComboboxProps) {
   const listId = `${useId()}-listbox`;
   const [query, setQuery] = useState(value);
@@ -76,9 +85,11 @@ export function SearchableCombobox({
   // The parent can change the value (a pasted international number); show it. Adjusting state
   // during render, not in an effect, avoids a stale frame.
   const [seenValue, setSeenValue] = useState(value);
+  // Typed text that matched nothing stays on screen even when the parent clears the saved value.
+  const [keptText, setKeptText] = useState<string | null>(null);
   if (value !== seenValue) {
     setSeenValue(value);
-    setQuery(value);
+    if (keptText === null || value !== '') setQuery(value);
   }
 
   // A query equal to the chosen value is "not filtering": open the full list again.
@@ -97,6 +108,7 @@ export function SearchableCombobox({
   }, [open, activeIndex, baseId]);
 
   function select(choice: string) {
+    setKeptText(null);
     setQuery(choice);
     onChange(choice);
     setOpen(false);
@@ -104,11 +116,20 @@ export function SearchableCombobox({
 
   function closeAndReconcile() {
     setOpen(false);
-    const exact = options.find((o) => normaliseCountrySearch(o) === normaliseCountrySearch(query));
+    const exact =
+      options.find((o) => normaliseCountrySearch(o) === normaliseCountrySearch(query)) ??
+      resolveAlias?.(query);
     if (exact) {
       setQuery(exact);
       onChange(exact);
+      onUnmatched?.(null);
+    } else if (onUnmatched && query.trim() !== '') {
+      setKeptText(query);
+      onUnmatched(query);
     } else {
+      // An empty box is a valid answer: it ends any earlier "no match" state.
+      setKeptText(null);
+      onUnmatched?.(null);
       setQuery(value);
     }
   }
@@ -138,14 +159,18 @@ export function SearchableCombobox({
       event.preventDefault();
       setOpen(false);
       setQuery(value);
+      setKeptText(null);
+      onUnmatched?.(null);
     }
   }
 
   function handleInput(next: string) {
+    setKeptText(null);
     setQuery(next);
     setActiveIndex(0);
     setOpen(true);
     if (next.trim() === '') onChange('');
+    onUnmatched?.(null);
   }
 
   return (

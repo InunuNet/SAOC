@@ -8,6 +8,7 @@ import type {
   VendorRegistrationBoothSize,
   VendorWasteType,
 } from '@/types/index';
+import { composeVendorAddress, trimVendorAddressParts, type VendorAddressParts } from './vendor-address';
 
 // M2 F14 (vendor-gated-registration-flow) -- controlled-input-friendly row shapes for the two
 // repeating equipment tables. Every value is a string (HTML form controls never hand back
@@ -21,12 +22,30 @@ export interface VendorElectricalEquipmentEntryFormRow {
   runningTimePerDay: string;
 }
 
+/** Round 1 F5: one row of the repeating vehicles table; every value is a string. */
+export interface VendorVehicleFormRow {
+  registrationNumber: string;
+  vehicleType: string;
+  vehicleTypeOther: string;
+}
+
 export interface VendorGasEquipmentEntryFormRow {
   equipmentType: string;
   gasType: string;
   cylinderSize: string;
   cylinderCount: string;
 }
+
+/** Round 1 F6: one staged upload; fileName is for display only and is never sent. */
+export interface VendorMarketingAssetFormValue {
+  ref: string;
+  fileName: string;
+}
+
+export type VendorMarketingAssetsFormState = Record<
+  'logo' | 'product-photo-1' | 'product-photo-2' | 'product-photo-3',
+  VendorMarketingAssetFormValue | null
+>;
 
 /**
  * Controlled-input-friendly state for the public vendor registration form
@@ -49,9 +68,9 @@ export interface VendorRegisterFormState {
   contactEmail: string;
   accountsContactName: string;
   accountsContactEmail: string;
-  physicalAddress: string;
+  physicalAddressParts: VendorAddressParts;
   postalAddressSameAsPhysical: boolean;
-  postalAddress: string;
+  postalAddressParts: VendorAddressParts;
   cipcNumber: string;
   vatRegistered: '' | 'true' | 'false';
   vatNumber: string;
@@ -99,45 +118,35 @@ export interface VendorRegisterFormState {
   // isFoodRetailer(state) -- see golden "Gas equipment gating".
   electricalEquipmentEntries: VendorElectricalEquipmentEntryFormRow[];
   gasEquipmentEntries: VendorGasEquipmentEntryFormRow[];
+  // The Yes/No at the top of the gas section: does the vendor bring any gas, open-flame or
+  // heat-producing equipment? Unanswered until chosen. No hides the table and sends no rows.
+  bringsGasEquipment: '' | 'true' | 'false';
 
   waterRequired: '' | 'true' | 'false';
   waterIntendedUse: string;
   wastewaterDrainageRequired: '' | 'true' | 'false';
   wastewaterDrainageDetails: string;
 
-  // F1 (vendor-form-copy-20261007) -- the 5-row per-day staff breakdown from Lee-Ann's
-  // 2026-10-07 source doc's "STAFF & EXHIBITOR PASSES" table, replacing the single combined
-  // per-day count field this live form previously collected (deprecated in place on
-  // VendorSubmission/the server schema -- never removed there; only retired from this
-  // live-form input-state layer, since the current source no longer asks for one combined
-  // number). Wired onto the already-validated staffCountSetupDay/Day1/Day2/Day3/BreakdownDay
-  // server fields.
-  staffCountSetupDay: string;
-  staffCountDay1: string;
-  staffCountDay2: string;
-  staffCountDay3: string;
-  staffCountBreakdownDay: string;
+  // Brad, 11 Dec 2026: one staff number, 1 to 10 (lib/vendor-staff-count.ts). The five per-day
+  // keys are gone from the form; they stay readable on old records, and an old draft holding
+  // them comes back as the highest of the five.
+  staffCount: string;
 
-  // M2 F14/F17 -- 7 discrete vehicle registration fields, replacing the single free-text
-  // vehicleRegistrations above (deprecated in place).
-  carRegistrationNumber: string;
-  suvBakkieRegistrationNumber: string;
-  panelVanRegistrationNumber: string;
-  deliveryVanRegistrationNumber: string;
-  truckRegistrationNumber: string;
-  trailerRegistrationNumber: string;
-  otherVehicleRegistrationNumber: string;
-  otherVehicleDescription: string;
-
-  loadInSlot: string;
+  // Round 1 F5 -- preferred set-up day (ISO date) and 1-hour slot start, and the repeating
+  // vehicle rows. They replace the 7 per-type registration fields and loadInSlot, which stay
+  // accepted by the server (deprecated in place) but leave the form state.
+  setupDay: string;
+  setupSlot: string;
+  vehicles: VendorVehicleFormRow[];
   loadOutSlot: string;
   bio: string;
 
-  // M2 F14/F18 -- marketing permission radio. Logo/product-photo uploads are handled by their
-  // own dedicated upload widgets (VendorMarketingUploadField), not this string/boolean/array
-  // state shape -- they POST directly to /api/vendors/[id]/marketing-asset once a submission
-  // id exists, mirroring the F7 proof-of-payment upload's own out-of-band posture.
+  // M2 F14/F18 -- marketing permission radio.
   marketingPermission: string;
+
+  // Round 1 F6 -- the optional logo and product photos, uploaded on the Marketing page and held
+  // here as the staged ref the server returned (never bytes). The register create promotes them.
+  marketingAssets: VendorMarketingAssetsFormState;
 
   // M2 F14/F19 -- two new insurance policy-number fields, alongside the unmodified M1
   // hasPublicLiabilityInsurance/productLiabilityInsuranceStatus fields (not yet rendered by any
@@ -171,8 +180,29 @@ export type VendorRegisterFieldChangeHandler = (
     | string[]
     | boolean
     | VendorElectricalEquipmentEntryFormRow[]
-    | VendorGasEquipmentEntryFormRow[],
+    | VendorGasEquipmentEntryFormRow[]
+    | VendorVehicleFormRow[]
+    | VendorMarketingAssetsFormState
+    | VendorAddressParts
+    // An updater, accepted for `marketingAssets` only: each slot's upload finishes on its own
+    // schedule, so it must merge into the latest state, never a snapshot taken at render.
+    | ((prev: VendorMarketingAssetsFormState) => VendorMarketingAssetsFormState),
 ) => void;
+
+/** Applies one field change to the form state; `marketingAssets` may be an updater function. */
+export function applyVendorRegisterFieldChange(
+  prev: VendorRegisterFormState,
+  key: keyof VendorRegisterFormState,
+  value: Parameters<VendorRegisterFieldChangeHandler>[1],
+): VendorRegisterFormState {
+  if (typeof value === 'function') {
+    if (key !== 'marketingAssets') {
+      throw new Error(`An updater function is only valid for marketingAssets, not ${key}.`);
+    }
+    return { ...prev, marketingAssets: value(prev.marketingAssets) };
+  }
+  return { ...prev, [key]: value };
+}
 
 function omitBlank(value: string): string | undefined {
   return value === '' ? undefined : value;
@@ -216,13 +246,28 @@ export function isFoodRetailer(state: VendorRegisterFormState): boolean {
 }
 
 /**
- * M2 F14/F17 (vendor-gated-registration-flow) — shared render-gate + payload-exclusion guard
- * for the repeating gasEquipmentEntries table. Gated on isFoodRetailer(state), same as the
- * food-only fields in VendorCategoryFieldset -- see golden "Gas equipment gating" for why this
- * is a flagged judgement call, not something the source document states explicitly.
+ * Shared render-gate + payload guard for the repeating gasEquipmentEntries table. 10 Dec usability
+ * redesign: the gas question is asked of every vendor, not only food retailers (a superset of what
+ * was captured before, and a safety question for any stall). Kept as a function so the render,
+ * validation and payload sites keep one switch.
  */
-export function isGasEquipmentApplicable(state: VendorRegisterFormState): boolean {
-  return isFoodRetailer(state);
+export function isGasEquipmentApplicable(): boolean {
+  return true;
+}
+
+/** True only when the vendor answered Yes: the table shows and its rows count. */
+export function bringsGas(state: Pick<VendorRegisterFormState, 'bringsGasEquipment'>): boolean {
+  return state.bringsGasEquipment === 'true';
+}
+
+/** Yes sends the rows; No sends an empty list; unanswered sends nothing. */
+function gasEntriesForAnswer(
+  state: VendorRegisterFormState,
+): ReturnType<typeof buildGasEquipmentEntries> | undefined {
+  if (!isGasEquipmentApplicable()) return undefined;
+  if (state.bringsGasEquipment === 'false') return [];
+  if (state.bringsGasEquipment === '') return undefined;
+  return buildGasEquipmentEntries(state.gasEquipmentEntries);
 }
 
 /**
@@ -332,9 +377,15 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     contactEmail: state.contactEmail.trim(),
     accountsContactName: omitBlank(state.accountsContactName),
     accountsContactEmail: omitBlank(state.accountsContactEmail.trim()),
-    physicalAddress: state.physicalAddress,
+    physicalAddress: composeVendorAddress(state.physicalAddressParts),
+    physicalAddressParts: trimVendorAddressParts(state.physicalAddressParts),
     postalAddressSameAsPhysical: state.postalAddressSameAsPhysical,
-    postalAddress: isPostalAddressFieldApplicable(state) ? omitBlank(state.postalAddress) : undefined,
+    postalAddress: isPostalAddressFieldApplicable(state)
+      ? omitBlank(composeVendorAddress(state.postalAddressParts))
+      : undefined,
+    postalAddressParts: isPostalAddressFieldApplicable(state)
+      ? trimVendorAddressParts(state.postalAddressParts)
+      : undefined,
     cipcNumber: omitBlank(state.cipcNumber),
     vatRegistered: toOptionalBoolean(state.vatRegistered),
     vatNumber: isVatNumberFieldApplicable(state) ? omitBlank(state.vatNumber) : undefined,
@@ -383,9 +434,8 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     electricalOutletsRequired: isElectricalEquipmentApplicable(state)
       ? toOptionalInt(state.electricalOutletsRequired)
       : undefined,
-    gasEquipmentEntries: isGasEquipmentApplicable(state)
-      ? buildGasEquipmentEntries(state.gasEquipmentEntries)
-      : undefined,
+    bringsGasEquipment: toOptionalBoolean(state.bringsGasEquipment),
+    gasEquipmentEntries: gasEntriesForAnswer(state),
     waterRequired: toOptionalBoolean(state.waterRequired),
     waterIntendedUse: isWaterIntendedUseFieldApplicable(state)
       ? omitBlank(state.waterIntendedUse)
@@ -394,23 +444,14 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     wastewaterDrainageDetails: isWastewaterDrainageDetailsFieldApplicable(state)
       ? omitBlank(state.wastewaterDrainageDetails)
       : undefined,
-    staffCountSetupDay: toOptionalInt(state.staffCountSetupDay),
-    staffCountDay1: toOptionalInt(state.staffCountDay1),
-    staffCountDay2: toOptionalInt(state.staffCountDay2),
-    staffCountDay3: toOptionalInt(state.staffCountDay3),
-    staffCountBreakdownDay: toOptionalInt(state.staffCountBreakdownDay),
-    carRegistrationNumber: omitBlank(state.carRegistrationNumber),
-    suvBakkieRegistrationNumber: omitBlank(state.suvBakkieRegistrationNumber),
-    panelVanRegistrationNumber: omitBlank(state.panelVanRegistrationNumber),
-    deliveryVanRegistrationNumber: omitBlank(state.deliveryVanRegistrationNumber),
-    truckRegistrationNumber: omitBlank(state.truckRegistrationNumber),
-    trailerRegistrationNumber: omitBlank(state.trailerRegistrationNumber),
-    otherVehicleRegistrationNumber: omitBlank(state.otherVehicleRegistrationNumber),
-    otherVehicleDescription: omitBlank(state.otherVehicleDescription),
-    loadInSlot: omitBlank(state.loadInSlot),
+    staffCount: toOptionalInt(state.staffCount),
+    setupDay: omitBlank(state.setupDay),
+    setupSlot: omitBlank(state.setupSlot),
+    vehicles: buildVehicleEntries(state.vehicles),
     loadOutSlot: omitBlank(state.loadOutSlot),
     bio: omitBlank(state.bio),
     marketingPermission: omitBlank(state.marketingPermission) as VendorMarketingPermission | undefined,
+    marketingAssets: buildMarketingAssetRefs(state.marketingAssets),
     publicLiabilityInsurancePolicyNumber: omitBlank(state.publicLiabilityInsurancePolicyNumber),
     productLiabilityInsurancePolicyNumber: omitBlank(state.productLiabilityInsurancePolicyNumber),
     paymentMethodsAccepted: state.paymentMethodsAccepted as VendorPaymentMethod[],
@@ -423,6 +464,15 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
       : undefined,
     storageRiskAcknowledged: state.storageRiskAcknowledged,
   };
+}
+
+/** Round 1 F6: `{slot: ref}` for the slots that hold an upload; undefined when none does. */
+function buildMarketingAssetRefs(assets: VendorMarketingAssetsFormState): Record<string, string> | undefined {
+  const refs: Record<string, string> = {};
+  for (const [slot, value] of Object.entries(assets)) {
+    if (value !== null) refs[slot] = value.ref;
+  }
+  return Object.keys(refs).length > 0 ? refs : undefined;
 }
 
 /**
@@ -447,6 +497,25 @@ function buildElectricalEquipmentEntries(
     quantity: toOptionalInt(row.quantity),
     wattage: row.wattage,
     runningTimePerDay: row.runningTimePerDay,
+  }));
+}
+
+/**
+ * Round 1 F5 -- same blank-row-dropping convention. A partly filled row goes through as typed
+ * so the validators name the missing cell; vehicleTypeOther travels only with type 'other'.
+ */
+export function buildVehicleEntries(rows: VendorVehicleFormRow[]): unknown[] | undefined {
+  const nonBlank = rows.filter(
+    (row) => row.registrationNumber.trim() !== '' || row.vehicleType !== '' ||
+      row.vehicleTypeOther.trim() !== '',
+  );
+  if (nonBlank.length === 0) {
+    return undefined;
+  }
+  return nonBlank.map((row) => ({
+    registrationNumber: row.registrationNumber.trim(),
+    vehicleType: row.vehicleType,
+    ...(row.vehicleType === 'other' ? { vehicleTypeOther: row.vehicleTypeOther.trim() } : {}),
   }));
 }
 

@@ -1,5 +1,8 @@
 import { INITIAL_STATE } from '@/lib/vendor-register-form-initial-state';
+import { VENDOR_ADDRESS_ERROR_KEYS } from '@/lib/vendor-address';
+import { foldPhoneErrors } from '@/lib/phone';
 import { humaniseFieldError } from '@/lib/vendor-register-response';
+import { capCountError } from '@/lib/vendor-stand-extras-caps';
 
 /**
  * Where the registration form shows one reported error, most specific place first:
@@ -19,28 +22,46 @@ export type VendorRegisterErrorTarget =
 const TABLE_CELL_KEYS: Readonly<Record<string, readonly string[]>> = {
   electricalEquipmentEntries: ['equipment', 'quantity', 'wattage', 'runningTimePerDay'],
   gasEquipmentEntries: ['equipmentType', 'gasType', 'cylinderSize', 'cylinderCount'],
+  vehicles: ['registrationNumber', 'vehicleType', 'vehicleTypeOther'],
 };
 
 const ROW_INDEX_SUFFIX = /\[\d+\]$/;
 
 // State keys the form holds but renders no control for (the server still length-checks the
-// deprecated vendorCategoryOther): an error on one has no field to mark.
-const UNRENDERED_STATE_KEYS: readonly string[] = ['vendorCategoryOther'];
+// deprecated vendorCategoryOther, and the stand-fee paymentReference, no longer asked on the form
+// since the 10 Dec usability redesign): an error on one has no field to mark.
+const UNRENDERED_STATE_KEYS: readonly string[] = [
+  'vendorCategoryOther',
+  'paymentReference',
+  // An address is a group of part controls, each with its own key (VENDOR_ADDRESS_ERROR_KEYS).
+  'physicalAddressParts',
+  'postalAddressParts',
+];
 
 // Every other state key except the two table arrays is rendered as one control or group with id
 // "vendor-register-<key>".
-const FIELD_KEYS: ReadonlySet<string> = new Set(
-  Object.keys(INITIAL_STATE).filter(
+const FIELD_KEYS: ReadonlySet<string> = new Set([
+  ...Object.keys(INITIAL_STATE).filter(
     (key) => !(key in TABLE_CELL_KEYS) && !UNRENDERED_STATE_KEYS.includes(key),
   ),
-);
+  // The address parts are separate controls, each with its own message.
+  ...VENDOR_ADDRESS_ERROR_KEYS,
+]);
 
 /** The key a raw validator message starts with, minus any "[row]" suffix. */
 export function rawErrorKey(rawMessage: string): string {
   return rawMessage.split(' ')[0].replace(ROW_INDEX_SUFFIX, '');
 }
 
+// The server's older whole-address message ("physicalAddress is required") lands on the street line.
+const LEGACY_ADDRESS_TARGETS: Readonly<Record<string, string>> = {
+  physicalAddress: 'physicalAddressStreet',
+  postalAddress: 'postalAddressStreet',
+};
+
 export function vendorRegisterErrorTarget(key: string): VendorRegisterErrorTarget {
+  const legacyTarget = LEGACY_ADDRESS_TARGETS[key];
+  if (legacyTarget !== undefined) return { kind: 'field', id: legacyTarget };
   if (FIELD_KEYS.has(key)) {
     return { kind: 'field', id: key };
   }
@@ -80,7 +101,7 @@ export function placeVendorRegisterErrors(rawErrors: readonly string[]): {
 } {
   const sentences = new Map<string, string[]>();
   const unplaced: string[] = [];
-  for (const raw of rawErrors) {
+  for (const raw of foldPhoneErrors(rawErrors)) {
     const target = vendorRegisterErrorTarget(rawErrorKey(raw));
     if (target.kind === 'summary') {
       unplaced.push(raw);
@@ -100,4 +121,24 @@ export function placeVendorRegisterErrors(rawErrors: readonly string[]): {
     placed.set(id, parts.join(' '));
   }
   return { placed, unplaced };
+}
+
+/**
+ * Tables and chairs over the room on the chosen stand, as the sentence for each field. Worked out
+ * from the live answers rather than from a submit result, so changing the stand size to a smaller
+ * one shows the error at once and never changes the number the vendor chose.
+ */
+export function liveStandCapErrors(state: {
+  boothSize: string;
+  tableCount: string;
+  chairCount: string;
+}): Map<string, string> {
+  const live = new Map<string, string>();
+  for (const field of ['tableCount', 'chairCount'] as const) {
+    const text = state[field].trim();
+    if (!/^\d+$/.test(text)) continue;
+    const problem = capCountError(field, Number(text), state.boothSize);
+    if (problem !== null) live.set(field, humaniseFieldError(problem));
+  }
+  return live;
 }

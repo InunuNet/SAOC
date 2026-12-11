@@ -22,6 +22,8 @@ export interface VendorStandPaymentNoticeInput {
   contactPersonName: string;
   contactEmail: string;
   paymentUrl: string;
+  /** Total to pay in rand; omitted or null leaves the amount line out. */
+  amount?: number | null;
 }
 
 /** Deliberately narrow -- matches only what lib/email.ts's real `sendEmail` already satisfies
@@ -47,6 +49,7 @@ export async function sendVendorStandPaymentNoticeEmail(
       businessName: input.businessName,
       contactPersonName: input.contactPersonName,
       paymentUrl: input.paymentUrl,
+      amount: input.amount ?? null,
     }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',

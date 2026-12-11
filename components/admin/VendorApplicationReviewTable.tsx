@@ -8,6 +8,10 @@ import type { VendorApplication, VendorApplicationStatus } from '@/types/index';
 import type { VendorApplicationReviewAction } from '@/lib/vendor-application-review';
 import { formatAdminDate, formatAdminDateTime } from '@/lib/admin-format';
 import { readAdminResponseBody } from '@/lib/admin-response-body';
+import {
+  vendorApplicationStandSizeLabel,
+  vendorApplicationStandSizeShortLabel,
+} from '@/lib/vendor-application-stand-size-label';
 import { vendorCategoryLabels } from '@/lib/vendor-category-labels';
 import { isCodeLockInForce } from '@/lib/vendor-code-lock-display';
 import { isRegistrationConsumed, REISSUE_REGISTERED_ERROR } from '@/lib/vendor-code-reissue';
@@ -228,7 +232,7 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
       case 'category':
         return vendorCategoryLabels(row.vendorCategory);
       case 'stands':
-        return row.indicativeBoothCount;
+        return vendorApplicationStandSizeShortLabel(row.indicativeBoothCount);
       case 'submitted':
         return formatAdminDate(row.submittedAt);
       case 'status':
@@ -294,7 +298,7 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
           status: <StatusPill status={row.status} />,
           fields: [
             { label: 'Contact', value: row.contactPersonName },
-            { label: 'Stand', value: String(row.indicativeBoothCount) },
+            { label: 'Stand size', value: vendorApplicationStandSizeLabel(row.indicativeBoothCount) },
             { label: 'Submitted', value: formatAdminDate(row.submittedAt) },
           ],
         })}
@@ -373,7 +377,10 @@ export function VendorApplicationReviewTable({ applications }: VendorApplication
             <DetailSection
               title="Stand"
               items={[
-                { label: 'Indicative stands', value: selected.indicativeBoothCount },
+                {
+                  label: 'Stand size',
+                  value: vendorApplicationStandSizeLabel(selected.indicativeBoothCount),
+                },
                 {
                   label: 'Registration code',
                   value:

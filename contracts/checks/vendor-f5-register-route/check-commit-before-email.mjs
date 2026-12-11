@@ -66,9 +66,14 @@ async function checkEmailFailureNonFatal() {
 
   const fullDeps = {
     ...deps,
-    write: async (doc) => {
+    allocateSubmissionId: () => 'real-write-id-123',
+    // Round 1 F2 deps: the id is allocated first, the link is minted for it, and the
+    // payment-link email plus its failure flag follow the confirmation email.
+    issuePaymentLink: async () => null,
+    sendPaymentLinkEmail: async () => {},
+    markPaymentLinkEmailFailed: async () => {},
+    write: async () => {
       deps.callOrder.push('write');
-      return { id: 'real-write-id-123', doc };
     },
     sendConfirmationEmail: async () => {
       deps.callOrder.push('sendConfirmationEmail');
@@ -115,6 +120,12 @@ async function checkWriteFailureNeverEmails() {
 
   const fullDeps = {
     ...deps,
+    allocateSubmissionId: () => 'write-fails-id',
+    // Round 1 F2 deps: the id is allocated first, the link is minted for it, and the
+    // payment-link email plus its failure flag follow the confirmation email.
+    issuePaymentLink: async () => null,
+    sendPaymentLinkEmail: async () => {},
+    markPaymentLinkEmailFailed: async () => {},
     write: async () => {
       deps.callOrder.push('write');
       throw writeError;

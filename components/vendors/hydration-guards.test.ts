@@ -98,7 +98,8 @@ test('code entry: verify success refreshes the route instead of reloading the do
   assert.match(source, /useTransition\(/);
 });
 
-const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Event'] as const;
+// `self` is read by next/link's idle-callback shim, which the contact link now mounts.
+const DOM_GLOBALS = ['window', 'document', 'HTMLElement', 'Node', 'Event', 'self'] as const;
 
 test('code entry: refresh that leaves the form mounted shows the error, re-enables inputs and retries', async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/' });
@@ -132,11 +133,12 @@ test('code entry: refresh that leaves the form mounted shows the error, re-enabl
         createElement(
           AppRouterContext.Provider,
           { value: stubRouter },
-          createElement(VendorRegistrationCodeEntryForm, { initialBusinessName: 'Acme', initialCodeId: '1234' }),
+          createElement(VendorRegistrationCodeEntryForm, { initialBusinessName: 'Acme', initialCodeId: '' }),
         ),
       );
     });
     const controls = () => Array.from(container.querySelectorAll('input, button'));
+    assert.equal(fetchCalls, 0, 'no code from a link: nothing is checked until the vendor submits');
     assert.ok(controls().every((el) => !(el as HTMLInputElement).disabled), 'enabled once hydrated');
 
     await submit();
@@ -147,6 +149,49 @@ test('code entry: refresh that leaves the form mounted shows the error, re-enabl
 
     await submit();
     assert.equal(fetchCalls, 2, 'retry submits again');
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = originalFetch;
+    dom.window.close();
+    for (const key of DOM_GLOBALS) Reflect.deleteProperty(globalThis, key);
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  }
+});
+
+test('code entry: a link carrying name and code checks it once, and a failure leaves the form for a retry', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://localhost/' });
+  const domWindow = dom.window as unknown as Record<string, unknown>;
+  for (const key of DOM_GLOBALS) {
+    Object.defineProperty(globalThis, key, { value: domWindow[key], configurable: true, writable: true });
+  }
+  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true, writable: true });
+  const originalFetch = globalThis.fetch;
+  const bodies: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    bodies.push(String(init?.body));
+    return new Response(JSON.stringify({ ok: false, error: 'That code is not right.' }), { status: 401 });
+  };
+
+  const { createRoot } = await import('react-dom/client');
+  const container = dom.window.document.getElementById('root');
+  assert.ok(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        createElement(
+          AppRouterContext.Provider,
+          { value: stubRouter },
+          createElement(VendorRegistrationCodeEntryForm, { initialBusinessName: 'Acme', initialCodeId: '1234' }),
+        ),
+      );
+    });
+    assert.equal(bodies.length, 1, 'one automatic check, not two');
+    assert.deepEqual(JSON.parse(bodies[0]), { businessName: 'Acme', codeId: '1234' });
+    assert.match(container.textContent ?? '', /That code is not right\./);
+    assert.ok(
+      Array.from(container.querySelectorAll('input, button')).every((el) => !(el as HTMLInputElement).disabled),
+    );
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;

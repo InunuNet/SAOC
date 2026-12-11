@@ -6,9 +6,10 @@ import { VendorFormField } from './VendorFormField';
 import { VendorCheckboxGroupField } from './VendorCheckboxGroupField';
 
 // Lee-Ann's source form, section 5 ("Payment & terms"), fields 29-31 -- labels verbatim from
-// contracts/golden/vendor-form-ui/field-spec.golden.json (section: "payment"). The stepped form
-// splits it: on-site payment methods sit on step 1, the insurance numbers and the payment
-// reference on step 4.
+// contracts/golden/vendor-form-ui/field-spec.golden.json (section: "payment"). The seven-page form
+// puts the on-site payment methods and the insurance numbers on the Compliance page. The stand
+// fee payment reference is no longer asked on the form (10 Dec usability redesign): the stand is
+// paid online afterwards. The server still accepts the field.
 interface VendorPaymentFieldsetProps {
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -30,7 +31,7 @@ export function VendorPaymentMethodsField({
   return (
     <VendorCheckboxGroupField
       fieldKey="paymentMethodsAccepted"
-      label="On-site payment methods you will accept from customers"
+      label="Which payment methods will you accept from visitors at your stand?"
       options={PAYMENT_METHOD_OPTIONS}
       value={state.paymentMethodsAccepted}
       onChange={(v) => onFieldChange('paymentMethodsAccepted', v)}
@@ -40,7 +41,7 @@ export function VendorPaymentMethodsField({
   );
 }
 
-export function VendorPaymentFieldset({ state, onFieldChange, disabled }: VendorPaymentFieldsetProps) {
+export function VendorInsuranceFields({ state, onFieldChange, disabled }: VendorPaymentFieldsetProps) {
   return (
     <div className="space-y-5">
       <VendorFormField
@@ -62,16 +63,6 @@ export function VendorPaymentFieldset({ state, onFieldChange, disabled }: Vendor
         disabled={disabled}
         required={false}
         maxLength={100}
-      />
-      <VendorFormField
-        fieldKey="paymentReference"
-        label="Stand fee payment reference / proof of payment"
-        htmlType="text"
-        value={state.paymentReference}
-        onChange={(v) => onFieldChange('paymentReference', v)}
-        disabled={disabled}
-        required={false}
-        maxLength={200}
       />
     </div>
   );
