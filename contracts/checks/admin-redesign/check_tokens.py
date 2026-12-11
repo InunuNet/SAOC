@@ -14,7 +14,7 @@ if added != {NEW_TOKEN_HEX}:
 if len(re.findall(NEW_TOKEN_HEX, cur, re.I)) != 1 or not re.search(r'--color-error:\s*' + NEW_TOKEN_HEX, cur, re.I):
     print('FAIL[tokens]: --color-error must be defined exactly once as --color-error in globals.css'); sys.exit(1)
 # Third-party sign-in logo colours in pre-existing files (exact paths).
-EXCLUDED = {'app/admin/login/GoogleSignInButton.tsx', 'app/admin/login/MicrosoftSignInButton.tsx'}
+EXCLUDED = {'app/admin/login/GoogleSignInButton.tsx'}
 roots = ['app/admin', 'app/admin-fixtures', 'components/admin', 'lib/admin-nav-config.ts', 'lib/studio-links.ts']
 bad = []
 for r in roots:
