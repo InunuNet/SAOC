@@ -76,6 +76,23 @@ export function isFirebaseAuthProxyPath(pathname: string): boolean {
   return FIREBASE_AUTH_PROXY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
+// Case-insensitive, because Next matches rewrites case-insensitively: /__/AUTH/... still reaches
+// the upstream rewrite even though the bypass above is case-sensitive.
+const FIREBASE_AUTH_GUARD_PREFIXES = ['/__/auth', '/__/firebase'];
+
+// A path under the Firebase prefixes that carries '%' (encoded dots or slashes, which the rewrite's
+// new URL() would decode into a traversal), '..', a backslash or '//' is never a real Firebase
+// handler path. Refused on every host before the wall, so the rewrite cannot be steered upstream.
+export function isMalformedFirebaseAuthPath(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  const prefix = FIREBASE_AUTH_GUARD_PREFIXES.find((p) => lower.startsWith(p));
+  if (prefix === undefined) return false;
+  const rest = lower.slice(prefix.length);
+  return (
+    lower.includes('%') || lower.includes('..') || lower.includes('\\') || rest.includes('//')
+  );
+}
+
 export function isExemptPath(pathname: string): boolean {
   return EXEMPT_PATHS.has(pathname);
 }
@@ -483,6 +500,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
   const { pathname, search } = request.nextUrl;
   // The Firebase sign-in handler and its init config (rewritten upstream by next.config.ts): no
   // wall, redirect or host routing, on any host, so the popup and iframe reach the rewrite as is.
+  if (isMalformedFirebaseAuthPath(pathname)) return new NextResponse(null, { status: 400 });
   if (isFirebaseAuthProxyPath(pathname)) return NextResponse.next();
   const isProduction = process.env.NODE_ENV === 'production';
   const context = strictHostContext(request);
