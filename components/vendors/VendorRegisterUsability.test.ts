@@ -289,12 +289,12 @@ test('pack-up is a two-option day choice that saves its label to loadOutSlot', (
     }),
   );
   assert.match(html, /When will you pack up\?/);
-  assert.match(html, /Pack-up is any time from 4:30 pm on Sunday to 12 pm on Monday\./);
-  assert.match(html, /Sunday 26 September, from 4:30 pm/);
-  assert.match(html, /Monday 27 September, by 12 pm/);
+  assert.match(html, /Pack-up is on Sunday from when the show closes at 4:30 pm until 7 pm, or on Monday from 8 am to 12 pm\./);
+  assert.match(html, /Sunday 26 September, 4:30 pm to 7 pm/);
+  assert.match(html, /Monday 27 September, 8 am to 12 pm/);
   assert.doesNotMatch(html, /e\.g\. Sunday 16:00/);
   assert.equal((html.match(/name="loadOutSlot"/g) ?? []).length, 2, 'two radio options');
-  assert.match(html, /checked="" value="Monday 27 September, by 12 pm"/);
+  assert.match(html, /checked="" value="Monday 27 September, 8 am to 12 pm"/);
   assert.doesNotMatch(html, /id="vendor-register-loadOutSlot-[^"]* /, 'option ids have no spaces');
   assert.deepEqual(
     VENDOR_PACK_UP_OPTIONS.map((o) => o.value),
