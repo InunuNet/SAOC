@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import { useVendorFieldError } from './VendorFieldErrorsContext';
 import { VendorOptionalMark } from './VendorRegisterUiContext';
+import { vendorSectionNoteClass } from './VendorSection';
 
 interface VendorRadioGroupOption {
   value: string;
@@ -23,6 +24,10 @@ interface VendorRadioGroupFieldProps {
   required: boolean;
   /** Explicit error sentence; wins over the registration form's error context. */
   error?: string;
+  /** Optional note under the legend, in the form's note style. */
+  hint?: string;
+  /** Opt-in: one option per row at every width, for long option texts. */
+  stacked?: boolean;
 }
 
 const legendClass = 'nos-form-label';
@@ -42,10 +47,14 @@ export function VendorRadioGroupField({
   disabled,
   required,
   error: explicitError,
+  hint,
+  stacked = false,
 }: VendorRadioGroupFieldProps) {
   const error = useVendorFieldError(fieldKey, explicitError);
   const id = `vendor-register-${fieldKey}`;
   const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ');
 
   return (
     <fieldset
@@ -53,15 +62,21 @@ export function VendorRadioGroupField({
       className="space-y-2"
       aria-required={required ? 'true' : undefined}
       aria-invalid={error ? true : undefined}
-      aria-describedby={error ? errorId : undefined}
+      aria-describedby={describedBy || undefined}
     >
       <legend className={legendClass}>
         {label}
         <VendorOptionalMark required={required} />
       </legend>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      {hint ? (
+        <p id={hintId} className={vendorSectionNoteClass}>
+          {hint}
+        </p>
+      ) : null}
+      <div className={stacked ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 gap-2 sm:grid-cols-3'}>
         {options.map((option) => {
-          const optionId = `${id}-${option.value}`;
+          // A stored value may be a sentence (pack-up), so the DOM id is made space-free.
+          const optionId = `${id}-${option.value.replace(/[^A-Za-z0-9_-]+/g, '-')}`;
           const detail = optionDetails?.[option.value];
           const radio = (
             <input

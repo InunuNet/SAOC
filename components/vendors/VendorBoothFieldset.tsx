@@ -5,9 +5,9 @@ import type {
 import type { ReactNode } from 'react';
 
 import { STAND_COUNT_BY_SIZE_VALUE } from '@/lib/vendor-order-summary';
+import { VENDOR_PACK_UP_NOTE, VENDOR_PACK_UP_OPTIONS } from '@/lib/vendor-pack-up-options';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VENDOR_REGISTER_STAND_SIZE_RADIO_OPTIONS } from '@/lib/vendor-stand-size-options';
-import { VendorFormField } from './VendorFormField';
 import { VendorRadioGroupField } from './VendorRadioGroupField';
 import { VendorSetupSlotFields } from './VendorSetupSlotFields';
 import { VendorStandPriceTag } from './VendorStandPriceTag';
@@ -66,24 +66,25 @@ export function VendorVehicleFields({ state, onFieldChange, disabled }: VendorBo
   return (
     <div className="space-y-5">
       {/* Round 1 F5 -- the set-up day and slot and the vehicle rows replace the 7 fixed
-          registration inputs and the load-in text field. Pack-up stays a text field until
-          round 2. */}
+          registration inputs and the load-in text field. Pack-up is a two-option day choice
+          (Sunday from 4:30 pm, Monday by 12 pm) stored as its label text in loadOutSlot; older
+          free-text values still display as stored. Optional, like the set-up day. */}
       <VendorSetupSlotFields state={state} onFieldChange={onFieldChange} disabled={disabled} />
       <VendorVehicleRows
         value={state.vehicles}
         onChange={(rows) => onFieldChange('vehicles', rows)}
         disabled={disabled}
       />
-      <VendorFormField
+      <VendorRadioGroupField
         fieldKey="loadOutSlot"
-        label="Preferred load-out time slot"
-        htmlType="text"
+        label="When will you pack up?"
+        hint={VENDOR_PACK_UP_NOTE}
+        stacked
+        options={[...VENDOR_PACK_UP_OPTIONS]}
         value={state.loadOutSlot}
         onChange={(v) => onFieldChange('loadOutSlot', v)}
         disabled={disabled}
         required={false}
-        placeholder="e.g. Sunday 16:00–18:00"
-        maxLength={100}
       />
     </div>
   );
