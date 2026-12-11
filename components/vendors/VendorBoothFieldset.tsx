@@ -79,6 +79,7 @@ export function VendorVehicleFields({ state, onFieldChange, disabled }: VendorBo
         fieldKey="loadOutSlot"
         label="When will you pack up?"
         hint={VENDOR_PACK_UP_NOTE}
+        stacked
         options={[...VENDOR_PACK_UP_OPTIONS]}
         value={state.loadOutSlot}
         onChange={(v) => onFieldChange('loadOutSlot', v)}

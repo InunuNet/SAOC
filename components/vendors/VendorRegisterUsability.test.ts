@@ -17,6 +17,7 @@ import { placeVendorRegisterErrors, vendorRegisterErrorTarget } from '@/lib/vend
 import { withSignatureDefault } from '@/lib/vendor-register-prefill';
 import { VENDOR_PACK_UP_OPTIONS } from '@/lib/vendor-pack-up-options';
 import { VendorVehicleFields } from './VendorBoothFieldset';
+import { VendorRadioGroupField } from './VendorRadioGroupField';
 import { VendorCheckAnswers } from './VendorCheckAnswers';
 import { VendorRegisterSubmittingNote } from './VendorRegisterSubmittingNote';
 import { VendorRegisterSuccess } from './VendorRegisterSuccess';
@@ -310,4 +311,33 @@ test('a legacy free-text pack-up slot still shows as stored on review', () => {
       .map((r) => [r.fieldKey, r.value]),
   );
   assert.equal(rows.get('loadOutSlot'), 'Sunday 16:00–18:00');
+});
+
+test('a plain Yes/No radio group keeps its original markup; only pack-up is stacked', () => {
+  const yesNo = renderToStaticMarkup(
+    createElement(VendorRadioGroupField, {
+      fieldKey: 'powerRequired',
+      label: 'Power?',
+      options: [
+        { value: 'true', label: 'Yes' },
+        { value: 'false', label: 'No' },
+      ],
+      value: 'true',
+      onChange: () => undefined,
+      disabled: false,
+      required: true,
+    }),
+  );
+  assert.match(yesNo, /<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">/);
+  assert.doesNotMatch(yesNo, /-hint|aria-describedby/);
+  assert.match(yesNo, /id="vendor-register-powerRequired-true"/);
+  const packUp = renderToStaticMarkup(
+    createElement(VendorVehicleFields, {
+      state: INITIAL_STATE,
+      onFieldChange: () => undefined,
+      disabled: false,
+    }),
+  );
+  assert.match(packUp, /<div class="grid grid-cols-1 gap-2"><label for="vendor-register-loadOutSlot-/);
+  assert.match(packUp, /id="vendor-register-loadOutSlot-hint" class="font-sans text-\[16px\] leading-relaxed text-ink"/);
 });
