@@ -56,7 +56,7 @@ assertions:
         and tampered bodies hash identically; the assertion computes both with the SAME
         implementation and requires they differ, so field-omission bugs are caught even if
         they coincidentally also drift from the fixture's embedded reference signature.
-      command: cd /Users/vetus/ai/SAOC && node_modules/.bin/tsx contracts/golden/payfast-itn-signature/verify_itn_signature.ts tampered
+      command: pnpm exec tsx contracts/golden/payfast-itn-signature/verify_itn_signature.ts tampered
 
     - id: A3
       description: >
@@ -67,7 +67,7 @@ assertions:
         buildPayfastParamString` (i.e. the bug is left in place under a new name) — this
         is exactly the current lib/payfast.ts's structure and this assertion fails against
         it today (exit 1, `no split exists (BUG PRESENT)`).
-      command: cd /Users/vetus/ai/SAOC && node_modules/.bin/tsx contracts/golden/payfast-itn-signature/verify_itn_signature.ts split
+      command: pnpm exec tsx contracts/golden/payfast-itn-signature/verify_itn_signature.ts split
 
     - id: A4
       description: >
@@ -76,7 +76,7 @@ assertions:
         variant where a developer "fixes" the shared function in place (removes trim/skip
         to satisfy the inbound need) instead of adding a separate inbound function —
         that would break the currently-working checkout signing path.
-      command: cd /Users/vetus/ai/SAOC && node_modules/.bin/tsx contracts/golden/payfast-itn-signature/verify_itn_signature.ts outbound-unchanged
+      command: pnpm exec tsx contracts/golden/payfast-itn-signature/verify_itn_signature.ts outbound-unchanged
 
     - id: A5
       description: >
@@ -87,7 +87,7 @@ assertions:
         `generateNotifySignature(fields, passphrase)`. REJECTS a fix that adds the new
         functions to lib/payfast.ts but forgets to update the call site (the actual
         currently-failing line).
-      command: grep -q "generateNotifySignature(fields, passphrase)" /Users/vetus/ai/SAOC/lib/payments/payfast.ts
+      command: grep -q "generateNotifySignature(fields, passphrase)" lib/payments/payfast.ts
 
     - id: A6
       description: >
@@ -97,7 +97,7 @@ assertions:
         server-confirm body on the old (wrong) builder — per the docs, PayFast's
         /eng/query/validate endpoint expects the SAME (inbound) param string as the
         signature check, so this call site has the identical defect and must change too.
-      command: 'grep -q "body: buildPayfastNotifyParamString(fields)" /Users/vetus/ai/SAOC/lib/payments/payfast.ts'
+      command: 'grep -q "body: buildPayfastNotifyParamString(fields)" lib/payments/payfast.ts'
 
     - id: A7
       description: >
@@ -116,7 +116,7 @@ assertions:
         undoing the seam. The repoint pins the same on-the-wire signing call at its
         correct home instead. Does not duplicate F2's A1 (route purity): this
         assertion is about the adapter, not the route.
-      command: grep -q "generateSignature(signedFields, passphrase)" /Users/vetus/ai/SAOC/lib/payments/payfast.ts
+      command: grep -q "generateSignature(signedFields, passphrase)" lib/payments/payfast.ts
 
     - id: A8
       description: >
@@ -125,4 +125,4 @@ assertions:
         REJECTS a fix that implements the inbound algorithm inline inside
         app/api/tickets/itn/route.ts instead of as reusable, independently-testable
         exports from lib/payfast.ts.
-      command: grep -q "export function buildPayfastNotifyParamString" /Users/vetus/ai/SAOC/lib/payfast.ts && grep -q "export function generateNotifySignature" /Users/vetus/ai/SAOC/lib/payfast.ts
+      command: grep -q "export function buildPayfastNotifyParamString" lib/payfast.ts && grep -q "export function generateNotifySignature" lib/payfast.ts

@@ -34,6 +34,7 @@ const EXEMPT_WEBHOOKS = [
   '/api/vendors/stand-payment/ozow-itn',
   '/api/revalidate',
   '/api/admin/reconcile-orders',
+  '/api/csp-report',
 ];
 const HOSTED_ONLY_HOST = 'saoc-prod-1.europe-west4.run.app';
 
