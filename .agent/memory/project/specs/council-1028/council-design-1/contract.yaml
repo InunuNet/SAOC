@@ -134,7 +134,7 @@ assertions:
       timeout_seconds: 1500
     - id: A28
       phase: 5
-      description: "RUN AFTER DEPLOY: deployed fonts, <=3 distinct files each <=40 KB, one preload"
+      description: "RUN AFTER DEPLOY: deployed fonts, <=3 distinct files each <=40 KB"
       command: "DC_BASE_URL=https://beta.saoc.co.za node --env-file-if-exists=.env.local .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-fonts-network.mjs"
     - id: A29
       phase: 5

@@ -1,7 +1,7 @@
 // =============================================================
 // components/site-chrome/SaocFontPreload.tsx
 // The font preloads on a SAOC route: Crimson Pro normal, the face the h1 and hero are set in (F1e),
-// on every route, and Crimson Pro italic on the home page only (SaocItalicFontPreload, rendered by
+// on every SaocFrame route (not the 404), and Crimson Pro italic on the home page only (SaocItalicFontPreload, rendered by
 // app/(marketing)/page.tsx: other routes do not use italic above the fold). The italic was skipped at first to save a request; PageSpeed mobile on
 // the live home page (2026-12-12) then showed CLS 0.223, its only non-green metric, caused by
 // `div[data-hero-ctas]` moving when the hero h1's <em>orchid culture</em> re-wrapped as the italic
