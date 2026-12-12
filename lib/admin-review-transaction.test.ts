@@ -83,8 +83,10 @@ function isNonFirestoreReceiver(method: string, callee: ts.Expression): boolean 
   return name !== null && NON_FIRESTORE_RECEIVER.test(name);
 }
 
+/** True only for an options literal made of plain keys, with `merge: true` among them. */
 function hasMergeTrue(options: ts.Expression | undefined): boolean {
   if (options === undefined || !ts.isObjectLiteralExpression(options)) return false;
+  if (typeof literalKeys(options) === 'string') return false;
   return options.properties.some(
     (property) =>
       ts.isPropertyAssignment(property) &&
@@ -181,6 +183,9 @@ test('the write-call guard rejects every way of writing the decision directly', 
     'line break before .update': "async function f(){ await ref\n  .update({ status: 'a' }); }",
     'ref.set': "async function f(){ await ref.set({ status: 'a' }); }",
     'set without merge': "async function f(){ await ref.set({ standPaymentLink: l }); }",
+    'set merge true then spread': "async function f(){ await ref.set({ standPaymentLink: l }, { merge: true, ...options }); }",
+    'set spread then merge true': "async function f(){ await ref.set({ standPaymentLink: l }, { ...options, merge: true }); }",
+    'set computed key in options': "async function f(){ await ref.set({ standPaymentLink: l }, { merge: true, [k]: false }); }",
     'set merge false': "async function f(){ await ref.set({ standPaymentLink: l }, { merge: false }); }",
     'set merge wrong data': "async function f(){ await ref.set({ status: 'a' }, { merge: true }); }",
     'tx.set merge wrong data': "async function f(){ tx.set(ref, { status: 'a' }, { merge: true }); }",
