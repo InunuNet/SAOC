@@ -9,7 +9,6 @@ import {
   createBudgetedMailer,
   createFirestoreCourtesyMailStore,
   reserveCourtesyMailSlot,
-  sastDayKey,
   type CourtesyMailStore,
 } from './courtesy-mail-budget.ts';
 import { deliverContactEmails } from './contact-delivery.ts';
@@ -136,7 +135,7 @@ test('unknown environment is never granted a slot', async () => {
   assert.equal(await reserveCourtesyMailSlot('unknown', 'courtesy', opts(store)), false);
 });
 
-test('the document id carries the environment and the SAST day', async () => {
+test('the document id carries the environment and the UTC day', async () => {
   const { store, docs } = memoryStore();
   await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store));
   assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/live-2027-03-01`));
@@ -149,16 +148,26 @@ test('admin notices have their own counter that acknowledgements cannot use up',
   assert.equal(await reserveCourtesyMailSlot(LIVE, 'adminNotice', opts(store)), true);
 });
 
-test('the day rolls over at SAST midnight, not UTC midnight', async () => {
-  assert.equal(sastDayKey(new Date('2027-03-01T21:59:59Z')), '2027-03-01');
-  assert.equal(sastDayKey(new Date('2027-03-01T22:00:00Z')), '2027-03-02');
+test('the window is the UTC day, like Resend: 21:50Z and 22:10Z share one budget', async () => {
   const { store, docs } = memoryStore();
-  const before = new Date('2027-03-01T21:59:00Z');
-  const after = new Date('2027-03-01T22:01:00Z');
-  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, before));
+  const before = new Date('2027-03-01T21:50:00Z');
+  const after = new Date('2027-03-01T22:10:00Z');
+  let granted = 0;
+  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) {
+    const at = i % 2 === 0 ? before : after;
+    if (await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, at))) granted += 1;
+  }
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, after)), false);
   assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, before)), false);
-  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, after)), true);
+  assert.equal(granted, COURTESY_MAIL_DAILY_CAP);
+  assert.equal(docs.size, 1);
   assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/live-2027-03-01`));
+});
+
+test('the next UTC midnight starts a new window', async () => {
+  const { store, docs } = memoryStore();
+  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, new Date('2027-03-01T23:59:00Z')));
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, new Date('2027-03-02T00:01:00Z'))), true);
   assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/live-2027-03-02`));
 });
 
@@ -218,9 +227,11 @@ test('transactional mail is unaffected: it never touches the budget store', asyn
   assert.equal(base.sent.length, 0);
 });
 
-test('a transaction failure fails closed for both kinds after retrying', async () => {
+const abortError = () => Object.assign(new Error('aborted'), { code: 10 });
+
+test('a persistent transaction abort is retried 3 times, then fails closed for both kinds', async () => {
   let tries = 0;
-  const failing: CourtesyMailStore = { consume: async () => { tries += 1; throw new Error('aborted'); } };
+  const failing: CourtesyMailStore = { consume: async () => { tries += 1; throw abortError(); } };
   assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(failing)), false);
   assert.equal(tries, 3);
   assert.equal(await reserveCourtesyMailSlot(LIVE, 'adminNotice', opts(failing)), false);
@@ -231,13 +242,20 @@ test('a transaction failure fails closed for both kinds after retrying', async (
   assert.equal(mailer.skippedCount(), 1);
 });
 
+test('any other store failure fails closed without a retry', async () => {
+  let tries = 0;
+  const failing: CourtesyMailStore = { consume: async () => { tries += 1; throw new Error('boom'); } };
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'adminNotice', opts(failing)), false);
+  assert.equal(tries, 1);
+});
+
 test('one aborted transaction is retried and the send then goes through', async () => {
   const real = memoryStore().store;
   let calls = 0;
   const flaky: CourtesyMailStore = {
     consume: async (...args) => {
       calls += 1;
-      if (calls === 1) throw new Error('aborted');
+      if (calls === 1) throw abortError();
       return real.consume(...args);
     },
   };
@@ -247,7 +265,23 @@ test('one aborted transaction is retried and the send then goes through', async 
 
 test('a hung store is cut off by the timeout instead of holding the response', async () => {
   const hung: CourtesyMailStore = { consume: () => new Promise<boolean>(() => {}) };
-  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', { store: hung, now: () => NOON, timeoutMs: 20, attempts: 1 }), false);
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', { store: hung, now: () => NOON, timeoutMs: 20 }), false);
+});
+
+test('a store that commits after the timeout burns one slot and is never retried', async () => {
+  const real = memoryStore();
+  let calls = 0;
+  const slow: CourtesyMailStore = {
+    consume: async (...args) => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return real.store.consume(...args);
+    },
+  };
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', { store: slow, now: () => NOON, timeoutMs: 10 }), false);
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(calls, 1);
+  assert.equal(real.writes.length, 1);
 });
 
 test('the budget log carries the kind and doc id only, no address or message text', async () => {
