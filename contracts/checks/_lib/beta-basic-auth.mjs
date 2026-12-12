@@ -14,9 +14,12 @@
 // the header overrides of the first request (playwright-core 1.63, coreBundle.js:36249-36257).
 // A response from an allowed host that redirects elsewhere would therefore carry the header
 // along. The beta hosts only redirect to a beta host or a relative path (proved by
-// lib/beta-wall/beta-basic-auth.test.ts). A LOCAL server redirects to its
-// NEXT_PUBLIC_SAOC_SITE_URL / NEXT_PUBLIC_NOS_SITE_URL origins, so keep those on loopback when
-// a check runs against localhost with the beta credentials set.
+// lib/beta-wall/beta-basic-auth.test.ts).
+// ACCEPTED RESIDUAL (lead ruling, 2026-12-12): a redirect from a loopback host carries the header
+// to its target, which only leaves loopback when the local server's NEXT_PUBLIC_SAOC_SITE_URL or
+// NEXT_PUBLIC_NOS_SITE_URL was deliberately pointed at another host, in practice one of our own
+// sites and not a third party; preventing it would mean route.fetch plus fulfil, whose error call
+// logs print the Authorization value, a larger risk than this one.
 
 export const BETA_HOSTNAMES = Object.freeze(['beta.saoc.co.za', 'beta.nos.saoc.co.za']);
 // The intro line of the sign-in card (app/beta-wall/sign-in/BetaWallSignIn.tsx).
@@ -29,10 +32,11 @@ const BARE_IPV6_LOOPBACK = '::1';
 const ALLOWED_HOSTS_TEXT =
   'beta.saoc.co.za, beta.nos.saoc.co.za and loopback (localhost, 127.0.0.1, [::1], *.localhost)';
 
-// One spelling per host: lower case, no root dot, IPv6 loopback in the bracketed form that
-// URL.hostname returns.
+// Names are matched exactly as URL.hostname spells them (lower case, no root dot); nothing is
+// tidied up, so an upper-case or dotted spelling is refused. The one mapping: IPv6 loopback may be
+// given bare, and is compared in the bracketed form URL.hostname returns.
 function canonicalHostname(hostname) {
-  const name = String(hostname).toLowerCase().replace(/\.$/, '');
+  const name = String(hostname);
   return name === BARE_IPV6_LOOPBACK ? `[${BARE_IPV6_LOOPBACK}]` : name;
 }
 
