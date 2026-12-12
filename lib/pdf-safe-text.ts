@@ -31,15 +31,19 @@
  * and no PDF viewer makes a bare domain clickable.
  */
 
+import { canonicaliseLinkPunctuation } from './link-punctuation';
+
 const MIDDLE_DOT = '·';
+const FIRST_SUPPLEMENTARY = 0x10000;
 
 const DEFAULT_IGNORABLES = /\p{Default_Ignorable_Code_Point}/gu;
 /** A lone surrogate half: it cannot be encoded, so it is replaced rather than passed on. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const REPLACEMENT_CHAR = '\uFFFD';
 
-const DOT_CLASS = String.raw`.。．｡`;
-const AT_CLASS = String.raw`@＠﹫`;
+/** Look-alike dots and at signs are canonicalised to ASCII before any detector runs. */
+const DOT_CLASS = String.raw`.`;
+const AT_CLASS = String.raw`@`;
 /** Characters that can continue a host or path once a link has started. */
 const RUN = String.raw`[\p{L}\p{N}\-_~/?#%&=+:${DOT_CLASS}${AT_CLASS}]`;
 const SCHEME_WORDS = 'https?|javascript|data|mailto|ftp|file|tel|sms';
@@ -76,7 +80,7 @@ const DOTTED_RUN = new RegExp(DOTTED_RUN_SOURCE, 'gu');
  */
 const PDF_JS_LINK =
   /\b(?:https?:\/\/|mailto:|www\.)\S+|\b[^\s@<>()[\]{}]+@[^\s<>()[\]{}]+(?:\.[^\s<>()[\]{}\p{P}]+)+/u;
-const IPV4_ANY = /\d{1,3}(?:\.\d{1,3}){3}/;
+const IPV4_ANY = /\d+(?:\.\d+){3,}/;
 const FULL_STOP_LIKE = new RegExp(`[${DOT_CLASS}]`, 'gu');
 const AT_LIKE = new RegExp(`[${AT_CLASS}]`, 'gu');
 const LINK_FORM_PROBE = new RegExp(
@@ -102,22 +106,38 @@ function decodeRun(run: string): string {
 }
 
 /** Decodes %XX runs until stable; `capped` is true when the cap was hit with more to decode. */
-function percentDecode(text: string): { text: string; capped: boolean } {
+function percentDecode(
+  text: string,
+  fold: (value: string) => string,
+): { text: string; capped: boolean } {
   let current = text;
   for (let pass = 0; pass < MAX_PERCENT_DECODES; pass += 1) {
-    const next = current
+    let next = current
       .replace(PERCENT_RUN, decodeRun)
-      .replace(DEFAULT_IGNORABLES, '')
-      .normalize('NFKC');
+      .replace(DEFAULT_IGNORABLES, '');
+    next = fold(next);
     if (next === current) return { text: current, capped: false };
     current = next;
   }
   return { text: current, capped: PERCENT_PROBE.test(current) };
 }
 
-/** The final-output test: the pdf.js autolinker pattern or an IPv4 address, on the text and on its NFKC fold. */
+/** NFKC applied per character, and only below U+10000: what pdf.js's getNormalizeWithNFKC does. */
+function bmpOnlyFold(text: string): string {
+  return Array.from(text, (char) =>
+    (char.codePointAt(0) ?? 0) < FIRST_SUPPLEMENTARY ? char.normalize('NFKC') : char,
+  ).join('');
+}
+
+function fullFold(text: string): string {
+  return text.normalize('NFKC');
+}
+
+/** The final-output test: pdf.js's pattern or an IPv4 run, on the text, its full NFKC fold and its BMP-only fold. */
 function backstopHit(text: string): boolean {
-  return [text, text.normalize('NFKC')].some((t) => PDF_JS_LINK.test(t) || IPV4_ANY.test(t));
+  return [text, fullFold(text), bmpOnlyFold(text)].some(
+    (t) => PDF_JS_LINK.test(t) || IPV4_ANY.test(t),
+  );
 }
 
 function hasLinkForm(text: string): boolean {
@@ -144,25 +164,48 @@ function settle(start: string, capped: boolean): string {
     defused = defused.replace(/%/g, '% ').replace(/:/g, ': ');
   }
   for (let pass = 0; pass < MAX_SELF_CHECK_PASSES; pass += 1) {
-    const check = percentDecode(defused.normalize('NFKC')).text.normalize('NFKC');
+    const check = percentDecode(fullFold(defused), fullFold).text;
     if (!hasLinkForm(check)) break;
     defused = defuse(check);
   }
   return backstopHit(defused) ? breakEverything(defused) : defused;
 }
 
+const MAX_FORM_PASSES = 4;
+
+/**
+ * Defuses the first of the three detection forms (full NFKC, BMP-only NFKC, printed), folded forms first so the output is drawable, that holds a
+ * link, or returns the text unchanged when none does.
+ */
+function defuseOneForm(current: string): string {
+  const forms: Array<{ start: string; capped: boolean }> = [];
+  for (const fold of [fullFold, bmpOnlyFold]) {
+    const decoded = percentDecode(fold(current), fold);
+    forms.push({ start: fold(decoded.text), capped: decoded.capped });
+  }
+  forms.push({ start: current, capped: false });
+  for (const form of forms) {
+    const out = settle(form.start, form.capped);
+    if (out !== form.start) return out.replace(DEFAULT_IGNORABLES, '');
+  }
+  return current;
+}
+
 /**
  * Text safe to draw on the ticket PDF: links and addresses defused, everything else untouched.
- * Detection runs on the folded copy (what an NFKC-normalising viewer sees) and, separately, on the
- * printed form (what a viewer with an ASCII-only word boundary sees: "ａmailto:" has no letter before
- * it there). A link found in either is defused.
+ * Look-alike link punctuation is canonicalised to ASCII first, always. Detection then runs on
+ * three forms: the printed text (an ASCII-only word boundary), the full NFKC fold, and the
+ * BMP-only fold pdf.js applies. A link found in any is defused, and the result is re-checked on all
+ * three until stable.
  */
 export function pdfSafeText(raw: string): string {
-  const visible = raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(DEFAULT_IGNORABLES, '');
-  const decoded = percentDecode(visible.normalize('NFKC'));
-  const matching = decoded.text.normalize('NFKC');
-  const foldedOut = settle(matching, decoded.capped);
-  if (foldedOut !== matching) return foldedOut.replace(DEFAULT_IGNORABLES, '');
-  const printedOut = settle(visible, false);
-  return printedOut === visible ? visible : printedOut.replace(DEFAULT_IGNORABLES, '');
+  let current = canonicaliseLinkPunctuation(
+    raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(DEFAULT_IGNORABLES, ''),
+  );
+  for (let pass = 0; pass < MAX_FORM_PASSES; pass += 1) {
+    const next = defuseOneForm(current);
+    if (next === current) return current;
+    current = canonicaliseLinkPunctuation(next);
+  }
+  return hasLinkForm(current) ? breakEverything(current) : current;
 }

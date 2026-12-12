@@ -10,6 +10,8 @@
  * React already escapes markup, so angle brackets are left alone.
  */
 
+import { canonicaliseLinkPunctuation } from './link-punctuation';
+
 export const ECHO_NAME_MAX_LENGTH = 80;
 export const ECHO_SUBJECT_MAX_LENGTH = 120;
 export const ECHO_LABEL_MAX_LENGTH = 120;
@@ -27,13 +29,13 @@ const INVISIBLE_CHARS = /\p{Default_Ignorable_Code_Point}/gu;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const REPLACEMENT_CHAR = '\uFFFD';
 
-/** ASCII dot plus the full-width and ideographic dots that IDNA folds to an ASCII dot. */
-const DOT_LIKE = /[.\u3002\uFF0E\uFF61]/g;
-const AT_LIKE = /[@\uFF20\uFE6B]/g;
+/** Look-alike dots and at signs are already ASCII here: visibleForm canonicalises first, always. */
+const DOT_LIKE = /\./g;
+const AT_LIKE = /@/g;
 const SCHEME_WORD_COLON = /\b(https?|javascript|data|mailto|ftp|file|tel|sms)(:)/gi;
 /** What a mail client linkifies, tested on the folded copy: `://`, a scheme word, `www.`, an at sign, an IPv4 address. */
 const LINK_FORM_PROBE =
-  /:\/\/|\b(?:https?|javascript|data|mailto|ftp|file|tel|sms):|www[.\u3002\uFF0E\uFF61]|[@\uFF20\uFE6B]|(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3,}(?![\p{N}])/iu;
+  /:\/\/|\b(?:https?|javascript|data|mailto|ftp|file|tel|sms):|www\.|@|\d+(?:\.\d+){3,}/i;
 
 function truncate(value: string, maxLength: number): string {
   const chars = Array.from(value);
@@ -41,9 +43,14 @@ function truncate(value: string, maxLength: number): string {
   return `${chars.slice(0, maxLength - 1).join('').trimEnd()}${ELLIPSIS}`;
 }
 
-/** The text the mail client will see: invisibles gone, and folded by NFKC only when that exposes a link. */
+/**
+ * The text the mail client will see: invisibles gone, look-alike link punctuation canonicalised to
+ * ASCII (always, no probe), and folded by NFKC only when that exposes a link.
+ */
 function visibleForm(raw: string): string {
-  const stripped = raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(INVISIBLE_CHARS, '');
+  const stripped = canonicaliseLinkPunctuation(
+    raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(INVISIBLE_CHARS, ''),
+  );
   const folded = stripped.normalize('NFKC').replace(INVISIBLE_CHARS, '');
   return folded !== stripped && LINK_FORM_PROBE.test(folded) ? folded : stripped;
 }

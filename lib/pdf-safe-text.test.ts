@@ -15,10 +15,11 @@ test('ordinary names print exactly as typed', () => {
 
 const PDF_JS_LINK =
   /\b(?:https?:\/\/|mailto:|www\.)\S+|\b[^\s@<>()[\]{}]+@[^\s<>()[\]{}]+(?:\.[^\s<>()[\]{}\p{P}]+)+/u;
-const IPV4_ANY = /\d{1,3}(?:\.\d{1,3}){3}/;
+const IPV4_ANY = /\d+(?:\.\d+){3,}/;
 
 function holdsLink(text: string): boolean {
-  return [text, text.normalize('NFKC')].some((t) => PDF_JS_LINK.test(t) || IPV4_ANY.test(t));
+  const bmp = Array.from(text, (c) => ((c.codePointAt(0) ?? 0) < 0x10000 ? c.normalize('NFKC') : c)).join('');
+  return [text, text.normalize('NFKC'), bmp].some((t) => PDF_JS_LINK.test(t) || IPV4_ANY.test(t));
 }
 
 test('digit runs with doubled dots or long groups are defused whole', () => {
