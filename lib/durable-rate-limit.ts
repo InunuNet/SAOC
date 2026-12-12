@@ -26,6 +26,7 @@ export const DURABLE_LIMIT_TIMEOUT_MS = 1500;
 
 const MS_PER_SECOND = 1000;
 const KEY_HASH_LENGTH = 32;
+const DEFAULT_WEIGHT = 1;
 
 export interface DurableLimitInput {
   /** Route label, e.g. `contact`. Part of the document id. */
@@ -34,6 +35,8 @@ export interface DurableLimitInput {
   key: string;
   maxAttempts: number;
   windowMs: number;
+  /** Attempts this call counts as (default 1); a call that would pass the cap is denied whole. */
+  weight?: number;
   now?: Date;
 }
 
@@ -50,9 +53,14 @@ export interface WindowCounterDoc {
   updatedAt: Date;
 }
 
-/** Atomic counter store. `consume` returns false, writing nothing, when the cap is reached. */
+/** Atomic counter store. `consume` returns false, writing nothing, when the cap would be passed. */
 export interface WindowCounterStore {
-  consume(docId: string, doc: Omit<WindowCounterDoc, 'count'>, maxAttempts: number): Promise<boolean>;
+  consume(
+    docId: string,
+    doc: Omit<WindowCounterDoc, 'count'>,
+    maxAttempts: number,
+    weight?: number,
+  ): Promise<boolean>;
 }
 
 export interface DurableLimitDeps {
@@ -83,15 +91,15 @@ interface CounterDb {
 /** Firestore-backed store. */
 export function createFirestoreCounterStore(getDb: () => Promise<CounterDb>): WindowCounterStore {
   return {
-    consume: async (docId, doc, maxAttempts) => {
+    consume: async (docId, doc, maxAttempts, weight = DEFAULT_WEIGHT) => {
       const db = await getDb();
       const ref = db.collection(RATE_LIMIT_WINDOWS_COLLECTION).doc(docId);
       return db.runTransaction(async (tx) => {
         const snapshot = await tx.get(ref);
         const stored = snapshot.exists ? snapshot.data()?.count : 0;
         const count = typeof stored === 'number' ? stored : 0;
-        if (count >= maxAttempts) return false;
-        tx.set(ref, { ...doc, count: count + 1 });
+        if (count + weight > maxAttempts) return false;
+        tx.set(ref, { ...doc, count: count + weight });
         return true;
       });
     },
@@ -146,6 +154,7 @@ export async function consumeDurableRateLimit(
             updatedAt: new Date(nowMs),
           },
           input.maxAttempts,
+          input.weight ?? DEFAULT_WEIGHT,
         );
       })(),
       deps.timeoutMs ?? DURABLE_LIMIT_TIMEOUT_MS,

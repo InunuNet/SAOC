@@ -9,20 +9,45 @@ break.
 
 `POST /api/csp-report` accepts the legacy `application/csp-report` body and the Reporting API
 `application/reports+json` array (any content type, body capped at 8 KB, at most 10 reports per
-request). It always answers 204 and never sends email.
+request). It always answers 204 and never sends email. The logic is in `lib/csp-report-handler.ts`.
 
-Firestore collection `cspReportCounts`: one document per UTC day and per
-(effective directive, blocked origin, page path), id = hash of those four values. Fields: `day`,
+Firestore collection `cspReportCounts`: one document per (effective directive, blocked origin,
+page path), id = hash of those three values. There is no date in the key. Fields:
 `effectiveDirective`, `blockedOrigin` (origin or keyword such as `inline`, `eval`, `data`),
-`documentPath` (no query, no fragment, long opaque segments shown as `:x`), `count`, `firstSeen`,
-`lastSeen`, `expiresAt` (45 days; add a Firestore TTL policy on it). No IP, user agent, full URL or
-user data is stored.
+`documentPath` (no query, no fragment), `count`, `firstSeen`, `lastSeen`. No IP, user agent, full
+URL or user data is stored.
 
-## Limits
+Path segments collapse to `:x` when they could carry personal or secret data: longer than 24
+characters, containing `@`, more than four digits, a grouped code such as `ABCD-EFGH-JKMN-PQRS`,
+or an unbroken token of 16 or more letters and digits (an id). Ordinary slugs such as
+`/national-show-2027` and `/societies/pretoria-orchid-society` are kept.
 
-Durable limiter (`rateLimitWindows`): 60 reports per IP per hour, and 3000 per day across all
-visitors (scopes `csp-report` and `csp-report-global`). Past a limit the report is dropped and the
-reply is still 204.
+## Cost: Firebase must cost zero
+
+Firestore free quota: 20,000 writes, 50,000 reads and 20,000 deletes a day, 1 GiB stored
+(https://firebase.google.com/docs/firestore/pricing). Order of checks, cheapest first:
+
+1. Body size and parse (no Firestore).
+2. In-memory per-instance limit: 60 requests per client per hour (no Firestore).
+3. One durable global counter (`rateLimitWindows`, scope `csp-report-global`), charged per
+   REPORT: a request with 10 reports uses 10 of the 750 reports allowed per 24 hour window. A
+   request that would pass the cap is denied by a read-only transaction: no write.
+4. One count write per stored report.
+
+If the durable counter is denied or unavailable (timeout, store error) the reports are dropped and
+the reply is still 204: this is telemetry, so a limiter outage never becomes uncounted writes.
+
+Worst case: 750 reports a window, at most 2 writes per report (the report and its counter share),
+and a fixed window can be spent twice in one Pacific day: 750 x 2 x 2 = 3,000 writes a day, about
+15% of the free 20,000. Reads in the transactions are far below 50,000.
+
+## Retention: bounded by design, no TTL
+
+Firestore TTL deletes have no free usage and need billing enabled (same pricing page), so no TTL
+policy is used. Storage is bounded by design instead: the key has no date, so repeated reports of
+the same violation increment one document. New documents are limited to the 750 reports a day,
+and each is under 1 KB, so even a flood adding only new keys stays far below the 1 GiB free
+storage for years. Delete old `cspReportCounts` documents by hand after enforcement ships.
 
 ## Next step
 

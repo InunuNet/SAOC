@@ -4,8 +4,10 @@ import { createHash } from 'node:crypto';
  * CSP violation report collection (report-only phase, security PR 5 step 1).
  *
  * Browsers post a violation report for every blocked-in-theory resource. We keep only aggregated
- * counts: one document per UTC day and per (effective directive, blocked origin, document path).
- * No query strings, no fragments, no IP addresses, no user agent and no user data are stored.
+ * counts: one document per (effective directive, blocked origin, document path), with no date in
+ * the key, so storage is bounded by the number of distinct triples and needs no TTL policy (TTL
+ * deletes are outside the Firestore free quota). No query strings, no fragments, no IP addresses,
+ * no user agent and no user data are stored.
  * firebase-admin is imported lazily so the pure parts run in tests without it.
  */
 
@@ -15,19 +17,28 @@ export const CSP_REPORT_COLLECTION = 'cspReportCounts';
 export const CSP_REPORT_MAX_BODY_BYTES = 8192;
 /** A Reporting API batch can hold several reports; more than this are ignored. */
 export const CSP_REPORT_MAX_PER_REQUEST = 10;
-/** Per-IP durable limit. */
-export const CSP_REPORT_IP_MAX_ATTEMPTS = 60;
-export const CSP_REPORT_IP_WINDOW_MS = 60 * 60 * 1000;
-/** Global cap across all visitors, per day, so a flood can never run up Firestore writes. */
-export const CSP_REPORT_GLOBAL_DAILY_MAX = 3000;
+/** Per-instance, in-memory limit per client (requests per hour). Costs no Firestore. */
+export const CSP_REPORT_INSTANCE_MAX_REQUESTS = 60;
+export const CSP_REPORT_INSTANCE_WINDOW_MS = 60 * 60 * 1000;
+/**
+ * Durable global cap, counted per REPORT, per fixed 24 h window. Each stored report is one write
+ * plus its share of one counter write per request, so at most 2 writes per report. A fixed window
+ * can be spent twice in one Pacific day, so the worst case is 750 x 2 x 2 = 3000 writes a day,
+ * well under the free 20,000.
+ */
+export const CSP_REPORT_GLOBAL_DAILY_MAX = 750;
 export const CSP_REPORT_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const MAX_PATH_LENGTH = 120;
 const MAX_SEGMENT_LENGTH = 24;
 const MAX_DIRECTIVE_LENGTH = 40;
 const KEY_HASH_LENGTH = 32;
-const RETENTION_DAYS = 45;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+/** A run of this many digits in one segment looks like an id, a reference or a number. */
+const MAX_DIGITS_IN_SEGMENT = 4;
+/** An unbroken alphanumeric token this long is an id, not a page name (real slugs have hyphens). */
+const MIN_OPAQUE_TOKEN_LENGTH = 16;
+const OPAQUE_TOKEN_PATTERN = /^[A-Za-z0-9_]+$/;
+const GROUPED_CODE_PATTERN = /^[A-Za-z0-9]{4}(?:-[A-Za-z0-9]{4}){2,}$/;
 const DIRECTIVE_PATTERN = /^[a-z][a-z-]*$/;
 const KEYWORD_PATTERN = /^[a-z-]{1,20}$/;
 
@@ -82,7 +93,20 @@ export function normaliseBlockedOrigin(raw: string): string {
   return KEYWORD_PATTERN.test(keyword) ? keyword : 'unknown';
 }
 
-/** Path only; a segment too long to be a page name (a token or id) collapses to `:x`. */
+/** True for a path segment that may carry personal or secret data: it collapses to `:x`. */
+function isSensitiveSegment(decoded: string): boolean {
+  if (decoded.length > MAX_SEGMENT_LENGTH) return true;
+  if (decoded.includes('@')) return true;
+  if ((decoded.match(/\d/g) ?? []).length > MAX_DIGITS_IN_SEGMENT) return true;
+  if (GROUPED_CODE_PATTERN.test(decoded)) return true;
+  return decoded.length >= MIN_OPAQUE_TOKEN_LENGTH && OPAQUE_TOKEN_PATTERN.test(decoded);
+}
+
+/**
+ * Path only. A segment that is long, holds an `@`, has more than four digits, is a grouped code
+ * such as `ABCD-EFGH-JKMN-PQRS`, or is a long unbroken token (an id) collapses to `:x`. Ordinary
+ * slugs such as `national-show-2027` are kept.
+ */
 export function normaliseDocumentPath(raw: string): string {
   const url = parseUrl(raw.trim());
   if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) return 'unknown';
@@ -93,7 +117,7 @@ export function normaliseDocumentPath(raw: string): string {
     } catch {
       return ':x';
     }
-    return decoded.length > MAX_SEGMENT_LENGTH ? ':x' : segment;
+    return isSensitiveSegment(decoded) ? ':x' : segment;
   });
   return segments.join('/').slice(0, MAX_PATH_LENGTH) || '/';
 }
@@ -142,30 +166,23 @@ export function parseCspReports(value: unknown): CspViolation[] {
   return legacy === null ? [] : [fromLegacy(legacy)];
 }
 
-/** UTC day, `YYYY-MM-DD`. */
-export function utcDay(now: Date): string {
-  return now.toISOString().slice(0, 10);
-}
-
-/** Document id: a hash of the day and the three normalised fields. Nothing else goes in. */
-export function cspReportKey(day: string, violation: CspViolation): string {
-  const material = [day, violation.effectiveDirective, violation.blockedOrigin, violation.documentPath].join('\0');
+/** Document id: a hash of the three normalised fields. Nothing else goes in. */
+export function cspReportKey(violation: CspViolation): string {
+  const material = [violation.effectiveDirective, violation.blockedOrigin, violation.documentPath].join('\0');
   return createHash('sha256').update(material).digest('hex').slice(0, KEY_HASH_LENGTH);
 }
 
 export interface CspCountDoc {
-  day: string;
   effectiveDirective: string;
   blockedOrigin: string;
   documentPath: string;
   count: number;
   firstSeen: Date;
   lastSeen: Date;
-  expiresAt: Date;
 }
 
 export interface CspCountStore {
-  /** Adds one to the document, creating it with firstSeen on the first report of the day. */
+  /** Adds one to the document, creating it with firstSeen on the first report. */
   increment(docId: string, fields: Omit<CspCountDoc, 'count' | 'firstSeen'>, now: Date): Promise<void>;
 }
 
@@ -178,17 +195,14 @@ export function buildFirstCountDoc(
 }
 
 export function buildCountFields(
-  day: string,
   violation: CspViolation,
   now: Date,
 ): Omit<CspCountDoc, 'count' | 'firstSeen'> {
   return {
-    day,
     effectiveDirective: violation.effectiveDirective,
     blockedOrigin: violation.blockedOrigin,
     documentPath: violation.documentPath,
     lastSeen: now,
-    expiresAt: new Date(now.getTime() + RETENTION_DAYS * MS_PER_DAY),
   };
 }
 
@@ -244,9 +258,8 @@ export async function recordCspViolations(
   if (violations.length === 0) return;
   try {
     const target = store ?? (await defaultCountStore());
-    const day = utcDay(now);
     for (const violation of violations) {
-      await target.increment(cspReportKey(day, violation), buildCountFields(day, violation, now), now);
+      await target.increment(cspReportKey(violation), buildCountFields(violation, now), now);
     }
   } catch (error) {
     console.warn(
