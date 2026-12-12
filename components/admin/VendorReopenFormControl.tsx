@@ -15,6 +15,14 @@ const CONFIRM_NOTE =
   'The vendor gets a new code by email and can correct their details once. Their stand size, tables, chairs and gas equipment stay as they are.';
 
 const CONFLICT_STATUS = 409;
+const CODE_LABEL = 'New code';
+const LINK_LABEL = 'Link to the form';
+
+/** The new code and link, shown only when the vendor was not emailed, so the admin can pass them on. */
+interface HandOver {
+  code: string;
+  link: string;
+}
 
 /** A string field of a JSON body, or '' when the body has none. */
 function stringField(body: unknown, key: string): string {
@@ -35,12 +43,14 @@ export function VendorReopenFormControl({ submissionId }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
+  const [handOver, setHandOver] = useState<HandOver | null>(null);
   const runSingle = useRef(createSingleFlight()).current;
 
   async function submit() {
     const outcome = await runSingle(async () => {
       setBusy(true);
       setMessage('');
+      setHandOver(null);
       try {
         const response = await fetch(`/api/admin/vendors/${encodeURIComponent(submissionId)}/reopen-form`, {
           method: 'POST',
@@ -49,11 +59,13 @@ export function VendorReopenFormControl({ submissionId }: Props) {
         return {
           ok: response.ok,
           emailError: stringField(body, 'emailError'),
+          code: stringField(body, 'registrationCodeId'),
+          link: stringField(body, 'registrationLink'),
           // A refusal (409) names its reason in plain words and says nothing was changed.
           refusal: response.status === CONFLICT_STATUS ? stringField(body, 'error') : '',
         };
       } catch {
-        return { ok: false, emailError: '', refusal: '' };
+        return { ok: false, emailError: '', code: '', link: '', refusal: '' };
       } finally {
         setBusy(false);
       }
@@ -61,6 +73,9 @@ export function VendorReopenFormControl({ submissionId }: Props) {
     if (outcome === null) return;
     setFailed(!outcome.ok);
     setMessage(outcome.ok ? outcome.emailError || DONE_TEXT : outcome.refusal || FAILURE_TEXT);
+    if (outcome.ok && outcome.emailError && outcome.code) {
+      setHandOver({ code: outcome.code, link: outcome.link });
+    }
     if (outcome.ok) {
       setConfirming(false);
       router.refresh();
@@ -72,6 +87,22 @@ export function VendorReopenFormControl({ submissionId }: Props) {
       <p role={failed ? 'alert' : 'status'} className={message ? 'font-sans text-[14px] text-ink' : 'sr-only'}>
         {message}
       </p>
+      {handOver ? (
+        <dl className="font-sans text-[14px] text-ink">
+          <dt className="text-muted">{CODE_LABEL}</dt>
+          <dd className="text-[18px] font-semibold tracking-wide">{handOver.code}</dd>
+          {handOver.link ? (
+            <>
+              <dt className="mt-2 text-muted">{LINK_LABEL}</dt>
+              <dd className="break-all">
+                <a href={handOver.link} className="underline">
+                  {handOver.link}
+                </a>
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
       {confirming ? (
         <>
           <p className="font-sans text-[14px] text-muted">{CONFIRM_NOTE}</p>

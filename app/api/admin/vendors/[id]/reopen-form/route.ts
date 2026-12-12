@@ -4,7 +4,6 @@ import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase
 import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
-import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { initAdmin } from '@/lib/firebase-admin';
 import { mailOriginsFor } from '@/lib/mail-origins';
 import { hostContextOfHeaders } from '@/lib/request-deploy-env';
@@ -14,6 +13,7 @@ import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { decideReopen, decideReopenLink, REOPEN_OTHER_SITE_ERROR } from '@/lib/vendor-code-reissue';
 import { sendVendorFormReopenedEmail } from '@/lib/vendor-form-reopened-email';
+import { notifyVendorOfReopen } from '@/lib/vendor-reopen-notify';
 import {
   generateVendorRegistrationCodeId,
   normalizeVendorCodeName,
@@ -34,8 +34,6 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
  * another one), and emails the vendor the new link. The vendor's one correction then closes the
  * window again (POST /api/vendors/register/edit).
  */
-const EMAIL_FAILED_MESSAGE =
-  'The form was reopened, but the email to the vendor could not be sent. Please send them the new code yourself.';
 const ROUTE_TAG = '[admin/vendors/reopen-form]';
 const SUBMISSION_NOT_FOUND_MESSAGE = 'Vendor registration not found.';
 /** Enough to see whether any OTHER submission already holds this application's id. */
@@ -175,35 +173,30 @@ export async function POST(
 
   const data = committed.data;
   const env = hostContextOfHeaders(request.headers).env;
-  const contactEmail = typeof data.contactEmail === 'string' ? data.contactEmail.trim() : '';
-  let emailSent = false;
-  if (contactEmail) {
-    await deliverConfirmationEmailAfterCommit(
-      async () => {
-        await sendVendorFormReopenedEmail({
-          env,
-          businessName: String(data.businessName ?? ''),
-          contactPersonName: String(data.contactPersonName ?? ''),
-          contactEmail,
-          registrationCode: registrationCodeId,
-          registrationLink: buildVendorRegistrationLink(
-            data.businessName,
-            registrationCodeId,
-            mailOriginsFor(env),
-          ),
-        });
-        emailSent = true;
-      },
-      (error) => {
-        console.error(ROUTE_TAG, 'Failed to send the reopened-form email:',
-          error instanceof Error ? error.message : 'unknown error');
-      },
-    );
-  }
-
-  return NextResponse.json({
-    success: true,
-    emailSent,
-    ...(emailSent ? {} : { emailError: EMAIL_FAILED_MESSAGE }),
+  const registrationLink = buildVendorRegistrationLink(
+    data.businessName,
+    registrationCodeId,
+    mailOriginsFor(env),
+  );
+  // The new code is already in force. A skipped or failed email still returns it (admin-only)
+  // so the admin can pass it on; the code and the address are never logged.
+  const answer = await notifyVendorOfReopen({
+    contactEmail: data.contactEmail,
+    registrationCodeId,
+    registrationLink,
+    send: (contactEmail) =>
+      sendVendorFormReopenedEmail({
+        env,
+        businessName: String(data.businessName ?? ''),
+        contactPersonName: String(data.contactPersonName ?? ''),
+        contactEmail,
+        registrationCode: registrationCodeId,
+        registrationLink,
+      }),
+    onSendError: (error) => {
+      console.error(ROUTE_TAG, 'Failed to send the reopened-form email:',
+        error instanceof Error ? error.name : 'unknown error');
+    },
   });
+  return NextResponse.json(answer);
 }

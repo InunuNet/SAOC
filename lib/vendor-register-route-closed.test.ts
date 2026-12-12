@@ -1,216 +1,158 @@
-// Run as: tsx --test --experimental-test-module-mocks lib/vendor-register-route-closed.test.ts
-//
-// QA round 2: a session issued for a reopened (correction) window must never reach the CREATE
-// route. These tests drive the real POST /api/vendors/register with the full registration body
-// (boothSize 'triple') for a reopened application of each record shape, and prove it is refused
-// with nothing written. Only the edges are replaced: the cookie store, Firestore, the Admin
-// initialiser, the durable rate limiter and the secret lookup.
-
+/**
+ * QA round 2/3: a session issued for a reopened (correction) window must never reach the CREATE
+ * route. This drives the REAL POST /api/vendors/register with the full registration body (a
+ * triple stand with the most tables and chairs) for a reopened application of each record shape, and
+ * proves it is refused with nothing written. An unregistered application is the control: the same
+ * body registers (201).
+ *
+ * No CLI flag is needed: the edges (Firestore, secrets, the session cookie, the durable rate
+ * limit, mail) are replaced through the repo's shared route harness
+ * (lib/live-beta-split/payments-qa-harness.ts), as lib/live-beta-split/
+ * vendor-register-form-binding-route.test.ts does. Runs under plain `tsx --test`.
+ */
 import assert from 'node:assert/strict';
-import { before, beforeEach, describe, it, mock } from 'node:test';
+import { beforeEach, describe, test } from 'node:test';
 
-const SECRET = 'route-closed-test-secret-0123456789abcdef';
-const APPLICATION_ID = 'app1';
-const HOST = 'beta.nos.saoc.co.za';
-const NOW = new Date('2026-12-12T10:00:00Z');
-const EARLIER = new Date('2026-12-10T10:00:00Z');
+import { NextRequest } from 'next/server';
+
+import { addStubs, installStubs, resetState, state } from './live-beta-split/payments-qa-harness';
+
+const SECRET = 'fake-registration-token-secret';
+const APPLICATION_ID = 'AppReopen00000000001';
+const COOKIE_NAME = 'vendor_registration_session';
 const GENERATION = 3;
+const EARLIER = new Date('2026-12-10T10:00:00Z');
+const REOPENED_AT = new Date('2026-12-12T10:00:00Z');
+const hooks: { cookie: string | undefined } = { cookie: undefined };
 
-type Data = Record<string, unknown>;
-
-interface Write {
-  kind: string;
-  path: string;
-}
-
-const docs = new Map<string, Data>();
-const writes: Write[] = [];
-let sessionCookie = '';
-/** Makes a transaction write fail after it is recorded, so a test can stop at the claim. */
-let stopAtClaim = false;
-
-function docRef(path: string) {
-  return {
-    id: path.split('/').pop() ?? '',
-    path,
-    get: async () => ({
-      exists: docs.has(path),
-      id: path.split('/').pop() ?? '',
-      data: () => docs.get(path),
+addStubs({
+  '@/lib/secrets': {
+    getSecret: (name: string) => (name === 'VENDOR_REGISTRATION_TOKEN_SECRET' ? SECRET : undefined),
+  },
+  '@/lib/durable-rate-limit': { consumeDurableRateLimit: async () => ({ state: 'allowed' }) },
+  '@/lib/show-window-lookup': {
+    resolveShowWindowLookup: async () => () => ({ startDate: new Date('2027-09-23T00:00:00+02:00') }),
+  },
+  '@/lib/vendor-registration-confirmation': { sendVendorRegistrationConfirmationEmail: async () => undefined },
+  '@/lib/vendor-submission-admin-notice': { sendVendorSubmissionAdminNoticeEmail: async () => undefined },
+  '@/lib/vendor-stand-payment-notice': { sendVendorStandPaymentNoticeEmail: async () => undefined },
+  '@/lib/vendor-email-mismatch-notice': { sendVendorEmailMismatchNotice: async () => undefined },
+  'next/headers': {
+    headers: async () => new Headers(state.headers),
+    cookies: async () => ({
+      delete: () => undefined,
+      get: (name: string) => (name === COOKIE_NAME && hooks.cookie ? { value: hooks.cookie } : undefined),
+      getAll: () => [],
     }),
-    update: async () => {
-      writes.push({ kind: 'update', path });
-    },
-    set: async () => {
-      writes.push({ kind: 'set', path });
-    },
-    create: async () => {
-      writes.push({ kind: 'create', path });
-    },
-  };
-}
+  },
+});
+installStubs();
 
-const fakeDb = {
-  collection: (name: string) => ({
-    doc: (id?: string) => docRef(`${name}/${id ?? 'new-submission'}`),
-  }),
-  runTransaction: async <T>(
-    body: (transaction: {
-      get(ref: { path: string }): Promise<{ exists: boolean; data(): Data | undefined }>;
-      update(ref: { path: string }, data: Data): void;
-    }) => Promise<T>,
-  ): Promise<T> =>
-    body({
-      get: async (ref) => ({ exists: docs.has(ref.path), data: () => docs.get(ref.path) }),
-      update: (ref) => {
-        writes.push({ kind: 'transaction.update', path: ref.path });
-        if (stopAtClaim) throw new Error('stopped at the claim');
-      },
-    }),
+/* eslint-disable @typescript-eslint/no-require-imports -- the stubs must be installed before these load */
+const route = require('../app/api/vendors/register/route') as typeof import('../app/api/vendors/register/route');
+const tokenMod = require('./vendor-registration-token') as typeof import('./vendor-registration-token');
+const binding = require('./vendor-register-form-binding') as typeof import('./vendor-register-form-binding');
+const cookieMod = require('./vendor-registration-code-verify-handler') as typeof import('./vendor-registration-code-verify-handler');
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+assert.equal(cookieMod.VENDOR_REGISTRATION_SESSION_COOKIE_NAME, COOKIE_NAME);
+
+/** The whole registration body a vendor could send, with a bigger stand than they paid for. */
+const FULL_BODY = {
+  businessName: 'Cape Orchids',
+  contactPersonName: 'Jo Grower',
+  contactCellPhone: '+27821234567',
+  contactEmail: 'jo@example.com',
+  productDescription: 'Cattleya hybrids',
+  physicalAddress: '1 Orchid Road, Stellenbosch',
+  emergencyContactName: 'Sam Grower',
+  emergencyContactCellPhone: '+27831234567',
+  vendorCategory: ['orchids'],
+  boothSize: 'triple',
+  tableCount: 4,
+  chairCount: 12,
+  powerRequired: false,
+  staffCount: 2,
+  bringsGasEquipment: false,
+  paymentMethodsAccepted: [],
+  wasteTypes: [],
+  termsAccepted: true,
+  signatureFullName: 'Jo Grower',
+  storageRiskAcknowledged: false,
+  tradingNameSameAsBusiness: false,
+  postalAddressSameAsPhysical: false,
 };
 
-type RouteModule = typeof import('../app/api/vendors/register/route');
-let POST: RouteModule['POST'];
-let mintToken: typeof import('./vendor-registration-token')['mintVendorRegistrationToken'];
-let formBinding: typeof import('./vendor-register-form-binding')['vendorRegisterFormBinding'];
-let cookieName = '';
+let ipCounter = 0;
 
-before(async () => {
-  const realFirestore = await import('firebase-admin/firestore');
-  mock.module('firebase-admin/firestore', {
-    namedExports: { ...realFirestore, getFirestore: () => fakeDb },
-  });
-  const realHeaders = await import('next/headers');
-  mock.module('next/headers', {
-    namedExports: {
-      ...realHeaders,
-      cookies: async () => ({
-        get: (name: string) => (name === cookieName && sessionCookie ? { value: sessionCookie } : undefined),
-        delete: () => {},
-      }),
-    },
-  });
-  const realAdmin = await import('./firebase-admin');
-  mock.module(new URL('./firebase-admin.ts', import.meta.url).href, {
-    namedExports: { ...realAdmin, initAdmin: () => ({}) },
-  });
-  const realLimiter = await import('./durable-rate-limit');
-  mock.module(new URL('./durable-rate-limit.ts', import.meta.url).href, {
-    namedExports: { ...realLimiter, consumeDurableRateLimit: async () => ({ state: 'allowed' }) },
-  });
-  const realSecrets = await import('./secrets');
-  mock.module(new URL('./secrets.ts', import.meta.url).href, {
-    namedExports: {
-      ...realSecrets,
-      getSecret: (name: string) => (name === 'VENDOR_REGISTRATION_TOKEN_SECRET' ? SECRET : undefined),
-    },
-  });
-
-  ({ mintVendorRegistrationToken: mintToken } = await import('./vendor-registration-token'));
-  ({ vendorRegisterFormBinding: formBinding } = await import('./vendor-register-form-binding'));
-  ({ VENDOR_REGISTRATION_SESSION_COOKIE_NAME: cookieName } = await import(
-    './vendor-registration-code-verify-handler'
-  ));
-  ({ POST } = await import('../app/api/vendors/register/route'));
-});
-
-beforeEach(() => {
-  docs.clear();
-  writes.length = 0;
-  stopAtClaim = false;
-  sessionCookie = mintToken({
+async function register(): Promise<Response> {
+  hooks.cookie = tokenMod.mintVendorRegistrationToken({
     applicationId: APPLICATION_ID,
     secret: SECRET,
     now: new Date(),
     generation: GENERATION,
   }).token;
+  ipCounter += 1;
+  return route.POST(
+    new NextRequest('http://localhost/api/vendors/register', {
+      method: 'POST',
+      headers: {
+        host: 'saoc.co.za',
+        'content-type': 'application/json',
+        'x-forwarded-for': `10.9.${ipCounter >> 8}.${ipCounter & 255}`,
+      },
+      body: JSON.stringify({
+        ...FULL_BODY,
+        formFor: binding.vendorRegisterFormBinding(SECRET, APPLICATION_ID),
+      }),
+    }),
+  );
+}
+
+function seedApplication(extra: Record<string, unknown>): void {
+  state.store.seed('vendorApplications', APPLICATION_ID, {
+    status: 'approved',
+    deployEnv: 'live',
+    contactEmail: 'jo@example.com',
+    registrationCodeGeneration: GENERATION,
+    ...extra,
+  });
+}
+
+const REOPENED = {
+  editReopenedAt: REOPENED_AT,
+  editCompletedAt: null,
+  editSubmissionId: 'SubOriginal000000001',
+};
+
+beforeEach(() => {
+  resetState();
+  state.headers = { host: 'saoc.co.za' };
+  hooks.cookie = undefined;
 });
 
-/** The whole registration body a vendor could send, with a bigger stand than they paid for. */
-function fullBody(): Data {
-  return {
-    businessName: 'Cape Orchids',
-    contactPersonName: 'Jo Grower',
-    contactCellPhone: '+27821234567',
-    contactEmail: 'jo@example.com',
-    productDescription: 'Cattleya hybrids',
-    physicalAddressParts: {
-      street: '1 Orchid Road',
-      line2: '',
-      suburb: '',
-      city: 'Stellenbosch',
-      province: 'Western Cape',
-      postalCode: '7600',
-    },
-    emergencyContactName: 'Sam Grower',
-    emergencyContactCellPhone: '+27831234567',
-    vendorCategory: ['orchids'],
-    powerRequired: false,
-    boothSize: 'triple',
-    tableCount: 6,
-    chairCount: 6,
-    staffCount: 2,
-    bringsGasEquipment: false,
-    paymentMethodsAccepted: [],
-    wasteTypes: [],
-    termsAccepted: true,
-    signatureFullName: 'Jo Grower',
-    storageRiskAcknowledged: false,
-    tradingNameSameAsBusiness: false,
-    postalAddressSameAsPhysical: true,
-    countryOfBusinessRegistration: 'South Africa',
-    formFor: formBinding(SECRET, APPLICATION_ID),
-  };
-}
-
-function request(body: Data): Parameters<RouteModule['POST']>[0] {
-  const init = {
-    method: 'POST',
-    headers: { host: HOST, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  };
-  // Test double: the route reads only headers, the body stream and the URL of a NextRequest.
-  return new Request(`https://${HOST}/api/vendors/register`, init) as Parameters<RouteModule['POST']>[0];
-}
-
-const SHAPES: Array<[string, Data]> = [
-  ['token stamp', { registrationTokenConsumedAt: EARLIER }],
-  ['older code stamp only', { registrationCodeConsumedAt: EARLIER }],
-];
-
 describe('POST /api/vendors/register refuses every correction session', () => {
-  for (const [label, shape] of SHAPES) {
-    it(`${label}, reopened: the full body with a triple stand is refused and nothing is written`, async () => {
-      docs.set(`vendorApplications/${APPLICATION_ID}`, {
-        status: 'approved',
-        contactEmail: 'jo@example.com',
-        registrationCodeGeneration: GENERATION,
-        editReopenedAt: NOW,
-        editCompletedAt: null,
-        editSubmissionId: 'sub1',
-        ...shape,
-      });
-      const response = await POST(request(fullBody()));
+  const shapes: Array<[string, Record<string, unknown>]> = [
+    ['token stamp', { registrationTokenConsumedAt: EARLIER }],
+    ['older code stamp only', { registrationCodeConsumedAt: EARLIER }],
+  ];
+  for (const [label, shape] of shapes) {
+    test(`${label}, reopened: the full body with a triple stand is refused and nothing is written`, async () => {
+      seedApplication({ ...shape, ...REOPENED });
+      const before = JSON.stringify(state.store.get('vendorApplications', APPLICATION_ID));
+      const response = await register();
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: 'This registration link is no longer valid.' });
-      assert.deepEqual(writes, []);
+      assert.deepEqual(state.store.writes, []);
+      assert.equal(state.store.all('vendorSubmissions').length, 0);
+      assert.equal(JSON.stringify(state.store.get('vendorApplications', APPLICATION_ID)), before);
     });
   }
 
-  it('an approved application that has not registered still gets past the gate', async () => {
-    docs.set(`vendorApplications/${APPLICATION_ID}`, {
-      status: 'approved',
-      contactEmail: 'jo@example.com',
-      registrationCodeGeneration: GENERATION,
-    });
-    // Stops at the claim: nothing past it (submission write, emails) runs in this test.
-    stopAtClaim = true;
-    const response = await POST(request(fullBody()));
-    assert.equal(response.status, 403);
-    assert.equal(
-      writes.some((write) => write.kind === 'transaction.update'),
-      true,
-      'the single-use claim was reached, so the refusal above is the new gate, not a broken harness',
-    );
+  test('control: an approved application that has not registered registers with the same body', async () => {
+    seedApplication({});
+    const response = await register();
+    assert.equal(response.status, 201, await response.clone().text());
+    assert.equal(state.store.all('vendorSubmissions').length, 1);
   });
 });
