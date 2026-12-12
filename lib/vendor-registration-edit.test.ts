@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { decideReopen } from './vendor-code-reissue.ts';
+import type { VendorSubmission } from '../types/index.ts';
+import {
+  decideReopen,
+  decideReopenLink,
+  REOPEN_APPLICATION_LINKED_ELSEWHERE_ERROR,
+  REOPEN_SUBMISSION_LINKED_ELSEWHERE_ERROR,
+} from './vendor-code-reissue.ts';
 import {
   mapStoredSubmissionToFormState,
+  VENDOR_EDIT_LOCKED_KEYS,
   withLockedEditValues,
   withoutLockedFieldErrors,
 } from './vendor-register-edit-prefill.ts';
@@ -12,25 +19,39 @@ import {
   verifyVendorRegistrationCode,
   type VendorRegistrationCodeCandidate,
 } from './vendor-registration-code.ts';
+import { INITIAL_STATE } from './vendor-register-form-initial-state.ts';
 import { buildVendorRegistrationPayload } from './vendor-register-form-payload.ts';
-import { handleVendorRegistrationEdit, type VendorEditHandlerDeps } from './vendor-registration-edit-handler.ts';
+import {
+  describeVendorEditResponse,
+  describeVendorRegistrationResponse,
+  VENDOR_EDIT_SUCCESS_MESSAGE,
+} from './vendor-register-response.ts';
+import {
+  handleVendorRegistrationEdit,
+  type VendorEditHandlerDeps,
+} from './vendor-registration-edit-handler.ts';
 import {
   buildVendorEditPatch,
-  claimEditWindow,
+  commitVendorEdit,
   isEditWindowOpen,
+  isVendorEditPatchableKey,
   VENDOR_EDIT_PATCHABLE_KEYS,
 } from './vendor-registration-edit.ts';
 import { buildVendorSubmission, validateVendorSubmissionInput } from './vendor-submissions.ts';
 
 const NOW = new Date('2026-12-12T10:00:00Z');
 const EARLIER = new Date('2026-12-10T10:00:00Z');
+const LATER = new Date('2026-12-12T11:00:00Z');
 const DELETE = Symbol('delete');
+const APP_PATH = 'vendorApplications/app1';
+const APPLICATION_EMAIL = 'jo@example.com';
+const GATEWAY_REFERENCE = 'VSO-sub1::att1';
 
 const BASE = {
   businessName: 'Cape Orchids',
   contactPersonName: 'Jo Grower',
   contactCellPhone: '+27821234567',
-  contactEmail: 'jo@example.com',
+  contactEmail: APPLICATION_EMAIL,
   productDescription: 'Cattleya hybrids',
   physicalAddress: '1 Orchid Road, Stellenbosch',
   physicalAddressParts: {
@@ -60,66 +81,690 @@ const BASE = {
   countryOfBusinessRegistration: 'South Africa',
 };
 
-function storedDoc(): Record<string, unknown> {
+function storedDoc(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   assert.equal(validateVendorSubmissionInput(BASE).valid, true);
-  return { ...buildVendorSubmission(BASE as never, EARLIER), paymentStatus: 'paid' };
+  return {
+    ...buildVendorSubmission(BASE as never, EARLIER),
+    applicationId: 'app1',
+    paymentReference: GATEWAY_REFERENCE,
+    paymentReceived: true,
+    contactEmailMismatch: false,
+    ...overrides,
+  };
 }
 
 function openApplication(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     status: 'approved',
+    contactEmail: APPLICATION_EMAIL,
     registrationTokenConsumedAt: EARLIER,
     registrationCodeGeneration: 3,
     editReopenedAt: NOW,
     editCompletedAt: null,
+    editSubmissionId: 'sub1',
     ...overrides,
   };
 }
 
-interface Recorded {
-  updates: Array<{ id: string; patch: Record<string, unknown> }>;
-  notices: string[][];
+// ---------------------------------------------------------------------------------------------
+// An in-memory Firestore stand-in: a transaction's writes land only when its body resolves and
+// the commit does not fail, exactly like the real thing.
+
+interface FakeRef {
+  path: string;
 }
 
-function makeDeps(stored: Record<string, unknown>, recorded: Recorded): VendorEditHandlerDeps {
+interface FakeTransaction {
+  get(ref: unknown): Promise<{ exists: boolean; data(): Record<string, unknown> | undefined }>;
+  update(ref: unknown, data: Record<string, unknown>): void;
+}
+
+class FakeDb {
+  readonly docs = new Map<string, Record<string, unknown>>();
+  failNextCommit = false;
+  transactions = 0;
+
+  ref(path: string): FakeRef {
+    return { path };
+  }
+
+  read(path: string): Record<string, unknown> | undefined {
+    return this.docs.get(path);
+  }
+
+  async runTransaction<T>(body: (transaction: FakeTransaction) => Promise<T>): Promise<T> {
+    this.transactions += 1;
+    const writes: Array<[string, Record<string, unknown>]> = [];
+    const result = await body({
+      get: async (ref) => {
+        const data = this.docs.get((ref as FakeRef).path);
+        return { exists: data !== undefined, data: () => (data ? { ...data } : undefined) };
+      },
+      update: (ref, data) => {
+        writes.push([(ref as FakeRef).path, data]);
+      },
+    });
+    if (this.failNextCommit) {
+      this.failNextCommit = false;
+      throw new Error('commit failed');
+    }
+    for (const [path, data] of writes) {
+      const merged: Record<string, unknown> = { ...this.docs.get(path) };
+      for (const [key, value] of Object.entries(data)) {
+        if (value === DELETE) delete merged[key];
+        else merged[key] = value;
+      }
+      this.docs.set(path, merged);
+    }
+    return result;
+  }
+}
+
+function seededDb(
+  application: Record<string, unknown> = openApplication(),
+  submissions: Record<string, Record<string, unknown>> = { sub1: storedDoc() },
+): FakeDb {
+  const db = new FakeDb();
+  db.docs.set(APP_PATH, application);
+  for (const [id, data] of Object.entries(submissions)) db.docs.set(`vendorSubmissions/${id}`, data);
+  return db;
+}
+
+/** What an admin's reopen writes, as the reopen route's transaction does. */
+function reopen(db: FakeDb, at: Date, submissionId = 'sub1'): void {
+  const current = db.read(APP_PATH) ?? {};
+  const generation = typeof current.registrationCodeGeneration === 'number'
+    ? current.registrationCodeGeneration
+    : 0;
+  db.docs.set(APP_PATH, {
+    ...current,
+    registrationCodeGeneration: generation + 1,
+    editReopenedAt: at,
+    editCompletedAt: null,
+    editSubmissionId: submissionId,
+  });
+}
+
+interface Recorded {
+  adminNotices: string[][];
+  mismatchNotices: Array<{ applicationEmail: string; registrationEmail: string }>;
+  discarded: string[][];
+}
+
+function emptyRecorded(): Recorded {
+  return { adminNotices: [], mismatchNotices: [], discarded: [] };
+}
+
+function makeDeps(
+  db: FakeDb,
+  recorded: Recorded,
+  options: { generation?: number; submissionId?: string; beforeCommit?: () => void } = {},
+): VendorEditHandlerDeps {
+  const submissionId = options.submissionId ?? 'sub1';
+  const stored = db.read(`vendorSubmissions/${submissionId}`) ?? {};
   return {
     now: NOW,
-    stored: { id: 'sub1', data: stored },
+    stored: { id: submissionId, data: stored },
     deleteMarker: DELETE,
     historyUnion: (entry) => ({ union: entry }),
+    editedAt: NOW,
     attachMarketingAssets: async () => ({ ok: true, patch: {}, promotedPaths: [] }),
-    discardAssets: async () => {},
-    update: async (id, patch) => {
-      recorded.updates.push({ id, patch });
+    discardAssets: async (paths) => {
+      recorded.discarded.push(paths);
+    },
+    commit: async (plan) => {
+      options.beforeCommit?.();
+      return commitVendorEdit(db, {
+        applicationRef: db.ref(APP_PATH),
+        applicationId: 'app1',
+        expectedGeneration: options.generation ?? 3,
+        completedAt: NOW,
+        submissionRefFor: (id) => db.ref(`vendorSubmissions/${id}`),
+        isVisible: () => true,
+        plan,
+      });
     },
     sendAdminNotice: async (input) => {
-      recorded.notices.push(input.changedFields);
+      recorded.adminNotices.push(input.changedFields);
+    },
+    sendEmailMismatchNotice: async (input) => {
+      recorded.mismatchNotices.push({
+        applicationEmail: input.applicationEmail,
+        registrationEmail: input.registrationEmail,
+      });
     },
     onEmailError: () => {},
   };
 }
 
-function payloadFor(overrides: Record<string, unknown>): Record<string, unknown> {
+function payloadFor(
+  overrides: Record<string, unknown>,
+  stored: Record<string, unknown> = storedDoc(),
+): Record<string, unknown> {
   const original = buildVendorRegistrationPayload(
-    mapStoredSubmissionToFormState(storedDoc()),
+    mapStoredSubmissionToFormState(stored),
   ) as Record<string, unknown>;
   return { ...original, ...overrides };
 }
 
-test('decideReopen refuses a vendor who has not registered', () => {
-  const result = decideReopen({ status: 'approved' }, {});
-  assert.equal(result.ok, false);
+// ---------------------------------------------------------------------------------------------
+// Finding 1: only an explicit allowlist can ever be patched.
+
+/** Every key of the stored registration type. The compiler rejects a missing or extra key, so a
+ *  new VendorSubmission field fails type-checking here until it is accounted for. */
+const EVERY_SUBMISSION_KEY: Record<keyof VendorSubmission, true> = {
+  id: true, photoLinkGeneration: true, businessName: true, tradingName: true,
+  contactPersonName: true, contactCellPhone: true, contactEmail: true, physicalAddress: true,
+  physicalAddressParts: true, cipcNumber: true, vatNumber: true, website: true,
+  socialMediaHandle: true, tradingNameSameAsBusiness: true, businessEntityType: true,
+  businessEntityTypeOther: true, vatRegistered: true, countryOfBusinessRegistration: true,
+  postalAddressSameAsPhysical: true, postalAddress: true, postalAddressParts: true,
+  contactPosition: true, alternativeContactNumber: true, accountsContactName: true,
+  accountsContactEmail: true, emergencyContactName: true, emergencyContactRelationship: true,
+  emergencyContactCellPhone: true, vendorCategory: true, vendorCategoryOther: true,
+  productDescription: true, phytosanitaryPermitNumber: true, citesPermitNumber: true,
+  foodHandlingCertificateNumber: true, foodItemList: true, sellsLivePlants: true,
+  livePlantTypes: true, livePlantTypesOther: true, plantsImportedForEvent: true,
+  importCountryOfOrigin: true, citesListedSpecies: true, foodHealthTradingDocumentation: true,
+  boothCount: true, boothType: true, tableCount: true, chairCount: true, powerRequired: true,
+  electricalLoad: true, waterRequired: true, staffPerDay: true, vehicleRegistrations: true,
+  loadInSlot: true, loadOutSlot: true, boothPositionRequest: true, adjacentBoothRequested: true,
+  adjacentBoothVendorName: true, specialDisplayRequirements: true, electricalOutletsRequired: true,
+  electricalEquipmentList: true, electricalEquipmentContinuousOperation: true,
+  electricalEquipmentContinuousDetails: true, waterIntendedUse: true,
+  wastewaterDrainageRequired: true, wastewaterDrainageDetails: true, gasOrHeatEquipmentUsed: true,
+  gasEquipmentType: true, gasFuelType: true, gasCylinderSize: true, gasCylinderCount: true,
+  gasSafetyInformation: true, foodPreparationOnSite: true, foodCookingOnSite: true,
+  staffCount: true, staffCountSetupDay: true, staffCountDay1: true, staffCountDay2: true,
+  staffCountDay3: true, staffCountBreakdownDay: true, exhibitorPassesRequired: true,
+  exhibitorPassesCount: true, vehicleType: true, vehicleTypeOther: true, vehicles: true,
+  setupDay: true, setupSlot: true, vehicleHeight: true, vehicleLength: true, trailerAttached: true,
+  storageRiskAcknowledged: true, wasteTypes: true, wasteTypesOther: true,
+  specialWasteRequirements: true, bio: true, paymentMethodsAccepted: true, paymentReference: true,
+  hasPublicLiabilityInsurance: true, productLiabilityInsuranceStatus: true, termsAccepted: true,
+  facebookHandle: true, instagramHandle: true, tiktokHandle: true, youtubeHandle: true,
+  otherSocialMediaHandle: true, boothSize: true, electricalEquipmentEntries: true,
+  gasEquipmentEntries: true, bringsGasEquipment: true, carRegistrationNumber: true,
+  suvBakkieRegistrationNumber: true, panelVanRegistrationNumber: true,
+  deliveryVanRegistrationNumber: true, truckRegistrationNumber: true,
+  trailerRegistrationNumber: true, otherVehicleRegistrationNumber: true,
+  otherVehicleDescription: true, logoPath: true, logoUploadedAt: true, productPhoto1Path: true,
+  productPhoto1UploadedAt: true, productPhoto2Path: true, productPhoto2UploadedAt: true,
+  productPhoto3Path: true, productPhoto3UploadedAt: true, marketingPermission: true,
+  publicLiabilityInsurancePolicyNumber: true, productLiabilityInsurancePolicyNumber: true,
+  foodVendorCertifications: true, signatureFullName: true, status: true, submittedAt: true,
+  applicationId: true, reviewedBy: true, reviewedAt: true, approvalSource: true, approvedAt: true,
+  standPaymentLinkEmailFailedAt: true, contactEmailMismatch: true, editHistory: true,
+  lastEditedAt: true, proofOfPaymentPath: true, proofOfPaymentUploadedAt: true, boothNumber: true,
+  paymentReceived: true, paymentConfirmedBy: true, paymentConfirmedAt: true,
+  listingPublishedAt: true, listingPublishedBy: true, listingDocumentId: true,
+  listingSyncedAt: true, listingLogoSyncedAt: true, listingPaid: true, listingHasBio: true,
+  listingHasLogo: true, listingLogoWidthPx: true, listingLogoHeightPx: true, deployEnv: true,
+};
+
+/** Server-written keys that are not on the VendorSubmission type. */
+const SERVER_ONLY_KEYS = ['standPaymentLink', 'paymentStatus', 'marketingAssets'] as const;
+
+/** Form payload keys the edit deliberately never writes. */
+const PAYLOAD_KEYS_NEVER_EDITABLE: readonly string[] = [
+  ...VENDOR_EDIT_LOCKED_KEYS,
+  'paymentReference',
+  'marketingAssets',
+  'vendorCategoryOther',
+];
+
+test('every payload key is either on the allowlist or deliberately never editable', () => {
+  const payloadKeys = Object.keys(buildVendorRegistrationPayload(INITIAL_STATE) as object);
+  for (const key of payloadKeys) {
+    const allowed = isVendorEditPatchableKey(key);
+    const excluded = PAYLOAD_KEYS_NEVER_EDITABLE.includes(key);
+    assert.equal(allowed !== excluded, true, `${key} must be exactly one of allowlisted or excluded`);
+  }
+  for (const key of VENDOR_EDIT_PATCHABLE_KEYS) {
+    assert.equal(payloadKeys.includes(key), true, `${key} is allowlisted but the form never sends it`);
+  }
 });
 
-test('decideReopen refuses an application that is not approved', () => {
-  const result = decideReopen({ status: 'pending', registrationTokenConsumedAt: EARLIER }, {});
-  assert.equal(result.ok, false);
+test('walking every stored and payload key: only allowlisted keys can reach the patch', () => {
+  const keys = new Set<string>([
+    ...Object.keys(EVERY_SUBMISSION_KEY),
+    ...SERVER_ONLY_KEYS,
+    ...Object.keys(buildVendorRegistrationPayload(INITIAL_STATE) as object),
+  ]);
+  const stored: Record<string, unknown> = {};
+  const hostile: Record<string, unknown> = {};
+  for (const key of keys) {
+    stored[key] = `stored-${key}`;
+    hostile[key] = `hostile-${key}`;
+  }
+  const changed = buildVendorEditPatch(stored, hostile, DELETE);
+  const cleared = buildVendorEditPatch(stored, {}, DELETE);
+  for (const key of keys) {
+    const allowed = isVendorEditPatchableKey(key);
+    assert.equal(key in changed.patch, allowed, `${key} overwrite`);
+    assert.equal(key in cleared.patch, allowed, `${key} delete`);
+  }
+  for (const key of [
+    'paymentReference', 'paymentReceived', 'paymentConfirmedAt', 'paymentConfirmedBy', 'status',
+    'applicationId', 'deployEnv', 'approvedAt', 'reviewedAt', 'reviewedBy', 'submittedAt',
+    'boothSize', 'tableCount', 'chairCount', 'bringsGasEquipment', 'gasEquipmentEntries',
+    'contactEmailMismatch', 'editHistory', 'lastEditedAt', 'boothNumber', 'standPaymentLink',
+  ]) {
+    assert.equal(isVendorEditPatchableKey(key), false, key);
+  }
 });
 
-test('decideReopen allows an approved, registered vendor and returns the patch', () => {
+test('paymentReference in the request is ignored: neither overwritten nor deleted', async () => {
+  for (const body of [
+    payloadFor({ paymentReference: 'FAKE-REF', productDescription: 'Phalaenopsis' }),
+    payloadFor({ paymentReference: 'x'.repeat(5000), productDescription: 'Phalaenopsis' }),
+    (() => {
+      const withoutKey = payloadFor({ productDescription: 'Phalaenopsis' });
+      delete withoutKey.paymentReference;
+      return withoutKey;
+    })(),
+  ]) {
+    const db = seededDb();
+    const result = await handleVendorRegistrationEdit(body, makeDeps(db, emptyRecorded()));
+    assert.equal(result.status, 200);
+    const saved = db.read('vendorSubmissions/sub1') ?? {};
+    assert.equal(saved.paymentReference, GATEWAY_REFERENCE);
+    assert.equal(saved.paymentReceived, true);
+    assert.equal(saved.productDescription, 'Phalaenopsis');
+  }
+});
+
+test('the stored registration round-trips through the form and the payload builder', () => {
+  const stored = storedDoc();
+  const payload = buildVendorRegistrationPayload(mapStoredSubmissionToFormState(stored)) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(validateVendorSubmissionInput(payload).valid, true);
+  const { patch, changedFields } = buildVendorEditPatch(
+    stored,
+    buildVendorSubmission(payload as never, NOW) as Record<string, unknown>,
+    DELETE,
+  );
+  assert.deepEqual(changedFields, []);
+  assert.deepEqual(patch, {});
+});
+
+test('buildVendorEditPatch lists changed field names only', () => {
+  const built = buildVendorSubmission(
+    { ...BASE, productDescription: 'Phalaenopsis', contactCellPhone: '+27829999999' } as never,
+    NOW,
+  ) as Record<string, unknown>;
+  const { patch, changedFields } = buildVendorEditPatch(storedDoc(), built, DELETE);
+  assert.deepEqual([...changedFields].sort(), ['contactCellPhone', 'productDescription']);
+  assert.equal(patch.productDescription, 'Phalaenopsis');
+});
+
+test('an edit updates the submission in place and ignores locked fields in the request', async () => {
+  const db = seededDb();
+  const recorded = emptyRecorded();
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Phalaenopsis', boothSize: 'triple', tableCount: 9, chairCount: 9 }),
+    makeDeps(db, recorded),
+  );
+  assert.equal(result.status, 200);
+  const saved = db.read('vendorSubmissions/sub1') ?? {};
+  assert.equal(saved.productDescription, 'Phalaenopsis');
+  assert.equal(saved.boothSize, 'double');
+  assert.equal(saved.tableCount, 2);
+  assert.equal(saved.chairCount, 2);
+  assert.equal(saved.lastEditedAt, NOW);
+  assert.deepEqual(recorded.adminNotices, [['productDescription']]);
+  const history = saved.editHistory as { union: { changedFields: string[] } };
+  assert.deepEqual(history.union.changedFields, ['productDescription']);
+  assert.equal(db.read(APP_PATH)?.editCompletedAt, NOW, 'the window closes in the same commit');
+});
+
+test('an edit with nothing changed writes nothing to the submission and sends no notice', async () => {
+  const db = seededDb();
+  const before = { ...db.read('vendorSubmissions/sub1') };
+  const recorded = emptyRecorded();
+  const result = await handleVendorRegistrationEdit(payloadFor({}), makeDeps(db, recorded));
+  assert.equal(result.status, 200);
+  assert.deepEqual(db.read('vendorSubmissions/sub1'), before);
+  assert.equal(recorded.adminNotices.length, 0);
+  assert.equal(db.read(APP_PATH)?.editCompletedAt, NOW, 'the one correction is still used');
+});
+
+test('an invalid edit is refused with field errors, nothing is written and the window stays open', async () => {
+  const db = seededDb();
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ contactEmail: 'not-an-email' }),
+    makeDeps(db, emptyRecorded()),
+  );
+  assert.equal(result.status, 400);
+  assert.equal(db.transactions, 0);
+  assert.equal(isEditWindowOpen(db.read(APP_PATH), 3), true);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Finding 2: the window check and the write are one transaction; nothing is ever released.
+
+test('a failed commit writes nothing and leaves the window open for a retry', async () => {
+  const db = seededDb();
+  db.failNextCommit = true;
+  const recorded = emptyRecorded();
+  const failed = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'X' }),
+    makeDeps(db, recorded),
+  );
+  assert.equal(failed.status, 500);
+  assert.equal(recorded.adminNotices.length, 0);
+  assert.equal(db.read('vendorSubmissions/sub1')?.productDescription, 'Cattleya hybrids');
+  assert.equal(isEditWindowOpen(db.read(APP_PATH), 3), true);
+  const retried = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'X' }),
+    makeDeps(db, recorded),
+  );
+  assert.equal(retried.status, 200);
+});
+
+test('two submits on one window: exactly one wins', async () => {
+  const db = seededDb();
+  const first = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'First' }),
+    makeDeps(db, emptyRecorded()),
+  );
+  const second = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Second' }),
+    makeDeps(db, emptyRecorded()),
+  );
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 403);
+  assert.equal(db.read('vendorSubmissions/sub1')?.productDescription, 'First');
+});
+
+test('race: a generation-N request that commits after a reopen to N+1 writes nothing', async () => {
+  const db = seededDb();
+  const stale = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Stale body' }),
+    makeDeps(db, emptyRecorded(), { generation: 3, beforeCommit: () => reopen(db, LATER) }),
+  );
+  assert.equal(stale.status, 403);
+  assert.equal(db.read('vendorSubmissions/sub1')?.productDescription, 'Cattleya hybrids');
+  const application = db.read(APP_PATH);
+  assert.equal(application?.editCompletedAt, null, 'N must not touch the N+1 window');
+  assert.equal(isEditWindowOpen(application, 4), true);
+  assert.equal(isEditWindowOpen(application, 3), false);
+
+  const fresh = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Fresh body' }),
+    makeDeps(db, emptyRecorded(), { generation: 4 }),
+  );
+  assert.equal(fresh.status, 200);
+  assert.equal(db.read('vendorSubmissions/sub1')?.productDescription, 'Fresh body');
+  const again = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Second try' }),
+    makeDeps(db, emptyRecorded(), { generation: 4 }),
+  );
+  assert.equal(again.status, 403, 'the N+1 code gives exactly one correction');
+});
+
+test('race: a generation-N request that fails after a reopen to N+1 leaves N+1 intact', async () => {
+  const db = seededDb();
+  const failing = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Stale body' }),
+    makeDeps(db, emptyRecorded(), {
+      generation: 3,
+      beforeCommit: () => {
+        reopen(db, LATER);
+        db.failNextCommit = true;
+      },
+    }),
+  );
+  assert.equal(failing.status, 500);
+  const application = db.read(APP_PATH);
+  assert.equal(application?.editCompletedAt, null);
+  assert.equal(isEditWindowOpen(application, 4), true);
+  assert.equal(isEditWindowOpen(application, 3), false, 'N reopened nothing');
+  const fresh = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Fresh body' }),
+    makeDeps(db, emptyRecorded(), { generation: 4 }),
+  );
+  assert.equal(fresh.status, 200);
+  const again = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Third' }),
+    makeDeps(db, emptyRecorded(), { generation: 4 }),
+  );
+  assert.equal(again.status, 403);
+});
+
+test('a refused commit discards files it promoted for this request', async () => {
+  const db = seededDb(openApplication({ editCompletedAt: LATER }));
+  const recorded = emptyRecorded();
+  const deps = makeDeps(db, recorded);
+  deps.attachMarketingAssets = async () => ({
+    ok: true,
+    patch: { logoPath: 'promoted/new-logo.png', logoUploadedAt: NOW },
+    promotedPaths: ['promoted/new-logo.png'],
+  });
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ marketingAssets: { logo: `logo.${'a'.repeat(32)}.png` } }),
+    deps,
+  );
+  assert.equal(result.status, 403);
+  assert.equal('logoPath' in (db.read('vendorSubmissions/sub1') ?? {}), false);
+  assert.deepEqual(recorded.discarded, [['promoted/new-logo.png']]);
+});
+
+test('the edit route no longer claims and releases outside its write', () => {
+  const route = readFileSync('app/api/vendors/register/edit/route.ts', 'utf8');
+  assert.doesNotMatch(route, /releaseEditWindowClaim|claimEditWindow/);
+  assert.match(route, /commitVendorEdit\(db,/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Finding 3: the reopen binds one submission; the edit loads exactly that one.
+
+test('decideReopenLink refuses an application already linked to a different submission', () => {
+  assert.deepEqual(
+    decideReopenLink({
+      submissionId: 'S2',
+      submissionApplicationId: undefined,
+      applicationId: 'app1',
+      linkedSubmissionIds: ['S1'],
+    }),
+    { ok: false, error: REOPEN_APPLICATION_LINKED_ELSEWHERE_ERROR },
+  );
+});
+
+test('decideReopenLink refuses a submission that names a different application', () => {
+  assert.deepEqual(
+    decideReopenLink({
+      submissionId: 'S1',
+      submissionApplicationId: 'app9',
+      applicationId: 'app1',
+      linkedSubmissionIds: [],
+    }),
+    { ok: false, error: REOPEN_SUBMISSION_LINKED_ELSEWHERE_ERROR },
+  );
+});
+
+test('decideReopenLink allows the linked submission, and stamps an older unlinked one', () => {
+  assert.deepEqual(
+    decideReopenLink({
+      submissionId: 'S1',
+      submissionApplicationId: 'app1',
+      applicationId: 'app1',
+      linkedSubmissionIds: ['S1'],
+    }),
+    { ok: true, stampApplicationId: false },
+  );
+  assert.deepEqual(
+    decideReopenLink({
+      submissionId: 'S1',
+      submissionApplicationId: undefined,
+      applicationId: 'app1',
+      linkedSubmissionIds: [],
+    }),
+    { ok: true, stampApplicationId: true },
+  );
+});
+
+test('the edit writes only the exact submission the admin reopened', async () => {
+  const db = seededDb(openApplication({ editSubmissionId: 'S2' }), {
+    S1: storedDoc({ productDescription: 'S1 original' }),
+    S2: storedDoc({ productDescription: 'S2 original' }),
+  });
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Corrected' }, storedDoc()),
+    makeDeps(db, emptyRecorded(), { submissionId: 'S2' }),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(db.read('vendorSubmissions/S1')?.productDescription, 'S1 original');
+  assert.equal(db.read('vendorSubmissions/S2')?.productDescription, 'Corrected');
+});
+
+test('the edit is refused when the bound submission no longer belongs to the application', async () => {
+  const db = seededDb(openApplication(), { sub1: storedDoc({ applicationId: 'app9' }) });
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Corrected' }),
+    makeDeps(db, emptyRecorded()),
+  );
+  assert.equal(result.status, 403);
+  assert.equal(db.read('vendorSubmissions/sub1')?.productDescription, 'Cattleya hybrids');
+  assert.equal(db.read(APP_PATH)?.editCompletedAt, null);
+});
+
+test('no window is open without a bound submission', () => {
+  assert.equal(isEditWindowOpen(openApplication({ editSubmissionId: undefined }), 3), false);
+  assert.equal(isEditWindowOpen(openApplication({ editSubmissionId: '' }), 3), false);
+});
+
+test('the edit route and the form page load the bound submission by id, never by query', () => {
+  const route = readFileSync('app/api/vendors/register/edit/route.ts', 'utf8');
+  const page = readFileSync('app/(nos)/national-show/vendors/register/page.tsx', 'utf8');
+  const reopenRoute = readFileSync('app/api/admin/vendors/[id]/reopen-form/route.ts', 'utf8');
+  assert.doesNotMatch(route, /where\('applicationId'/);
+  assert.doesNotMatch(page, /where\('applicationId'/);
+  assert.match(reopenRoute, /editSubmissionId: submissionRef\.id/);
+  assert.match(reopenRoute, /decideReopenLink\(/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Finding 4: an edited email is checked against the application's, as the create path does.
+
+test('an email edited away from the application email sets the flag and tells the application', async () => {
+  const db = seededDb();
+  const recorded = emptyRecorded();
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ contactEmail: 'other@example.co.za' }),
+    makeDeps(db, recorded),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(db.read('vendorSubmissions/sub1')?.contactEmailMismatch, true);
+  assert.deepEqual(recorded.mismatchNotices, [
+    { applicationEmail: APPLICATION_EMAIL, registrationEmail: 'other@example.co.za' },
+  ]);
+});
+
+test('an email corrected back to the application email clears the flag and sends no notice', async () => {
+  const mismatched = storedDoc({ contactEmail: 'other@example.co.za', contactEmailMismatch: true });
+  const db = seededDb(openApplication(), { sub1: mismatched });
+  const recorded = emptyRecorded();
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ contactEmail: APPLICATION_EMAIL }, mismatched),
+    makeDeps(db, recorded),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(db.read('vendorSubmissions/sub1')?.contactEmailMismatch, false);
+  assert.deepEqual(recorded.mismatchNotices, []);
+});
+
+test('an unchanged mismatched email keeps its flag and sends no second notice', async () => {
+  const mismatched = storedDoc({ contactEmail: 'other@example.co.za', contactEmailMismatch: true });
+  const db = seededDb(openApplication(), { sub1: mismatched });
+  const recorded = emptyRecorded();
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Phalaenopsis' }, mismatched),
+    makeDeps(db, recorded),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(db.read('vendorSubmissions/sub1')?.contactEmailMismatch, true);
+  assert.deepEqual(recorded.mismatchNotices, []);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Finding 5: one shared meaning of "registered" for the reopen and the edit window.
+
+const REGISTERED_SHAPES: Array<[string, Record<string, unknown>]> = [
+  ['token stamp', { registrationTokenConsumedAt: EARLIER }],
+  ['older code stamp only', { registrationTokenConsumedAt: undefined, registrationCodeConsumedAt: EARLIER }],
+  ['both stamps', { registrationTokenConsumedAt: EARLIER, registrationCodeConsumedAt: EARLIER }],
+  ['neither', { registrationTokenConsumedAt: undefined }],
+];
+
+test('the reopen and the edit window agree on what "registered" means, for every record shape', () => {
+  for (const [label, shape] of REGISTERED_SHAPES) {
+    const application = openApplication(shape);
+    const reopened = decideReopen(application as never, {}).ok;
+    assert.equal(isEditWindowOpen(application, 3), reopened, label);
+  }
+});
+
+test('an older record (code stamp only) can be reopened and its new code verifies', () => {
+  const older = openApplication({ registrationTokenConsumedAt: undefined, registrationCodeConsumedAt: EARLIER });
+  assert.equal(decideReopen(older as never, {}).ok, true);
+  assert.equal(isEditWindowOpen(older, 3), true);
+  const candidate = registeredCandidate({ editWindowOpen: isEditWindowOpen(older, 3) });
+  assert.deepEqual(verifyVendorRegistrationCode(TYPED, [candidate], NOW), {
+    ok: true,
+    applicationId: 'app1',
+  });
+});
+
+test('the form page and the upload route use the shared registered test', () => {
+  const page = readFileSync('app/(nos)/national-show/vendors/register/page.tsx', 'utf8');
+  const upload = readFileSync('app/api/vendors/register/marketing-asset/route.ts', 'utf8');
+  assert.match(page, /isRegistrationConsumed\(data\)/);
+  assert.match(upload, /isRegistrationConsumed\(application/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Finding 6: a saved correction says so, in its own words.
+
+test('a saved correction shows its own message, never "registration received"', () => {
+  const edited = describeVendorEditResponse(200, {
+    success: true,
+    id: 'sub1',
+    changedFields: ['productDescription'],
+    paymentUrl: 'https://example.com/pay',
+  });
+  assert.deepEqual(edited, { kind: 'success', id: 'sub1', message: VENDOR_EDIT_SUCCESS_MESSAGE });
+  assert.equal(VENDOR_EDIT_SUCCESS_MESSAGE, 'Thank you. Your corrections have been saved.');
+  const created = describeVendorRegistrationResponse(201, { success: true, id: 'sub1' });
+  assert.equal(created.kind === 'success' ? created.message : '', 'Your vendor registration has been received.');
+});
+
+test('an edit failure reads the same as a registration failure', () => {
+  const body = { error: 'Invalid vendor registration submission.', fieldErrors: ['contactEmail x'] };
+  assert.deepEqual(describeVendorEditResponse(400, body), describeVendorRegistrationResponse(400, body));
+  const refused = { error: 'This registration link is no longer valid.' };
+  assert.deepEqual(describeVendorEditResponse(403, refused), describeVendorRegistrationResponse(403, refused));
+});
+
+test('the form maps an edit answer through the edit mapper', () => {
+  const form = readFileSync('components/vendors/VendorRegisterForm.tsx', 'utf8');
+  assert.match(form, /describeVendorEditResponse\(res\.status, body\)/);
+  assert.doesNotMatch(form, /CREATED_STATUS/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Unchanged behaviour carried over from round 1.
+
+test('decideReopen refuses a vendor who has not registered, or is not approved', () => {
+  assert.equal(decideReopen({ status: 'approved' }, {}).ok, false);
+  assert.equal(decideReopen({ status: 'pending', registrationTokenConsumedAt: EARLIER }, {}).ok, false);
   const patch = { editReopenedAt: NOW };
-  const result = decideReopen({ status: 'approved', registrationTokenConsumedAt: EARLIER }, patch);
-  assert.deepEqual(result, { ok: true, patch });
+  assert.deepEqual(
+    decideReopen({ status: 'approved', registrationTokenConsumedAt: EARLIER }, patch),
+    { ok: true, patch },
+  );
 });
 
 test('isEditWindowOpen: open only for the reopened generation, once', () => {
@@ -132,89 +777,9 @@ test('isEditWindowOpen: open only for the reopened generation, once', () => {
   assert.equal(isEditWindowOpen(openApplication({ editCompletedAt: NOW }), 3), false, 'already used');
   assert.equal(
     isEditWindowOpen(openApplication({ editCompletedAt: EARLIER }), 3),
-    true,
-    'a completion older than the reopening does not close it',
+    false,
+    'any completion closes it: only a reopen clears it, so no clock comparison can skew',
   );
-});
-
-test('claimEditWindow lets exactly one submit win', async () => {
-  let data: Record<string, unknown> = openApplication();
-  const ref = {};
-  const db = {
-    runTransaction: async <T>(
-      run: (transaction: {
-        get(r: unknown): Promise<{ exists: boolean; data(): Record<string, unknown> }>;
-        update(r: unknown, patch: Record<string, unknown>): void;
-      }) => Promise<T>,
-    ): Promise<T> =>
-      run({
-        get: async () => ({ exists: true, data: () => data }),
-        update: (_r, patch) => {
-          data = { ...data, ...patch };
-        },
-      }),
-  };
-  const first = await claimEditWindow(db as never, ref as never, {
-    expectedGeneration: 3,
-    completedAt: new Date(NOW.getTime() + 1000),
-  });
-  const second = await claimEditWindow(db as never, ref as never, {
-    expectedGeneration: 3,
-    completedAt: new Date(NOW.getTime() + 2000),
-  });
-  assert.equal(first, true);
-  assert.equal(second, false);
-});
-
-test('claimEditWindow refuses a superseded generation', async () => {
-  const db = {
-    runTransaction: async <T>(
-      run: (transaction: {
-        get(r: unknown): Promise<{ exists: boolean; data(): Record<string, unknown> }>;
-        update(r: unknown, patch: Record<string, unknown>): void;
-      }) => Promise<T>,
-    ): Promise<T> =>
-      run({
-        get: async () => ({ exists: true, data: () => openApplication({ registrationCodeGeneration: 4 }) }),
-        update: () => assert.fail('must not write'),
-      }),
-  };
-  const won = await claimEditWindow(db as never, {} as never, { expectedGeneration: 3, completedAt: NOW });
-  assert.equal(won, false);
-});
-
-test('the stored registration round-trips through the form and the payload builder', () => {
-  const stored = storedDoc();
-  const state = mapStoredSubmissionToFormState(stored);
-  const payload = buildVendorRegistrationPayload(state) as Record<string, unknown>;
-  assert.equal(validateVendorSubmissionInput(payload).valid, true);
-  const { patch, changedFields } = buildVendorEditPatch(
-    stored,
-    buildVendorSubmission(payload as never, NOW) as Record<string, unknown>,
-    DELETE,
-  );
-  assert.deepEqual(changedFields, []);
-  assert.deepEqual(patch, {});
-});
-
-test('buildVendorEditPatch lists changed field names only', () => {
-  const stored = storedDoc();
-  const built = buildVendorSubmission(
-    { ...BASE, productDescription: 'Phalaenopsis', contactCellPhone: '+27829999999' } as never,
-    NOW,
-  ) as Record<string, unknown>;
-  const { patch, changedFields } = buildVendorEditPatch(stored, built, DELETE);
-  assert.deepEqual([...changedFields].sort(), ['contactCellPhone', 'productDescription']);
-  assert.equal(patch.productDescription, 'Phalaenopsis');
-});
-
-test('the patchable keys never include locked, payment or status fields', () => {
-  for (const key of [
-    'boothSize', 'tableCount', 'chairCount', 'bringsGasEquipment', 'gasEquipmentEntries',
-    'paymentStatus', 'status', 'applicationId', 'deployEnv', 'marketingAssets',
-  ]) {
-    assert.equal(VENDOR_EDIT_PATCHABLE_KEYS.includes(key), false, key);
-  }
 });
 
 test('withLockedEditValues restores the original locked answers', () => {
@@ -226,54 +791,6 @@ test('withLockedEditValues restores the original locked answers', () => {
   assert.equal(fixed.bringsGasEquipment, original.bringsGasEquipment);
 });
 
-test('an edit updates the submission in place and ignores locked fields in the request', async () => {
-  const recorded: Recorded = { updates: [], notices: [] };
-  const result = await handleVendorRegistrationEdit(
-    payloadFor({ productDescription: 'Phalaenopsis', boothSize: 'triple', tableCount: 9, chairCount: 9 }),
-    makeDeps(storedDoc(), recorded),
-  );
-  assert.equal(result.status, 200);
-  assert.equal(recorded.updates.length, 1);
-  const { id, patch } = recorded.updates[0];
-  assert.equal(id, 'sub1');
-  assert.equal(patch.productDescription, 'Phalaenopsis');
-  for (const key of ['boothSize', 'tableCount', 'chairCount', 'paymentStatus', 'status', 'deployEnv']) {
-    assert.equal(key in patch, false, `${key} must not be written`);
-  }
-  assert.deepEqual(recorded.notices, [['productDescription']]);
-  const history = patch.editHistory as { union: { changedFields: string[] } };
-  assert.deepEqual(history.union.changedFields, ['productDescription']);
-});
-
-test('an edit with nothing changed writes nothing and sends no notice', async () => {
-  const recorded: Recorded = { updates: [], notices: [] };
-  const result = await handleVendorRegistrationEdit(payloadFor({}), makeDeps(storedDoc(), recorded));
-  assert.equal(result.status, 200);
-  assert.equal(recorded.updates.length, 0);
-  assert.equal(recorded.notices.length, 0);
-});
-
-test('an invalid edit is refused with field errors and nothing is written', async () => {
-  const recorded: Recorded = { updates: [], notices: [] };
-  const result = await handleVendorRegistrationEdit(
-    payloadFor({ contactEmail: 'not-an-email' }),
-    makeDeps(storedDoc(), recorded),
-  );
-  assert.equal(result.status, 400);
-  assert.equal(recorded.updates.length, 0);
-});
-
-test('a failed write returns 500 and sends no notice', async () => {
-  const recorded: Recorded = { updates: [], notices: [] };
-  const deps = makeDeps(storedDoc(), recorded);
-  deps.update = async () => {
-    throw new Error('boom');
-  };
-  const result = await handleVendorRegistrationEdit(payloadFor({ productDescription: 'X' }), deps);
-  assert.equal(result.status, 500);
-  assert.equal(recorded.notices.length, 0);
-});
-
 function legacyGasStoredDoc(): Record<string, unknown> {
   const stored = storedDoc();
   stored.bringsGasEquipment = null;
@@ -282,37 +799,39 @@ function legacyGasStoredDoc(): Record<string, unknown> {
 }
 
 test('a registration whose gas question was never answered can still be corrected', async () => {
-  const recorded: Recorded = { updates: [], notices: [] };
+  const legacy = legacyGasStoredDoc();
+  const db = seededDb(openApplication(), { sub1: legacy });
   const result = await handleVendorRegistrationEdit(
-    payloadFor({ productDescription: 'Phalaenopsis' }),
-    makeDeps(legacyGasStoredDoc(), recorded),
+    payloadFor({ productDescription: 'Phalaenopsis' }, legacy),
+    makeDeps(db, emptyRecorded()),
   );
   assert.equal(result.status, 200);
-  assert.equal(recorded.updates.length, 1);
-  const { patch } = recorded.updates[0];
-  assert.equal(patch.productDescription, 'Phalaenopsis');
-  assert.equal('bringsGasEquipment' in patch, false);
-  assert.equal('gasEquipmentEntries' in patch, false);
+  const saved = db.read('vendorSubmissions/sub1') ?? {};
+  assert.equal(saved.productDescription, 'Phalaenopsis');
+  assert.equal(saved.bringsGasEquipment, null);
+  assert.equal('gasEquipmentEntries' in saved, false);
 });
 
 test('a legacy-gas edit still refuses an error in a field the vendor can change', async () => {
-  const recorded: Recorded = { updates: [], notices: [] };
+  const legacy = legacyGasStoredDoc();
+  const db = seededDb(openApplication(), { sub1: legacy });
   const result = await handleVendorRegistrationEdit(
-    payloadFor({ contactEmail: 'not-an-email' }),
-    makeDeps(legacyGasStoredDoc(), recorded),
+    payloadFor({ contactEmail: 'not-an-email' }, legacy),
+    makeDeps(db, emptyRecorded()),
   );
   assert.equal(result.status, 400);
-  assert.equal(recorded.updates.length, 0);
 });
 
 test('a request cannot answer the gas question on an edit: locked values stay as stored', async () => {
-  const recorded: Recorded = { updates: [], notices: [] };
+  const legacy = legacyGasStoredDoc();
+  const db = seededDb(openApplication(), { sub1: legacy });
+  const before = { ...legacy };
   const result = await handleVendorRegistrationEdit(
-    payloadFor({ bringsGasEquipment: true, gasEquipmentEntries: [{ equipmentType: 'Stove' }] }),
-    makeDeps(legacyGasStoredDoc(), recorded),
+    payloadFor({ bringsGasEquipment: true, gasEquipmentEntries: [{ equipmentType: 'Stove' }] }, legacy),
+    makeDeps(db, emptyRecorded()),
   );
   assert.equal(result.status, 200);
-  assert.equal(recorded.updates.length, 0, 'nothing else changed, so nothing is written');
+  assert.deepEqual(db.read('vendorSubmissions/sub1'), before, 'nothing else changed');
 });
 
 test('withoutLockedFieldErrors drops only locked-field messages', () => {
@@ -349,9 +868,6 @@ test('a registered application refuses its code unless the edit window is open',
     verifyVendorRegistrationCode(TYPED, [registeredCandidate({ editWindowOpen: false })], NOW),
     { ok: false },
   );
-});
-
-test('a registered application accepts its code while the edit window is open', () => {
   assert.deepEqual(
     verifyVendorRegistrationCode(TYPED, [registeredCandidate({ editWindowOpen: true })], NOW),
     { ok: true, applicationId: 'app1' },

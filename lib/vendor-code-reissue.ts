@@ -50,3 +50,39 @@ export function decideReopen(
   if (!isRegistrationConsumed(data)) return { ok: false, error: REOPEN_NOT_REGISTERED_ERROR };
   return { ok: true, patch };
 }
+
+export const REOPEN_APPLICATION_LINKED_ELSEWHERE_ERROR =
+  'Cannot reopen the form: this application is already linked to a different vendor registration. Nothing was changed.';
+
+export const REOPEN_SUBMISSION_LINKED_ELSEWHERE_ERROR =
+  'Cannot reopen the form: this registration is linked to a different application. Nothing was changed.';
+
+export interface ReopenLinkInput {
+  /** The submission the admin is reopening. */
+  submissionId: string;
+  /** Its stored applicationId, as the transaction reads it (absent on older submissions). */
+  submissionApplicationId: unknown;
+  /** The application the reopen will open. */
+  applicationId: string;
+  /** Ids of every submission already holding this applicationId, as the transaction reads them. */
+  linkedSubmissionIds: readonly string[];
+}
+
+/**
+ * The reopen binds the window to exactly one submission. It is refused when the application is
+ * already linked to another submission (the correction could land on the wrong one) or when the
+ * submission names another application. `stampApplicationId` is true for an older submission
+ * that has no link yet. Pure.
+ */
+export function decideReopenLink(
+  input: ReopenLinkInput,
+): { ok: true; stampApplicationId: boolean } | { ok: false; error: string } {
+  const own = input.submissionApplicationId;
+  if (typeof own === 'string' && own !== '' && own !== input.applicationId) {
+    return { ok: false, error: REOPEN_SUBMISSION_LINKED_ELSEWHERE_ERROR };
+  }
+  if (input.linkedSubmissionIds.some((id) => id !== input.submissionId)) {
+    return { ok: false, error: REOPEN_APPLICATION_LINKED_ELSEWHERE_ERROR };
+  }
+  return { ok: true, stampApplicationId: own !== input.applicationId };
+}

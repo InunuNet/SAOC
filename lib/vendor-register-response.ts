@@ -309,6 +309,24 @@ export const SESSION_EXPIRED_MESSAGE =
 export const FORM_SESSION_MISMATCH_MESSAGE =
   'This form belongs to a different business. Reload the page to carry on.';
 
+/** Shown when a registered vendor's corrections were saved (POST /api/vendors/register/edit). */
+export const VENDOR_EDIT_SUCCESS_MESSAGE = 'Thank you. Your corrections have been saved.';
+
+/**
+ * The correction route's answer as UI copy. Its success is a 200 with its own message (never the
+ * create route's "received", and never a payment link); every other answer reads the same as a
+ * registration's.
+ */
+export function describeVendorEditResponse(
+  status: number,
+  body: unknown,
+): VendorRegisterResponseDescription {
+  if (status === 200 && isSuccessBody(body)) {
+    return { kind: 'success', id: body.id, message: VENDOR_EDIT_SUCCESS_MESSAGE };
+  }
+  return describeVendorRegistrationResponse(status, body);
+}
+
 export function describeVendorRegistrationResponse(
   status: number,
   body: unknown,

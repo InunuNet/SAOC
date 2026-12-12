@@ -1010,8 +1010,11 @@ export interface VendorApplication {
   /** Set when an admin reopens the form for corrections; cleared window marker below. */
   editReopenedAt?: Date | null;
   editReopenedBy?: string | null;
-  /** Set when the vendor sends their corrections (or while a submit is in flight); null while
-   *  the window is open. */
+  /** The one vendorSubmissions document the reopen bound the window to; the correction is
+   *  written there and nowhere else. */
+  editSubmissionId?: string | null;
+  /** Set, in the same transaction as the correction itself, when the vendor sends their
+   *  corrections; null while the window is open. */
   editCompletedAt?: Date | null;
 }
 

@@ -10,6 +10,7 @@ import {
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
 import {
+  describeVendorEditResponse,
   describeVendorRegistrationResponse,
   type VendorRegisterResponseDescription,
 } from '@/lib/vendor-register-response';
@@ -92,8 +93,6 @@ interface VendorRegisterFormProps {
 
 const EDIT_ENDPOINT = '/api/vendors/register/edit';
 const CREATE_ENDPOINT = '/api/vendors/register';
-// The edit route answers 200 on success; the shared response mapper reads the create route's 201.
-const CREATED_STATUS = 201;
 const EDIT_NOTICE =
   'You are correcting a registration you already sent. Your earlier answers are filled in. Your current logo and photos are kept unless you choose new ones. You can send your corrections once.';
 
@@ -182,12 +181,12 @@ export function VendorRegisterForm({
   useEffect(() => {
     const draft = loadVendorRegisterDraft(browserDraftStorage(), draftKey);
     if (draft) {
-      // Restoring from localStorage is an external-system read that exists only after mount.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       const restoredState = withSignatureDefault({
         ...draft.state,
         businessName: draft.state.businessName || (initialBusinessName ?? ''),
       });
+      // Restoring from localStorage is an external-system read that exists only after mount.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setState(original ? withLockedEditValues(restoredState, original) : restoredState);
       setStep(draft.step);
     }
@@ -362,10 +361,9 @@ export function VendorRegisterForm({
         }),
       });
       const body = await res.json().catch(() => undefined);
-      const result = describeVendorRegistrationResponse(
-        editMode && res.status === 200 ? CREATED_STATUS : res.status,
-        body,
-      );
+      const result = editMode
+        ? describeVendorEditResponse(res.status, body)
+        : describeVendorRegistrationResponse(res.status, body);
       if (result.kind === 'success') clearVendorRegisterDraft(browserDraftStorage(), draftKey);
       if (result.kind === 'validation-error') {
         setStep(firstStepWithErrors(result.fieldErrors) ?? step);

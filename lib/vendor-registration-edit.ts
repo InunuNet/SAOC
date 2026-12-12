@@ -1,25 +1,97 @@
 // Vendor corrections after registering (Task 6). Pure pieces: when the edit window is open, the
-// single-use claim on it, and the patch that updates the stored submission in place.
+// one transaction that closes it and writes the correction, and the patch that updates the stored
+// submission in place.
 // The window is opened by an admin ("Reopen form for corrections") and closed by one successful
 // edit, so a vendor cannot keep changing their registration on their own.
-import type { ClaimDocumentRefLike, ClaimRunnerLike } from './vendor-registration-token-claim';
-import { VENDOR_EDIT_LOCKED_KEYS } from './vendor-register-edit-prefill';
-import { INITIAL_STATE } from './vendor-register-form-initial-state';
-import { buildVendorRegistrationPayload } from './vendor-register-form-payload';
+import type { ClaimRunnerLike } from './vendor-registration-token-claim';
+import { isRegistrationConsumed } from './vendor-code-reissue';
+import type { VendorSubmission } from '@/types/index';
 
-/** Keys the edit never writes: the locked fields and the uploads, which have their own path. */
-const NEVER_PATCHED_KEYS: readonly string[] = [
-  ...VENDOR_EDIT_LOCKED_KEYS,
-  'marketingAssets',
-  // Not a stored field: the validator no longer accepts it (see buildVendorSubmission).
-  'vendorCategoryOther',
-];
+/**
+ * The ONLY stored keys a vendor's correction may write: the fields the edit form renders and lets
+ * the vendor change. An explicit list, never derived from the payload, so a new payload or stored
+ * key stays unpatchable until someone adds it here on purpose. Never on this list: the locked
+ * stand answers (boothSize, tableCount, chairCount, bringsGasEquipment, gasEquipmentEntries),
+ * paymentReference (written by payment settlement, never asked on the form), payment and review
+ * status, approval fields, applicationId, deployEnv and every timestamp. Uploads have their own
+ * path fields, written only from the session's own staged files.
+ */
+export const VENDOR_EDIT_PATCHABLE_KEYS = [
+  'businessName',
+  'tradingName',
+  'tradingNameSameAsBusiness',
+  'businessEntityType',
+  'businessEntityTypeOther',
+  'contactPersonName',
+  'contactPosition',
+  'contactCellPhone',
+  'alternativeContactNumber',
+  'contactEmail',
+  'accountsContactName',
+  'accountsContactEmail',
+  'physicalAddress',
+  'physicalAddressParts',
+  'postalAddressSameAsPhysical',
+  'postalAddress',
+  'postalAddressParts',
+  'cipcNumber',
+  'vatRegistered',
+  'vatNumber',
+  'countryOfBusinessRegistration',
+  'website',
+  'facebookHandle',
+  'instagramHandle',
+  'tiktokHandle',
+  'youtubeHandle',
+  'otherSocialMediaHandle',
+  'emergencyContactName',
+  'emergencyContactRelationship',
+  'emergencyContactCellPhone',
+  'vendorCategory',
+  'productDescription',
+  'phytosanitaryPermitNumber',
+  'citesPermitNumber',
+  'foodHandlingCertificateNumber',
+  'foodItemList',
+  'citesListedSpecies',
+  'foodHealthTradingDocumentation',
+  'foodVendorCertifications',
+  'boothType',
+  'boothPositionRequest',
+  'adjacentBoothRequested',
+  'adjacentBoothVendorName',
+  'specialDisplayRequirements',
+  'powerRequired',
+  'electricalEquipmentEntries',
+  'electricalOutletsRequired',
+  'waterRequired',
+  'waterIntendedUse',
+  'wastewaterDrainageRequired',
+  'wastewaterDrainageDetails',
+  'staffCount',
+  'setupDay',
+  'setupSlot',
+  'vehicles',
+  'loadOutSlot',
+  'bio',
+  'marketingPermission',
+  'publicLiabilityInsurancePolicyNumber',
+  'productLiabilityInsurancePolicyNumber',
+  'paymentMethodsAccepted',
+  'termsAccepted',
+  'signatureFullName',
+  'wasteTypes',
+  'wasteTypesOther',
+  'storageRiskAcknowledged',
+] as const satisfies readonly (keyof VendorSubmission)[];
 
-/** Stored keys the vendor form owns: every payload key except the ones above. Derived from the
- *  payload builder so a new form field is covered without a second list to keep in step. */
-export const VENDOR_EDIT_PATCHABLE_KEYS: readonly string[] = Object.keys(
-  buildVendorRegistrationPayload(INITIAL_STATE) as Record<string, unknown>,
-).filter((key) => !NEVER_PATCHED_KEYS.includes(key));
+export type VendorEditPatchableKey = (typeof VENDOR_EDIT_PATCHABLE_KEYS)[number];
+
+const PATCHABLE_KEY_SET: ReadonlySet<string> = new Set(VENDOR_EDIT_PATCHABLE_KEYS);
+
+export function isVendorEditPatchableKey(key: string): key is VendorEditPatchableKey {
+  return PATCHABLE_KEY_SET.has(key);
+}
 
 export interface VendorEditHistoryEntry {
   at: Date;
@@ -27,25 +99,22 @@ export interface VendorEditHistoryEntry {
   changedFields: string[];
 }
 
-function toMillis(value: unknown): number | null {
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'object' && value !== null) {
-    const withToDate = value as { toDate?: () => Date };
-    if (typeof withToDate.toDate === 'function') return withToDate.toDate().getTime();
-  }
-  return null;
-}
-
 function readGeneration(data: Record<string, unknown>): number {
   const raw = data['registrationCodeGeneration'];
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
 }
 
+/** The submission an admin reopened, as stored on the application by the reopen; null when unset. */
+export function boundEditSubmissionId(application: Record<string, unknown> | undefined): string | null {
+  const raw = application?.['editSubmissionId'];
+  return typeof raw === 'string' && raw !== '' ? raw : null;
+}
+
 /**
  * True while a registered vendor may correct their details: the application is approved and
- * registered, an admin reopened it, the session is from the code issued with that reopening, and
- * no edit has been submitted since.
+ * registered (the same test the reopen uses), an admin reopened it and bound it to one stored
+ * submission, the session is from the code issued with that reopening, and no edit has been
+ * submitted since.
  */
 export function isEditWindowOpen(
   application: Record<string, unknown> | undefined,
@@ -53,48 +122,78 @@ export function isEditWindowOpen(
 ): boolean {
   if (!application) return false;
   if (application['status'] !== 'approved') return false;
-  if (!application['registrationTokenConsumedAt']) return false;
+  if (!isRegistrationConsumed(application)) return false;
+  if (boundEditSubmissionId(application) === null) return false;
   if (readGeneration(application) !== sessionGeneration) return false;
-  const reopenedAt = toMillis(application['editReopenedAt']);
-  if (reopenedAt === null) return false;
-  const completedAt = toMillis(application['editCompletedAt']);
-  return completedAt === null || completedAt < reopenedAt;
+  if (!application['editReopenedAt']) return false;
+  // Every reopen writes editCompletedAt: null and the one correction sets it in the same
+  // transaction that checks this, so null is the whole test (no clock comparison to skew).
+  return application['editCompletedAt'] === null || application['editCompletedAt'] === undefined;
 }
+
+/** What the commit reads fresh inside its transaction and hands to the plan. */
+export interface VendorEditFreshRead {
+  submission: Record<string, unknown>;
+  /** The email on the approved application, or null when it has none. */
+  applicationEmail: string | null;
+}
+
+export interface CommitVendorEditOptions<P extends { submissionPatch: Record<string, unknown> }> {
+  applicationRef: unknown;
+  /** The application id the session was signed for. */
+  applicationId: string;
+  expectedGeneration: number;
+  /** Written to `editCompletedAt`: closes the window in the same commit as the correction. */
+  completedAt: unknown;
+  submissionRefFor(submissionId: string): unknown;
+  /** Whether a stored record's deployEnv is visible to this request (beta vs live). */
+  isVisible(deployEnv: unknown): boolean;
+  /** Pure: Firestore may run the transaction body more than once. */
+  plan(fresh: VendorEditFreshRead): P;
+}
+
+export type CommitVendorEditResult<P> = { ok: true; plan: P; submissionId: string } | { ok: false };
 
 /**
- * Closes the window with one transaction, so two submits cannot both win. Returns true for the
- * single winner. Released on a failed submit so the vendor can fix a validation error and retry.
+ * Checks the window and writes the correction in ONE transaction: the application is re-read, the
+ * window must still be open for this session's generation, the submission is the exact document
+ * the admin reopened and still belongs to this application, and then `editCompletedAt` and the
+ * submission patch are written together. A stale or superseded request writes nothing, and since
+ * nothing is claimed ahead of the write there is nothing to release on a failure. Throws when
+ * Firestore does (the caller answers 500 and the window stays as it was).
  */
-export async function claimEditWindow(
+export async function commitVendorEdit<P extends { submissionPatch: Record<string, unknown> }>(
   db: ClaimRunnerLike,
-  applicationRef: ClaimDocumentRefLike,
-  options: { expectedGeneration: number; completedAt: unknown; onError?: (error: unknown) => void },
-): Promise<boolean> {
-  try {
-    return await db.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(applicationRef);
-      if (!snapshot.exists || !isEditWindowOpen(snapshot.data(), options.expectedGeneration)) {
-        return false;
-      }
-      transaction.update(applicationRef, { editCompletedAt: options.completedAt });
-      return true;
-    });
-  } catch (error) {
-    options.onError?.(error);
-    return false;
-  }
-}
+  options: CommitVendorEditOptions<P>,
+): Promise<CommitVendorEditResult<P>> {
+  return db.runTransaction(async (transaction): Promise<CommitVendorEditResult<P>> => {
+    const applicationSnapshot = await transaction.get(options.applicationRef);
+    const application = applicationSnapshot.exists ? applicationSnapshot.data() : undefined;
+    if (!application || !options.isVisible(application['deployEnv'])) return { ok: false };
+    if (!isEditWindowOpen(application, options.expectedGeneration)) return { ok: false };
+    const submissionId = boundEditSubmissionId(application);
+    if (submissionId === null) return { ok: false };
 
-/** Re-opens the window after a failed submit. Never throws. */
-export async function releaseEditWindowClaim(
-  applicationRef: ClaimDocumentRefLike,
-  onError?: (error: unknown) => void,
-): Promise<void> {
-  try {
-    await applicationRef.update({ editCompletedAt: null });
-  } catch (error) {
-    onError?.(error);
-  }
+    const submissionRef = options.submissionRefFor(submissionId);
+    const submissionSnapshot = await transaction.get(submissionRef);
+    const submission = submissionSnapshot.exists ? submissionSnapshot.data() : undefined;
+    if (
+      !submission ||
+      submission['applicationId'] !== options.applicationId ||
+      !options.isVisible(submission['deployEnv'])
+    ) {
+      return { ok: false };
+    }
+
+    const applicationEmail =
+      typeof application['contactEmail'] === 'string' ? application['contactEmail'] : null;
+    const plan = options.plan({ submission, applicationEmail });
+    transaction.update(options.applicationRef, { editCompletedAt: options.completedAt });
+    if (Object.keys(plan.submissionPatch).length > 0) {
+      transaction.update(submissionRef, plan.submissionPatch);
+    }
+    return { ok: true, plan, submissionId };
+  });
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -116,9 +215,9 @@ export interface VendorEditPatch {
 }
 
 /**
- * The in-place update: for every form-owned key, compares what the form now says (`built`, from
- * buildVendorSubmission) with what is stored. Locked fields, status, approval, payment, the stand
- * order and deployEnv are never in the patch, whatever the request held.
+ * The in-place update: for every allowlisted key, compares what the form now says (`built`, from
+ * buildVendorSubmission) with what is stored. Only VENDOR_EDIT_PATCHABLE_KEYS are ever read from
+ * `built`, so no other key can reach the patch, whatever the request held.
  */
 export function buildVendorEditPatch(
   stored: Record<string, unknown>,

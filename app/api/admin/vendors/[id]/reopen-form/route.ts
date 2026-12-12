@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp, type DocumentData } from 'firebase-admin/firestore';
 
 import { formRecordVisibleToRequest } from '@/lib/admin-record-env';
 import { getAdminSession, hasCapability } from '@/lib/admin-auth';
 import { refuseCrossSiteAdminRequest } from '@/lib/admin-request-guard';
-import { commitReviewTransition } from '@/lib/admin-review-transaction';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { initAdmin } from '@/lib/firebase-admin';
 import { mailOriginsFor } from '@/lib/mail-origins';
@@ -13,7 +12,7 @@ import { getSecret } from '@/lib/secrets';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
-import { decideReopen } from '@/lib/vendor-code-reissue';
+import { decideReopen, decideReopenLink } from '@/lib/vendor-code-reissue';
 import { sendVendorFormReopenedEmail } from '@/lib/vendor-form-reopened-email';
 import {
   generateVendorRegistrationCodeId,
@@ -31,12 +30,22 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
  * POST /api/admin/vendors/[id]/reopen-form -- an admin reopens a registered vendor's form so the
  * vendor can correct their details ([id] is the vendor submission id). Same gate as the code
  * reissue. Mints a fresh code and bumps the code generation (so every older session is revoked),
- * marks the window open, and emails the vendor the new link. The vendor's one correction then
- * closes the window again (POST /api/vendors/register/edit).
+ * marks the window open bound to THIS submission (refused when the application is already linked to
+ * another one), and emails the vendor the new link. The vendor's one correction then closes the
+ * window again (POST /api/vendors/register/edit).
  */
 const EMAIL_FAILED_MESSAGE =
   'The form was reopened, but the email to the vendor could not be sent. Please send them the new code yourself.';
 const ROUTE_TAG = '[admin/vendors/reopen-form]';
+const SUBMISSION_NOT_FOUND_MESSAGE = 'Vendor registration not found.';
+/** Enough to see whether any OTHER submission already holds this application's id. */
+const LINKED_SUBMISSIONS_PROBE_LIMIT = 2;
+
+type ReopenOutcome =
+  | { kind: 'not-found' }
+  | { kind: 'submission-not-found' }
+  | { kind: 'refused'; error: string }
+  | { kind: 'committed'; data: DocumentData };
 
 export async function POST(
   request: NextRequest,
@@ -66,7 +75,7 @@ export async function POST(
   const submissionRef = db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(id);
   const submissionSnapshot = await submissionRef.get();
   if (!submissionSnapshot.exists || !formRecordVisibleToRequest(request, submissionSnapshot.data())) {
-    return NextResponse.json({ error: 'Vendor registration not found.' }, { status: 404 });
+    return NextResponse.json({ error: SUBMISSION_NOT_FOUND_MESSAGE }, { status: 404 });
   }
   const application = await findApplicationForSubmission(
     db,
@@ -98,24 +107,51 @@ export async function POST(
   const registrationCodeId = generateVendorRegistrationCodeId();
   const expiresAt = new Date(now.getTime() + VENDOR_REGISTRATION_CODE_DEFAULT_TTL_MS);
 
-  let committed: Awaited<ReturnType<typeof commitReviewTransition>>;
+  const reopenPatch = {
+    registrationCodeId,
+    registrationCodeNameSlug,
+    registrationCodeIssuedAt: Timestamp.fromDate(now),
+    registrationCodeExpiresAt: Timestamp.fromDate(expiresAt),
+    registrationCodeFailedAttempts: 0,
+    registrationCodeFailedAttemptTimes: [],
+    registrationCodeDailyFailureTimes: [],
+    registrationCodeLockedAt: null,
+    registrationCodeGeneration: FieldValue.increment(1),
+    editReopenedAt: Timestamp.fromDate(now),
+    editReopenedBy: session.decodedToken.email ?? null,
+    editCompletedAt: null,
+    // The vendor's correction is written to this exact document and no other.
+    editSubmissionId: submissionRef.id,
+  };
+  const linkedQuery = db
+    .collection(VENDOR_SUBMISSIONS_COLLECTION)
+    .where('applicationId', '==', application.id)
+    .limit(LINKED_SUBMISSIONS_PROBE_LIMIT);
+
+  let committed: ReopenOutcome;
   try {
-    committed = await commitReviewTransition(db, applicationRef, (fresh) =>
-      decideReopen(fresh, {
-        registrationCodeId,
-        registrationCodeNameSlug,
-        registrationCodeIssuedAt: Timestamp.fromDate(now),
-        registrationCodeExpiresAt: Timestamp.fromDate(expiresAt),
-        registrationCodeFailedAttempts: 0,
-        registrationCodeFailedAttemptTimes: [],
-        registrationCodeDailyFailureTimes: [],
-        registrationCodeLockedAt: null,
-        registrationCodeGeneration: FieldValue.increment(1),
-        editReopenedAt: Timestamp.fromDate(now),
-        editReopenedBy: session.decodedToken.email ?? null,
-        editCompletedAt: null,
-      }),
-    );
+    committed = await db.runTransaction(async (transaction): Promise<ReopenOutcome> => {
+      const applicationFresh = await transaction.get(applicationRef);
+      if (!applicationFresh.exists) return { kind: 'not-found' };
+      const submissionFresh = await transaction.get(submissionRef);
+      if (!submissionFresh.exists) return { kind: 'submission-not-found' };
+      const linked = await transaction.get(linkedQuery);
+      const data = applicationFresh.data() ?? {};
+      const decision = decideReopen(data, reopenPatch);
+      if (!decision.ok) return { kind: 'refused', error: decision.error };
+      const link = decideReopenLink({
+        submissionId: submissionRef.id,
+        submissionApplicationId: submissionFresh.data()?.applicationId,
+        applicationId: application.id,
+        linkedSubmissionIds: linked.docs.map((doc) => doc.id),
+      });
+      if (!link.ok) return { kind: 'refused', error: link.error };
+      transaction.update(applicationRef, reopenPatch);
+      // A submission that predates applicationId was matched by email and name: link it now,
+      // in the same commit, so the edit can check the document still belongs to this application.
+      if (link.stampApplicationId) transaction.update(submissionRef, { applicationId: application.id });
+      return { kind: 'committed', data };
+    });
   } catch (error) {
     console.error(ROUTE_TAG, 'Failed to reopen the form:',
       error instanceof Error ? error.message : 'unknown error');
@@ -124,14 +160,11 @@ export async function POST(
   if (committed.kind === 'not-found') {
     return NextResponse.json({ error: 'Vendor application not found.' }, { status: 404 });
   }
+  if (committed.kind === 'submission-not-found') {
+    return NextResponse.json({ error: SUBMISSION_NOT_FOUND_MESSAGE }, { status: 404 });
+  }
   if (committed.kind === 'refused') {
     return NextResponse.json({ error: committed.error }, { status: 409 });
-  }
-
-  // The vendor-side edit finds the registration by applicationId. A submission that predates
-  // that field was matched above by email and name, so stamp the link on it now.
-  if (typeof submissionSnapshot.data()?.applicationId !== 'string') {
-    await submissionRef.update({ applicationId: application.id });
   }
 
   const data = committed.data;

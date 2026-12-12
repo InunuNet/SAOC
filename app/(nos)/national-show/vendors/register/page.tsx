@@ -10,7 +10,8 @@ import { NosSection } from '@/components/nos/NosSection';
 import { VendorRegisterForm, VendorRegistrationCodeEntryForm } from '@/components/vendors';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { mapStoredSubmissionToFormState } from '@/lib/vendor-register-edit-prefill';
-import { isEditWindowOpen } from '@/lib/vendor-registration-edit';
+import { isRegistrationConsumed } from '@/lib/vendor-code-reissue';
+import { boundEditSubmissionId, isEditWindowOpen } from '@/lib/vendor-registration-edit';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import type { VendorRegisterFormState } from '@/lib/vendor-register-form-payload';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
@@ -226,7 +227,8 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     return SESSION_UNUSABLE;
   }
 
-  if (data?.registrationTokenConsumedAt) {
+  // The one "registered" test the reopen and the edit window share (token or older code stamp).
+  if (data && isRegistrationConsumed(data)) {
     return readEditSession(db, secret, verification.applicationId, verification.generation, data);
   }
   if (data?.status !== 'approved') {
@@ -259,7 +261,8 @@ async function readStandPrices() {
 
 /**
  * A registered vendor whose form an admin reopened: the stored registration, ready to correct.
- * Anything short of an open window (or a stored registration that cannot be found) is the gate.
+ * Anything short of an open window, or a bound registration that cannot be found or no longer
+ * belongs to this application, is the gate.
  */
 async function readEditSession(
   db: FirebaseFirestore.Firestore,
@@ -269,13 +272,12 @@ async function readEditSession(
   application: Record<string, unknown>,
 ): Promise<VendorRegistrationSession> {
   if (!isEditWindowOpen(application, generation)) return SESSION_UNUSABLE;
-  const found = await db
-    .collection(VENDOR_SUBMISSIONS_COLLECTION)
-    .where('applicationId', '==', applicationId)
-    .limit(1)
-    .get();
-  const stored = found.docs[0]?.data();
-  if (!stored) return SESSION_UNUSABLE;
+  // The exact submission the admin reopened, and only while it still belongs to this application.
+  const submissionId = boundEditSubmissionId(application);
+  if (submissionId === null) return SESSION_UNUSABLE;
+  const found = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
+  const stored = found.data();
+  if (!found.exists || !stored || stored.applicationId !== applicationId) return SESSION_UNUSABLE;
   const businessName = typeof application.businessName === 'string' ? application.businessName : '';
   return {
     usable: true,

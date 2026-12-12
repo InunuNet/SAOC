@@ -1,14 +1,21 @@
 // Pure orchestrator for POST /api/vendors/register/edit: a registered vendor correcting their
 // details after an admin reopened the form. Fully injectable (no Firebase, no Resend), so it is
-// proven offline. The single-use window claim is taken by the route before this runs.
+// proven offline. The window check and the write happen together in the injected `commit`
+// (lib/vendor-registration-edit.ts commitVendorEdit), so there is no claim to release.
 import { deliverConfirmationEmailAfterCommit } from './confirmation-email';
+import { emailsDiffer } from './vendor-email-mismatch';
 import {
   mapStoredSubmissionToFormState,
   VENDOR_EDIT_LOCKED_KEYS,
   withoutLockedFieldErrors,
 } from './vendor-register-edit-prefill';
 import { buildVendorRegistrationPayload } from './vendor-register-form-payload';
-import { buildVendorEditPatch, type VendorEditHistoryEntry } from './vendor-registration-edit';
+import {
+  buildVendorEditPatch,
+  isVendorEditPatchableKey,
+  type VendorEditFreshRead,
+  type VendorEditHistoryEntry,
+} from './vendor-registration-edit';
 import { parseMarketingAssetRefs, type MarketingAssetRefs } from './vendor-staged-marketing-assets';
 import {
   buildVendorSubmission,
@@ -23,14 +30,36 @@ export const VENDOR_EDIT_ASSET_FIELDS = {
   'product-photo-3': { path: 'productPhoto3Path', uploadedAt: 'productPhoto3UploadedAt' },
 } as const;
 
+type AssetSlot = keyof typeof VENDOR_EDIT_ASSET_FIELDS;
+
+/** The same refusal the route gives for a missing or stale session. */
+export const VENDOR_EDIT_INVALID_LINK_MESSAGE = 'This registration link is no longer valid.';
+
+/** The planned write, worked out from the submission and application as the commit reads them. */
+export interface VendorEditPlan {
+  /** Everything written to the submission (empty: nothing is written to it). */
+  submissionPatch: Record<string, unknown>;
+  /** Vendor-visible field names that changed, for the history entry and the admin notice. */
+  changedFields: string[];
+  /** Upload paths the correction replaced, deleted only after the commit. */
+  replacedPaths: string[];
+  /** Set when the correction changed the email to one that differs from the application's. */
+  mismatchNotice: { applicationEmail: string; registrationEmail: string } | null;
+}
+
+export type VendorEditCommitOutcome = { ok: true; plan: VendorEditPlan } | { ok: false };
+
 export interface VendorEditHandlerDeps {
   now: Date;
-  /** The submission this application's registration created (plain stored values). */
+  /** The submission the admin reopened, as read before the commit (plain stored values). Its
+   *  locked answers are put back over the request; the diff itself runs on the commit's read. */
   stored: { id: string; data: Record<string, unknown> };
   /** Firestore's field-delete marker, injected so this module stays free of firebase-admin. */
   deleteMarker: unknown;
   /** Wraps one history entry in Firestore's array-union marker. */
   historyUnion(entry: VendorEditHistoryEntry): unknown;
+  /** Firestore's representation of `now`, written to lastEditedAt. */
+  editedAt: unknown;
   attachMarketingAssets(
     submissionId: string,
     refs: MarketingAssetRefs,
@@ -39,12 +68,22 @@ export interface VendorEditHandlerDeps {
     | { ok: false; error: string }
   >;
   discardAssets(paths: string[]): Promise<void>;
-  /** Updates the existing document in place (route: ref.update(), never set/create). */
-  update(submissionId: string, patch: Record<string, unknown>): Promise<void>;
+  /**
+   * One transaction: re-checks the window, re-reads the bound submission, runs `plan` on it and
+   * writes the plan's patch together with the window's close. `{ ok: false }` when the window is
+   * no longer open for this session; throws when the write fails.
+   */
+  commit(plan: (fresh: VendorEditFreshRead) => VendorEditPlan): Promise<VendorEditCommitOutcome>;
   sendAdminNotice(input: {
     businessName: string;
     vendorSubmissionId: string;
     changedFields: string[];
+  }): Promise<void>;
+  /** The #415 notice to the application's own address, same as the create path sends. */
+  sendEmailMismatchNotice(input: {
+    businessName: string;
+    applicationEmail: string;
+    registrationEmail: string;
   }): Promise<void>;
   onEmailError(error: unknown): void;
 }
@@ -60,8 +99,13 @@ function invalid(fieldErrors: string[]): VendorEditHandlerResult {
   return { status: 400, body: { error: 'Invalid vendor registration submission.', fieldErrors } };
 }
 
-/** The request with the locked fields put back to what is stored, whatever the client sent. */
-function withStoredLockedValues(
+/**
+ * The request cut down to what an edit may carry: the allowlisted fields and the staged-upload
+ * refs, with the locked answers put back to what is stored. Every other key the client sent
+ * (paymentReference, status, anything else) is dropped before validation, so it can neither be
+ * written nor change what is.
+ */
+function editableInput(
   raw: Record<string, unknown>,
   stored: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -69,9 +113,80 @@ function withStoredLockedValues(
     string,
     unknown
   >;
-  const next = { ...raw };
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (isVendorEditPatchableKey(key) || key === 'marketingAssets') next[key] = value;
+  }
   for (const key of VENDOR_EDIT_LOCKED_KEYS) next[key] = original[key];
   return next;
+}
+
+interface PlanInputs {
+  built: Record<string, unknown> & { businessName: string; contactEmail: string };
+  assetPatch: Record<string, string | Date>;
+  assetSlots: AssetSlot[];
+}
+
+/** Pure: the commit may run it more than once. */
+function planEdit(
+  fresh: VendorEditFreshRead,
+  inputs: PlanInputs,
+  deps: VendorEditHandlerDeps,
+): VendorEditPlan {
+  const { patch, changedFields } = buildVendorEditPatch(
+    fresh.submission,
+    inputs.built,
+    deps.deleteMarker,
+  );
+  const submissionPatch: Record<string, unknown> = { ...patch, ...inputs.assetPatch };
+  const replacedPaths: string[] = [];
+  for (const slot of inputs.assetSlots) {
+    const { path } = VENDOR_EDIT_ASSET_FIELDS[slot];
+    changedFields.push(path);
+    const previous = fresh.submission[path];
+    if (typeof previous === 'string' && previous !== '') replacedPaths.push(previous);
+  }
+
+  // #415: judged exactly as the create path judges it, on the email as it now stands.
+  const contactEmailMismatch = emailsDiffer(fresh.applicationEmail, inputs.built.contactEmail);
+  if (fresh.submission['contactEmailMismatch'] !== contactEmailMismatch) {
+    submissionPatch['contactEmailMismatch'] = contactEmailMismatch;
+  }
+  if (changedFields.length > 0) {
+    submissionPatch['editHistory'] = deps.historyUnion({ at: deps.now, changedFields });
+    submissionPatch['lastEditedAt'] = deps.editedAt;
+  }
+  const mismatchNotice =
+    contactEmailMismatch && changedFields.includes('contactEmail') && fresh.applicationEmail !== null
+      ? { applicationEmail: fresh.applicationEmail, registrationEmail: inputs.built.contactEmail }
+      : null;
+  return { submissionPatch, changedFields, replacedPaths, mismatchNotice };
+}
+
+async function sendPostCommitNotices(
+  plan: VendorEditPlan,
+  businessName: string,
+  submissionId: string,
+  deps: VendorEditHandlerDeps,
+): Promise<void> {
+  if (plan.changedFields.length > 0) {
+    await deliverConfirmationEmailAfterCommit(
+      () =>
+        deps.sendAdminNotice({
+          businessName,
+          vendorSubmissionId: submissionId,
+          changedFields: plan.changedFields,
+        }),
+      deps.onEmailError,
+    );
+  }
+  const notice = plan.mismatchNotice;
+  if (notice !== null) {
+    await deliverConfirmationEmailAfterCommit(
+      () => deps.sendEmailMismatchNotice({ businessName, ...notice }),
+      deps.onEmailError,
+    );
+  }
 }
 
 export async function handleVendorRegistrationEdit(
@@ -81,7 +196,7 @@ export async function handleVendorRegistrationEdit(
   if (typeof rawInput !== 'object' || rawInput === null || Array.isArray(rawInput)) {
     return invalid(['input must be an object']);
   }
-  const input = withStoredLockedValues(rawInput as Record<string, unknown>, deps.stored.data);
+  const input = editableInput(rawInput as Record<string, unknown>, deps.stored.data);
 
   const parsedRefs = parseMarketingAssetRefs(input['marketingAssets']);
   if (!parsedRefs.ok) return invalid([`marketingAssets ${parsedRefs.error}`]);
@@ -92,43 +207,33 @@ export async function handleVendorRegistrationEdit(
   const remainingErrors = withoutLockedFieldErrors(validation.errors);
   if (remainingErrors.length > 0) return invalid(remainingErrors);
 
+  // Safe only because the validator just proved the shape (same as the create path).
   const built = buildVendorSubmission(input as VendorSubmissionDraft, deps.now);
-  const { patch, changedFields } = buildVendorEditPatch(deps.stored.data, built, deps.deleteMarker);
 
+  let assetPatch: Record<string, string | Date> = {};
   let promotedPaths: string[] = [];
-  const replacedPaths: string[] = [];
-  if (Object.keys(parsedRefs.refs).length > 0) {
+  const assetSlots = Object.keys(parsedRefs.refs) as AssetSlot[];
+  if (assetSlots.length > 0) {
     const attached = await deps.attachMarketingAssets(deps.stored.id, parsedRefs.refs);
     if (!attached.ok) return invalid([`marketingAssets ${attached.error}`]);
+    assetPatch = attached.patch;
     promotedPaths = attached.promotedPaths;
-    Object.assign(patch, attached.patch);
-    for (const slot of Object.keys(parsedRefs.refs) as Array<keyof typeof VENDOR_EDIT_ASSET_FIELDS>) {
-      const { path } = VENDOR_EDIT_ASSET_FIELDS[slot];
-      changedFields.push(path);
-      const previous = deps.stored.data[path];
-      if (typeof previous === 'string' && previous !== '') replacedPaths.push(previous);
-    }
   }
 
-  if (changedFields.length > 0) {
-    patch['editHistory'] = deps.historyUnion({ at: deps.now, changedFields });
-    try {
-      await deps.update(deps.stored.id, patch);
-    } catch {
-      if (promotedPaths.length > 0) await deps.discardAssets(promotedPaths);
-      return { status: 500, body: { error: 'Failed to save your changes. Please try again.' } };
-    }
-    if (replacedPaths.length > 0) await deps.discardAssets(replacedPaths);
-    await deliverConfirmationEmailAfterCommit(
-      () =>
-        deps.sendAdminNotice({
-          businessName: built.businessName,
-          vendorSubmissionId: deps.stored.id,
-          changedFields,
-        }),
-      deps.onEmailError,
-    );
+  let outcome: VendorEditCommitOutcome;
+  try {
+    outcome = await deps.commit((fresh) => planEdit(fresh, { built, assetPatch, assetSlots }, deps));
+  } catch {
+    if (promotedPaths.length > 0) await deps.discardAssets(promotedPaths);
+    return { status: 500, body: { error: 'Failed to save your changes. Please try again.' } };
+  }
+  if (!outcome.ok) {
+    if (promotedPaths.length > 0) await deps.discardAssets(promotedPaths);
+    return { status: 403, body: { error: VENDOR_EDIT_INVALID_LINK_MESSAGE } };
   }
 
-  return { status: 200, body: { success: true, id: deps.stored.id, changedFields } };
+  const { plan } = outcome;
+  if (plan.replacedPaths.length > 0) await deps.discardAssets(plan.replacedPaths);
+  await sendPostCommitNotices(plan, built.businessName, deps.stored.id, deps);
+  return { status: 200, body: { success: true, id: deps.stored.id, changedFields: plan.changedFields } };
 }

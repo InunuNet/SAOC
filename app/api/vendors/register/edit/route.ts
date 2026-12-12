@@ -13,6 +13,7 @@ import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { getSecret } from '@/lib/secrets';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { sendVendorEditAdminNoticeEmail } from '@/lib/vendor-edit-admin-notice';
+import { sendVendorEmailMismatchNotice } from '@/lib/vendor-email-mismatch-notice';
 import {
   MARKETING_ASSET_ALLOWED_MIME_TYPES,
   MARKETING_ASSET_MAX_BYTES,
@@ -26,8 +27,13 @@ import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registrati
 import {
   handleVendorRegistrationEdit,
   VENDOR_EDIT_ASSET_FIELDS,
+  VENDOR_EDIT_INVALID_LINK_MESSAGE,
 } from '@/lib/vendor-registration-edit-handler';
-import { claimEditWindow, releaseEditWindowClaim } from '@/lib/vendor-registration-edit';
+import {
+  boundEditSubmissionId,
+  commitVendorEdit,
+  isEditWindowOpen,
+} from '@/lib/vendor-registration-edit';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import {
   VENDOR_REGISTER_RATE_LIMIT_MAX_ATTEMPTS,
@@ -44,18 +50,17 @@ import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 /**
  * POST /api/vendors/register/edit -- a registered vendor correcting their details after an admin
  * reopened the form. Same session cookie and form binding as the first registration, but the
- * window it needs is the admin's reopening (lib/vendor-registration-edit.ts), claimed once. The
- * stored submission is updated in place; the stand order, payment and locked fields are never
- * touched.
+ * window it needs is the admin's reopening (lib/vendor-registration-edit.ts). The window check, the
+ * update of the exact submission the admin reopened and the window's close are one transaction.
+ * Only allowlisted fields are written; the stand order, payment and locked fields never are.
  */
-const GENERIC_INVALID_MESSAGE = 'This registration link is no longer valid.';
 const MAX_BODY_BYTES = 262144;
 const ROUTE_TAG = '[vendors/register/edit/route]';
 
 type BucketLike = ReturnType<ReturnType<typeof getStorage>['bucket']>;
 
 function invalidResponse(): NextResponse {
-  return NextResponse.json({ error: GENERIC_INVALID_MESSAGE }, { status: 403 });
+  return NextResponse.json({ error: VENDOR_EDIT_INVALID_LINK_MESSAGE }, { status: 403 });
 }
 
 async function deleteBestEffort(bucket: BucketLike, paths: string[]): Promise<void> {
@@ -178,51 +183,58 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const db = getFirestore();
   const applicationRef = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(verification.applicationId);
   const applicationSnapshot = await applicationRef.get();
+  const application = applicationSnapshot.data();
+  // An early, cheap refusal; the commit re-checks all of this inside its transaction.
   if (
     !applicationSnapshot.exists ||
-    !formRecordVisibleIn(formEnv.env, applicationSnapshot.data()?.deployEnv)
+    !formRecordVisibleIn(formEnv.env, application?.deployEnv) ||
+    !isEditWindowOpen(application, verification.generation)
+  ) {
+    return invalidResponse();
+  }
+  const boundSubmissionId = boundEditSubmissionId(application);
+  if (boundSubmissionId === null) return invalidResponse();
+
+  // The exact submission the admin reopened, never a lookup by applicationId.
+  const submissions = db.collection(VENDOR_SUBMISSIONS_COLLECTION);
+  const storedSnapshot = await submissions.doc(boundSubmissionId).get();
+  const storedData = storedSnapshot.data();
+  if (
+    !storedSnapshot.exists ||
+    !storedData ||
+    storedData.applicationId !== verification.applicationId ||
+    !formRecordVisibleIn(formEnv.env, storedData.deployEnv)
   ) {
     return invalidResponse();
   }
 
-  const claimed = await claimEditWindow(db, applicationRef, {
-    completedAt: Timestamp.fromDate(now),
-    expectedGeneration: verification.generation,
-    onError: (error) => {
-      console.error(ROUTE_TAG, 'Failed to claim the edit window:',
-        error instanceof Error ? error.message : 'unknown error');
-    },
-  });
-  if (!claimed) return invalidResponse();
-
-  const release = () =>
-    releaseEditWindowClaim(applicationRef, (error) => {
-      console.error(ROUTE_TAG, 'Failed to release the edit window claim:',
-        error instanceof Error ? error.message : 'unknown error');
-    });
-
-  const submissions = db.collection(VENDOR_SUBMISSIONS_COLLECTION);
-  const found = await submissions
-    .where('applicationId', '==', verification.applicationId)
-    .limit(1)
-    .get();
-  const storedDoc = found.docs[0];
-  if (!storedDoc || !formRecordVisibleIn(formEnv.env, storedDoc.data().deployEnv)) {
-    await release();
-    return invalidResponse();
-  }
-
+  const generation = verification.generation;
   const result = await handleVendorRegistrationEdit(submissionInput, {
     now,
-    stored: { id: storedDoc.id, data: storedDoc.data() },
+    stored: { id: storedSnapshot.id, data: storedData },
     deleteMarker: FieldValue.delete(),
     historyUnion: (entry) =>
       FieldValue.arrayUnion({ at: Timestamp.fromDate(entry.at), changedFields: entry.changedFields }),
+    editedAt: Timestamp.fromDate(now),
     attachMarketingAssets: (submissionId, refs) =>
       promoteStagedAssets(verification.applicationId, submissionId, refs, now),
     discardAssets: (paths) => deleteBestEffort(getStorage().bucket(), paths),
-    update: async (submissionId, patch) => {
-      await submissions.doc(submissionId).update({ ...patch, lastEditedAt: Timestamp.fromDate(now) });
+    commit: async (plan) => {
+      try {
+        return await commitVendorEdit(db, {
+          applicationRef,
+          applicationId: verification.applicationId,
+          expectedGeneration: generation,
+          completedAt: Timestamp.fromDate(now),
+          submissionRefFor: (submissionId) => submissions.doc(submissionId),
+          isVisible: (deployEnv) => formRecordVisibleIn(formEnv.env, deployEnv),
+          plan,
+        });
+      } catch (error) {
+        console.error(ROUTE_TAG, 'Failed to commit the correction:',
+          error instanceof Error ? error.name : 'unknown error');
+        throw error;
+      }
     },
     sendAdminNotice: (input) =>
       sendVendorEditAdminNoticeEmail({
@@ -230,15 +242,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         env: formEnv.env,
         reviewUrl: `${mailOriginsFor(formEnv.env).saoc}/admin/vendors/${input.vendorSubmissionId}`,
       }),
+    sendEmailMismatchNotice: (input) => sendVendorEmailMismatchNotice({ ...input, env: formEnv.env }),
     onEmailError: (error) => {
       console.error(ROUTE_TAG, 'Post-commit step failed (non-fatal):',
-        error instanceof Error ? error.message : 'unknown error');
+        error instanceof Error ? error.name : 'unknown error');
     },
   });
 
-  if (result.status !== 200) {
-    await release();
-  } else {
+  if (result.status === 200) {
     cookieStore.delete(VENDOR_REGISTRATION_SESSION_COOKIE_NAME);
     await clearStagingPrefix(verification.applicationId);
   }

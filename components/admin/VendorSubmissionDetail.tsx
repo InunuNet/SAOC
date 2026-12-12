@@ -532,13 +532,10 @@ function correctionRows(s: VendorSubmission, application: VendorApplication | nu
   ];
 }
 
-/** True when the vendor's correction came after the latest reopening. */
+/** True once the vendor sent their correction: every reopening clears editCompletedAt, and the
+ *  correction sets it (lib/vendor-registration-edit.ts isEditWindowOpen uses the same rule). */
 function isEditDone(application: VendorApplication | null): boolean {
-  const reopened = application?.editReopenedAt;
-  const completed = application?.editCompletedAt;
-  return (
-    reopened instanceof Date && completed instanceof Date && completed.getTime() >= reopened.getTime()
-  );
+  return application?.editReopenedAt instanceof Date && application.editCompletedAt instanceof Date;
 }
 
 function declarationRows(s: VendorSubmission): DetailRow[] {
