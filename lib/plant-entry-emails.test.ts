@@ -120,3 +120,23 @@ test('admin notice: one failing recipient does not stop the others', async () =>
     else process.env.ADMIN_EMAIL_ALLOWLIST = previous;
   }
 });
+
+test('the displayed email is neutralised in the body while To: stays the raw address', async () => {
+  const { sent, mailer } = fakeMailer();
+  await sendPlantEntryConfirmationEmail({ ...INPUT, email: 'grower@example.com' }, { mailer });
+  assert.equal(sent[0].to, 'grower@example.com');
+  const html = renderWithMailOrigins('live', () => renderToStaticMarkup(sent[0].react));
+  assert.ok(!html.includes('grower@example.com'), 'raw address must not appear in the body');
+  assert.ok(html.includes('grower＠example․com'));
+});
+
+test('a long address (110 a-s plus a domain) is shown whole in the body, still neutralised', async () => {
+  const { sent, mailer } = fakeMailer();
+  const longEmail = `${'a'.repeat(110)}@example.com`;
+  await sendPlantEntryConfirmationEmail({ ...INPUT, email: longEmail }, { mailer });
+  assert.equal(sent[0].to, longEmail);
+  const html = renderWithMailOrigins('live', () => renderToStaticMarkup(sent[0].react));
+  assert.ok(html.includes(`${'a'.repeat(110)}＠example․com`), 'the whole address is shown');
+  assert.ok(!html.includes(longEmail), 'raw address must not appear in the body');
+  assert.ok(!html.includes('…'), 'no ellipsis cut');
+});

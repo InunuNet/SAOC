@@ -882,6 +882,9 @@ export interface VendorSubmission {
   // Set (best effort, after the create) when the automatic payment-link email was not sent;
   // cleared to null by a successful "Get new payment link". Absent on a clean submission.
   standPaymentLinkEmailFailedAt?: Date | null;
+  // Set by the register route (never the submitter): true when the email typed at registration
+  // differs from the approved application's email. Absent on records written before it existed.
+  contactEmailMismatch?: boolean;
 
   // F7 (vendor-registration) — booth fee payment path, additive-only. proofOfPaymentPath/
   // proofOfPaymentUploadedAt were set by the public proof-of-payment upload route,

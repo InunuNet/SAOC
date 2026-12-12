@@ -7,6 +7,7 @@ import {
   decideVendorRegistrationRateLimit,
   type VendorRegistrationAttemptRecord,
 } from '@/lib/vendor-registration-rate-limit';
+import { emailsDiffer } from '@/lib/vendor-email-mismatch';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import type { VendorRegistrationConfirmationInput } from '@/lib/vendor-registration-confirmation';
 import type { StandPaymentLinkRecord } from '@/lib/vendor-stand-payment-link';
@@ -85,6 +86,18 @@ export interface VendorRegistrationHandlerDeps {
     businessName: string;
     contactPersonName: string;
     vendorSubmissionId: string;
+    /** True when the registration email differs from the application's (security PR 2). */
+    emailMismatch: boolean;
+  }): Promise<void>;
+  /** The email on the approved application, or null when it could not be read. Compared with the
+   *  registration email (case-insensitive, trimmed); a difference never holds anything. */
+  applicationEmail?: string | null;
+  /** Transactional notice to the application's own email on a mismatch. Fired after commit,
+   *  through onEmailError; never delayed or counted against the courtesy mail budget. */
+  sendEmailMismatchNotice?(input: {
+    businessName: string;
+    applicationEmail: string;
+    registrationEmail: string;
   }): Promise<void>;
   onEmailError(error: unknown): void;
 }
@@ -181,10 +194,12 @@ export async function handleVendorRegistration(
     assetPatch = attached.patch;
     promotedPaths = attached.promotedPaths;
   }
+  const emailMismatch = emailsDiffer(deps.applicationEmail, built.contactEmail);
   const document: VendorRegistrationDocument = {
     ...built,
     ...assetPatch,
     standPaymentLink: link === null ? null : link.record,
+    contactEmailMismatch: emailMismatch,
   };
 
   // On a write failure, return 500 immediately and NEVER send any email.
@@ -238,6 +253,21 @@ export async function handleVendorRegistration(
     );
   }
 
+  // 7a2. Security PR 2: a different registration email tells the application's own address.
+  const applicationEmail = deps.applicationEmail;
+  if (emailMismatch && deps.sendEmailMismatchNotice && typeof applicationEmail === 'string') {
+    const notify = deps.sendEmailMismatchNotice;
+    await deliverConfirmationEmailAfterCommit(
+      () =>
+        notify({
+          businessName: built.businessName,
+          applicationEmail,
+          registrationEmail: built.contactEmail,
+        }),
+      deps.onEmailError,
+    );
+  }
+
   // 7b. G1 (vendor-flow-notifications) -- a second, independent admin notice, reusing the
   // SAME injected onEmailError. A rejecting sendAdminNotice must never change the eventual
   // response, same reasoning as step 7.
@@ -247,6 +277,7 @@ export async function handleVendorRegistration(
         businessName: built.businessName,
         contactPersonName: built.contactPersonName,
         vendorSubmissionId: submissionId,
+        emailMismatch,
       }),
     deps.onEmailError,
   );

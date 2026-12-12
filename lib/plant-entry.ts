@@ -10,7 +10,7 @@
 
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { isValidPhone } from './phone.ts';
-import { EMAIL_PATTERN } from './vendor-submissions.ts';
+import { isHostnameEmail, normaliseEmailInput } from './single-email-address.ts';
 
 export const PLANT_ENTRIES_COLLECTION = 'plantEntries';
 // Technical cap until Lee-Ann gives a number (spec section 2).
@@ -210,7 +210,7 @@ export function validatePlantEntryInput(input: unknown): { valid: boolean; error
   ) {
     errors.push('societyName is invalid');
   }
-  if (typeof record.email === 'string' && record.email.length > 0 && !EMAIL_PATTERN.test(record.email)) {
+  if (typeof record.email === 'string' && record.email.length > 0 && !isHostnameEmail(record.email)) {
     errors.push('email must be a valid email address');
   }
   if (typeof record.contactCell === 'string' && record.contactCell.length > 0 && !isValidPhone(record.contactCell)) {
@@ -316,7 +316,7 @@ export function buildPlantEntry(
     societyName: society.name,
     societyCode: society.code,
     contactCell: input.contactCell.trim(),
-    email: input.email.trim(),
+    email: normaliseEmailInput(input.email),
     growerNumber: system.growerNumber,
     growerCode,
     plants: input.plants.map((plant, index) => ({

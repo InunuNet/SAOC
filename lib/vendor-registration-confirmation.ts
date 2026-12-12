@@ -1,6 +1,7 @@
 import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
+import { sanitiseEchoedLabel, sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorRegistrationConfirmation from '@/emails/VendorRegistrationConfirmation';
 
@@ -49,8 +50,8 @@ export async function sendVendorRegistrationConfirmationEmail(
     to: input.contactEmail,
     subject: 'We received your vendor registration — SAOC',
     react: React.createElement(VendorRegistrationConfirmation, {
-      businessName: input.businessName,
-      contactPersonName: input.contactPersonName,
+      businessName: sanitiseEchoedLabel(input.businessName),
+      contactPersonName: sanitiseEchoedName(input.contactPersonName),
     }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',

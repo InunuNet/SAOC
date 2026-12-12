@@ -1,6 +1,7 @@
 import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
+import { sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import type { Site } from '@/lib/site-hosts';
 import SupporterRegistrationConfirmation from '@/emails/SupporterRegistrationConfirmation';
@@ -54,7 +55,7 @@ export async function sendSupporterRegistrationConfirmationEmail(
     to: input.to,
     subject: 'Confirm your SAOC supporter registration',
     react: React.createElement(SupporterRegistrationConfirmation, {
-      firstName: input.firstName,
+      firstName: input.firstName === null ? null : sanitiseEchoedName(input.firstName),
       confirmUrl: input.confirmUrl,
     }),
     from: NOS_FORMS_FROM_ADDRESS,

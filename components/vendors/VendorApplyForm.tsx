@@ -25,6 +25,7 @@ import {
 } from '@/lib/vendor-apply-form-validation';
 import type { VendorApplicationCategory } from '@/types/index';
 import { useHydrated } from '@/lib/hooks/useHydrated';
+import { normaliseEmailInput } from '@/lib/single-email-address';
 
 /**
  * F4 (vendor-gated-registration-flow) -- the short public application form. Collects exactly
@@ -178,7 +179,7 @@ export function VendorApplyForm({ standPrices }: VendorApplyFormProps) {
           businessName: state.businessName,
           tradingName: omitBlank(state.tradingName),
           contactPersonName: state.contactPersonName,
-          contactEmail: state.contactEmail.trim(),
+          contactEmail: normaliseEmailInput(state.contactEmail),
           contactCellPhone: state.contactCellPhone.trim(),
           vendorCategory: state.vendorCategory,
           indicativeBoothCount: Number(state.indicativeBoothCount),

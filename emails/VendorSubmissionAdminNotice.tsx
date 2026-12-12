@@ -10,7 +10,12 @@ interface VendorSubmissionAdminNoticeProps {
   contactPersonName: string;
   vendorSubmissionId: string;
   reviewUrl: string;
+  emailMismatch?: boolean;
 }
+
+/** The one extra line shown to the office when the registration email differs. */
+export const ADMIN_EMAIL_MISMATCH_LINE =
+  'The email used for this registration differs from the one on the vendor’s application.';
 
 /**
  * Admin-facing notice, fired when a full vendor registration is submitted (mission
@@ -23,6 +28,7 @@ export default function VendorSubmissionAdminNotice({
   contactPersonName,
   vendorSubmissionId,
   reviewUrl,
+  emailMismatch = false,
 }: VendorSubmissionAdminNoticeProps) {
   return (
     <EmailShell family="B" preview="New vendor registration submitted — SAOC">
@@ -31,6 +37,7 @@ export default function VendorSubmissionAdminNotice({
         <strong>{businessName}</strong> ({contactPersonName}) has submitted a full vendor
         registration for the National Orchid Show.
       </ShellText>
+      {emailMismatch && <ShellText>{ADMIN_EMAIL_MISMATCH_LINE}</ShellText>}
       <ShellDetailRow label="Vendor submission ID:">{vendorSubmissionId}</ShellDetailRow>
       <div style={{ height: '24px' }} />
       <ShellButton href={reviewUrl}>Review vendor registrations</ShellButton>

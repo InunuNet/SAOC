@@ -1,6 +1,7 @@
 import React from 'react';
 
 import type { DeployEnv } from '@/lib/deploy-env';
+import { sanitiseEchoedEmail, sanitiseEchoedLabel, sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import PlantEntryConfirmation, {
   type PlantEntryConfirmationProps,
@@ -36,7 +37,19 @@ export async function sendPlantEntryConfirmationEmail(
   await mailer.send({
     to: input.email,
     subject: PLANT_ENTRY_EMAIL_HEADING,
-    react: React.createElement(PlantEntryConfirmation, props),
+    react: React.createElement(PlantEntryConfirmation, {
+      ...props,
+      name: sanitiseEchoedName(props.name),
+      surname: sanitiseEchoedName(props.surname),
+      // Shown in the body only; the To: address above stays exactly as stored.
+      email: sanitiseEchoedEmail(props.email),
+      societyName: sanitiseEchoedLabel(props.societyName),
+      plants: props.plants.map((plant) => ({
+        ...plant,
+        classNumber: sanitiseEchoedLabel(plant.classNumber),
+        plantName: sanitiseEchoedLabel(plant.plantName),
+      })),
+    }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',
   });

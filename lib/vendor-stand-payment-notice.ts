@@ -1,6 +1,7 @@
 import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
+import { sanitiseEchoedLabel, sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorStandPaymentReady from '@/emails/VendorStandPaymentReady';
 
@@ -46,8 +47,8 @@ export async function sendVendorStandPaymentNoticeEmail(
     to: input.contactEmail,
     subject: 'Pay for your National Orchid Show stand',
     react: React.createElement(VendorStandPaymentReady, {
-      businessName: input.businessName,
-      contactPersonName: input.contactPersonName,
+      businessName: sanitiseEchoedLabel(input.businessName),
+      contactPersonName: sanitiseEchoedName(input.contactPersonName),
       paymentUrl: input.paymentUrl,
       amount: input.amount ?? null,
     }),

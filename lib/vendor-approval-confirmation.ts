@@ -1,6 +1,7 @@
 import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
+import { sanitiseEchoedLabel, sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorApprovalConfirmation, {
   BOOTH_NUMBER_PENDING_LABEL,
@@ -88,8 +89,8 @@ export async function sendVendorApprovalConfirmationEmail(
       ? 'Your SAOC vendor application has been approved'
       : 'Your SAOC vendor registration has been approved',
     react: React.createElement(VendorApprovalConfirmation, {
-      businessName: input.businessName,
-      contactPersonName: input.contactPersonName,
+      businessName: sanitiseEchoedLabel(input.businessName),
+      contactPersonName: sanitiseEchoedName(input.contactPersonName),
       boothNumber: input.boothNumber ?? null,
       boothType: input.boothType ?? null,
       staffPerDay: input.staffPerDay ?? null,
@@ -100,8 +101,8 @@ export async function sendVendorApprovalConfirmationEmail(
       staffCountBreakdownDay: input.staffCountBreakdownDay ?? null,
       powerRequired: input.powerRequired ?? null,
       waterRequired: input.waterRequired ?? null,
-      loadInSlot: input.loadInSlot ?? null,
-      loadOutSlot: input.loadOutSlot ?? null,
+      loadInSlot: input.loadInSlot == null ? null : sanitiseEchoedLabel(input.loadInSlot),
+      loadOutSlot: input.loadOutSlot == null ? null : sanitiseEchoedLabel(input.loadOutSlot),
       registrationLink: input.registrationLink ?? null,
       registrationCode: input.registrationCode ?? null,
     }),

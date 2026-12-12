@@ -1,6 +1,7 @@
 import type { DeployEnv } from '@/lib/deploy-env';
 import type { ReactElement } from 'react';
 
+import { sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { generateBookingRefQrPngBuffer } from '@/lib/qr';
 import { buildRecoveryUrl } from '@/lib/recovery-url';
 import { mailOriginsFor } from '@/lib/mail-origins';
@@ -208,7 +209,7 @@ export async function sendConfirmationEmail(
     });
     positions.push({
       bookingRef: position.bookingRef,
-      attendeeName: position.attendeeName,
+      attendeeName: sanitiseEchoedName(position.attendeeName),
       ticketTypeTitle: resolveTicketTypeTitle(position.ticketType, traits),
       qrContentId: contentId,
     });
@@ -225,8 +226,10 @@ export async function sendConfirmationEmail(
     ? buildTicketTypeEmail({
         key: perTypeKey,
         values: {
-          firstName: input.firstName ?? input.buyerName.trim().split(/\s+/)[0] ?? null,
-          visitorName: input.positions[0].attendeeName,
+          firstName: sanitiseEchoedName(
+            input.firstName ?? input.buyerName.trim().split(/\s+/)[0] ?? '',
+          ) || null,
+          visitorName: sanitiseEchoedName(input.positions[0].attendeeName),
           quantity: String(input.quantity ?? input.positions.length),
           bookingReference: input.positions[0].bookingRef,
           amountPaid: input.amountPaid ?? null,
@@ -239,7 +242,7 @@ export async function sendConfirmationEmail(
       })
     : {
         subject: 'Your National Orchid Show order is confirmed',
-        react: OrderConfirmation({ buyerName: input.buyerName, positions, recoveryUrl, visit }),
+        react: OrderConfirmation({ buyerName: sanitiseEchoedName(input.buyerName), positions, recoveryUrl, visit }),
       };
 
   await mailer.send({

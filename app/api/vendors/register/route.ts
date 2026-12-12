@@ -20,6 +20,7 @@ import {
   isVendorRegisterFormBindingValid,
   VENDOR_REGISTER_FORM_BINDING_FIELD,
 } from '@/lib/vendor-register-form-binding';
+import { sendVendorEmailMismatchNotice } from '@/lib/vendor-email-mismatch-notice';
 import { withVendorApplicationId } from '@/lib/vendor-submission-application';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
@@ -356,6 +357,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         standPaymentLinkEmailFailedAt: Timestamp.fromDate(now),
       });
     },
+    applicationEmail: applicationSnapshot.data()?.contactEmail ?? null,
+    sendEmailMismatchNotice: (input) =>
+      sendVendorEmailMismatchNotice({ ...input, env: formEnv.env }),
     sendAdminNotice: (input) =>
       sendVendorSubmissionAdminNoticeEmail({
         ...input,

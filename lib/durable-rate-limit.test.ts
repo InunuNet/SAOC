@@ -5,6 +5,7 @@ import {
   consumeDurableRateLimit,
   createFirestoreCounterStore,
   RATE_LIMIT_WINDOWS_COLLECTION,
+  releaseDurableRateLimit,
   windowDocId,
   type WindowCounterStore,
 } from './durable-rate-limit';
@@ -22,12 +23,21 @@ function fakeDb() {
   const db = {
     collection(name: string) {
       counters.collections.add(name);
-      return { doc: (id: string) => ({ id }) };
+      return {
+        doc: (id: string) => ({
+          id,
+          get: async () => {
+            const data = docs.get(id);
+            return { exists: data !== undefined, data: () => data };
+          },
+        }),
+      };
     },
     async runTransaction<T>(
       fn: (tx: {
         get(ref: object): Promise<{ exists: boolean; data(): Record<string, unknown> | undefined }>;
         set(ref: object, data: Record<string, unknown>): unknown;
+        update(ref: object, data: Record<string, unknown>): unknown;
       }) => Promise<T>,
     ): Promise<T> {
       return fn({
@@ -38,6 +48,11 @@ function fakeDb() {
         set: (ref, data) => {
           counters.writes += 1;
           docs.set((ref as { id: string }).id, data);
+        },
+        update: (ref, data) => {
+          counters.writes += 1;
+          const id = (ref as { id: string }).id;
+          docs.set(id, { ...docs.get(id), ...data });
         },
       });
     },
@@ -164,4 +179,46 @@ test('on unavailable the route falls through to the in-memory limiter, which sti
     console.warn = quiet;
   }
   assert.deepEqual(outcomes, [true, true, true, true, true, false, false]);
+});
+
+const RELEASE_INPUT = { scope: 'vendor-code-fail-ip', key: '203.0.113.9', maxAttempts: 2, windowMs: HOUR_MS, now: T0 };
+
+test('release gives one slot back, so a refunded attempt does not count toward the cap', async () => {
+  const { db } = fakeDb();
+  const deps = { store: instanceOver(db), secret: 'test-secret' };
+  assert.equal((await consumeDurableRateLimit(RELEASE_INPUT, deps)).state, 'allowed');
+  assert.equal((await consumeDurableRateLimit(RELEASE_INPUT, deps)).state, 'allowed');
+  assert.equal((await consumeDurableRateLimit(RELEASE_INPUT, deps)).state, 'denied');
+  await releaseDurableRateLimit(RELEASE_INPUT, deps);
+  assert.equal((await consumeDurableRateLimit(RELEASE_INPUT, deps)).state, 'allowed');
+  assert.equal((await consumeDurableRateLimit(RELEASE_INPUT, deps)).state, 'denied');
+});
+
+test('release never takes the count below zero and ignores an absent window', async () => {
+  const { db, docs } = fakeDb();
+  const deps = { store: instanceOver(db), secret: 'test-secret' };
+  await releaseDurableRateLimit(RELEASE_INPUT, deps);
+  assert.equal(docs.size, 0);
+  await consumeDurableRateLimit(RELEASE_INPUT, deps);
+  await releaseDurableRateLimit(RELEASE_INPUT, deps);
+  await releaseDurableRateLimit(RELEASE_INPUT, deps);
+  const [stored] = [...docs.values()];
+  assert.equal(stored?.count, 0);
+});
+
+test('release fails quietly when the store errors or has no release', async () => {
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    const failing: WindowCounterStore = {
+      consume: async () => true,
+      release: async () => {
+        throw new Error('boom');
+      },
+    };
+    await releaseDurableRateLimit(RELEASE_INPUT, { store: failing, secret: 's' });
+    await releaseDurableRateLimit(RELEASE_INPUT, { store: { consume: async () => true }, secret: 's' });
+  } finally {
+    console.warn = warn;
+  }
 });

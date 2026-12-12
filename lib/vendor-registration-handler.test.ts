@@ -433,3 +433,67 @@ describe('handleVendorRegistration: staged marketing assets (round 1 F6)', () =>
     assert.deepEqual(discarded, [['p']]);
   });
 });
+
+describe('handleVendorRegistration: registration email differs from the application', () => {
+  function mismatchHarness(applicationEmail: string | null) {
+    const notices: Array<{ businessName: string; applicationEmail: string; registrationEmail: string }> = [];
+    const adminFlags: boolean[] = [];
+    const h = harness({
+      applicationEmail,
+      sendEmailMismatchNotice: async (input) => {
+        notices.push(input);
+      },
+      sendAdminNotice: async (input) => {
+        adminFlags.push(input.emailMismatch);
+      },
+    });
+    return { h, notices, adminFlags };
+  }
+
+  it('E1 a different email notifies the application address, flags the doc and the admin notice', async () => {
+    const { h, notices, adminFlags } = mismatchHarness('original@example.com');
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.deepEqual(notices, [
+      { businessName: 'Cape Orchids', applicationEmail: 'original@example.com', registrationEmail: 'jo@example.com' },
+    ]);
+    assert.deepEqual(adminFlags, [true]);
+    assert.equal(h.written[0].doc.contactEmailMismatch, true);
+  });
+
+  it('E2 the same email in another case or with spaces sends nothing and flags false', async () => {
+    const { h, notices, adminFlags } = mismatchHarness('  JO@Example.com ');
+    await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(notices.length, 0);
+    assert.deepEqual(adminFlags, [false]);
+    assert.equal(h.written[0].doc.contactEmailMismatch, false);
+  });
+
+  it('E3 an unreadable application email is not a mismatch', async () => {
+    const { h, notices } = mismatchHarness(null);
+    await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(notices.length, 0);
+    assert.equal(h.written[0].doc.contactEmailMismatch, false);
+  });
+
+  it('E4 the payment link is still emailed first, and a failing notice never changes the response', async () => {
+    const h = harness({
+      applicationEmail: 'original@example.com',
+      sendEmailMismatchNotice: async () => {
+        throw new Error('resend down');
+      },
+    });
+    const res = await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body, { success: true, id: ID, paymentUrl: PAYMENT_URL, paymentLinkEmailed: true });
+    assert.equal(count(h, 'sendPaymentLinkEmail'), 1);
+    assert.equal(h.errors.length, 1);
+  });
+
+  it('E5 the stored document has no undefined own property', async () => {
+    const { h } = mismatchHarness('original@example.com');
+    await handleVendorRegistration({ ...VALID_INPUT }, h.deps);
+    const undefinedKeys = Object.entries(h.written[0].doc).filter(([, value]) => value === undefined);
+    assert.deepEqual(undefinedKeys, []);
+  });
+});

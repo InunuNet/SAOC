@@ -25,7 +25,11 @@ import {
 } from './vendor-address.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
-import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import {
+  HOSTNAME_EMAIL_PATTERN,
+  isHostnameEmail,
+  normaliseOptionalEmail,
+} from './single-email-address.ts';
 import { capCountError } from './vendor-stand-extras-caps.ts';
 import { GAS_ANSWER_REQUIRED_ERROR, GAS_ROWS_REQUIRED_ERROR } from './vendor-gas-answer.ts';
 import { isStaffCount, STAFF_COUNT_ERROR, STAFF_COUNT_REQUIRED_ERROR } from './vendor-staff-count.ts';
@@ -163,7 +167,7 @@ const VENDOR_MARKETING_PERMISSIONS: readonly VendorMarketingPermission[] = ['ful
 // vendor-gated-registration-flow F1) can reuse the exact same patterns for its own
 // contactEmail/contactCellPhone validation, rather than redefining them -- see that module's
 // header comment.
-export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
+export const EMAIL_PATTERN = HOSTNAME_EMAIL_PATTERN;
 
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --
@@ -188,6 +192,7 @@ export type VendorSubmissionDraft = Omit<
   | 'approvalSource'
   | 'approvedAt'
   | 'standPaymentLinkEmailFailedAt'
+  | 'contactEmailMismatch'
 >;
 
 /**
@@ -239,7 +244,7 @@ export function validateVendorSubmissionInput(input: unknown): {
   if (
     typeof record.contactEmail === 'string' &&
     record.contactEmail.length > 0 &&
-    !EMAIL_PATTERN.test(record.contactEmail)
+    !isHostnameEmail(record.contactEmail)
   ) {
     errors.push('contactEmail must be a valid email address');
   }
@@ -401,13 +406,13 @@ export function validateVendorSubmissionInput(input: unknown): {
     errors,
     FIELD_MAX_LENGTHS.accountsContactEmail,
   );
-  validateOptionalPattern(
-    record,
-    'accountsContactEmail',
-    errors,
-    EMAIL_PATTERN,
-    'accountsContactEmail must be a valid email address',
-  );
+  if (
+    typeof record.accountsContactEmail === 'string' &&
+    record.accountsContactEmail.length > 0 &&
+    !isHostnameEmail(record.accountsContactEmail)
+  ) {
+    errors.push('accountsContactEmail must be a valid email address');
+  }
   validateOptionalStringMaxLength(
     record,
     'emergencyContactRelationship',
@@ -856,22 +861,6 @@ function validateOptionalStringMaxLength(
   }
 }
 
-function validateOptionalPattern(
-  record: Record<string, unknown>,
-  field: string,
-  errors: string[],
-  pattern: RegExp,
-  message: string,
-): void {
-  const value = record[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    return;
-  }
-  if (!pattern.test(value)) {
-    errors.push(message);
-  }
-}
-
 function validateOptionalPhone(
   record: Record<string, unknown>,
   field: string,
@@ -1115,7 +1104,7 @@ export function buildVendorSubmission(
     tradingName: input.tradingName,
     contactPersonName: input.contactPersonName,
     contactCellPhone: input.contactCellPhone,
-    contactEmail: input.contactEmail,
+    contactEmail: normaliseOptionalEmail(input.contactEmail),
     // With parts, the composed string is rebuilt here so the two can never disagree.
     physicalAddress: composedFromParts(input.physicalAddressParts) ?? input.physicalAddress,
     physicalAddressParts: storedParts(input.physicalAddressParts),
@@ -1169,7 +1158,7 @@ export function buildVendorSubmission(
     contactPosition: input.contactPosition,
     alternativeContactNumber: input.alternativeContactNumber,
     accountsContactName: input.accountsContactName,
-    accountsContactEmail: input.accountsContactEmail,
+    accountsContactEmail: normaliseOptionalEmail(input.accountsContactEmail),
     emergencyContactName: input.emergencyContactName,
     emergencyContactRelationship: input.emergencyContactRelationship,
     emergencyContactCellPhone: input.emergencyContactCellPhone,

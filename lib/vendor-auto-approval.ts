@@ -11,6 +11,9 @@ export const AUTO_APPROVED_LABEL = 'Approved automatically';
 /** Shown beside "Get new payment link" when the automatic link email was not sent. */
 export const PAYMENT_LINK_EMAIL_NOT_SENT_LABEL = 'Payment link email not sent';
 
+/** Shown beside the status when the registration email differs from the application's. */
+export const EMAIL_DIFFERS_LABEL = 'Email differs from application';
+
 type AutoApprovalFields = Pick<
   VendorSubmission,
   'status' | 'approvalSource' | 'standPaymentLinkEmailFailedAt'

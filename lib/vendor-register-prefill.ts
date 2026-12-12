@@ -5,6 +5,7 @@
 // byte-identical to the registration list (see lib/vendor-submissions.ts).
 import type { VendorRegisterFormState } from './vendor-register-form-payload';
 import { VENDOR_APPLICATION_CATEGORIES } from './vendor-applications';
+import { normaliseEmailInput } from './single-email-address';
 
 export type VendorRegisterPrefill = Partial<
   Pick<
@@ -33,7 +34,9 @@ export function buildVendorRegisterPrefill(application: Record<string, unknown>)
   const prefill: VendorRegisterPrefill = {};
   for (const field of TEXT_FIELDS) {
     const value = application[field];
-    if (typeof value === 'string' && value.trim() !== '') prefill[field] = value.trim();
+    if (typeof value !== 'string') continue;
+    const cleaned = field === 'contactEmail' ? normaliseEmailInput(value) : value.trim();
+    if (cleaned !== '') prefill[field] = cleaned;
   }
   const categories = application.vendorCategory;
   if (Array.isArray(categories)) {

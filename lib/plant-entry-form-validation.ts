@@ -10,6 +10,7 @@
  */
 
 import { PLANT_ENTRY_MAX_PLANTS, validatePlantEntryInput } from './plant-entry.ts';
+import { normaliseEmailInput } from './single-email-address.ts';
 import {
   PLANT_ENTRY_DECLARATION,
   PLANT_ENTRY_LABELS,
@@ -98,7 +99,7 @@ export function buildPlantEntryPayload(values: PlantEntryFormValues) {
     surname: values.surname,
     societyName: values.societyName,
     contactCell: values.contactCell.trim(),
-    email: values.email.trim(),
+    email: normaliseEmailInput(values.email),
     plants: values.plants.map((plant) => ({
       plantName: plant.plantName,
       classNumber: plant.classNumber,
