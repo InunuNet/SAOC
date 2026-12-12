@@ -56,8 +56,9 @@ import {
 // Exact-match only — never a prefix/startsWith check. A prefix match would also
 // exempt /api/tickets/itn-evil or (pre-URL-normalisation) a traversal attempt like
 // /api/revalidate/../admin; Set.has() on the runtime-normalised pathname cannot be
-// fooled by either shape. These 6 are the only routes that cannot send a Basic
-// Auth header (server-to-server webhooks) and already verify their own
+// fooled by either shape. These 7 are the only routes that cannot send a Basic
+// Auth header (server-to-server webhooks, plus /api/csp-report: browsers post violation reports
+// without credentials, and it stores only aggregated counts) and already verify their own
 // signature/secret independently — see docs/beta-password-wall.md.
 const EXEMPT_PATHS = new Set<string>([
   '/api/tickets/itn',
@@ -66,6 +67,7 @@ const EXEMPT_PATHS = new Set<string>([
   '/api/vendors/stand-payment/ozow-itn',
   '/api/revalidate',
   '/api/admin/reconcile-orders',
+  '/api/csp-report',
 ]);
 
 // Exact prefixes with the trailing slash, so /__/authx or /__/auth itself never match.
