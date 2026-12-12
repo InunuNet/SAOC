@@ -128,13 +128,18 @@ function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 /**
- * Counts one attempt for (scope, key) in the current fixed window. Never throws: any store,
+ * Counts `weight` attempts (an integer of at least 1; anything else is `unavailable`) for (scope, key) in the current fixed window. Never throws: any store,
  * secret or timeout failure returns `{ state: 'unavailable' }` and logs the exception type only.
  */
 export async function consumeDurableRateLimit(
   input: DurableLimitInput,
   deps: DurableLimitDeps = {},
 ): Promise<DurableLimitDecision> {
+  const weight = input.weight ?? DEFAULT_WEIGHT;
+  if (!Number.isInteger(weight) || weight < DEFAULT_WEIGHT) {
+    console.warn(JSON.stringify({ event: 'durable-rate-limit-bad-weight', scope: input.scope }));
+    return { state: 'unavailable' };
+  }
   const nowMs = (input.now ?? new Date()).getTime();
   const windowIndex = Math.floor(nowMs / input.windowMs);
   const windowStartMs = windowIndex * input.windowMs;
@@ -154,7 +159,7 @@ export async function consumeDurableRateLimit(
             updatedAt: new Date(nowMs),
           },
           input.maxAttempts,
-          input.weight ?? DEFAULT_WEIGHT,
+          weight,
         );
       })(),
       deps.timeoutMs ?? DURABLE_LIMIT_TIMEOUT_MS,

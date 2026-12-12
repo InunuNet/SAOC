@@ -17,7 +17,7 @@ import {
   type CspCountStore,
   type CspViolation,
 } from './csp-report';
-import { handleCspReport } from './csp-report-handler';
+import { createClientReportGate, handleCspReport } from './csp-report-handler';
 import { consumeDurableRateLimit, type DurableLimitDecision, type WindowCounterStore } from './durable-rate-limit';
 import { readJsonBodyWithinLimit } from './request-guards';
 
@@ -119,6 +119,18 @@ test('personal and id-like path segments collapse, ordinary slugs stay', () => {
   assert.equal(path('/events/2026'), '/events/2026');
 });
 
+test('path segments are an allowlist: only public slugs are kept', () => {
+  const path = (p: string): string => normaliseDocumentPath(`https://site.example${p}`);
+  assert.equal(path('/events/19th-south-african-national-orchid-show'), '/events/19th-south-african-national-orchid-show');
+  assert.equal(path('/memorandum-of-incorporation'), '/memorandum-of-incorporation');
+  assert.equal(path('/societies/orchid-society-of-pretoria'), '/societies/orchid-society-of-pretoria');
+  assert.equal(path('/t/SAOC-2027-ABCDEFGHJKMN'), '/t/:x');
+  assert.equal(path('/p/YWxpY2VAZXhhbXBsZS5jb20='), '/p/:x');
+  assert.equal(path('/p/YWxpY2VAZXhhbXBsZS5jb20%3D'), '/p/:x');
+  assert.equal(path('/people/Jane-Doe'), '/people/:x');
+  assert.equal(path('/x/john.smith'), '/x/:x');
+});
+
 function memoryStore(): { store: CspCountStore; docs: Map<string, CspCountDoc> } {
   const docs = new Map<string, CspCountDoc>();
   const store: CspCountStore = {
@@ -157,6 +169,108 @@ test('a failing store never throws', async () => {
 function body(text: string, headers: Record<string, string> = {}): Request {
   return new Request('https://site.example/api/csp-report', { method: 'POST', body: text, headers });
 }
+
+function realisticChromeReport(i: number): object {
+  const originalPolicy = `default-src 'self'; ${"script-src 'self' https://www.googletagmanager.com https://apis.example.com; ".repeat(14)}report-uri /api/csp-report`;
+  assert.ok(originalPolicy.length > 1000);
+  return {
+    type: 'csp-violation',
+    age: 12,
+    url: `https://site.example/page-${i}?token=SECRET`,
+    user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36',
+    body: {
+      documentURL: `https://site.example/page-${i}?token=SECRET`,
+      effectiveDirective: 'script-src-elem',
+      blockedURL: `https://a${i}.example/x.js`,
+      originalPolicy,
+      disposition: 'report',
+      statusCode: 200,
+      sample: '',
+    },
+  };
+}
+
+test('a batch of 10 realistic Chrome reports (about 1.6 KB each) fits the body cap and is kept', async () => {
+  const text = JSON.stringify(Array.from({ length: 10 }, (_, i) => realisticChromeReport(i)));
+  assert.ok(text.length > 8192, 'the old 8 KB cap would have dropped this');
+  assert.ok(text.length < CSP_REPORT_MAX_BODY_BYTES);
+  const weights: number[] = [];
+  const { store, docs } = memoryStore();
+  const response = await handleCspReport(body(text, { 'content-type': 'application/reports+json' }), {
+    instanceAllows: () => true,
+    consumeGlobal: async (weight) => {
+      weights.push(weight);
+      return { state: 'allowed' };
+    },
+    store,
+    now: () => NOW,
+  });
+  assert.equal(response.status, 204);
+  assert.deepEqual(weights, [10]);
+  assert.equal(docs.size, 10);
+});
+
+test('the in-memory client gate really denies: the 61st single-report request gets no durable call', async () => {
+  const gate = createClientReportGate();
+  let durableCalls = 0;
+  let writes = 0;
+  const counting: CspCountStore = {
+    increment: async () => {
+      writes += 1;
+    },
+  };
+  const deps = {
+    instanceAllows: (key: string, weight: number) => gate.allows(key, weight, NOW),
+    consumeGlobal: async (): Promise<DurableLimitDecision> => {
+      durableCalls += 1;
+      return { state: 'allowed' };
+    },
+    store: counting,
+    now: () => NOW,
+  };
+  const headers = { 'x-forwarded-for': '203.0.113.9' };
+  const one = (): Request => body(JSON.stringify(LEGACY), headers);
+  for (let i = 0; i < 60; i += 1) await handleCspReport(one(), deps);
+  assert.equal(durableCalls, 60);
+  assert.equal(writes, 60);
+  await handleCspReport(one(), deps);
+  assert.equal(durableCalls, 60, 'the 61st request must not reach the durable counter');
+  assert.equal(writes, 60);
+});
+
+test('the client gate charges per report, so one client cannot spend the global budget', () => {
+  const gate = createClientReportGate(60, 3_600_000, 100);
+  for (let i = 0; i < 6; i += 1) assert.equal(gate.allows('a', 10, NOW), true);
+  assert.equal(gate.allows('a', 1, NOW), false);
+  assert.equal(gate.allows('b', 10, NOW), true);
+  assert.equal(gate.allows('a', 10, new Date(NOW.getTime() + 3_600_000)), true);
+});
+
+test('the client gate bounds its memory by evicting the least recently active key', () => {
+  const gate = createClientReportGate(1, 3_600_000, 2);
+  assert.equal(gate.allows('a', 1, NOW), true);
+  assert.equal(gate.allows('b', 1, NOW), true);
+  assert.equal(gate.allows('c', 1, NOW), true);
+  assert.equal(gate.allows('a', 1, NOW), true, 'a was evicted, so its budget reset');
+  assert.equal(gate.allows('c', 1, NOW), false);
+});
+
+test('the durable limiter rejects a weight that is not an integer of at least 1', async () => {
+  let consumed = 0;
+  const store: WindowCounterStore = {
+    consume: async () => {
+      consumed += 1;
+      return true;
+    },
+  };
+  const input = { scope: 's', key: 'k', maxAttempts: 10, windowMs: 1000, now: NOW };
+  for (const weight of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+    const result = await consumeDurableRateLimit({ ...input, weight }, { store, secret: 'x' });
+    assert.equal(result.state, 'unavailable', String(weight));
+  }
+  assert.equal(consumed, 0);
+  assert.equal((await consumeDurableRateLimit({ ...input, weight: 1 }, { store, secret: 'x' })).state, 'allowed');
+});
 
 test('the size cap refuses an oversized body, declared or streamed', async () => {
   const big = JSON.stringify({ 'csp-report': { 'blocked-uri': 'x'.repeat(CSP_REPORT_MAX_BODY_BYTES) } });

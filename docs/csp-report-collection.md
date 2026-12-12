@@ -8,7 +8,7 @@ break.
 ## What is stored
 
 `POST /api/csp-report` accepts the legacy `application/csp-report` body and the Reporting API
-`application/reports+json` array (any content type, body capped at 8 KB, at most 10 reports per
+`application/reports+json` array (any content type, body capped at 32 KB (a Chrome report carries a ~1.6 KB `originalPolicy`, so 10 fit), at most 10 reports per
 request). It always answers 204 and never sends email. The logic is in `lib/csp-report-handler.ts`.
 
 Firestore collection `cspReportCounts`: one document per (effective directive, blocked origin,
@@ -17,10 +17,12 @@ page path), id = hash of those three values. There is no date in the key. Fields
 `documentPath` (no query, no fragment), `count`, `firstSeen`, `lastSeen`. No IP, user agent, full
 URL or user data is stored.
 
-Path segments collapse to `:x` when they could carry personal or secret data: longer than 24
-characters, containing `@`, more than four digits, a grouped code such as `ABCD-EFGH-JKMN-PQRS`,
-or an unbroken token of 16 or more letters and digits (an id). Ordinary slugs such as
-`/national-show-2027` and `/societies/pretoria-orchid-society` are kept.
+Path segments are an allowlist: a segment is kept only when `isPublicSlug` (lib/analytics/sanitise.ts)
+accepts it, after allowing a leading ordinal such as `19th-`, and it is not an id-like token
+(longer than 48 characters, more than four digits, a grouped code, or an unbroken token of 16 or
+more letters and digits). Everything else, including emails, ticket codes, base64 and anything with
+capitals, collapses to `:x`. `/events/19th-south-african-national-orchid-show` and
+`/societies/orchid-society-of-pretoria` are kept; `/t/SAOC-2027-ABCDEFGHJKMN` becomes `/t/:x`.
 
 ## Cost: Firebase must cost zero
 
@@ -28,11 +30,16 @@ Firestore free quota: 20,000 writes, 50,000 reads and 20,000 deletes a day, 1 Gi
 (https://firebase.google.com/docs/firestore/pricing). Order of checks, cheapest first:
 
 1. Body size and parse (no Firestore).
-2. In-memory per-instance limit: 60 requests per client per hour (no Firestore).
+2. In-memory per-instance budget: 60 REPORTS per client per hour, charged by report count, so one
+   client cannot spend the global 750 (no Firestore). A request over budget is refused whole.
 3. One durable global counter (`rateLimitWindows`, scope `csp-report-global`), charged per
    REPORT: a request with 10 reports uses 10 of the 750 reports allowed per 24 hour window. A
    request that would pass the cap is denied by a read-only transaction: no write.
 4. One count write per stored report.
+
+Residual risk: the budget is per instance and per client key. An attacker with many addresses, or
+spread over many instances, is bounded only by the durable global counter (750 reports a day), so
+they can use up that day's budget and hide real reports; they cannot raise the write cost.
 
 If the durable counter is denied or unavailable (timeout, store error) the reports are dropped and
 the reply is still 204: this is telemetry, so a limiter outage never becomes uncounted writes.

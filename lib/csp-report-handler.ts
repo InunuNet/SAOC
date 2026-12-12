@@ -2,41 +2,70 @@ import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import {
   CSP_REPORT_GLOBAL_DAILY_MAX,
   CSP_REPORT_GLOBAL_WINDOW_MS,
-  CSP_REPORT_INSTANCE_MAX_REQUESTS,
-  CSP_REPORT_INSTANCE_WINDOW_MS,
+  CSP_REPORT_CLIENT_MAX_KEYS,
+  CSP_REPORT_CLIENT_MAX_REPORTS,
+  CSP_REPORT_CLIENT_WINDOW_MS,
   CSP_REPORT_MAX_BODY_BYTES,
   parseCspReports,
   recordCspViolations,
   type CspCountStore,
 } from '@/lib/csp-report';
 import { consumeDurableRateLimit, type DurableLimitDecision } from '@/lib/durable-rate-limit';
-import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
-import { createAttemptStore, scopeAttemptsToRequest } from '@/lib/newsletter-rate-store';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 
 const HTTP_NO_CONTENT = 204;
 const GLOBAL_KEY = 'all';
 const GLOBAL_SCOPE = 'csp-report-global';
 
-const instanceAttempts = createAttemptStore(CSP_REPORT_INSTANCE_WINDOW_MS);
+export interface ClientReportGate {
+  /** Charges `weight` reports to the client; false (and nothing charged) when over budget. */
+  allows(clientKey: string, weight: number, now?: Date): boolean;
+}
+
+/**
+ * Per-client fixed-window budget counted in reports, in memory. A request that would pass the
+ * budget is refused whole and charges nothing. Past `maxKeys` clients the least recently active
+ * is evicted, so a flood of throwaway addresses cannot grow memory; the cost of that eviction is
+ * that the evicted client's budget resets.
+ */
+export function createClientReportGate(
+  maxReports = CSP_REPORT_CLIENT_MAX_REPORTS,
+  windowMs = CSP_REPORT_CLIENT_WINDOW_MS,
+  maxKeys = CSP_REPORT_CLIENT_MAX_KEYS,
+): ClientReportGate {
+  const budgets = new Map<string, { windowStart: number; used: number }>();
+  return {
+    allows: (clientKey, weight, now = new Date()) => {
+      const at = now.getTime();
+      const current = budgets.get(clientKey);
+      const fresh = current === undefined || at - current.windowStart >= windowMs;
+      const used = fresh ? 0 : current.used;
+      if (used + weight > maxReports) return false;
+      budgets.delete(clientKey);
+      budgets.set(clientKey, { windowStart: fresh ? at : current.windowStart, used: used + weight });
+      while (budgets.size > maxKeys) {
+        const oldest = budgets.keys().next();
+        if (oldest.done) break;
+        budgets.delete(oldest.value);
+      }
+      return true;
+    },
+  };
+}
+
+const clientGate = createClientReportGate();
 
 export interface CspHandlerDeps {
-  /** In-memory per-instance gate for one client key; true lets the request through. */
-  instanceAllows?: (clientKey: string) => boolean;
+  /** In-memory per-instance gate for one client key, charged by report count; true lets it through. */
+  instanceAllows?: (clientKey: string, weight: number) => boolean;
   /** Durable global counter; `weight` is the number of reports in the request. */
   consumeGlobal?: (weight: number) => Promise<DurableLimitDecision>;
   store?: CspCountStore;
   now?: () => Date;
 }
 
-function defaultInstanceAllows(clientKey: string): boolean {
-  const decision = consumeRateLimit(
-    { now: new Date(), ...scopeAttemptsToRequest(instanceAttempts) },
-    `csp-report:${clientKey}`,
-    CSP_REPORT_INSTANCE_MAX_REQUESTS,
-    CSP_REPORT_INSTANCE_WINDOW_MS,
-  );
-  return decision.allowed;
+function defaultInstanceAllows(clientKey: string, weight: number): boolean {
+  return clientGate.allows(clientKey, weight);
 }
 
 function defaultConsumeGlobal(weight: number): Promise<DurableLimitDecision> {
@@ -68,7 +97,9 @@ export async function handleCspReport(request: Request, deps: CspHandlerDeps = {
     if (violations.length === 0) return noContent();
 
     const instanceAllows = deps.instanceAllows ?? defaultInstanceAllows;
-    if (!instanceAllows(rateLimitKeyOrUnknown(request.headers, 'csp-report'))) return noContent();
+    if (!instanceAllows(rateLimitKeyOrUnknown(request.headers, 'csp-report'), violations.length)) {
+      return noContent();
+    }
 
     const consumeGlobal = deps.consumeGlobal ?? defaultConsumeGlobal;
     const global = await consumeGlobal(violations.length);

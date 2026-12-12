@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { isPublicSlug } from '@/lib/analytics/sanitise';
+
 /**
  * CSP violation report collection (report-only phase, security PR 5 step 1).
  *
@@ -13,13 +15,18 @@ import { createHash } from 'node:crypto';
 
 export const CSP_REPORT_COLLECTION = 'cspReportCounts';
 
-/** Largest body accepted; a real report is well under 2 KB. */
-export const CSP_REPORT_MAX_BODY_BYTES = 8192;
+/**
+ * Largest body accepted. A Chrome report carries `originalPolicy` (about 1.6 KB), so a batch of
+ * 10 realistic reports is around 20 KB; 32 KB fits it with headroom.
+ */
+export const CSP_REPORT_MAX_BODY_BYTES = 32 * 1024;
 /** A Reporting API batch can hold several reports; more than this are ignored. */
 export const CSP_REPORT_MAX_PER_REQUEST = 10;
-/** Per-instance, in-memory limit per client (requests per hour). Costs no Firestore. */
-export const CSP_REPORT_INSTANCE_MAX_REQUESTS = 60;
-export const CSP_REPORT_INSTANCE_WINDOW_MS = 60 * 60 * 1000;
+/** Per-instance, in-memory budget per client, counted in REPORTS per hour. Costs no Firestore. */
+export const CSP_REPORT_CLIENT_MAX_REPORTS = 60;
+export const CSP_REPORT_CLIENT_WINDOW_MS = 60 * 60 * 1000;
+/** Clients tracked per instance; the least recently active is evicted past this. */
+export const CSP_REPORT_CLIENT_MAX_KEYS = 5000;
 /**
  * Durable global cap, counted per REPORT, per fixed 24 h window. Each stored report is one write
  * plus its share of one counter write per request, so at most 2 writes per report. A fixed window
@@ -30,7 +37,8 @@ export const CSP_REPORT_GLOBAL_DAILY_MAX = 750;
 export const CSP_REPORT_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const MAX_PATH_LENGTH = 120;
-const MAX_SEGMENT_LENGTH = 24;
+/** Longest slug kept as a path segment; real page slugs are well under this. */
+const MAX_SEGMENT_LENGTH_KEPT = 48;
 const MAX_DIRECTIVE_LENGTH = 40;
 const KEY_HASH_LENGTH = 32;
 /** A run of this many digits in one segment looks like an id, a reference or a number. */
@@ -93,19 +101,27 @@ export function normaliseBlockedOrigin(raw: string): string {
   return KEYWORD_PATTERN.test(keyword) ? keyword : 'unknown';
 }
 
-/** True for a path segment that may carry personal or secret data: it collapses to `:x`. */
-function isSensitiveSegment(decoded: string): boolean {
-  if (decoded.length > MAX_SEGMENT_LENGTH) return true;
-  if (decoded.includes('@')) return true;
-  if ((decoded.match(/\d/g) ?? []).length > MAX_DIGITS_IN_SEGMENT) return true;
-  if (GROUPED_CODE_PATTERN.test(decoded)) return true;
-  return decoded.length >= MIN_OPAQUE_TOKEN_LENGTH && OPAQUE_TOKEN_PATTERN.test(decoded);
+/** A leading ordinal such as `19th-` is a normal slug start that isPublicSlug (letter first) rejects. */
+const ORDINAL_PREFIX = /^\d{1,2}(?:st|nd|rd|th)-/;
+
+/**
+ * Allowlist: a segment is kept only when it is a public slug (lowercase words, hyphens, a plain
+ * year) AND does not look like an id: no long unbroken token, no grouped code, not over the length
+ * cap, not digit-heavy. Everything else collapses to `:x`.
+ */
+function isKeptSegment(decoded: string): boolean {
+  if (decoded === '') return true;
+  if (decoded.length > MAX_SEGMENT_LENGTH_KEPT) return false;
+  if ((decoded.match(/\d/g) ?? []).length > MAX_DIGITS_IN_SEGMENT) return false;
+  if (GROUPED_CODE_PATTERN.test(decoded)) return false;
+  if (decoded.length >= MIN_OPAQUE_TOKEN_LENGTH && OPAQUE_TOKEN_PATTERN.test(decoded)) return false;
+  return isPublicSlug(decoded.replace(ORDINAL_PREFIX, ''));
 }
 
 /**
- * Path only. A segment that is long, holds an `@`, has more than four digits, is a grouped code
- * such as `ABCD-EFGH-JKMN-PQRS`, or is a long unbroken token (an id) collapses to `:x`. Ordinary
- * slugs such as `national-show-2027` are kept.
+ * Path only. A segment is kept only when it is a public slug (see isKeptSegment); anything else,
+ * such as an email, a ticket code, a base64 token or an id, collapses to `:x`. Ordinary slugs such
+ * as `national-show-2027` are kept.
  */
 export function normaliseDocumentPath(raw: string): string {
   const url = parseUrl(raw.trim());
@@ -117,7 +133,7 @@ export function normaliseDocumentPath(raw: string): string {
     } catch {
       return ':x';
     }
-    return isSensitiveSegment(decoded) ? ':x' : segment;
+    return isKeptSegment(decoded) ? segment : ':x';
   });
   return segments.join('/').slice(0, MAX_PATH_LENGTH) || '/';
 }
