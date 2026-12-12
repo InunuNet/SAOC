@@ -103,7 +103,7 @@ function gasAnswerText(state: VendorRegisterFormState): string {
 }
 
 interface VendorRegisterStepPanelsProps {
-  /** Correction mode: stand size, tables, chairs and gas equipment show read-only, no prices. */
+  /** Correction mode: stand size, tables, chairs and gas equipment show read-only. */
   editMode?: boolean;
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
@@ -222,6 +222,7 @@ function StandPanel(
         <VendorSection heading="Stand requirements" notes={[STAND_REQUIREMENTS_NOTE]}>
           <VendorBoothPositionFieldset {...common} />
         </VendorSection>
+        <VendorOrderSummaryFull summary={p.summary} />
       </>
     );
   }
@@ -329,11 +330,7 @@ function FoodPanel(common: CommonProps) {
 }
 
 function CheckPanel(
-  p: CommonProps & {
-    onGoToStep: (stepIndex: number) => void;
-    summary: VendorOrderSummary;
-    editMode: boolean;
-  },
+  p: CommonProps & { onGoToStep: (stepIndex: number) => void; summary: VendorOrderSummary },
 ) {
   return (
     <VendorCheckAnswers
@@ -341,18 +338,15 @@ function CheckPanel(
       summary={p.summary}
       onChange={p.onGoToStep}
       disabled={p.disabled}
-      hideSummary={p.editMode}
     />
   );
 }
 
-function AgreePanel(p: CommonProps & { summary: VendorOrderSummary; editMode: boolean }) {
+function AgreePanel(p: CommonProps & { summary: VendorOrderSummary }) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   return (
     <>
-      {p.editMode ? null : (
-        <VendorSection heading="Confirmation of booking" notes={[CONFIRMATION_NOTE]} />
-      )}
+      <VendorSection heading="Confirmation of booking" notes={[CONFIRMATION_NOTE]} />
       <VendorSection heading="Vendor declaration">
         <VendorDeclarationList />
       </VendorSection>
@@ -363,7 +357,7 @@ function AgreePanel(p: CommonProps & { summary: VendorOrderSummary; editMode: bo
       <VendorSection heading="Vendor / Authorised Representative">
         <VendorSignatureBlock {...common} />
       </VendorSection>
-      {p.editMode ? null : <VendorOrderSummaryFull summary={p.summary} />}
+      <VendorOrderSummaryFull summary={p.summary} />
     </>
   );
 }
@@ -403,15 +397,10 @@ function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps)
       return <FoodPanel {...common} />;
     case 'check':
       return (
-        <CheckPanel
-          {...common}
-          onGoToStep={p.onGoToStep}
-          summary={p.summary}
-          editMode={editMode}
-        />
+        <CheckPanel {...common} onGoToStep={p.onGoToStep} summary={p.summary} />
       );
     case 'agree':
-      return <AgreePanel {...common} summary={p.summary} editMode={editMode} />;
+      return <AgreePanel {...common} summary={p.summary} />;
   }
 }
 

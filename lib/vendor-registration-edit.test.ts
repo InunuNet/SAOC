@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { decideReopen } from './vendor-code-reissue.ts';
-import { mapStoredSubmissionToFormState, withLockedEditValues } from './vendor-register-edit-prefill.ts';
+import {
+  mapStoredSubmissionToFormState,
+  withLockedEditValues,
+  withoutLockedFieldErrors,
+} from './vendor-register-edit-prefill.ts';
+import {
+  verifyVendorRegistrationCode,
+  type VendorRegistrationCodeCandidate,
+} from './vendor-registration-code.ts';
 import { buildVendorRegistrationPayload } from './vendor-register-form-payload.ts';
 import { handleVendorRegistrationEdit, type VendorEditHandlerDeps } from './vendor-registration-edit-handler.ts';
 import {
@@ -263,4 +272,104 @@ test('a failed write returns 500 and sends no notice', async () => {
   const result = await handleVendorRegistrationEdit(payloadFor({ productDescription: 'X' }), deps);
   assert.equal(result.status, 500);
   assert.equal(recorded.notices.length, 0);
+});
+
+function legacyGasStoredDoc(): Record<string, unknown> {
+  const stored = storedDoc();
+  stored.bringsGasEquipment = null;
+  delete stored.gasEquipmentEntries;
+  return stored;
+}
+
+test('a registration whose gas question was never answered can still be corrected', async () => {
+  const recorded: Recorded = { updates: [], notices: [] };
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Phalaenopsis' }),
+    makeDeps(legacyGasStoredDoc(), recorded),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(recorded.updates.length, 1);
+  const { patch } = recorded.updates[0];
+  assert.equal(patch.productDescription, 'Phalaenopsis');
+  assert.equal('bringsGasEquipment' in patch, false);
+  assert.equal('gasEquipmentEntries' in patch, false);
+});
+
+test('a legacy-gas edit still refuses an error in a field the vendor can change', async () => {
+  const recorded: Recorded = { updates: [], notices: [] };
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ contactEmail: 'not-an-email' }),
+    makeDeps(legacyGasStoredDoc(), recorded),
+  );
+  assert.equal(result.status, 400);
+  assert.equal(recorded.updates.length, 0);
+});
+
+test('a request cannot answer the gas question on an edit: locked values stay as stored', async () => {
+  const recorded: Recorded = { updates: [], notices: [] };
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ bringsGasEquipment: true, gasEquipmentEntries: [{ equipmentType: 'Stove' }] }),
+    makeDeps(legacyGasStoredDoc(), recorded),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(recorded.updates.length, 0, 'nothing else changed, so nothing is written');
+});
+
+test('withoutLockedFieldErrors drops only locked-field messages', () => {
+  assert.deepEqual(
+    withoutLockedFieldErrors([
+      'bringsGasEquipment is required and must be a boolean',
+      'gasEquipmentEntries is required when bringsGasEquipment is true',
+      'cylinderCount is required and must be a positive integer',
+      'boothSize is required',
+      'contactEmail must be a valid email address',
+    ]),
+    ['contactEmail must be a valid email address'],
+  );
+});
+
+function registeredCandidate(overrides: Partial<VendorRegistrationCodeCandidate> = {}) {
+  return {
+    id: 'app1',
+    status: 'approved',
+    registrationCodeId: '1234',
+    registrationCodeNameSlug: 'cape-orchids',
+    registrationCodeExpiresAt: new Date('2026-12-20T10:00:00Z'),
+    registrationCodeConsumedAt: EARLIER,
+    registrationCodeLockedAt: null,
+    ...overrides,
+  } satisfies VendorRegistrationCodeCandidate;
+}
+
+const TYPED = { typedNameSlug: 'cape-orchids', typedCodeId: '1234' };
+
+test('a registered application refuses its code unless the edit window is open', () => {
+  assert.deepEqual(verifyVendorRegistrationCode(TYPED, [registeredCandidate()], NOW), { ok: false });
+  assert.deepEqual(
+    verifyVendorRegistrationCode(TYPED, [registeredCandidate({ editWindowOpen: false })], NOW),
+    { ok: false },
+  );
+});
+
+test('a registered application accepts its code while the edit window is open', () => {
+  assert.deepEqual(
+    verifyVendorRegistrationCode(TYPED, [registeredCandidate({ editWindowOpen: true })], NOW),
+    { ok: true, applicationId: 'app1' },
+  );
+});
+
+test('an open edit window never bypasses the code, expiry or lock checks', () => {
+  const open = { editWindowOpen: true };
+  const wrong = { typedNameSlug: 'cape-orchids', typedCodeId: '9999' };
+  assert.deepEqual(verifyVendorRegistrationCode(wrong, [registeredCandidate(open)], NOW), { ok: false });
+  const expired = registeredCandidate({ ...open, registrationCodeExpiresAt: EARLIER });
+  assert.deepEqual(verifyVendorRegistrationCode(TYPED, [expired], NOW), { ok: false });
+  const locked = registeredCandidate({ ...open, registrationCodeLockedAt: NOW });
+  assert.deepEqual(verifyVendorRegistrationCode(TYPED, [locked], NOW), { ok: false });
+});
+
+test('the verify-code route feeds the edit window from the same fresh read, bound to generation', () => {
+  const source = readFileSync('app/api/vendors/register/verify-code/route.ts', 'utf8');
+  assert.match(source, /editWindowOpen: isEditWindowOpen\(data, readGeneration\(data\)\)/);
+  assert.match(source, /generation: generationsById\.get\(applicationId\) \?\? 0/);
 });

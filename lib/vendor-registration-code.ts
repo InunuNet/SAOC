@@ -80,6 +80,10 @@ export interface VendorRegistrationCodeCandidate {
   registrationCodeNameSlug: string | null | undefined;
   registrationCodeExpiresAt: Date | null | undefined;
   registrationCodeConsumedAt: Date | null | undefined;
+  /** True only while an admin has reopened this registered application for one correction (the
+   *  caller computes it from the SAME fresh read the verification runs on). A consumed
+   *  application is eligible solely in that case. Absent = false. */
+  editWindowOpen?: boolean;
   registrationCodeLockedAt: Date | null | undefined;
   /** Epoch-ms times of recent failed guesses, for the rolling daily cap. Absent = none. */
   registrationCodeDailyFailureTimes?: readonly unknown[] | null;
@@ -121,7 +125,7 @@ function isEligibleCandidate(
   if (candidate.status !== 'approved') return false;
   if (isLockActive(candidate.registrationCodeLockedAt, now.getTime())) return false;
   if (isDailyCapReached(candidate.registrationCodeDailyFailureTimes, now.getTime())) return false;
-  if (candidate.registrationCodeConsumedAt) return false;
+  if (candidate.registrationCodeConsumedAt && !candidate.editWindowOpen) return false;
   if (!candidate.registrationCodeExpiresAt) return false;
   if (now.getTime() >= candidate.registrationCodeExpiresAt.getTime()) return false;
   if (!candidate.registrationCodeId) return false;

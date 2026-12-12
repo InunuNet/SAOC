@@ -10,13 +10,11 @@ interface VendorCheckAnswersProps {
   state: VendorRegisterFormState;
   /** The full order, shown inside the Your stand group. */
   summary: VendorOrderSummary;
-  /** Correction mode: no price summary (nothing is charged). */
-  hideSummary?: boolean;
   onChange: (stepIndex: number) => void;
   disabled: boolean;
 }
 
-export function VendorCheckAnswers({ state, summary, onChange, disabled, hideSummary = false }: VendorCheckAnswersProps) {
+export function VendorCheckAnswers({ state, summary, onChange, disabled }: VendorCheckAnswersProps) {
   const groups = buildVendorReviewGroups(state);
   return (
     <section
@@ -54,7 +52,7 @@ export function VendorCheckAnswers({ state, summary, onChange, disabled, hideSum
               ))}
             </dl>
           )}
-          {group.stepId === 'stand' && !hideSummary ? <VendorOrderSummaryFull summary={summary} /> : null}
+          {group.stepId === 'stand' ? <VendorOrderSummaryFull summary={summary} /> : null}
         </div>
       ))}
     </section>
