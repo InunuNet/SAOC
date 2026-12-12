@@ -109,7 +109,7 @@ jobs:
         run: pnpm exec tsx --test lib/vendor-register-steps.test.ts lib/vendor-register-draft.test.ts lib/vendor-order-summary.test.ts lib/vendor-order-pricing.test.ts lib/vendor-order-charge.test.ts components/vendors/VendorRegisterForm.steps.test.ts components/vendors/VendorRegisterUsability.test.ts lib/vendor-registration-handler.test.ts lib/vendor-review-email-notice.test.ts lib/vendor-register-response.test.ts lib/vendor-staged-marketing-assets.test.ts
 
       - name: Vendor registration round 1 (CSV, vehicles, slots, prefill, emails, form behaviour)
-        run: pnpm exec tsx --test --experimental-test-module-mocks lib/vendor-submissions-csv.test.ts lib/vendor-gas-staff-answers.test.ts lib/vendor-vehicles.test.ts lib/vendor-setup-slots.test.ts lib/vendor-register-prefill.test.ts lib/vendor-auto-approval.test.ts lib/vendor-email-money.test.ts lib/vendor-email-usability.test.ts lib/vendor-register-error-placement.test.ts lib/vendor-register-country-trace.test.ts lib/vendor-register-field-change.test.ts lib/vendor-register-focus-field.test.ts lib/vendor-register-gate.test.ts lib/vendor-register-form-binding.test.ts lib/vendor-stand-paid-size.test.ts lib/vendor-address.test.ts lib/vendor-phone-errors.test.ts lib/vendor-stand-extras-caps.test.ts components/vendors/VendorRegisterForm.clearOnEdit.test.ts components/vendors/VendorRegistrationCodeEntryForm.autoverify.test.ts components/vendors/VendorCountryField.test.ts components/vendors/VendorCountryField.rerender.test.ts components/vendors/VendorRegisterForm.countryBlock.test.ts components/vendors/VendorRegisterForm.formBinding.test.ts components/vendors/VendorStandPaymentForm.legacy409.test.ts components/vendors/VendorBoothFieldset.test.ts components/vendors/VendorBoothFieldset.prices.test.ts components/vendors/VendorCheckboxField.test.ts components/vendors/VendorOrderSummary.bar.test.ts components/vendors/VendorRegisterFieldErrors.test.ts components/vendors/VendorRegisterStatusBanner.links.test.ts components/vendors/hydration-guards.test.ts
+        run: pnpm exec tsx --test --experimental-test-module-mocks lib/vendor-submissions-csv.test.ts lib/vendor-gas-staff-answers.test.ts lib/vendor-register-form-validation.test.ts lib/vendor-vehicles.test.ts lib/vendor-setup-slots.test.ts lib/vendor-register-prefill.test.ts lib/vendor-auto-approval.test.ts lib/vendor-email-money.test.ts lib/vendor-email-usability.test.ts lib/vendor-register-error-placement.test.ts lib/vendor-register-country-trace.test.ts lib/vendor-register-field-change.test.ts lib/vendor-register-focus-field.test.ts lib/vendor-register-gate.test.ts lib/vendor-register-form-binding.test.ts lib/vendor-stand-paid-size.test.ts lib/vendor-address.test.ts lib/vendor-phone-errors.test.ts lib/vendor-stand-extras-caps.test.ts components/vendors/VendorRegisterForm.clearOnEdit.test.ts components/vendors/VendorRegistrationCodeEntryForm.autoverify.test.ts components/vendors/VendorCountryField.test.ts components/vendors/VendorCountryField.rerender.test.ts components/vendors/VendorRegisterForm.countryBlock.test.ts components/vendors/VendorRegisterForm.formBinding.test.ts components/vendors/VendorStandPaymentForm.legacy409.test.ts components/vendors/VendorBoothFieldset.test.ts components/vendors/VendorBoothFieldset.prices.test.ts components/vendors/VendorCheckboxField.test.ts components/vendors/VendorOrderSummary.bar.test.ts components/vendors/VendorRegisterFieldErrors.test.ts components/vendors/VendorRegisterStatusBanner.links.test.ts components/vendors/hydration-guards.test.ts
 
       - name: "Vendor registration round 1 gate checks (offline, no server, build or network)"
         run: |
@@ -120,8 +120,24 @@ jobs:
       - name: Vendor application stand size (apply form, validation)
         run: pnpm exec tsx --test lib/vendor-apply-form-validation.test.ts lib/vendor-input-validation.test.ts components/vendors/VendorApplyForm.standSize.test.ts
 
+      # Every lib test, so a new lib test file is guarded without editing this workflow. The
+      # hand-listed steps above stay (they add flags and other folders). Run with the repo root
+      # as cwd: several tests read source files relative to it. Max two test processes at once.
+      # Excluded, each with its reason (never delete or weaken a test to get out of this list):
+      #   the door-offline folder        run by the "Door offline unit tests" step above, which
+      #                                  has the flags and the fake-indexeddb install they need.
+      #   lib/ticket-pdf-footer.test.ts  reads .agent/memory/project/specs/ticket-pdf/goldens/
+      #                                  fixture-order.json, which is not on main; re-add it once
+      #                                  the fixture is committed outside .agent/.
+      - name: Every lib unit test
+        run: |
+          files=$(find lib \( -name '*.test.ts' -o -name '*.test.mts' \) \
+            -not -path 'lib/door-offline/*' \
+            -not -path 'lib/ticket-pdf-footer.test.ts' | sort)
+          pnpm exec tsx --test --test-concurrency=2 --experimental-test-module-mocks $files
+
       # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
-      # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
+      # lib/*.test.ts (now covered by "Every lib unit test"), lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
       # contracts/checks/{public-endpoint-hardening 6, ticket-path-hardening 8, settlement-flags 2,
       # vendor-code-verify-race 2, cross-site-links-new-tab 1, scripts-apply-polarity 1,
       # stranded-alert-noise 1}. Add each by glob once proven green offline.
