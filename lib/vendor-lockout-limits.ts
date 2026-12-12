@@ -27,6 +27,12 @@ export const VENDOR_DAILY_MAX_FAILURES = 30;
 export const VENDOR_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
+ * Daily cap on failed codes per IP across ALL applications, in the durable (cross-instance)
+ * limiter. Stops one address walking many applications; the per-application cap above stays.
+ */
+export const VENDOR_IP_DAILY_MAX_FAILURES = 20;
+
+/**
  * The short vendor application route (/api/vendors/apply) sends an admin email on every
  * accepted submit, so it keeps an hourly per-IP cap rather than the 15-minute rule: 10 per hour
  * is enough for plus-address testing and limits an email flood.

@@ -59,6 +59,12 @@ export interface VendorRegistrationCodeVerificationDeps {
    *  (see the golden README's "Enumeration blindness"). */
   findCandidates: (normalizedNameSlug: string) => Promise<VendorRegistrationCodeCandidate[]>;
   mintSession: (applicationId: string) => MintedVendorRegistrationSession;
+  /** Optional durable per-IP daily cap on FAILED codes across all applications. `isBlocked`
+   *  must fail open (false) when the store is unavailable. */
+  ipDailyLimit?: {
+    isBlocked: () => Promise<boolean>;
+    recordFailure: () => Promise<void>;
+  };
 }
 
 /** The two ways a deployment can judge the typed code. Production uses `verifyAtomically` (lock
@@ -106,6 +112,12 @@ export async function handleVendorRegistrationCodeVerification(
     return { status: 429, body: { error: RATE_LIMITED_MESSAGE } };
   }
 
+  // At the daily per-IP cap: the same generic 403 as any wrong code, before any lookup, so the
+  // response never reveals that a cap exists and no further guess is judged or counted.
+  if (deps.ipDailyLimit && (await deps.ipDailyLimit.isBlocked())) {
+    return { status: 403, body: { error: GENERIC_CODE_VERIFICATION_ERROR_MESSAGE } };
+  }
+
   const typedNameSlug = normalizeVendorCodeName(input.businessName);
   const typedCodeId = input.codeId;
 
@@ -122,6 +134,7 @@ export async function handleVendorRegistrationCodeVerification(
     // Only FAILED guesses count against the per-IP limit -- a correct code never does
     // (Brad, 30 Nov 2026: testers were locked out by their own successful logins).
     deps.recordAttempt(deps.rateLimitKey, deps.now);
+    if (deps.ipDailyLimit) await deps.ipDailyLimit.recordFailure();
     // A failed guess records against every candidate this slug matched -- so the
     // per-application lockout counter actually advances, even if the vendor typed the wrong
     // 4 digits against a real business name. (The atomic strategy already recorded it inside

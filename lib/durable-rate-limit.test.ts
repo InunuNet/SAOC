@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   consumeDurableRateLimit,
   createFirestoreCounterStore,
+  peekDurableRateLimit,
   RATE_LIMIT_WINDOWS_COLLECTION,
   windowDocId,
   type WindowCounterStore,
@@ -22,7 +23,15 @@ function fakeDb() {
   const db = {
     collection(name: string) {
       counters.collections.add(name);
-      return { doc: (id: string) => ({ id }) };
+      return {
+        doc: (id: string) => ({
+          id,
+          get: async () => {
+            const data = docs.get(id);
+            return { exists: data !== undefined, data: () => data };
+          },
+        }),
+      };
     },
     async runTransaction<T>(
       fn: (tx: {
@@ -164,4 +173,39 @@ test('on unavailable the route falls through to the in-memory limiter, which sti
     console.warn = quiet;
   }
   assert.deepEqual(outcomes, [true, true, true, true, true, false, false]);
+});
+
+const PEEK_INPUT = { scope: 'vendor-code-fail-ip', key: '203.0.113.9', maxAttempts: 2, windowMs: HOUR_MS, now: T0 };
+
+test('peek reads without counting, and blocks only once failures reach the cap', async () => {
+  const { db, counters } = fakeDb();
+  const store = instanceOver(db);
+  const deps = { store, secret: 'test-secret' };
+  assert.deepEqual(await peekDurableRateLimit(PEEK_INPUT, deps), { state: 'open' });
+  assert.deepEqual(await peekDurableRateLimit(PEEK_INPUT, deps), { state: 'open' });
+  assert.equal(counters.writes, 0);
+  await consumeDurableRateLimit(PEEK_INPUT, deps);
+  assert.deepEqual(await peekDurableRateLimit(PEEK_INPUT, deps), { state: 'open' });
+  await consumeDurableRateLimit(PEEK_INPUT, deps);
+  const blocked = await peekDurableRateLimit(PEEK_INPUT, deps);
+  assert.equal(blocked.state, 'blocked');
+  assert.equal(counters.writes, 2);
+});
+
+test('peek fails open when the store errors or has no peek', async () => {
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    const failing: WindowCounterStore = {
+      consume: async () => true,
+      peek: async () => {
+        throw new Error('boom');
+      },
+    };
+    assert.deepEqual(await peekDurableRateLimit(PEEK_INPUT, { store: failing, secret: 's' }), { state: 'unavailable' });
+    const noPeek: WindowCounterStore = { consume: async () => true };
+    assert.deepEqual(await peekDurableRateLimit(PEEK_INPUT, { store: noPeek, secret: 's' }), { state: 'unavailable' });
+  } finally {
+    console.warn = warn;
+  }
 });
