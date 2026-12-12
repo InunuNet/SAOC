@@ -527,7 +527,7 @@ function wrapBreaking(text: string, font: PDFFont, size: number, maxMm: number):
  * crosses the stub divider.
  */
 function drawAttendeeName(ctx: Ctx, typedName: string, x: number, room: number): void {
-  // Visitor-typed: links and addresses are defused (WinAnsi-safe) before any drawing or wrapping.
+  // Visitor-typed: links and addresses are defused (plain characters every ticket font can draw) before any drawing or wrapping.
   const name = pdfSafeText(typedName);
   const font = ctx.fonts.bold;
   let size = ATTENDEE_NAME_SIZE;

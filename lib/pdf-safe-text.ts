@@ -20,6 +20,10 @@
  * letters, fullwidth colon and slash and the like fold to ASCII. When the copy holds no link form
  * the name is printed as typed, with only the default-ignorables removed (they do not print, but a
  * text extractor would see through them). When it does, the normalised copy is neutralised.
+ * The copy is also percent-decoded (%40, %2E, repeated up to three times, never throwing on a
+ * bad sequence), so "mailto:a%40evil%2Ecom" is found. A matched http, https, ftp, file, mailto
+ * or javascript scheme word has its colon broken ("mailto: bob at evil·example"), so no live
+ * "scheme:" survives; tel, sms and data are left as typed ("Tel:082", "Data: x").
  *
  * Accepted scope: a bare dotted domain such as "evil.com" or "evil.ｃｏｍ" (no scheme, no www.,
  * no at sign, not an IP) is left as typed. Telling it from a real name ("Mnr.Bosch", "Rose.Gold",
@@ -46,6 +50,10 @@ const SCHEME_OR_WWW = new RegExp(
   `(?:[\\p{L}\\p{N}+.-]*://|(?<![\\p{L}\\p{N}])(?:${SCHEME_WORDS}):|[wWｗＷ]{3}[${DOT_CLASS}])${RUN}*`,
   'giu',
 );
+/** Schemes a viewer (or an email client opening the PDF) turns into a live link at the colon. */
+const LINK_SCHEME_COLON = /^(https?|javascript|mailto|ftp|file):(?! )/i;
+const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
+const MAX_PERCENT_DECODES = 3;
 const IPV4 = /(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}])/gu;
 const FULL_STOP_LIKE = new RegExp(`[${DOT_CLASS}]`, 'gu');
 const AT_LIKE = new RegExp(`[${AT_CLASS}]`, 'gu');
@@ -53,14 +61,34 @@ const AT_LIKE = new RegExp(`[${AT_CLASS}]`, 'gu');
 function neutralise(span: string): string {
   return span
     .replace(/:\/\//g, ': //')
+    .replace(LINK_SCHEME_COLON, '$1: ')
     .replace(AT_LIKE, ' at ')
     .replace(FULL_STOP_LIKE, MIDDLE_DOT);
+}
+
+/** Decodes %XX runs; a malformed or non-UTF-8 run is decoded byte by byte, never thrown on. */
+function percentDecode(text: string): string {
+  let current = text;
+  for (let pass = 0; pass < MAX_PERCENT_DECODES; pass += 1) {
+    const next = current.replace(PERCENT_RUN, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run.replace(/%([0-9a-f]{2})/gi, (_m, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        );
+      }
+    });
+    if (next === current) break;
+    current = next;
+  }
+  return current;
 }
 
 /** Text safe to draw on the ticket PDF: links and addresses defused, everything else untouched. */
 export function pdfSafeText(raw: string): string {
   const visible = raw.replace(DEFAULT_IGNORABLES, '');
-  const matching = visible.normalize('NFKC');
+  const matching = percentDecode(visible.normalize('NFKC')).normalize('NFKC');
   const defused = matching
     .replace(EMAIL, neutralise)
     .replace(SCHEME_OR_WWW, neutralise)

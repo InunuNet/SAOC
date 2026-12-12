@@ -73,8 +73,8 @@ test('link-like text is found anywhere, whatever punctuation wraps it', () => {
     ['x:https://evil.example/a', 'x:https: //evil·example/a'],
     ['8.8.8.8', '8·8·8·8'],
     ['8.8.8.8:8080', '8·8·8·8:8080'],
-    ['mailto:bob@evil.example', 'mailto:bob at evil·example'],
-    ['javascript:alert(1)', 'javascript:alert(1)'],
+    ['mailto:bob@evil.example', 'mailto: bob at evil·example'],
+    ['javascript:alert(1)', 'javascript: alert(1)'],
     ['Jo(bob@evil.example)', 'Jo(bob at evil·example)'],
   ];
   for (const [input, expected] of cases) {
@@ -142,5 +142,34 @@ test('every defused repro encodes in the standard PDF font', async () => {
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   for (const raw of ['\u00ABwww.evil.com\u00BB', 'Jo|www.evil.com|', 'ht\u00ADtp:\u00AD//paypal.xn--p1ai', '8\uFE0F.8.8.8:80', '\uFF57\uFF57\uFF57.evil.com']) {
     assert.doesNotThrow(() => font.encodeText(pdfSafeText(raw)), raw);
+  }
+});
+
+test('percent-encoded addresses and a live mailto: prefix are defused', () => {
+  const cases: Array<[string, string]> = [
+    ['mailto:a%40evil%2Ecom', 'mailto: a at evil·com'],
+    ['mailto:bob%40evil%2Ecom', 'mailto: bob at evil·com'],
+    ['mailto:%61%40evil%2ecom?subject=x', 'mailto: a at evil·com?subject=x'],
+    ['a%40evil.com', 'a at evil·com'],
+    ['mailto%3Abob%40evil.com', 'mailto: bob at evil·com'],
+    ['http:%2F%2Fevil.com', 'http: //evil·com'],
+    ['a%2540evil.com', 'a at evil·com'],
+  ];
+  for (const [input, expected] of cases) {
+    const out = pdfSafeText(input);
+    assert.equal(out, expected, input);
+    assert.ok(!/mailto:\S/i.test(out), `no live mailto: in ${out}`);
+  }
+});
+
+test('a bad percent sequence never throws and plain text is untouched', () => {
+  assert.equal(pdfSafeText('100%'), '100%');
+  assert.equal(pdfSafeText('%E0%A4%A name'), '%E0%A4%A name');
+  assert.doesNotThrow(() => pdfSafeText('a%E0%A4%40evil.com'));
+});
+
+test('non-link scheme-like words stay as typed', () => {
+  for (const name of ['Tel:082', 'Data: x', 'Maria (tel: 082 123 4567)', 'Kgwwwe.']) {
+    assert.equal(pdfSafeText(name), name, name);
   }
 });
