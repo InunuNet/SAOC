@@ -277,6 +277,11 @@ export function envOfFormRecord(deployEnv: unknown): 'live' | 'beta' {
   return deployEnv === 'live' ? 'live' : 'beta';
 }
 
+/** True when two form records belong to the same environment (both live, or both beta). */
+export function formRecordsShareEnv(a: unknown, b: unknown): boolean {
+  return envOfFormRecord(a) === envOfFormRecord(b);
+}
+
 export function formRecordVisibleIn(env: DeployEnv, deployEnv: unknown): boolean {
   if (env === 'unknown') return false;
   return (envOfFormRecord(deployEnv) === 'live') === (env === 'live');

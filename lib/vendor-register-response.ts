@@ -312,10 +312,18 @@ export const FORM_SESSION_MISMATCH_MESSAGE =
 /** Shown when a registered vendor's corrections were saved (POST /api/vendors/register/edit). */
 export const VENDOR_EDIT_SUCCESS_MESSAGE = 'Thank you. Your corrections have been saved.';
 
+/** Shown when the vendor pressed send without changing anything; their one correction is kept. */
+export const VENDOR_EDIT_NO_CHANGES_MESSAGE =
+  'You have not changed anything yet. Make your corrections, then press Send my corrections.';
+
+/** The edit route's code for that answer (lib/vendor-registration-edit-handler.ts). */
+const VENDOR_EDIT_NO_CHANGES_STATUS = 422;
+const VENDOR_EDIT_NO_CHANGES_CODE = 'no-changes';
+
 /**
  * The correction route's answer as UI copy. Its success is a 200 with its own message (never the
- * create route's "received", and never a payment link); every other answer reads the same as a
- * registration's.
+ * create route's "received", and never a payment link), and a submit that changed nothing gets
+ * its own plain answer; every other answer reads the same as a registration's.
  */
 export function describeVendorEditResponse(
   status: number,
@@ -323,6 +331,13 @@ export function describeVendorEditResponse(
 ): VendorRegisterResponseDescription {
   if (status === 200 && isSuccessBody(body)) {
     return { kind: 'success', id: body.id, message: VENDOR_EDIT_SUCCESS_MESSAGE };
+  }
+  if (
+    status === VENDOR_EDIT_NO_CHANGES_STATUS &&
+    isGenericErrorBody(body) &&
+    body.error === VENDOR_EDIT_NO_CHANGES_CODE
+  ) {
+    return { kind: 'error', message: VENDOR_EDIT_NO_CHANGES_MESSAGE };
   }
   return describeVendorRegistrationResponse(status, body);
 }

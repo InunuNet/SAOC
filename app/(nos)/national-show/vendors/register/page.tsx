@@ -1,7 +1,7 @@
 import { buildVendorRegisterPrefill, type VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import { getSecret } from '@/lib/secrets';
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { initAdmin } from '@/lib/firebase-admin';
@@ -10,8 +10,13 @@ import { NosSection } from '@/components/nos/NosSection';
 import { VendorRegisterForm, VendorRegistrationCodeEntryForm } from '@/components/vendors';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { mapStoredSubmissionToFormState } from '@/lib/vendor-register-edit-prefill';
-import { isRegistrationConsumed } from '@/lib/vendor-code-reissue';
-import { boundEditSubmissionId, isEditWindowOpen } from '@/lib/vendor-registration-edit';
+import { isRegistrationClosedForCreate } from '@/lib/vendor-code-reissue';
+import { hostContextOfHeaders } from '@/lib/request-deploy-env';
+import {
+  boundEditSubmissionId,
+  isBoundSubmissionUsable,
+  isEditWindowOpen,
+} from '@/lib/vendor-registration-edit';
 import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
 import type { VendorRegisterFormState } from '@/lib/vendor-register-form-payload';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
@@ -227,8 +232,9 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     return SESSION_UNUSABLE;
   }
 
-  // The one "registered" test the reopen and the edit window share (token or older code stamp).
-  if (data && isRegistrationConsumed(data)) {
+  // The one test the create route and its claim share: a registered application (token or
+  // older code stamp), or one reopened for corrections, only ever gets the correction form.
+  if (data && isRegistrationClosedForCreate(data)) {
     return readEditSession(db, secret, verification.applicationId, verification.generation, data);
   }
   if (data?.status !== 'approved') {
@@ -261,8 +267,8 @@ async function readStandPrices() {
 
 /**
  * A registered vendor whose form an admin reopened: the stored registration, ready to correct.
- * Anything short of an open window, or a bound registration that cannot be found or no longer
- * belongs to this application, is the gate.
+ * Anything short of an open window, or a bound registration that cannot be found, no longer
+ * belongs to this application, or belongs to the other environment, is the gate.
  */
 async function readEditSession(
   db: FirebaseFirestore.Firestore,
@@ -276,8 +282,15 @@ async function readEditSession(
   const submissionId = boundEditSubmissionId(application);
   if (submissionId === null) return SESSION_UNUSABLE;
   const found = await db.collection(VENDOR_SUBMISSIONS_COLLECTION).doc(submissionId).get();
-  const stored = found.data();
-  if (!found.exists || !stored || stored.applicationId !== applicationId) return SESSION_UNUSABLE;
+  const stored = found.exists ? found.data() : undefined;
+  // Both records must belong to this host's environment (live or beta), as the edit route checks.
+  const { env } = hostContextOfHeaders(await headers());
+  if (
+    !stored ||
+    !isBoundSubmissionUsable({ env, applicationId, application, submission: stored })
+  ) {
+    return SESSION_UNUSABLE;
+  }
   const businessName = typeof application.businessName === 'string' ? application.businessName : '';
   return {
     usable: true,

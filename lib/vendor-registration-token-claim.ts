@@ -18,6 +18,8 @@
  * callback may be retried, so the long, retry-unsafe submission must stay outside it.
  */
 
+import { isRegistrationClosedForCreate } from './vendor-code-reissue';
+
 /** Only the two reads the claim performs on the application snapshot. */
 export interface ApplicationSnapshotLike {
   exists: boolean;
@@ -69,7 +71,7 @@ function readGeneration(data: Record<string, unknown> | undefined): number {
 
 /**
  * Reads the application, re-checks that it exists, is `approved`, has NOT already been
- * consumed, and (when `expectedGeneration` is supplied) still carries the registration-code
+ * consumed (either stamp) and has no correction window bound to it, and (when `expectedGeneration` is supplied) still carries the registration-code
  * generation the caller's session was minted from, then writes `registrationTokenConsumedAt`
  * -- all inside one transaction. Additive
  * only: a single-key `transaction.update()`, never a full-document overwrite.
@@ -88,10 +90,12 @@ export async function claimRegistrationToken(
       const snapshot = await transaction.get(applicationRef);
       const data = snapshot.data();
 
+      // Either consumed stamp, or a bound correction window, closes the create path: a session
+      // issued for a correction may never start a second registration.
       if (
         !snapshot.exists ||
         data?.['status'] !== 'approved' ||
-        Boolean(data?.['registrationTokenConsumedAt'])
+        isRegistrationClosedForCreate(data)
       ) {
         return false;
       }

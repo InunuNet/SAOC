@@ -16,6 +16,7 @@ import {
   type VendorEditFreshRead,
   type VendorEditHistoryEntry,
 } from './vendor-registration-edit';
+import { MARKETING_ASSET_SLOTS, type MarketingAssetSlot } from './vendor-marketing-upload';
 import { parseMarketingAssetRefs, type MarketingAssetRefs } from './vendor-staged-marketing-assets';
 import {
   buildVendorSubmission,
@@ -28,12 +29,14 @@ export const VENDOR_EDIT_ASSET_FIELDS = {
   'product-photo-1': { path: 'productPhoto1Path', uploadedAt: 'productPhoto1UploadedAt' },
   'product-photo-2': { path: 'productPhoto2Path', uploadedAt: 'productPhoto2UploadedAt' },
   'product-photo-3': { path: 'productPhoto3Path', uploadedAt: 'productPhoto3UploadedAt' },
-} as const;
-
-type AssetSlot = keyof typeof VENDOR_EDIT_ASSET_FIELDS;
+} as const satisfies Record<MarketingAssetSlot, { path: string; uploadedAt: string }>;
 
 /** The same refusal the route gives for a missing or stale session. */
 export const VENDOR_EDIT_INVALID_LINK_MESSAGE = 'This registration link is no longer valid.';
+
+/** Error code for a submit that changed nothing (mapped to plain words in the browser). */
+export const VENDOR_EDIT_NO_CHANGES_CODE = 'no-changes';
+const NO_CHANGES_STATUS = 422;
 
 /** The planned write, worked out from the submission and application as the commit reads them. */
 export interface VendorEditPlan {
@@ -47,7 +50,9 @@ export interface VendorEditPlan {
   mismatchNotice: { applicationEmail: string; registrationEmail: string } | null;
 }
 
-export type VendorEditCommitOutcome = { ok: true; plan: VendorEditPlan } | { ok: false };
+export type VendorEditCommitOutcome =
+  | { ok: true; plan: VendorEditPlan }
+  | { ok: false; reason: 'window-closed' | 'no-changes' };
 
 export interface VendorEditHandlerDeps {
   now: Date;
@@ -70,8 +75,9 @@ export interface VendorEditHandlerDeps {
   discardAssets(paths: string[]): Promise<void>;
   /**
    * One transaction: re-checks the window, re-reads the bound submission, runs `plan` on it and
-   * writes the plan's patch together with the window's close. `{ ok: false }` when the window is
-   * no longer open for this session; throws when the write fails.
+   * writes the plan's patch together with the window's close. `window-closed` when the window
+   * is no longer open for this session, `no-changes` when the plan changes nothing (nothing is
+   * written); throws when the write fails.
    */
   commit(plan: (fresh: VendorEditFreshRead) => VendorEditPlan): Promise<VendorEditCommitOutcome>;
   sendAdminNotice(input: {
@@ -105,14 +111,20 @@ function invalid(fieldErrors: string[]): VendorEditHandlerResult {
  * (paymentReference, status, anything else) is dropped before validation, so it can neither be
  * written nor change what is.
  */
+/** A plain object as a string-keyed record, or null for anything else (array, null, primitive). */
+function asPlainRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const entries: Array<[string, unknown]> = Object.entries(value);
+  return Object.fromEntries(entries);
+}
+
 function editableInput(
   raw: Record<string, unknown>,
   stored: Record<string, unknown>,
 ): Record<string, unknown> {
-  const original = buildVendorRegistrationPayload(mapStoredSubmissionToFormState(stored)) as Record<
-    string,
-    unknown
-  >;
+  const original = asPlainRecord(
+    buildVendorRegistrationPayload(mapStoredSubmissionToFormState(stored)),
+  ) ?? {};
   const next: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (isVendorEditPatchableKey(key) || key === 'marketingAssets') next[key] = value;
@@ -124,7 +136,7 @@ function editableInput(
 interface PlanInputs {
   built: Record<string, unknown> & { businessName: string; contactEmail: string };
   assetPatch: Record<string, string | Date>;
-  assetSlots: AssetSlot[];
+  assetSlots: MarketingAssetSlot[];
 }
 
 /** Pure: the commit may run it more than once. */
@@ -193,10 +205,9 @@ export async function handleVendorRegistrationEdit(
   rawInput: unknown,
   deps: VendorEditHandlerDeps,
 ): Promise<VendorEditHandlerResult> {
-  if (typeof rawInput !== 'object' || rawInput === null || Array.isArray(rawInput)) {
-    return invalid(['input must be an object']);
-  }
-  const input = editableInput(rawInput as Record<string, unknown>, deps.stored.data);
+  const raw = asPlainRecord(rawInput);
+  if (raw === null) return invalid(['input must be an object']);
+  const input = editableInput(raw, deps.stored.data);
 
   const parsedRefs = parseMarketingAssetRefs(input['marketingAssets']);
   if (!parsedRefs.ok) return invalid([`marketingAssets ${parsedRefs.error}`]);
@@ -207,12 +218,14 @@ export async function handleVendorRegistrationEdit(
   const remainingErrors = withoutLockedFieldErrors(validation.errors);
   if (remainingErrors.length > 0) return invalid(remainingErrors);
 
-  // Safe only because the validator just proved the shape (same as the create path).
+  // Assertion: validateVendorSubmissionInput just proved this shape but is not a type guard
+  // (the create path relies on it the same way, lib/vendor-registration-handler.ts).
   const built = buildVendorSubmission(input as VendorSubmissionDraft, deps.now);
 
   let assetPatch: Record<string, string | Date> = {};
   let promotedPaths: string[] = [];
-  const assetSlots = Object.keys(parsedRefs.refs) as AssetSlot[];
+  const refs = parsedRefs.refs;
+  const assetSlots = MARKETING_ASSET_SLOTS.filter((slot) => refs[slot] !== undefined);
   if (assetSlots.length > 0) {
     const attached = await deps.attachMarketingAssets(deps.stored.id, parsedRefs.refs);
     if (!attached.ok) return invalid([`marketingAssets ${attached.error}`]);
@@ -229,7 +242,9 @@ export async function handleVendorRegistrationEdit(
   }
   if (!outcome.ok) {
     if (promotedPaths.length > 0) await deps.discardAssets(promotedPaths);
-    return { status: 403, body: { error: VENDOR_EDIT_INVALID_LINK_MESSAGE } };
+    return outcome.reason === 'no-changes'
+      ? { status: NO_CHANGES_STATUS, body: { error: VENDOR_EDIT_NO_CHANGES_CODE } }
+      : { status: 403, body: { error: VENDOR_EDIT_INVALID_LINK_MESSAGE } };
   }
 
   const { plan } = outcome;

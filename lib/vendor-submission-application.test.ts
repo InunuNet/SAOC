@@ -83,3 +83,54 @@ test('a stored applicationId whose document is gone falls back to the match', as
   );
   assert.equal(found?.id, 'app-3');
 });
+
+// QA round 2: the match never crosses environments (a live record with a beta application).
+test('a live submission never matches a beta application by email and name', async () => {
+  const db = fakeDb([
+    { id: 'beta-app', data: { businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'beta' } },
+  ]);
+  const found = await findApplicationForSubmission(
+    db,
+    submission({ businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'live' }),
+  );
+  assert.equal(found, null);
+});
+
+test('a beta submission never matches a live application by email and name', async () => {
+  const db = fakeDb([
+    { id: 'live-app', data: { businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'live' } },
+  ]);
+  const found = await findApplicationForSubmission(
+    db,
+    submission({ businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'beta' }),
+  );
+  assert.equal(found, null);
+});
+
+test('with one application in each environment, each submission finds its own', async () => {
+  const db = fakeDb([
+    { id: 'live-app', data: { businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'live' } },
+    { id: 'beta-app', data: { businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'beta' } },
+  ]);
+  const live = await findApplicationForSubmission(
+    db,
+    submission({ businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'live' }),
+  );
+  const beta = await findApplicationForSubmission(
+    db,
+    submission({ businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'beta' }),
+  );
+  assert.equal(live?.id, 'live-app');
+  assert.equal(beta?.id, 'beta-app');
+});
+
+test('a stored applicationId pointing at the other environment is not followed', async () => {
+  const db = fakeDb([
+    { id: 'beta-app', data: { businessName: 'Cape Orchids', contactEmail: 'v@example.test', deployEnv: 'beta' } },
+  ]);
+  const found = await findApplicationForSubmission(
+    db,
+    submission({ applicationId: 'beta-app', deployEnv: 'live' }),
+  );
+  assert.equal(found, null);
+});

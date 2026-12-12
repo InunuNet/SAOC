@@ -1016,6 +1016,9 @@ export interface VendorApplication {
   /** Set, in the same transaction as the correction itself, when the vendor sends their
    *  corrections; null while the window is open. */
   editCompletedAt?: Date | null;
+  /** 'live' or 'beta' stamp written at submit (lib/deploy-env.ts envOfFormRecord); absent on
+   *  records from before the split, which count as beta. */
+  deployEnv?: string | null;
 }
 
 // Caller-supplied subset of VendorApplication -- id/status/submittedAt/reviewedBy/reviewedAt/

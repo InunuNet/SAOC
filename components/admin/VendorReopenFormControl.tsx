@@ -14,6 +14,15 @@ const DONE_TEXT = 'The form is reopened and the vendor has been emailed a new co
 const CONFIRM_NOTE =
   'The vendor gets a new code by email and can correct their details once. Their stand size, tables, chairs and gas equipment stay as they are.';
 
+const CONFLICT_STATUS = 409;
+
+/** A string field of a JSON body, or '' when the body has none. */
+function stringField(body: unknown, key: string): string {
+  if (typeof body !== 'object' || body === null || !(key in body)) return '';
+  const value: unknown = Reflect.get(body, key);
+  return typeof value === 'string' ? value : '';
+}
+
 interface Props {
   /** The vendor submission id. */
   submissionId: string;
@@ -37,20 +46,21 @@ export function VendorReopenFormControl({ submissionId }: Props) {
           method: 'POST',
         });
         const body: unknown = await response.json().catch(() => ({}));
-        const emailError =
-          typeof body === 'object' && body !== null && 'emailError' in body
-            ? String((body as { emailError: unknown }).emailError)
-            : '';
-        return { ok: response.ok, emailError };
+        return {
+          ok: response.ok,
+          emailError: stringField(body, 'emailError'),
+          // A refusal (409) names its reason in plain words and says nothing was changed.
+          refusal: response.status === CONFLICT_STATUS ? stringField(body, 'error') : '',
+        };
       } catch {
-        return { ok: false, emailError: '' };
+        return { ok: false, emailError: '', refusal: '' };
       } finally {
         setBusy(false);
       }
     });
     if (outcome === null) return;
     setFailed(!outcome.ok);
-    setMessage(outcome.ok ? outcome.emailError || DONE_TEXT : FAILURE_TEXT);
+    setMessage(outcome.ok ? outcome.emailError || DONE_TEXT : outcome.refusal || FAILURE_TEXT);
     if (outcome.ok) {
       setConfirming(false);
       router.refresh();

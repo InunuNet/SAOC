@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import type { DeployEnv } from './deploy-env.ts';
 import type { VendorSubmission } from '../types/index.ts';
 import {
+  canReopenForCorrections,
+  decideReissue,
   decideReopen,
   decideReopenLink,
+  isRegistrationClosedForCreate,
   REOPEN_APPLICATION_LINKED_ELSEWHERE_ERROR,
+  REOPEN_OTHER_SITE_ERROR,
   REOPEN_SUBMISSION_LINKED_ELSEWHERE_ERROR,
 } from './vendor-code-reissue.ts';
 import {
@@ -24,15 +29,19 @@ import { buildVendorRegistrationPayload } from './vendor-register-form-payload.t
 import {
   describeVendorEditResponse,
   describeVendorRegistrationResponse,
+  VENDOR_EDIT_NO_CHANGES_MESSAGE,
   VENDOR_EDIT_SUCCESS_MESSAGE,
 } from './vendor-register-response.ts';
 import {
   handleVendorRegistrationEdit,
+  VENDOR_EDIT_NO_CHANGES_CODE,
   type VendorEditHandlerDeps,
 } from './vendor-registration-edit-handler.ts';
+import { claimRegistrationToken } from './vendor-registration-token-claim.ts';
 import {
   buildVendorEditPatch,
   commitVendorEdit,
+  isBoundSubmissionUsable,
   isEditWindowOpen,
   isVendorEditPatchableKey,
   VENDOR_EDIT_PATCHABLE_KEYS,
@@ -198,7 +207,12 @@ function emptyRecorded(): Recorded {
 function makeDeps(
   db: FakeDb,
   recorded: Recorded,
-  options: { generation?: number; submissionId?: string; beforeCommit?: () => void } = {},
+  options: {
+    generation?: number;
+    submissionId?: string;
+    beforeCommit?: () => void;
+    env?: DeployEnv;
+  } = {},
 ): VendorEditHandlerDeps {
   const submissionId = options.submissionId ?? 'sub1';
   const stored = db.read(`vendorSubmissions/${submissionId}`) ?? {};
@@ -220,7 +234,8 @@ function makeDeps(
         expectedGeneration: options.generation ?? 3,
         completedAt: NOW,
         submissionRefFor: (id) => db.ref(`vendorSubmissions/${id}`),
-        isVisible: () => true,
+        // The fixtures carry no deployEnv stamp, which reads as beta (lib/deploy-env.ts).
+        env: options.env ?? 'beta',
         plan,
       });
     },
@@ -420,15 +435,75 @@ test('an edit updates the submission in place and ignores locked fields in the r
   assert.equal(db.read(APP_PATH)?.editCompletedAt, NOW, 'the window closes in the same commit');
 });
 
-test('an edit with nothing changed writes nothing to the submission and sends no notice', async () => {
+test('a submit that changes nothing writes nothing, keeps the window open and says so', async () => {
   const db = seededDb();
   const before = { ...db.read('vendorSubmissions/sub1') };
   const recorded = emptyRecorded();
   const result = await handleVendorRegistrationEdit(payloadFor({}), makeDeps(db, recorded));
-  assert.equal(result.status, 200);
+  assert.equal(result.status, 422);
+  assert.deepEqual(result.body, { error: VENDOR_EDIT_NO_CHANGES_CODE });
   assert.deepEqual(db.read('vendorSubmissions/sub1'), before);
   assert.equal(recorded.adminNotices.length, 0);
-  assert.equal(db.read(APP_PATH)?.editCompletedAt, NOW, 'the one correction is still used');
+  assert.equal(db.read(APP_PATH)?.editCompletedAt, null, 'the one correction is not used up');
+  assert.deepEqual(describeVendorEditResponse(result.status, result.body), {
+    kind: 'error',
+    message: VENDOR_EDIT_NO_CHANGES_MESSAGE,
+  });
+  assert.equal(
+    VENDOR_EDIT_NO_CHANGES_MESSAGE,
+    'You have not changed anything yet. Make your corrections, then press Send my corrections.',
+  );
+  const corrected = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Phalaenopsis' }),
+    makeDeps(db, recorded),
+  );
+  assert.equal(corrected.status, 200, 'the real correction still goes through afterwards');
+});
+
+test('an older record missing three yes/no answers shows no phantom changes', async () => {
+  const older = storedDoc();
+  delete older.tradingNameSameAsBusiness;
+  delete older.postalAddressSameAsPhysical;
+  delete older.storageRiskAcknowledged;
+  // Lists an older record never stored either: the form sends them back empty.
+  delete older.paymentMethodsAccepted;
+  delete older.wasteTypes;
+  delete older.vehicles;
+  const db = seededDb(openApplication(), { sub1: older });
+  const recorded = emptyRecorded();
+  const unchanged = await handleVendorRegistrationEdit(payloadFor({}, older), makeDeps(db, recorded));
+  assert.equal(unchanged.status, 422, 'absent and "no" are the same answer');
+  const result = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Phalaenopsis' }, older),
+    makeDeps(db, recorded),
+  );
+  assert.equal(result.status, 200);
+  assert.deepEqual(recorded.adminNotices, [['productDescription']]);
+  const saved = db.read('vendorSubmissions/sub1') ?? {};
+  assert.equal('storageRiskAcknowledged' in saved, false, 'nothing written for an unchanged answer');
+  const history = saved.editHistory as { union: { changedFields: string[] } }; // test double shape
+  assert.deepEqual(history.union.changedFields, ['productDescription']);
+});
+
+test('a stored blank and a form blank are the same answer; a real value still counts', () => {
+  const stored = storedDoc({ tradingName: '', foodVendorCertifications: [] });
+  const built = buildVendorSubmission(BASE as never, NOW) as Record<string, unknown>;
+  assert.deepEqual(buildVendorEditPatch(stored, built, DELETE).changedFields, []);
+  const named = buildVendorSubmission({ ...BASE, tradingName: 'Cape Orchids Nursery' } as never, NOW);
+  assert.deepEqual(
+    buildVendorEditPatch(stored, named as Record<string, unknown>, DELETE).changedFields,
+    ['tradingName'],
+  );
+});
+
+test('an older record whose missing answer the vendor now ticks yes records a real change', () => {
+  const older = storedDoc();
+  delete older.storageRiskAcknowledged;
+  const built = buildVendorSubmission({ ...BASE, storageRiskAcknowledged: true } as never, NOW) as Record<
+    string,
+    unknown
+  >;
+  assert.deepEqual(buildVendorEditPatch(older, built, DELETE).changedFields, ['storageRiskAcknowledged']);
 });
 
 test('an invalid edit is refused with field errors, nothing is written and the window stays open', async () => {
@@ -568,6 +643,8 @@ test('decideReopenLink refuses an application already linked to a different subm
       submissionApplicationId: undefined,
       applicationId: 'app1',
       linkedSubmissionIds: ['S1'],
+      submissionDeployEnv: 'live',
+      applicationDeployEnv: 'live',
     }),
     { ok: false, error: REOPEN_APPLICATION_LINKED_ELSEWHERE_ERROR },
   );
@@ -580,6 +657,8 @@ test('decideReopenLink refuses a submission that names a different application',
       submissionApplicationId: 'app9',
       applicationId: 'app1',
       linkedSubmissionIds: [],
+      submissionDeployEnv: 'live',
+      applicationDeployEnv: 'live',
     }),
     { ok: false, error: REOPEN_SUBMISSION_LINKED_ELSEWHERE_ERROR },
   );
@@ -592,6 +671,8 @@ test('decideReopenLink allows the linked submission, and stamps an older unlinke
       submissionApplicationId: 'app1',
       applicationId: 'app1',
       linkedSubmissionIds: ['S1'],
+      submissionDeployEnv: 'live',
+      applicationDeployEnv: 'live',
     }),
     { ok: true, stampApplicationId: false },
   );
@@ -601,6 +682,8 @@ test('decideReopenLink allows the linked submission, and stamps an older unlinke
       submissionApplicationId: undefined,
       applicationId: 'app1',
       linkedSubmissionIds: [],
+      submissionDeployEnv: 'live',
+      applicationDeployEnv: 'live',
     }),
     { ok: true, stampApplicationId: true },
   );
@@ -718,11 +801,154 @@ test('an older record (code stamp only) can be reopened and its new code verifie
   });
 });
 
-test('the form page and the upload route use the shared registered test', () => {
-  const page = readFileSync('app/(nos)/national-show/vendors/register/page.tsx', 'utf8');
-  const upload = readFileSync('app/api/vendors/register/marketing-asset/route.ts', 'utf8');
-  assert.match(page, /isRegistrationConsumed\(data\)/);
-  assert.match(upload, /isRegistrationConsumed\(application/);
+const RECORD_SHAPES: Array<[string, Record<string, unknown>]> = [
+  ['token stamp', { registrationTokenConsumedAt: EARLIER }],
+  ['older code stamp only', { registrationTokenConsumedAt: undefined, registrationCodeConsumedAt: EARLIER }],
+];
+
+function registeredApplication(
+  shape: Record<string, unknown>,
+  reopened: boolean,
+): Record<string, unknown> {
+  const base = {
+    status: 'approved',
+    contactEmail: APPLICATION_EMAIL,
+    registrationCodeGeneration: 3,
+    registrationCodeId: '1234',
+    registrationCodeNameSlug: 'cape-orchids',
+    ...shape,
+  };
+  return reopened
+    ? { ...base, editReopenedAt: NOW, editCompletedAt: null, editSubmissionId: 'sub1' }
+    : base;
+}
+
+/** The candidate the verify-code route builds from the same document (route.ts candidateFromData). */
+function verifyCandidateFor(application: Record<string, unknown>): VendorRegistrationCodeCandidate {
+  const consumed = application.registrationTokenConsumedAt ?? application.registrationCodeConsumedAt;
+  return registeredCandidate({
+    registrationCodeConsumedAt: consumed instanceof Date ? consumed : null,
+    editWindowOpen: isEditWindowOpen(application, 3),
+  });
+}
+
+async function claimOn(application: Record<string, unknown>): Promise<{ won: boolean; unchanged: boolean }> {
+  const db = seededDb(application);
+  const before = { ...db.read(APP_PATH) };
+  const ref = { path: APP_PATH, update: async () => assert.fail('the claim writes only in its transaction') };
+  const won = await claimRegistrationToken(db, ref, { consumedAt: LATER, expectedGeneration: 3 });
+  return { won, unchanged: JSON.stringify(db.read(APP_PATH)) === JSON.stringify(before) };
+}
+
+for (const [label, shape] of RECORD_SHAPES) {
+  test(`${label}, registered: reopen offered and allowed; no reissue, no code, no new registration`, async () => {
+    const application = registeredApplication(shape, false);
+    assert.equal(canReopenForCorrections(application), true, 'admin button shown');
+    assert.equal(decideReopen(application, {}).ok, true, 'reopen route allows');
+    assert.equal(decideReissue(application, {}).ok, false, 'reissue refused');
+    assert.equal(isEditWindowOpen(application, 3), false);
+    assert.deepEqual(verifyVendorRegistrationCode(TYPED, [verifyCandidateFor(application)], NOW), {
+      ok: false,
+    });
+    assert.equal(isRegistrationClosedForCreate(application), true);
+    assert.deepEqual(await claimOn(application), { won: false, unchanged: true });
+  });
+
+  test(`${label}, reopened: the code verifies for the edit, but can never create a registration`, async () => {
+    const application = registeredApplication(shape, true);
+    assert.equal(isEditWindowOpen(application, 3), true);
+    assert.deepEqual(verifyVendorRegistrationCode(TYPED, [verifyCandidateFor(application)], NOW), {
+      ok: true,
+      applicationId: 'app1',
+    });
+    assert.equal(isRegistrationClosedForCreate(application), true, 'create route refuses up front');
+    assert.deepEqual(await claimOn(application), { won: false, unchanged: true }, 'claim refuses');
+    const db = seededDb(application);
+    const result = await handleVendorRegistrationEdit(
+      payloadFor({ productDescription: 'Phalaenopsis', boothSize: 'triple' }),
+      makeDeps(db, emptyRecorded()),
+    );
+    assert.equal(result.status, 200, 'the edit path is the one that works');
+    assert.equal(db.read('vendorSubmissions/sub1')?.boothSize, 'double');
+  });
+}
+
+test('an approved application that has not registered: no reopen, and its claim still works', async () => {
+  const application = registeredApplication({}, false);
+  assert.equal(canReopenForCorrections(application), false);
+  assert.equal(isRegistrationClosedForCreate(application), false);
+  assert.deepEqual(await claimOn(application), { won: true, unchanged: false });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Environment: a live record never pairs with a beta one.
+
+test('decideReopenLink refuses a live submission with a beta application, and the reverse', () => {
+  for (const [submissionDeployEnv, applicationDeployEnv] of [
+    ['live', 'beta'],
+    ['live', undefined],
+    ['beta', 'live'],
+    [undefined, 'live'],
+  ]) {
+    assert.deepEqual(
+      decideReopenLink({
+        submissionId: 'S1',
+        submissionApplicationId: undefined,
+        applicationId: 'app1',
+        linkedSubmissionIds: [],
+        submissionDeployEnv,
+        applicationDeployEnv,
+      }),
+      { ok: false, error: REOPEN_OTHER_SITE_ERROR },
+      `${String(submissionDeployEnv)} submission, ${String(applicationDeployEnv)} application`,
+    );
+  }
+});
+
+test('the edit is refused when the application and submission belong to different sites', async () => {
+  const cases: Array<[DeployEnv, unknown, unknown]> = [
+    ['live', 'live', 'beta'],
+    ['live', 'beta', 'live'],
+    ['beta', 'live', 'beta'],
+    ['beta', 'beta', 'live'],
+  ];
+  for (const [env, applicationEnv, submissionEnv] of cases) {
+    const db = seededDb(openApplication({ deployEnv: applicationEnv }), {
+      sub1: storedDoc({ deployEnv: submissionEnv }),
+    });
+    const result = await handleVendorRegistrationEdit(
+      payloadFor({ productDescription: 'Corrected' }),
+      makeDeps(db, emptyRecorded(), { env }),
+    );
+    assert.equal(result.status, 403, `${env} host, ${String(applicationEnv)}/${String(submissionEnv)}`);
+    assert.equal(db.read('vendorSubmissions/sub1')?.productDescription, 'Cattleya hybrids');
+  }
+  const live = seededDb(openApplication({ deployEnv: 'live' }), { sub1: storedDoc({ deployEnv: 'live' }) });
+  const ok = await handleVendorRegistrationEdit(
+    payloadFor({ productDescription: 'Corrected' }),
+    makeDeps(live, emptyRecorded(), { env: 'live' }),
+  );
+  assert.equal(ok.status, 200);
+});
+
+test('isBoundSubmissionUsable: both records must be visible on the host and linked', () => {
+  const application = openApplication({ deployEnv: 'live' });
+  const submission = storedDoc({ deployEnv: 'live' });
+  assert.equal(isBoundSubmissionUsable({ env: 'live', applicationId: 'app1', application, submission }), true);
+  assert.equal(isBoundSubmissionUsable({ env: 'beta', applicationId: 'app1', application, submission }), false);
+  assert.equal(
+    isBoundSubmissionUsable({
+      env: 'live',
+      applicationId: 'app1',
+      application,
+      submission: storedDoc({ deployEnv: 'beta' }),
+    }),
+    false,
+  );
+  assert.equal(
+    isBoundSubmissionUsable({ env: 'live', applicationId: 'app2', application, submission }),
+    false,
+  );
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -830,8 +1056,8 @@ test('a request cannot answer the gas question on an edit: locked values stay as
     payloadFor({ bringsGasEquipment: true, gasEquipmentEntries: [{ equipmentType: 'Stove' }] }, legacy),
     makeDeps(db, emptyRecorded()),
   );
-  assert.equal(result.status, 200);
-  assert.deepEqual(db.read('vendorSubmissions/sub1'), before, 'nothing else changed');
+  assert.equal(result.status, 422, 'only locked answers differed, so nothing changed');
+  assert.deepEqual(db.read('vendorSubmissions/sub1'), before);
 });
 
 test('withoutLockedFieldErrors drops only locked-field messages', () => {

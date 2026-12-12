@@ -17,6 +17,7 @@ import { sendVendorEmailMismatchNotice } from '@/lib/vendor-email-mismatch-notic
 import {
   MARKETING_ASSET_ALLOWED_MIME_TYPES,
   MARKETING_ASSET_MAX_BYTES,
+  MARKETING_ASSET_SLOTS,
 } from '@/lib/vendor-marketing-upload';
 import {
   FORM_SESSION_MISMATCH_ERROR,
@@ -32,6 +33,7 @@ import {
 import {
   boundEditSubmissionId,
   commitVendorEdit,
+  isBoundSubmissionUsable,
   isEditWindowOpen,
 } from '@/lib/vendor-registration-edit';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
@@ -89,9 +91,9 @@ async function promoteStagedAssets(
   const patch: Record<string, string | Date> = {};
   const promotedPaths: string[] = [];
   try {
-    for (const [slot, ref] of Object.entries(refs) as Array<
-      [keyof typeof VENDOR_EDIT_ASSET_FIELDS, string]
-    >) {
+    for (const slot of MARKETING_ASSET_SLOTS) {
+      const ref = refs[slot];
+      if (ref === undefined) continue;
       const source = bucket.file(stagingPathFor(applicationId, ref));
       const [exists] = await source.exists();
       if (!exists) return await failAttach(bucket, promotedPaths, 'a staged file is missing.');
@@ -102,7 +104,7 @@ async function promoteStagedAssets(
         !Number.isFinite(size) ||
         size <= 0 ||
         size > MARKETING_ASSET_MAX_BYTES ||
-        !(MARKETING_ASSET_ALLOWED_MIME_TYPES as readonly string[]).includes(contentType)
+        !MARKETING_ASSET_ALLOWED_MIME_TYPES.some((allowed) => allowed === contentType)
       ) {
         return await failAttach(bucket, promotedPaths, 'a staged file is not valid.');
       }
@@ -156,7 +158,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       ? NextResponse.json({ error: 'Request body too large.' }, { status: 413 })
       : NextResponse.json({ error: 'Malformed JSON body.' }, { status: 400 });
   }
-  if (typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
+  const body = parsed.value;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     return invalidResponse();
   }
 
@@ -173,8 +176,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const verification = verifyVendorRegistrationToken({ token: sessionToken, secret, now });
   if (!verification.ok || verification.generation === null) return invalidResponse();
 
-  const { [VENDOR_REGISTER_FORM_BINDING_FIELD]: formFor, ...submissionInput } =
-    parsed.value as Record<string, unknown>;
+  const submissionInput: Record<string, unknown> = Object.fromEntries(
+    Object.entries(body).filter(([key]) => key !== VENDOR_REGISTER_FORM_BINDING_FIELD),
+  );
+  const formFor: unknown = Object.entries(body).find(
+    ([key]) => key === VENDOR_REGISTER_FORM_BINDING_FIELD,
+  )?.[1];
   if (!isVendorRegisterFormBindingValid(secret, verification.applicationId, formFor)) {
     return NextResponse.json({ error: FORM_SESSION_MISMATCH_ERROR }, { status: 409 });
   }
@@ -198,12 +205,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // The exact submission the admin reopened, never a lookup by applicationId.
   const submissions = db.collection(VENDOR_SUBMISSIONS_COLLECTION);
   const storedSnapshot = await submissions.doc(boundSubmissionId).get();
-  const storedData = storedSnapshot.data();
+  const storedData = storedSnapshot.exists ? storedSnapshot.data() : undefined;
   if (
-    !storedSnapshot.exists ||
     !storedData ||
-    storedData.applicationId !== verification.applicationId ||
-    !formRecordVisibleIn(formEnv.env, storedData.deployEnv)
+    !isBoundSubmissionUsable({
+      env: formEnv.env,
+      applicationId: verification.applicationId,
+      application,
+      submission: storedData,
+    })
   ) {
     return invalidResponse();
   }
@@ -227,7 +237,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           expectedGeneration: generation,
           completedAt: Timestamp.fromDate(now),
           submissionRefFor: (submissionId) => submissions.doc(submissionId),
-          isVisible: (deployEnv) => formRecordVisibleIn(formEnv.env, deployEnv),
+          env: formEnv.env,
           plan,
         });
       } catch (error) {

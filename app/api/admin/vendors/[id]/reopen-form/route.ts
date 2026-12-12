@@ -12,7 +12,7 @@ import { getSecret } from '@/lib/secrets';
 import { resolveShowWindowLookup } from '@/lib/show-window-lookup';
 import { NATIONAL_SHOW_ID } from '@/lib/tickets-constants';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
-import { decideReopen, decideReopenLink } from '@/lib/vendor-code-reissue';
+import { decideReopen, decideReopenLink, REOPEN_OTHER_SITE_ERROR } from '@/lib/vendor-code-reissue';
 import { sendVendorFormReopenedEmail } from '@/lib/vendor-form-reopened-email';
 import {
   generateVendorRegistrationCodeId,
@@ -87,6 +87,10 @@ export async function POST(
       { status: 409 },
     );
   }
+  // The match is already limited to the submission's environment; this request must see it too.
+  if (!formRecordVisibleToRequest(request, application)) {
+    return NextResponse.json({ error: REOPEN_OTHER_SITE_ERROR }, { status: 409 });
+  }
   const applicationRef = db.collection(VENDOR_APPLICATIONS_COLLECTION).doc(application.id);
 
   if (!getSecret('VENDOR_REGISTRATION_TOKEN_SECRET')) {
@@ -144,6 +148,8 @@ export async function POST(
         submissionApplicationId: submissionFresh.data()?.applicationId,
         applicationId: application.id,
         linkedSubmissionIds: linked.docs.map((doc) => doc.id),
+        submissionDeployEnv: submissionFresh.data()?.deployEnv,
+        applicationDeployEnv: data.deployEnv,
       });
       if (!link.ok) return { kind: 'refused', error: link.error };
       transaction.update(applicationRef, reopenPatch);

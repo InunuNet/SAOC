@@ -21,6 +21,7 @@ import {
   VENDOR_REGISTER_FORM_BINDING_FIELD,
 } from '@/lib/vendor-register-form-binding';
 import { sendVendorEmailMismatchNotice } from '@/lib/vendor-email-mismatch-notice';
+import { isRegistrationClosedForCreate } from '@/lib/vendor-code-reissue';
 import { withVendorApplicationId } from '@/lib/vendor-submission-application';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
@@ -241,6 +242,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // same generic response as a bad token, before anything is claimed or written.
   const applicationSnapshot = await applicationRef.get();
   if (!applicationSnapshot.exists || !formRecordVisibleIn(formEnv.env, applicationSnapshot.data()?.deployEnv)) {
+    return invalidTokenResponse();
+  }
+  // A registered application (either stamp), or one reopened for corrections, never gets a new
+  // registration: a correction session may only reach /api/vendors/register/edit. Refused before
+  // anything is claimed or written; the claim below re-checks it inside its transaction.
+  if (isRegistrationClosedForCreate(applicationSnapshot.data() ?? {})) {
     return invalidTokenResponse();
   }
 

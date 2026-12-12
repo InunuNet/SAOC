@@ -3,6 +3,7 @@
 // submission in place.
 // The window is opened by an admin ("Reopen form for corrections") and closed by one successful
 // edit, so a vendor cannot keep changing their registration on their own.
+import { formRecordVisibleIn, type DeployEnv } from './deploy-env';
 import type { ClaimRunnerLike } from './vendor-registration-token-claim';
 import { isRegistrationConsumed } from './vendor-code-reissue';
 import type { VendorSubmission } from '@/types/index';
@@ -131,6 +132,24 @@ export function isEditWindowOpen(
   return application['editCompletedAt'] === null || application['editCompletedAt'] === undefined;
 }
 
+/**
+ * Whether the reopened application and its bound submission may be shown or corrected from a
+ * request in `env`: both records belong to that environment (live or beta) and the submission
+ * still names this application. The edit route, its commit and the form page all use this.
+ */
+export function isBoundSubmissionUsable(input: {
+  env: DeployEnv;
+  applicationId: string;
+  application: Record<string, unknown> | undefined;
+  submission: Record<string, unknown> | undefined;
+}): boolean {
+  const { env, application, submission } = input;
+  if (!application || !submission) return false;
+  if (!formRecordVisibleIn(env, application['deployEnv'])) return false;
+  if (!formRecordVisibleIn(env, submission['deployEnv'])) return false;
+  return submission['applicationId'] === input.applicationId;
+}
+
 /** What the commit reads fresh inside its transaction and hands to the plan. */
 export interface VendorEditFreshRead {
   submission: Record<string, unknown>;
@@ -138,7 +157,13 @@ export interface VendorEditFreshRead {
   applicationEmail: string | null;
 }
 
-export interface CommitVendorEditOptions<P extends { submissionPatch: Record<string, unknown> }> {
+/** What every plan carries: the submission write and the vendor-visible fields it changes. */
+export interface VendorEditPlanShape {
+  submissionPatch: Record<string, unknown>;
+  changedFields: readonly string[];
+}
+
+export interface CommitVendorEditOptions<P extends VendorEditPlanShape> {
   applicationRef: unknown;
   /** The application id the session was signed for. */
   applicationId: string;
@@ -146,66 +171,107 @@ export interface CommitVendorEditOptions<P extends { submissionPatch: Record<str
   /** Written to `editCompletedAt`: closes the window in the same commit as the correction. */
   completedAt: unknown;
   submissionRefFor(submissionId: string): unknown;
-  /** Whether a stored record's deployEnv is visible to this request (beta vs live). */
-  isVisible(deployEnv: unknown): boolean;
+  /** The request's environment; both records must belong to it. */
+  env: DeployEnv;
   /** Pure: Firestore may run the transaction body more than once. */
   plan(fresh: VendorEditFreshRead): P;
 }
 
-export type CommitVendorEditResult<P> = { ok: true; plan: P; submissionId: string } | { ok: false };
+export type CommitVendorEditResult<P> =
+  | { ok: true; plan: P; submissionId: string }
+  /** 'window-closed': no open window for this session. 'no-changes': the vendor changed nothing,
+   *  so nothing is written and the window stays open for their real correction. */
+  | { ok: false; reason: 'window-closed' | 'no-changes' };
+
+const WINDOW_CLOSED = { ok: false, reason: 'window-closed' } as const;
 
 /**
  * Checks the window and writes the correction in ONE transaction: the application is re-read, the
  * window must still be open for this session's generation, the submission is the exact document
  * the admin reopened and still belongs to this application, and then `editCompletedAt` and the
  * submission patch are written together. A stale or superseded request writes nothing, and since
- * nothing is claimed ahead of the write there is nothing to release on a failure. Throws when
- * Firestore does (the caller answers 500 and the window stays as it was).
+ * nothing is claimed ahead of the write there is nothing to release on a failure. A submit that
+ * changes nothing writes nothing and leaves the window open. Throws when Firestore does (the
+ * caller answers 500 and the window stays as it was).
  */
-export async function commitVendorEdit<P extends { submissionPatch: Record<string, unknown> }>(
+export async function commitVendorEdit<P extends VendorEditPlanShape>(
   db: ClaimRunnerLike,
   options: CommitVendorEditOptions<P>,
 ): Promise<CommitVendorEditResult<P>> {
   return db.runTransaction(async (transaction): Promise<CommitVendorEditResult<P>> => {
     const applicationSnapshot = await transaction.get(options.applicationRef);
     const application = applicationSnapshot.exists ? applicationSnapshot.data() : undefined;
-    if (!application || !options.isVisible(application['deployEnv'])) return { ok: false };
-    if (!isEditWindowOpen(application, options.expectedGeneration)) return { ok: false };
+    if (!isEditWindowOpen(application, options.expectedGeneration)) return WINDOW_CLOSED;
     const submissionId = boundEditSubmissionId(application);
-    if (submissionId === null) return { ok: false };
+    if (submissionId === null) return WINDOW_CLOSED;
 
     const submissionRef = options.submissionRefFor(submissionId);
     const submissionSnapshot = await transaction.get(submissionRef);
     const submission = submissionSnapshot.exists ? submissionSnapshot.data() : undefined;
-    if (
-      !submission ||
-      submission['applicationId'] !== options.applicationId ||
-      !options.isVisible(submission['deployEnv'])
-    ) {
-      return { ok: false };
-    }
+    const usable = isBoundSubmissionUsable({
+      env: options.env,
+      applicationId: options.applicationId,
+      application,
+      submission,
+    });
+    if (!usable || !application || !submission) return WINDOW_CLOSED;
 
     const applicationEmail =
       typeof application['contactEmail'] === 'string' ? application['contactEmail'] : null;
     const plan = options.plan({ submission, applicationEmail });
+    if (plan.changedFields.length === 0) return { ok: false, reason: 'no-changes' };
     transaction.update(options.applicationRef, { editCompletedAt: options.completedAt });
-    if (Object.keys(plan.submissionPatch).length > 0) {
-      transaction.update(submissionRef, plan.submissionPatch);
-    }
+    transaction.update(submissionRef, plan.submissionPatch);
     return { ok: true, plan, submissionId };
   });
+}
+
+/** Own entries whose value is not undefined (an absent key and an undefined one are the same). */
+function definedEntries(value: object): Array<[string, unknown]> {
+  const entries: Array<[string, unknown]> = Object.entries(value);
+  return entries.filter(([, entry]) => entry !== undefined);
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  const leftKeys = Object.keys(left).filter((key) => left[key] !== undefined);
-  const rightKeys = Object.keys(right).filter((key) => right[key] !== undefined);
-  if (leftKeys.length !== rightKeys.length) return false;
-  return leftKeys.every((key) => sameValue(left[key], right[key]));
+  const left = definedEntries(a);
+  const right = new Map(definedEntries(b));
+  if (left.length !== right.size) return false;
+  return left.every(([key, entry]) => right.has(key) && sameValue(entry, right.get(key)));
+}
+
+/**
+ * Tick-box answers that older registrations never stored. The form reads a missing one as
+ * unticked (lib/vendor-register-edit-prefill.ts), so a missing stored value and `false` are the
+ * same answer.
+ */
+const ABSENT_MEANS_FALSE_KEYS: ReadonlySet<string> = new Set([
+  'tradingNameSameAsBusiness',
+  'postalAddressSameAsPhysical',
+  'storageRiskAcknowledged',
+]);
+
+/** An answer that says nothing: blank text, an empty list, or an address with every part blank. */
+function isBlankAnswer(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return true;
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === 'object') return definedEntries(value).every(([, entry]) => isBlankAnswer(entry));
+  return false;
+}
+
+function isEmptyAnswer(key: string, value: unknown): boolean {
+  return isBlankAnswer(value) || (ABSENT_MEANS_FALSE_KEYS.has(key) && value === false);
+}
+
+/**
+ * True when the stored value and the form's value are both empty: a field an older registration
+ * never stored, read back by the form as unticked, blank or an empty list (or the reverse). Not a
+ * change the vendor made, so it is neither written nor listed in the history or Lee-Ann's notice.
+ */
+function bothEmpty(key: string, previous: unknown, next: unknown): boolean {
+  return isEmptyAnswer(key, previous) && isEmptyAnswer(key, next);
 }
 
 export interface VendorEditPatch {
@@ -229,6 +295,7 @@ export function buildVendorEditPatch(
   for (const key of VENDOR_EDIT_PATCHABLE_KEYS) {
     const next = built[key];
     const previous = stored[key];
+    if (bothEmpty(key, previous, next)) continue;
     if (next === undefined) {
       if (previous !== undefined && previous !== null) {
         patch[key] = deleteMarker;

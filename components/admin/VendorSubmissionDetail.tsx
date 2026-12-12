@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { VendorApplication, VendorStandOrderStatus, VendorSubmission } from '@/types/index';
 import { formatAdminDateTime } from '@/lib/admin-format';
+import { canReopenForCorrections } from '@/lib/vendor-code-reissue';
 import { getBoothTypeLabel } from '@/lib/vendor-booth-type-labels';
 import {
   AUTO_APPROVED_LABEL,
@@ -596,7 +597,7 @@ export function VendorSubmissionDetail({
       {application ? (
         <>
           <Section title="Corrections" rows={correctionRows(submission, application)} />
-          {application.status === 'approved' && application.registrationTokenConsumedAt ? (
+          {canReopenForCorrections(application) ? (
             <div className={CARD_CLASS}>
               <VendorReopenFormControl submissionId={submission.id} />
             </div>
