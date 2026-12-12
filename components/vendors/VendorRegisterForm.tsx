@@ -44,6 +44,7 @@ import {
   VENDOR_REGISTER_STEPS,
 } from '@/lib/vendor-register-steps';
 import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
+import { withLockedEditValues } from '@/lib/vendor-register-edit-prefill';
 import { withSignatureDefault, type VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
@@ -82,7 +83,19 @@ interface VendorRegisterFormProps {
   initialBoothSize?: string;
   /** Answers from the application (contact, trading name, categories); a saved draft wins. */
   initialAnswers?: VendorRegisterPrefill;
+  /**
+   * Correction mode: the vendor is updating a registration an admin reopened. `original` is the
+   * stored registration as form state; its locked answers are shown read-only and always win.
+   */
+  edit?: { original: VendorRegisterFormState };
 }
+
+const EDIT_ENDPOINT = '/api/vendors/register/edit';
+const CREATE_ENDPOINT = '/api/vendors/register';
+// The edit route answers 200 on success; the shared response mapper reads the create route's 201.
+const CREATED_STATUS = 201;
+const EDIT_NOTICE =
+  'You are correcting a registration you already sent. Your earlier answers are filled in. Your current logo and photos are kept unless you choose new ones. You can send your corrections once.';
 
 /** localStorage, or null where it is missing or blocked (private mode, site data off). */
 function browserDraftStorage(): Storage | null {
@@ -105,9 +118,12 @@ export function VendorRegisterForm({
   formBinding = '',
   initialBoothSize,
   initialAnswers,
+  edit,
 }: VendorRegisterFormProps = {}) {
+  const original = edit?.original;
+  const editMode = original !== undefined;
   const [state, setState] = useState<VendorRegisterFormState>(() =>
-    withSignatureDefault({
+    original ? original : withSignatureDefault({
       ...INITIAL_STATE,
       ...initialAnswers,
       businessName: initialBusinessName ?? '',
@@ -168,16 +184,15 @@ export function VendorRegisterForm({
     if (draft) {
       // Restoring from localStorage is an external-system read that exists only after mount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setState(
-        withSignatureDefault({
-          ...draft.state,
-          businessName: draft.state.businessName || (initialBusinessName ?? ''),
-        }),
-      );
+      const restoredState = withSignatureDefault({
+        ...draft.state,
+        businessName: draft.state.businessName || (initialBusinessName ?? ''),
+      });
+      setState(original ? withLockedEditValues(restoredState, original) : restoredState);
       setStep(draft.step);
     }
     setRestored(true);
-  }, [draftKey, initialBusinessName]);
+  }, [draftKey, initialBusinessName, original]);
 
   useEffect(() => {
     if (!restored || status === 'success') return;
@@ -334,16 +349,21 @@ export function VendorRegisterForm({
     setDescriptor(null);
 
     try {
-      const res = await fetch('/api/vendors/register', {
+      const res = await fetch(editMode ? EDIT_ENDPOINT : CREATE_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...(buildVendorRegistrationPayload(state) as Record<string, unknown>),
+          ...(buildVendorRegistrationPayload(
+            original ? withLockedEditValues(state, original) : state,
+          ) as Record<string, unknown>),
           formFor: formBinding,
         }),
       });
       const body = await res.json().catch(() => undefined);
-      const result = describeVendorRegistrationResponse(res.status, body);
+      const result = describeVendorRegistrationResponse(
+        editMode && res.status === 200 ? CREATED_STATUS : res.status,
+        body,
+      );
       if (result.kind === 'success') clearVendorRegisterDraft(browserDraftStorage(), draftKey);
       if (result.kind === 'validation-error') {
         setStep(firstStepWithErrors(result.fieldErrors) ?? step);
@@ -409,7 +429,11 @@ export function VendorRegisterForm({
       {succeeded ? (
         <>
           <LeadEvent form="vendor_register" />
-          <VendorRegisterSuccess descriptor={descriptor} businessName={state.businessName} />
+          <VendorRegisterSuccess
+            descriptor={descriptor}
+            businessName={state.businessName}
+            editMode={editMode}
+          />
         </>
       ) : (
         <VendorRegisterUiContext.Provider value={uiContext}>
@@ -454,6 +478,7 @@ export function VendorRegisterForm({
             steps={numberedSteps.map((entry) => entry.definition)}
             currentIndex={progressPosition}
           />
+          {editMode ? <p className="font-sans text-[16px] text-ink">{EDIT_NOTICE}</p> : null}
           <p className="font-sans text-[16px] text-ink">{DRAFT_SAVED_NOTE}</p>
 
           <VendorFieldErrorsContext.Provider value={fieldErrors}>
@@ -461,6 +486,7 @@ export function VendorRegisterForm({
               state={state}
               onFieldChange={handleFieldChange}
               disabled={disabled}
+              editMode={editMode}
               standPrices={standPrices}
               summary={summary}
               currentIndex={step}
@@ -499,7 +525,7 @@ export function VendorRegisterForm({
                 variant="primary"
                 disabled={disabled || !hydrated}
               >
-                {status === 'submitting' ? 'Submitting…' : 'Submit registration'}
+                {status === 'submitting' ? 'Submitting…' : editMode ? 'Send my corrections' : 'Submit registration'}
               </Button>
             ) : (
               <Button id="vendor-register-next" type="submit" variant="primary" disabled={!hydrated}>

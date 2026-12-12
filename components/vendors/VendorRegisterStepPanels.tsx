@@ -8,6 +8,7 @@ import {
   type VendorRegisterFormState,
 } from '@/lib/vendor-register-form-payload';
 import type { VendorOrderSummary } from '@/lib/vendor-order-summary';
+import { STAND_SIZE_DISPLAY_LABELS } from '@/lib/vendor-stand-paid-size';
 import { VENDOR_REGISTER_STEPS, type VendorRegisterStepId } from '@/lib/vendor-register-steps';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorAgreementIntro } from './VendorAgreementIntro';
@@ -74,7 +75,36 @@ const GAS_NOTES = [
 const CONFIRMATION_NOTE =
   'Stand spaces are confirmed only once this registration form has been received and the payment has reflected in the bank account.';
 
+const EDIT_LOCKED_NOTE =
+  'These cannot be changed here. Please contact Lee-Ann if they need to change.';
+
+/** Read-only answers the vendor cannot change after registering (correction mode). */
+function LockedAnswers({ heading, rows }: { heading: string; rows: Array<[string, string]> }) {
+  return (
+    <VendorSection heading={heading} notes={[EDIT_LOCKED_NOTE]}>
+      <dl className="space-y-2 font-sans text-[16px] text-ink">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="font-semibold">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </VendorSection>
+  );
+}
+
+function gasAnswerText(state: VendorRegisterFormState): string {
+  if (state.bringsGasEquipment === 'true') {
+    const count = state.gasEquipmentEntries.length;
+    return count === 1 ? 'Yes, 1 item listed' : `Yes, ${count} items listed`;
+  }
+  return state.bringsGasEquipment === 'false' ? 'No' : 'Not answered';
+}
+
 interface VendorRegisterStepPanelsProps {
+  /** Correction mode: stand size, tables, chairs and gas equipment show read-only, no prices. */
+  editMode?: boolean;
   state: VendorRegisterFormState;
   onFieldChange: VendorRegisterFieldChangeHandler;
   disabled: boolean;
@@ -171,9 +201,30 @@ function SellPanel(common: CommonProps) {
 }
 
 function StandPanel(
-  p: CommonProps & { standPrices?: VendorStandPriceQuote[] | null; summary: VendorOrderSummary },
+  p: CommonProps & {
+    standPrices?: VendorStandPriceQuote[] | null;
+    summary: VendorOrderSummary;
+    editMode: boolean;
+  },
 ) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
+  if (p.editMode) {
+    return (
+      <>
+        <LockedAnswers
+          heading="Your stand"
+          rows={[
+            ['Stand size', STAND_SIZE_DISPLAY_LABELS[p.state.boothSize] ?? p.state.boothSize],
+            ['Tables', p.state.tableCount || '0'],
+            ['Chairs', p.state.chairCount || '0'],
+          ]}
+        />
+        <VendorSection heading="Stand requirements" notes={[STAND_REQUIREMENTS_NOTE]}>
+          <VendorBoothPositionFieldset {...common} />
+        </VendorSection>
+      </>
+    );
+  }
   return (
     <>
       <VendorSection heading="Stand requirements" notes={[STAND_REQUIREMENTS_NOTE]}>
@@ -188,13 +239,18 @@ function StandPanel(
   );
 }
 
-function PowerPanel(common: CommonProps) {
+function PowerPanel(common: CommonProps & { editMode: boolean }) {
   return (
     <>
       <VendorSection heading="Electricity & water" notes={[ELECTRICITY_NOTE]}>
         <VendorBoothUtilitiesFieldset {...common} />
       </VendorSection>
-      {isGasEquipmentApplicable() ? (
+      {isGasEquipmentApplicable() && common.editMode ? (
+        <LockedAnswers
+          heading="Gas and oil cooking & heat-producing equipment"
+          rows={[['Bringing gas equipment', gasAnswerText(common.state)]]}
+        />
+      ) : isGasEquipmentApplicable() ? (
         <VendorSection heading="Gas and oil cooking & heat-producing equipment" notes={GAS_NOTES}>
           <VendorBooleanRadioField
             fieldKey="bringsGasEquipment"
@@ -273,7 +329,11 @@ function FoodPanel(common: CommonProps) {
 }
 
 function CheckPanel(
-  p: CommonProps & { onGoToStep: (stepIndex: number) => void; summary: VendorOrderSummary },
+  p: CommonProps & {
+    onGoToStep: (stepIndex: number) => void;
+    summary: VendorOrderSummary;
+    editMode: boolean;
+  },
 ) {
   return (
     <VendorCheckAnswers
@@ -281,15 +341,18 @@ function CheckPanel(
       summary={p.summary}
       onChange={p.onGoToStep}
       disabled={p.disabled}
+      hideSummary={p.editMode}
     />
   );
 }
 
-function AgreePanel(p: CommonProps & { summary: VendorOrderSummary }) {
+function AgreePanel(p: CommonProps & { summary: VendorOrderSummary; editMode: boolean }) {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
   return (
     <>
-      <VendorSection heading="Confirmation of booking" notes={[CONFIRMATION_NOTE]} />
+      {p.editMode ? null : (
+        <VendorSection heading="Confirmation of booking" notes={[CONFIRMATION_NOTE]} />
+      )}
       <VendorSection heading="Vendor declaration">
         <VendorDeclarationList />
       </VendorSection>
@@ -300,13 +363,14 @@ function AgreePanel(p: CommonProps & { summary: VendorOrderSummary }) {
       <VendorSection heading="Vendor / Authorised Representative">
         <VendorSignatureBlock {...common} />
       </VendorSection>
-      <VendorOrderSummaryFull summary={p.summary} />
+      {p.editMode ? null : <VendorOrderSummaryFull summary={p.summary} />}
     </>
   );
 }
 
 function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps): ReactNode {
   const common = { state: p.state, onFieldChange: p.onFieldChange, disabled: p.disabled };
+  const editMode = p.editMode === true;
   switch (id) {
     case 'start':
       return <StartPanel />;
@@ -319,9 +383,16 @@ function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps)
     case 'contacts':
       return <VendorContactsFieldset {...common} />;
     case 'stand':
-      return <StandPanel {...common} standPrices={p.standPrices} summary={p.summary} />;
+      return (
+        <StandPanel
+          {...common}
+          standPrices={p.standPrices}
+          summary={p.summary}
+          editMode={editMode}
+        />
+      );
     case 'power':
-      return <PowerPanel {...common} />;
+      return <PowerPanel {...common} editMode={editMode} />;
     case 'logistics':
       return <LogisticsPanel {...common} />;
     case 'listing':
@@ -331,9 +402,16 @@ function stepContent(id: VendorRegisterStepId, p: VendorRegisterStepPanelsProps)
     case 'food':
       return <FoodPanel {...common} />;
     case 'check':
-      return <CheckPanel {...common} onGoToStep={p.onGoToStep} summary={p.summary} />;
+      return (
+        <CheckPanel
+          {...common}
+          onGoToStep={p.onGoToStep}
+          summary={p.summary}
+          editMode={editMode}
+        />
+      );
     case 'agree':
-      return <AgreePanel {...common} summary={p.summary} />;
+      return <AgreePanel {...common} summary={p.summary} editMode={editMode} />;
   }
 }
 

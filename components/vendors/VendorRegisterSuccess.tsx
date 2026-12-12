@@ -12,6 +12,8 @@ import type { VendorRegisterResponseDescription } from '@/lib/vendor-register-re
 interface VendorRegisterSuccessProps {
   descriptor: Extract<VendorRegisterResponseDescription, { kind: 'success' }>;
   businessName: string;
+  /** Correction mode: the registration was updated; nothing is paid. */
+  editMode?: boolean;
 }
 
 const EMAIL_NOT_SENT_MESSAGE =
@@ -21,7 +23,11 @@ const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 // Logo and product-photo uploads moved onto the Marketing page (round 1 F6): they are staged
 // before submission and promoted in the register create, so nothing is uploaded from here.
-export function VendorRegisterSuccess({ descriptor, businessName }: VendorRegisterSuccessProps) {
+export function VendorRegisterSuccess({
+  descriptor,
+  businessName,
+  editMode = false,
+}: VendorRegisterSuccessProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -40,15 +46,20 @@ export function VendorRegisterSuccess({ descriptor, businessName }: VendorRegist
     <div ref={cardRef} className="scroll-mt-[121px]">
     <Card data-vendor-register-success="" className="space-y-4 p-[clamp(20px,3vw,32px)]">
       <h2 ref={headingRef} tabIndex={-1} className="nos-card-title text-ink outline-none">
-        Registration sent
+        {editMode ? 'Corrections sent' : 'Registration sent'}
       </h2>
-      <p className="font-sans text-[16px] leading-relaxed text-ink">{descriptor.message}</p>
+      <p className="font-sans text-[16px] leading-relaxed text-ink">
+        {editMode
+          ? 'Thank you. Your registration has been updated and the office has been told.'
+          : descriptor.message}
+      </p>
       {businessName.trim() !== '' ? (
         <p data-vendor-register-reference="" className="font-sans text-[16px] leading-relaxed text-ink">
           Registered under <strong className="font-semibold">{businessName.trim()}</strong>. If you
           phone or email us, give us this business name.
         </p>
       ) : null}
+      {editMode ? null : (
       <p className="font-sans text-[16px] leading-relaxed text-ink">
         {descriptor.paymentUrl
           ? descriptor.paymentLinkEmailed
@@ -56,7 +67,8 @@ export function VendorRegisterSuccess({ descriptor, businessName }: VendorRegist
             : EMAIL_NOT_SENT_MESSAGE
           : 'We will email you a link to pay for your stand.'}
       </p>
-      {descriptor.paymentUrl ? (
+      )}
+      {!editMode && descriptor.paymentUrl ? (
         <Button as="a" href={descriptor.paymentUrl} data-vendor-register-pay-now="">
           Pay for your stand now
         </Button>
