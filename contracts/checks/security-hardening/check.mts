@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { checkLimiterBeforeBodyRead } from './formwiring-structure.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -40,6 +41,48 @@ const mustNotMatch = (label: string, source: string, pattern: RegExp): void => {
   if (pattern.test(source)) fail(`${label}: pattern ${pattern} must not be present`);
 };
 const code = (path: string): string => strip(read(path));
+
+const EQUALITY_OPERATORS = new Set([
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+]);
+
+/** The trailing name of an expression: `a` for `a`, `b` for `a.b` and for `a['b']`. */
+function trailingName(node: ts.Expression): string | null {
+  if (ts.isParenthesizedExpression(node)) return trailingName(node.expression);
+  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+    return node.argumentExpression.text;
+  }
+  return null;
+}
+
+/**
+ * Parses a source file and returns one line per ==, !=, === or !== whose left OR right operand is
+ * one of `names`, so a plain comparison of a received secret is found whichever side it is on,
+ * with either operator, and inside any larger expression (`||`, `&&`, a ternary).
+ */
+function plainComparisons(source: string, names: readonly string[]): string[] {
+  const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const hits: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && EQUALITY_OPERATORS.has(node.operatorToken.kind)) {
+      const sides = [trailingName(node.left), trailingName(node.right)];
+      if (sides.some((name) => name !== null && names.includes(name))) {
+        hits.push(`line ${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return hits;
+}
+const mustHaveNoPlainComparison = (label: string, path: string, names: readonly string[]): void => {
+  for (const hit of plainComparisons(read(path), names)) fail(`${label}: plain comparison of ${names.join('/')} at ${hit}`);
+};
 
 /**
  * Grep hits for a client-address header named outside lib/client-ip.ts: app/ (any of the three
@@ -173,12 +216,12 @@ const modes: Record<string, () => Promise<void> | void> = {
     for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts', 'app/api/revalidate/route.ts', 'app/api/draft/route.ts']) {
       mustMatch(`${file} uses constantTimeStringEqual`, code(file), /constantTimeStringEqual\(/);
     }
-    mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
-    mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
+    mustHaveNoPlainComparison('ozow', 'lib/payments/ozow.ts', ['receivedHash']);
+    mustHaveNoPlainComparison('payfast', 'lib/payments/payfast.ts', ['receivedSignature']);
     mustNotMatch('revalidate plain compare', code('app/api/revalidate/route.ts'), /provided\s*!==\s*expected/);
     mustNotMatch('draft plain compare', code('app/api/draft/route.ts'), /secret\s*!==\s*expected/);
   },
-  // L1: payment diff is comparison-only; live payments are gated by environment and flag
+  // L1: payment providers compare signatures in constant time; live payments are gated by environment and flag
   // REPAIRED (live-beta-split F4): the original property was "the SEC diff to the provider files is
   // comparison-only" (a diff-size scope check that cannot hold once the provider files take the
   // per-environment mode) plus "payments stay off" read from the deleted TICKETING_PAYMENTS_LIVE
@@ -192,8 +235,8 @@ const modes: Record<string, () => Promise<void> | void> = {
     for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts']) {
       mustMatch(`${file} compares in constant time`, code(file), /constantTimeStringEqual\(/);
     }
-    mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
-    mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
+    mustHaveNoPlainComparison('ozow', 'lib/payments/ozow.ts', ['receivedHash']);
+    mustHaveNoPlainComparison('payfast', 'lib/payments/payfast.ts', ['receivedSignature']);
     const { paymentModeFor } = await import('../../../lib/deploy-env.ts');
     for (const flag of [undefined, '', 'false', 'TRUE', '1', 'yes']) {
       same(`live host, flag ${JSON.stringify(flag)} is not live`, paymentModeFor('live', flag) === 'live', false);
@@ -221,8 +264,9 @@ const modes: Record<string, () => Promise<void> | void> = {
   // L3
   session() {
     const route = code('app/api/admin/session/route.ts');
-    // The body is read through readBodyCapped (4 KB cap, behaviour-tested in
-    // lib/admin-session-body.test.ts) and parsed inside a try, so a bad body is a 400, never a 500.
+    // The 413 (oversized) and 400 (invalid JSON) answers are proved by running the real POST in
+    // lib/admin-session-route.test.ts, so swapping the branches fails there; readBodyCapped itself
+    // is behaviour-tested in lib/admin-session-body.test.ts. The greps below only keep the wiring.
     mustMatch('session reads the body through readBodyCapped', route, /readBodyCapped\(/);
     const parseAt = route.indexOf('JSON.parse(');
     if (parseAt < 0) return void fail('session: JSON.parse( not found');
