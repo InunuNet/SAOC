@@ -17,7 +17,7 @@ Run (needs fonttools and brotli, in a throwaway venv, never a repo dependency):
     /tmp/venv-fonttools/bin/python3 scripts/build-crimson-hero-subset.py
 
 The generated file is committed, so the build needs no Python. Re-run after the h1 text changes
-(check A2 of the home-cls-h1-subset contract fails until you do).
+(scripts/checks/hero-h1-subset-covers.mts fails `pnpm build` until you do).
 
 Licence: Crimson Pro is SIL OFL 1.1 (app/fonts/crimson-pro/OFL.txt), which allows subsetting and
 embedding; the notice is kept in the generated file.
