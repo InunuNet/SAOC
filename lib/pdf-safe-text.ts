@@ -46,8 +46,9 @@ const EMAIL = new RegExp(
   `[\\p{L}\\p{N}_%+.-]*[${AT_CLASS}][\\p{L}\\p{N}_-]*(?:[${DOT_CLASS}][\\p{L}\\p{N}_-]+)*`,
   'gu',
 );
+/** The scheme-word lookbehind is ASCII-only on purpose: pdf.js's \\b is, so "émailto:" links. */
 const SCHEME_OR_WWW = new RegExp(
-  `(?:[\\p{L}\\p{N}+.-]*://|(?<![\\p{L}\\p{N}])(?:${SCHEME_WORDS}):|[wWｗＷ]{3}[${DOT_CLASS}])${RUN}*`,
+  `(?:[\\p{L}\\p{N}+.-]*://|(?<![A-Za-z0-9])(?:${SCHEME_WORDS}):|[wWｗＷ]{3}[${DOT_CLASS}])${RUN}*`,
   'giu',
 );
 /** Schemes a viewer (or an email client opening the PDF) turns into a live link at the colon. */

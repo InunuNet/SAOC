@@ -173,3 +173,19 @@ test('non-link scheme-like words stay as typed', () => {
     assert.equal(pdfSafeText(name), name, name);
   }
 });
+
+test('a non-ASCII letter before a scheme word does not hide it (viewer word boundary is ASCII)', () => {
+  const cases: Array<[string, string]> = [
+    ['émailto:victim', 'émailto: victim'],
+    ['Zoëmailto:victim', 'Zoëmailto: victim'],
+    ['李mailto:victim', '李mailto: victim'],
+    ['Zoëhttps://evil.com', 'Zoëhttps: //evil·com'],
+    ['Zoëhttp://evil.com', 'Zoëhttp: //evil·com'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(pdfSafeText(input), expected, input);
+  }
+  for (const name of ['Profile: x', 'Tel:082', 'Data: x', 'Kgwwwe.', 'Zoë: file']) {
+    assert.equal(pdfSafeText(name), name, name);
+  }
+});
