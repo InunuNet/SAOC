@@ -235,7 +235,7 @@ test.describe('proxy() end-to-end response shape', () => {
     });
   }
 
-  test('denied request: 401, WWW-Authenticate, and noindex', async () => {
+  test('denied beta request: 401 with no Basic challenge, and noindex', async () => {
     delete process.env.SITE_PUBLIC_LAUNCH;
     setNodeEnv('production');
     process.env.BETA_BASIC_AUTH_USER = 'councilbeta';
@@ -244,7 +244,9 @@ test.describe('proxy() end-to-end response shape', () => {
     const response = await proxy(requestFor('https://beta.saoc.co.za/'));
 
     expect(response.status).toBe(401);
-    expect(response.headers.get('WWW-Authenticate')).toContain('Basic');
+    // The beta hosts show the styled sign-in page instead of the browser's password box
+    // (docs/beta-wall-signin.md), so a refusal there carries no challenge header.
+    expect(response.headers.get('WWW-Authenticate')).toBeNull();
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(response.headers.get('Cache-Control')).toBe(WALL_CACHE_CONTROL);
     expect(response.headers.getSetCookie()).toContain(WALL_MARKER_COOKIE);
@@ -422,6 +424,8 @@ test.describe('proxy() end-to-end response shape', () => {
     const response = await proxy(requestFor('https://saoc.co.za/'));
 
     expect(response.status).toBe(401);
+    // Off the beta hosts a walled site still asks with the Basic challenge.
+    expect(response.headers.get('WWW-Authenticate')).toContain('Basic');
     expect(response.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(response.headers.get('Cache-Control')).toBe(WALL_CACHE_CONTROL);
   });
