@@ -34,6 +34,9 @@
 const MIDDLE_DOT = '·';
 
 const DEFAULT_IGNORABLES = /\p{Default_Ignorable_Code_Point}/gu;
+/** A lone surrogate half: it cannot be encoded, so it is replaced rather than passed on. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const REPLACEMENT_CHAR = '\uFFFD';
 
 const DOT_CLASS = String.raw`.。．｡`;
 const AT_CLASS = String.raw`@＠﹫`;
@@ -87,7 +90,10 @@ function decodeRun(run: string): string {
 function percentDecode(text: string): { text: string; capped: boolean } {
   let current = text;
   for (let pass = 0; pass < MAX_PERCENT_DECODES; pass += 1) {
-    const next = current.replace(PERCENT_RUN, decodeRun);
+    const next = current
+      .replace(PERCENT_RUN, decodeRun)
+      .replace(DEFAULT_IGNORABLES, '')
+      .normalize('NFKC');
     if (next === current) return { text: current, capped: false };
     current = next;
   }
@@ -108,7 +114,7 @@ function defuse(text: string): string {
 
 /** Text safe to draw on the ticket PDF: links and addresses defused, everything else untouched. */
 export function pdfSafeText(raw: string): string {
-  const visible = raw.replace(DEFAULT_IGNORABLES, '');
+  const visible = raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(DEFAULT_IGNORABLES, '');
   const decoded = percentDecode(visible.normalize('NFKC'));
   const matching = decoded.text.normalize('NFKC');
   let defused = defuse(matching);
@@ -120,5 +126,5 @@ export function pdfSafeText(raw: string): string {
     if (!hasLinkForm(check)) break;
     defused = defuse(check);
   }
-  return defused === matching ? visible : defused;
+  return defused === matching ? visible : defused.replace(DEFAULT_IGNORABLES, '');
 }

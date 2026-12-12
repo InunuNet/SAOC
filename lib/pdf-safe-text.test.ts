@@ -217,3 +217,32 @@ test('plain names stay unchanged after the nested-scheme fix', () => {
     assert.equal(pdfSafeText(name), name, name);
   }
 });
+
+test('percent-encoded invisibles cannot rebuild a link after the strip', () => {
+  const out = pdfSafeText('ww%C2%ADw.evil.com 8.8.8.8');
+  assert.equal(out, 'www·evil·com 8·8·8·8');
+  assert.doesNotMatch(out, /\p{Default_Ignorable_Code_Point}/u);
+  assert.equal(pdfSafeText(out), out, 'idempotent');
+});
+
+test('a lone surrogate never throws and is replaced', () => {
+  assert.doesNotThrow(() => pdfSafeText('\uD800'));
+  assert.equal(pdfSafeText('a\uD800b'), 'a�b');
+  assert.equal(pdfSafeText('a\uDC00b@c.com'), 'a�b at c·com');
+});
+
+test('the full ticket PDF builds for a lone-surrogate name and an emoji/variation-selector name', async () => {
+  const { buildTicketPdf } = await import('./ticket-pdf.ts');
+  const names = ['Zo\uD800ë', '\u{1F33A}️ Orchid \u{1F469}‍\u{1F33E} ︎\u{E0100}', 'ww%C2%ADw.evil.com'];
+  for (const attendeeName of names) {
+    const bytes = await buildTicketPdf({
+      orderReference: 'SAOC-TEST',
+      positions: [{ bookingRef: 'SAOC-TEST-1', attendeeName, ticketType: 'Day Visitor' }],
+      visit: {
+        venueName: null, venueAddress: null, venueParking: null, showDates: null, showUrl: null,
+        emergency: [], onSiteContact: null, organiser: null, questionsEmail: null,
+      },
+    });
+    assert.ok(bytes.length > 1000, attendeeName);
+  }
+});

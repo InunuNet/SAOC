@@ -20,10 +20,14 @@ const ELLIPSIS = '\u2026';
 const ONE_DOT_LEADER = '\u2024';
 const FULLWIDTH_AT = '\uFF20';
 const SCHEME_COLON = '\uA789';
-const WORD_JOINER = '\u2060';
 
-/** Zero-width and bidi-control characters, removed so they cannot split a scheme word. */
-const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
+/** Soft hyphen, zero-width, bidi-control and variation-selector characters: removed so they cannot split a scheme word. */
+const INVISIBLE_CHARS = /\p{Default_Ignorable_Code_Point}/gu;
+/** A lone surrogate half: it cannot be encoded, so it is replaced rather than passed on. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const REPLACEMENT_CHAR = '\uFFFD';
+/** Characters whose presence means NFKC could expose a link form (a colon, an at sign or a dot). */
+const LINK_RELEVANT = /[:@.\u3002\uFF0E\uFF61\uFF20\uFE6B\uFF1A\uFE55]/;
 
 /** ASCII dot plus the full-width and ideographic dots that IDNA folds to an ASCII dot. */
 const DOT_LIKE = /[.\u3002\uFF0E\uFF61]/g;
@@ -36,10 +40,17 @@ function truncate(value: string, maxLength: number): string {
   return `${chars.slice(0, maxLength - 1).join('').trimEnd()}${ELLIPSIS}`;
 }
 
+/** The text the mail client will see: invisibles gone, and folded by NFKC only when that exposes a link. */
+function visibleForm(raw: string): string {
+  const stripped = raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(INVISIBLE_CHARS, '');
+  const folded = stripped.normalize('NFKC').replace(INVISIBLE_CHARS, '');
+  return folded !== stripped && LINK_RELEVANT.test(folded) ? folded : stripped;
+}
+
 function neutraliseEchoedText(raw: string, maxLength: number): string {
-  const collapsed = raw.replace(INVISIBLE_CHARS, '').replace(/\s+/g, ' ').trim();
+  const collapsed = visibleForm(raw).replace(/\s+/g, ' ').trim();
   const neutralised = collapsed
-    .replace(/:\/\//g, `:/${WORD_JOINER}/`)
+    .replace(/:\/\//g, ': //')
     .replace(SCHEME_WORD_COLON, (_match, scheme: string) => `${scheme}${SCHEME_COLON}`)
     .replace(DOT_LIKE, ONE_DOT_LEADER)
     .replace(AT_LIKE, FULLWIDTH_AT);

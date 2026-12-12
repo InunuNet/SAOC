@@ -19,8 +19,7 @@ function asReaderSees(value: string): string {
   return value
     .replaceAll(ONE_DOT_LEADER, '.')
     .replaceAll(FULLWIDTH_AT, '@')
-    .replaceAll(SCHEME_COLON, ':')
-    .replaceAll('⁠', '');
+    .replaceAll(SCHEME_COLON, ':');
 }
 
 test('nothing a mail client linkifies survives: no ASCII dot or at-sign, no scheme separator', () => {
@@ -52,7 +51,7 @@ test('nothing a mail client linkifies survives: no ASCII dot or at-sign, no sche
 
 test('the reader still sees the same text', () => {
   for (const input of ['evil.zip', 'https://x', 'a@b.com', 'mailto:a@b.com']) {
-    assert.equal(asReaderSees(sanitiseEchoedSubject(input)), input.replace('://', ':/⁠/').replace('⁠', ''));
+    assert.equal(asReaderSees(sanitiseEchoedSubject(input)), input.replace('://', ': //'));
   }
 });
 
@@ -115,4 +114,28 @@ test('the cap never splits a character', () => {
 
 test('markup is left for React to escape', () => {
   assert.equal(sanitiseEchoedSubject('<b>Hi</b>'), '<b>Hi</b>');
+});
+
+test('invisible characters inside the scheme separator cannot hide a link', () => {
+  const out = sanitiseEchoedName('http­://2130706433');
+  assert.equal(out, `http${SCHEME_COLON} //2130706433`);
+  assert.ok(!/\p{Default_Ignorable_Code_Point}/u.test(out));
+  assert.ok(!/:\/\//.test(out));
+  assert.equal(sanitiseEchoedName(out), out, 'idempotent');
+});
+
+test('the scheme separator is broken with a visible space, never a joiner', () => {
+  assert.equal(asReaderSees(sanitiseEchoedLabel('see https://x')), 'see https: //x');
+  assert.ok(!sanitiseEchoedLabel('https://x').includes('⁠'));
+});
+
+test('a lone surrogate or emoji and variation selectors never throw', () => {
+  assert.doesNotThrow(() => sanitiseEchoedName('\uD800'));
+  assert.equal(sanitiseEchoedName('a\uD800b'), 'a�b');
+  assert.equal(sanitiseEchoedName('\u{1F33A}️ Orchid'), '\u{1F33A} Orchid');
+});
+
+test('a full-width scheme is folded and defused', () => {
+  const out = sanitiseEchoedName('ｈｔｔｐ：//x');
+  assert.ok(!/:\/\//.test(out) && !out.includes('@'));
 });
