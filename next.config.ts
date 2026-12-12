@@ -130,7 +130,10 @@ const nextConfig: NextConfig = {
     ];
   },
   // Firebase Auth "custom auth domain": the sign-in handler and its init config are served from
-  // our own host, proxied to the Firebase-hosted copy. proxy.ts lets these paths through untouched.
+  // our own host, proxied to the Firebase-hosted copy. proxy.ts lets these paths past the wall and
+  // removes the visitor's cookies and Authorization header first, because Next forwards the
+  // request headers upstream. Any new off-site rewrite needs the same: see
+  // lib/proxy-firebase-auth.test.ts.
   async rewrites() {
     return {
       beforeFiles: [

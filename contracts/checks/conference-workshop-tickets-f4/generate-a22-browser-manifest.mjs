@@ -35,6 +35,8 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '../../../');
 const PATH_TESTED = '/national-show/tickets';
@@ -83,7 +85,8 @@ async function main() {
 
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({ httpCredentials: { username, password } });
+    const context = await browser.newContext();
+    await applyBetaBasicAuth(context, username, password);
     const page = await context.newPage();
     const response = await page.goto(`${origin}${PATH_TESTED}`, { waitUntil: 'networkidle' });
     const httpStatus = response?.status() ?? 0;
@@ -92,6 +95,8 @@ async function main() {
       console.error(`FAIL: generate-a22-browser-manifest.mjs — page returned HTTP ${httpStatus}, expected 2xx, no manifest written`);
       process.exit(1);
     }
+    // A refused Basic header is answered with the sign-in card and status 200: not a render.
+    await assertNotBetaSignInCard(page);
 
     await page.screenshot({ path: SCREENSHOT_PATH, fullPage: true });
 

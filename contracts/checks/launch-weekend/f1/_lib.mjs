@@ -5,6 +5,7 @@
 import { chromium } from 'playwright';
 import { config as loadDotenv } from 'dotenv';
 import { readFileSync } from 'node:fs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 
 loadDotenv({ path: '.env.local' });
 
@@ -21,7 +22,6 @@ export const NOS_ROUTES = ['/national-show', '/national-show/tickets', '/nationa
 
 const user = process.env.BETA_BASIC_AUTH_USER;
 const pass = process.env.BETA_BASIC_AUTH_PASSWORD;
-const httpCredentials = user && pass ? { username: user, password: pass } : undefined;
 
 export function loadGolden(name) {
   return JSON.parse(readFileSync(`${GOLDEN_DIR}/${name}`, 'utf8'));
@@ -40,9 +40,9 @@ export async function newPage(browser, vp, extra = {}) {
     viewport: { width: vp.width, height: vp.height },
     isMobile: vp.isMobile,
     hasTouch: vp.isMobile,
-    httpCredentials,
     ...extra,
   });
+  await applyBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
   const page = await ctx.newPage();
   return { ctx, page };
 }
@@ -51,6 +51,7 @@ export async function open(page, route) {
   try {
     const res = await page.goto(BASE + route, { waitUntil: 'networkidle', timeout: 45000 });
     if (!res || res.status() >= 400) throw new Error(`HTTP ${res ? res.status() : 'none'}`);
+    await assertNotBetaSignInCard(page);
   } catch (e) {
     console.error(`INFRA: cannot load ${BASE}${route} (${e.message})`);
     process.exit(2);

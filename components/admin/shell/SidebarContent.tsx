@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import { FOCUS_RING } from '@/components/admin/tokens';
 import { useAdminSignOut } from '@/components/admin/useAdminSignOut';
+import { ENV_ORIGINS } from '@/lib/deploy-env';
 import { isNavItemActive, type AdminNavGroup } from '@/lib/admin-nav-config';
 import { NavIcon } from './NavIcon';
 
@@ -79,6 +80,25 @@ export function SidebarContent({
         <p className="truncate font-sans text-[13px] text-muted" title={email}>
           {email}
         </p>
+        <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.12em] text-muted">
+          Test sites
+        </p>
+        <a
+          href={ENV_ORIGINS.beta.saoc}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${FOOT_ROW_CLASS} ${FOCUS_RING}`}
+        >
+          Beta SAOC site ↗<span className="sr-only"> (opens in a new tab)</span>
+        </a>
+        <a
+          href={ENV_ORIGINS.beta.nos}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${FOOT_ROW_CLASS} ${FOCUS_RING}`}
+        >
+          Beta show site ↗<span className="sr-only"> (opens in a new tab)</span>
+        </a>
         <div className="mt-2 flex flex-col lg:hidden">
           <Link href="/" onClick={onNavigate} className={`${FOOT_ROW_CLASS} ${FOCUS_RING}`}>
             View site ↗

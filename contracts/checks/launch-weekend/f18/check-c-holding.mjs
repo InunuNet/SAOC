@@ -19,7 +19,8 @@
 //  routes that supply a body never hold (mustNotHold)
 //  public rule: none of the banned placeholder strings renders on the eight publicNoPlaceholderRoutes (no TBC note, no gap sentence, no "Placeholder copy", no schema preview)
 // Usage: NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3672 node --import tsx/esm contracts/checks/launch-weekend/f18/check-c-holding.mjs
-import { main, openPage, withBrowser, readGolden, T, flat, httpAuth } from './_lib.mjs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { main, openPage, withBrowser, readGolden, T, flat } from './_lib.mjs';
 
 const H = T.holding;
 const AUDIT = readGolden('holding-audit.json');
@@ -145,9 +146,12 @@ await main('F18-A3 holding state and public placeholder rule', async (r) => {
       if (process.env.F18_REQUIRE_PREVIEW === '1') r.fail('F18_REQUIRE_PREVIEW=1 but neither PREVIEW_URL nor BASE_URL names a SHOW_PLACEHOLDER_PREVIEW=true build');
       else r.note('no PREVIEW_URL or BASE_URL: the preview half of the hub-facts rule was not measured');
     } else {
-      const pctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, extraHTTPHeaders: httpAuth() });
+      const pctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      // The wall credentials go to that one host only, never as context-wide headers to every host the page contacts.
+      await applyBetaBasicAuth(pctx, process.env.BETA_BASIC_AUTH_USER, process.env.BETA_BASIC_AUTH_PASSWORD, [new URL(previewBase).hostname]);
       const ppage = await pctx.newPage();
       const resp = await ppage.goto(`${previewBase}/national-show`, { waitUntil: 'networkidle' });
+      await assertNotBetaSignInCard(ppage);
       if (!resp || resp.status() !== 200) r.fail(`preview /national-show: HTTP ${resp?.status()}`);
       else {
         // design-cb pass condition: every [data-placeholder] block on the hub carries a VISIBLE R11 chip (non-zero size, not hidden, not under aria-hidden)

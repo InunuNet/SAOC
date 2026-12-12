@@ -16,18 +16,24 @@
 // the 2026-10-06 override), beta is always walled and never indexed, and an
 // unknown host (a *.hosted.app name on its own, a spoofed or disagreeing host) is 401.
 //
-// Runs on the Edge runtime (Next's proxy/middleware has no `runtime: 'nodejs'`
-// escape hatch — see
-// node_modules/next/dist/build/segment-config/middleware/middleware-config.d.ts,
-// which exposes only `matcher`/`regions`/`unstable_allowDynamic`), so this file
-// uses only Web-standard globals (`crypto.subtle`, `atob`, `TextEncoder`) — never
-// `node:crypto`'s `timingSafeEqual` or `Buffer`, neither of which is available here.
+// Next 16 runs the proxy on the Node runtime
+// (node_modules/next/dist/build/analysis/get-page-static-info.js:598-601), but this file keeps to
+// Web-standard globals (`crypto.subtle`, `atob`, `TextEncoder`) so it stays portable: never
+// `node:crypto`'s `timingSafeEqual` or `Buffer`, and never the Admin SDK (the beta pass is checked
+// with Web Crypto only, lib/beta-wall/pass-cookie.ts).
 import { getSecret } from '@/lib/secrets';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 import { ADMIN_PATH_HEADER } from '@/lib/admin-login-redirect';
 import { isBetaWallConfigured } from '@/lib/beta-public-launch';
+import { BETA_PASS_COOKIE, verifyBetaPass } from '@/lib/beta-wall/pass-cookie';
+import {
+  BETA_SIGN_IN_PATH,
+  betaPassHost,
+  isBetaWallOpenPath,
+  isDocumentNavigation,
+} from '@/lib/beta-wall/policy';
 import {
   canonicalRedirectOrigin,
   classifyHostname,
@@ -85,14 +91,32 @@ const FIREBASE_AUTH_GUARD_PREFIXES = ['/__/auth', '/__/firebase'];
 // A path under the Firebase prefixes that carries '%' (encoded dots or slashes, which the rewrite's
 // new URL() would decode into a traversal), '..', a backslash or '//' is never a real Firebase
 // handler path. Refused on every host before the wall, so the rewrite cannot be steered upstream.
+// The same goes for a path the rewrite would still match (another letter case, or the bare
+// prefix, which `:path*` matches) but the bypass below would not: it would reach the upstream
+// through the normal routing with its cookies intact, so it is refused too.
 export function isMalformedFirebaseAuthPath(pathname: string): boolean {
   const lower = pathname.toLowerCase();
   const prefix = FIREBASE_AUTH_GUARD_PREFIXES.find((p) => lower.startsWith(p));
   if (prefix === undefined) return false;
   const rest = lower.slice(prefix.length);
+  const matchedByRewrite = rest === '' || rest.startsWith('/');
+  if (matchedByRewrite && !isFirebaseAuthProxyPath(pathname)) return true;
   return (
     lower.includes('%') || lower.includes('..') || lower.includes('\\') || rest.includes('//')
   );
+}
+
+// Credentials the browser sends to our own host. next.config.ts proxies the Firebase paths to
+// another origin, and Next forwards the request headers it holds once this proxy has answered, so
+// these are removed first: the beta pass cookie, the admin session cookie and a Basic header the
+// browser still has cached never leave the site. The handler page, its scripts and init.json are
+// static files that read none of them.
+const FIREBASE_UPSTREAM_STRIPPED_HEADERS = ['cookie', 'authorization', 'proxy-authorization'];
+
+function firebaseUpstreamPassThrough(request: NextRequest): Response {
+  const headers = new Headers(request.headers);
+  for (const name of FIREBASE_UPSTREAM_STRIPPED_HEADERS) headers.delete(name);
+  return NextResponse.next({ request: { headers } });
 }
 
 export function isExemptPath(pathname: string): boolean {
@@ -469,6 +493,52 @@ function unauthorised(): Response {
   );
 }
 
+// The beta wall without the browser's own prompt: the same body and headers as unauthorised(), minus
+// WWW-Authenticate (that header is what makes a browser draw its grey password box). Unknown hosts
+// keep unauthorised() and its challenge.
+function betaUnauthorised(): Response {
+  return applyWallHeaders(
+    new Response('Authentication required.', {
+      status: 401,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    }),
+    WALL_CACHE_CONTROL,
+  );
+}
+
+// A beta request that Basic refused (docs/beta-password-wall.md, "Styled sign-in"). Returns null
+// when a valid beta pass lets it continue exactly like a Basic pass; otherwise the response:
+// an open path passes, a page navigation is rewritten to the sign-in page (address bar unchanged,
+// no redirect, no `next` value), anything else is a plain 401.
+async function betaWallGate(
+  request: NextRequest,
+  context: HostContext & { site: SiteId },
+  isProduction: boolean,
+): Promise<Response | null> {
+  const { pathname } = request.nextUrl;
+  const verdict = await verifyBetaPass(request.cookies.get(BETA_PASS_COOKIE)?.value, {
+    host: betaPassHost(context.site),
+    nowMs: Date.now(),
+    secret: getSecret('BETA_WALL_SESSION_SECRET'),
+  });
+  if (verdict.ok) return null;
+  if (isBetaWallOpenPath(pathname, request.method)) {
+    return withEnvironmentHeaders(
+      NextResponse.next(),
+      context,
+      true,
+      wallCacheControlFor(pathname, true, isProduction),
+    );
+  }
+  if (isDocumentNavigation(request.method, request.headers)) {
+    const target = request.nextUrl.clone();
+    target.pathname = BETA_SIGN_IN_PATH;
+    target.search = '';
+    return withEnvironmentHeaders(NextResponse.rewrite(target), context, true, WALL_CACHE_CONTROL);
+  }
+  return withEnvironmentHeaders(betaUnauthorised(), context, true, WALL_CACHE_CONTROL);
+}
+
 // Which hosts a server-to-server caller may present on an exempt path. Spec F3 (route-behaviour
 // golden HR9): "signature-checked routes pass on every host, unchanged", i.e. host-independent
 // of the wall. Narrowed after review: the host names (Host plus every X-Forwarded-Host entry)
@@ -501,9 +571,10 @@ function exemptHostAllowed(request: NextRequest): boolean {
 export async function proxy(request: NextRequest): Promise<Response> {
   const { pathname, search } = request.nextUrl;
   // The Firebase sign-in handler and its init config (rewritten upstream by next.config.ts): no
-  // wall, redirect or host routing, on any host, so the popup and iframe reach the rewrite as is.
+  // wall, redirect or host routing, on any host, so the popup and iframe reach the rewrite. They
+  // go upstream without the visitor's cookies or Authorization header.
   if (isMalformedFirebaseAuthPath(pathname)) return new NextResponse(null, { status: 400 });
-  if (isFirebaseAuthProxyPath(pathname)) return NextResponse.next();
+  if (isFirebaseAuthProxyPath(pathname)) return firebaseUpstreamPassThrough(request);
   const isProduction = process.env.NODE_ENV === 'production';
   const context = strictHostContext(request);
   const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);
@@ -537,7 +608,12 @@ export async function proxy(request: NextRequest): Promise<Response> {
     publiclyLaunched: !policy.prompt,
     acceptCredentials: policy.acceptCredentials,
   });
-  if (!allowed || context.env === 'unknown' || context.site === null) return unauthorised();
+  if (context.env === 'unknown' || context.site === null) return unauthorised();
+  if (!allowed) {
+    if (context.env !== 'beta') return unauthorised();
+    const refusal = await betaWallGate(request, { ...context, site: context.site }, isProduction);
+    if (refusal !== null) return refusal;
+  }
 
   const cacheControl = wallCacheControlFor(pathname, true, isProduction);
   // A hop is made by app/go/[...path]/route.ts: a redirect built here is relativised by Next

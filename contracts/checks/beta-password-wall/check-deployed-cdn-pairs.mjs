@@ -26,8 +26,18 @@
 // Run ONLY against a deployment that carries the fix: against the pre-fix build,
 // the authenticated half of each pair re-opens the very bypass window it detects.
 // Exit 0 = PASS, 1 = FAIL, 2 = usage/setup error.
+//
+// What the anonymous half must get depends on the host (docs/beta-wall-signin.md). A beta host
+// shows its styled sign-in page instead of the browser's password box: a plain request is a 401
+// with no WWW-Authenticate, and a build file under /_next/static/ is open, because the same bytes
+// are public on the live site. Any other walled host still answers 401 with the Basic challenge.
 
 const DEFAULT_ORIGIN = 'https://beta.saoc.co.za';
+const BETA_HOSTNAMES = ['beta.saoc.co.za', 'beta.nos.saoc.co.za'];
+// The GET half of isBetaWallOpenPath in lib/beta-wall/policy.ts. If the wall's rule moves, this
+// check fails on the build chunk pair and says which status it got.
+const OPEN_BUILD_FILE_PREFIX = '/_next/static/';
+const NOT_A_BUILD_FILE = /\.\.|%|\\|\/\//;
 const DEFAULT_ROUNDS = 5;
 const ROUND_PAUSE_MS = 1_000;
 const WALL_MARKER_COOKIE_NAME = 'saoc_beta_wall';
@@ -90,7 +100,27 @@ function isPrivateBrowserCacheable(cacheControl) {
     && !directives.some((d) => d.startsWith('s-maxage'));
 }
 
-function checkPair(target, authed, anon) {
+function anonProblems(url, anon) {
+  const { hostname, pathname } = new URL(url);
+  const beta = BETA_HOSTNAMES.includes(hostname);
+  const openBuildFile =
+    pathname.startsWith(OPEN_BUILD_FILE_PREFIX) && !NOT_A_BUILD_FILE.test(pathname);
+  const expectedStatus = beta && openBuildFile ? 200 : 401;
+  const problems = [];
+  if (anon.status !== expectedStatus) {
+    problems.push(`anon status ${anon.status}, expected ${expectedStatus}`);
+  }
+  if (beta && anon.challenge !== '') {
+    problems.push('anon response carries WWW-Authenticate on a beta host');
+  }
+  if (!beta && !/^Basic /.test(anon.challenge)) {
+    problems.push('anon response missing WWW-Authenticate: Basic');
+  }
+  if (anon.cdnCacheStatus === 'hit') problems.push('anon response served from CDN cache');
+  return problems;
+}
+
+function checkPair(target, url, authed, anon) {
   const problems = [];
   if (target.expectAuthedOk && authed.status !== 200) problems.push(`authed status ${authed.status}`);
   if (authed.status === 401) problems.push('authed request was challenged');
@@ -100,10 +130,7 @@ function checkPair(target, authed, anon) {
     problems.push(`authed Cache-Control shared-cacheable: "${authed.cacheControl}"`);
   }
   if (authed.cdnCacheStatus === 'hit') problems.push('authed response served from CDN cache');
-  if (anon.status !== 401) problems.push(`anon status ${anon.status}, expected 401`);
-  if (!/^Basic /.test(anon.challenge)) problems.push('anon response missing WWW-Authenticate: Basic');
-  if (anon.cdnCacheStatus === 'hit') problems.push('anon response served from CDN cache');
-  return problems;
+  return [...problems, ...anonProblems(url, anon)];
 }
 
 async function main() {
@@ -135,7 +162,7 @@ async function main() {
       const url = `${origin}${target.path}`;
       const authed = await get(url, authorization);
       const anon = await get(url, null);
-      const problems = checkPair(target, authed, anon);
+      const problems = checkPair(target, url, authed, anon);
       if (problems.length) failures++;
       console.log(`${problems.length ? 'FAIL' : 'ok  '} round ${round} ${target.kind}`
         + ` | authed ${authed.status} cdn=${authed.cdnCacheStatus || '-'} cc="${authed.cacheControl}"`
@@ -149,7 +176,8 @@ async function main() {
     console.log(`FAIL: ${failures} pair(s) failed across ${rounds} round(s)`);
     process.exit(1);
   }
-  console.log(`PASS: ${rounds * targets.length} authed->anon pairs, no CDN replay, every anon request 401`);
+  const pairs = rounds * targets.length;
+  console.log(`PASS: ${pairs} authed->anon pairs, no CDN replay, anon refused or open by design`);
 }
 
 main().catch((error) => {

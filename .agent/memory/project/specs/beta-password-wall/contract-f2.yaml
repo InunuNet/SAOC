@@ -192,9 +192,16 @@ assertions:
         non-walled target), every one of these three spread expressions
         evaluates to `{}` — zero behaviour change. Do not change anything
         else in this file.
+
+        AMENDED 2026-12-12 (beta-wall-signin ADR item 4): the beta hosts no longer answer a
+        browser with a Basic challenge, they show the sign-in card, so `httpCredentials` on a
+        browser context never authenticates. The `httpCredentials` spread above was replaced by
+        `applyBetaBasicAuth(context, ...)` from contracts/checks/_lib/beta-basic-auth.mjs, which
+        sends the header to the beta hosts only. The command checks for that call instead; the
+        other two greps are unchanged.
       command: >-
         grep -q "betaWallCredentialsConfigured" contracts/checks/door-checkin-one-handed-f1/check-live-viewport.mjs
-        && grep -q "httpCredentials" contracts/checks/door-checkin-one-handed-f1/check-live-viewport.mjs
+        && grep -q "applyBetaBasicAuth(context" contracts/checks/door-checkin-one-handed-f1/check-live-viewport.mjs
         && grep -q "betaWallAuthorizationHeader" contracts/checks/door-checkin-one-handed-f1/check-live-viewport.mjs
       required: true
 
@@ -217,9 +224,16 @@ assertions:
             headers: { cookie: `session=${sessionCookieValue}`, ...betaWallAuthorizationHeader },
           });
         Do not change anything else in this file.
+
+        AMENDED 2026-12-12 (beta-wall-signin ADR item 4): the beta hosts no longer answer a
+        browser with a Basic challenge, they show the sign-in card, so `httpCredentials` on a
+        browser context never authenticates. The `httpCredentials` spread (as in A4) was replaced by
+        `applyBetaBasicAuth(context, ...)` from contracts/checks/_lib/beta-basic-auth.mjs, which
+        sends the header to the beta hosts only. The command checks for that call instead; the
+        other two greps are unchanged.
       command: >-
         grep -q "betaWallCredentialsConfigured" contracts/checks/admin-settings-deploy-and-chrome-fix-f1/check-live-chrome.mjs
-        && grep -q "httpCredentials" contracts/checks/admin-settings-deploy-and-chrome-fix-f1/check-live-chrome.mjs
+        && grep -q "applyBetaBasicAuth(context" contracts/checks/admin-settings-deploy-and-chrome-fix-f1/check-live-chrome.mjs
         && grep -c "betaWallAuthorizationHeader" contracts/checks/admin-settings-deploy-and-chrome-fix-f1/check-live-chrome.mjs | grep -qE "^[3-9]$"
       required: true
 
