@@ -7,7 +7,8 @@
 //   "no-preference" the fan cards run exactly the fan-out (>=701) or fan-up (<=700) animation, 1.1s.
 // Usage: NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3672 F18_BASE_REF=<sha> node --import tsx/esm contracts/checks/launch-weekend/f18/check-w-motion.mjs   (cwd = implementation worktree)
 import { readFileSync } from 'node:fs';
-import { main, withBrowser, BASE, httpAuth, baseRef, git, gitLines, readText } from './_lib.mjs';
+import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { main, withBrowser, BASE, baseRef, git, gitLines, readText } from './_lib.mjs';
 import { guardedLines, probeMotionRules } from './motion-rules.mjs';
 
 const M = JSON.parse(readFileSync('.agent/memory/project/specs/launch-weekend/goldens/f18b/v13-tokens.json', 'utf8')).motion;
@@ -44,9 +45,12 @@ await main('F18-A32 R84 motion exception', async (r) => {
 
   await withBrowser(async (browser) => {
     for (const [mode, width] of [['reduce', 1280], ['no-preference', 1280], ['no-preference', 390]]) {
-      const ctx = await browser.newContext({ reducedMotion: mode, viewport: { width, height: width === 390 ? 844 : 800 }, extraHTTPHeaders: httpAuth() });
+      const ctx = await browser.newContext({ reducedMotion: mode, viewport: { width, height: width === 390 ? 844 : 800 } });
+      // The wall credentials go to that one host only, never as context-wide headers to every host the page contacts.
+      await useBetaBasicAuth(ctx, process.env.BETA_BASIC_AUTH_USER, process.env.BETA_BASIC_AUTH_PASSWORD, [new URL(BASE).hostname]);
       const page = await ctx.newPage();
       const res = await page.goto(`${BASE}/national-show/tickets`, { waitUntil: 'domcontentloaded' });
+      await assertNotBetaSignInCard(page);
       if (!res || res.status() !== 200) { r.fail(`hub @${mode}/${width}: HTTP ${res?.status()}`); await ctx.close(); continue; }
       await page.waitForSelector('[data-nos-ticket-fan] [data-fan-link]', { timeout: 15000 }).catch(() => {});
       const m = await page.evaluate(() => [...document.querySelectorAll('[data-nos-ticket-fan] [data-fan-link]')].map((l) => {

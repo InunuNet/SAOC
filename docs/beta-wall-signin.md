@@ -64,6 +64,12 @@ Please try again later." and nobody gets a pass. Changing it signs every tester 
   to its `NEXT_PUBLIC_SAOC_SITE_URL` and `NEXT_PUBLIC_NOS_SITE_URL` origins: keep both on a
   loopback host when you run a check against `localhost` with the beta credentials set, or the
   header follows the redirect to that origin.
+- Never pass the credentials as context-wide headers (`extraHTTPHeaders`,
+  `setExtraHTTPHeaders`): Playwright adds those to every request of the page, so the header also
+  goes to the image CDN, analytics and every other third party the page loads. The guard test
+  fails on any use in `contracts/`, `scripts/`, `e2e/`, `tools/` or the Playwright configs. The
+  only exceptions are the nine `nos-critique-r1` to `r5` rendered checks, which start their own
+  server on `127.0.0.1` with a fixed throwaway credential and never read the real one.
 - A wrong or stale password is not a 401 for a page request: the wall answers with the sign-in
   card and status 200. Call `assertNotBetaSignInCard(page)` (same helper file) after every
   navigation; it throws when the page is the sign-in card. The guard test fails if a script uses
