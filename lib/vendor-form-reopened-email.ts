@@ -1,6 +1,7 @@
 import React from 'react';
 
 import type { DeployEnv } from '@/lib/deploy-env';
+import { sanitiseEchoedLabel, sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import VendorFormReopened from '@/emails/VendorFormReopened';
 
@@ -27,8 +28,8 @@ export async function sendVendorFormReopenedEmail(
     to: input.contactEmail,
     subject: 'Your SAOC vendor registration is open for corrections',
     react: React.createElement(VendorFormReopened, {
-      businessName: input.businessName,
-      contactPersonName: input.contactPersonName,
+      businessName: sanitiseEchoedLabel(input.businessName),
+      contactPersonName: sanitiseEchoedName(input.contactPersonName),
       registrationCode: input.registrationCode,
       registrationLink: input.registrationLink,
     }),

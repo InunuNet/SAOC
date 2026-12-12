@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { sanitiseEchoedLabel, sanitiseEchoedSubject } from '@/lib/email-echo-sanitise';
 import { mailerFor, FORMS_FROM_ADDRESS } from '@/lib/email';
 import type { DeployEnv } from '@/lib/deploy-env';
 import { resolveAdminNoticeRecipients, sendToAllRecipients } from '@/lib/admin-recipients';
@@ -34,7 +35,7 @@ export async function sendVendorEditAdminNoticeEmail(
     return;
   }
   const react = React.createElement(VendorEditAdminNotice, {
-    businessName: input.businessName,
+    businessName: sanitiseEchoedLabel(input.businessName),
     vendorSubmissionId: input.vendorSubmissionId,
     changedFieldLabels: vendorEditFieldLabels(input.changedFields),
     reviewUrl: input.reviewUrl,
@@ -42,7 +43,7 @@ export async function sendVendorEditAdminNoticeEmail(
   await sendToAllRecipients(recipients, (to) =>
     mailer.send({
       to,
-      subject: `${input.businessName} updated their registration — SAOC`,
+      subject: `${sanitiseEchoedSubject(input.businessName)} updated their registration — SAOC`,
       react,
       from: FORMS_FROM_ADDRESS,
     }),
