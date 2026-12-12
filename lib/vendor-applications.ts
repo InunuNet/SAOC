@@ -18,7 +18,7 @@ import { stripUndefinedProperties } from './firestore-write-safety.ts';
 import { isValidPhone, phoneProblemMessage } from './phone.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { VENDOR_STAND_BOOTH_SIZES } from './vendor-stand-booth-sizes.ts';
-import { EMAIL_PATTERN } from './vendor-submissions.ts';
+import { isHostnameEmail, normaliseOptionalEmail } from './single-email-address.ts';
 import type {
   VendorApplication,
   VendorApplicationCategory,
@@ -86,7 +86,7 @@ export function validateVendorApplicationInput(input: unknown): {
   if (
     typeof record.contactEmail === 'string' &&
     record.contactEmail.length > 0 &&
-    !EMAIL_PATTERN.test(record.contactEmail)
+    !isHostnameEmail(record.contactEmail)
   ) {
     errors.push('contactEmail must be a valid email address');
   }
@@ -196,7 +196,7 @@ export function buildVendorApplication(
     businessName: input.businessName,
     tradingName: input.tradingName,
     contactPersonName: input.contactPersonName,
-    contactEmail: input.contactEmail,
+    contactEmail: normaliseOptionalEmail(input.contactEmail),
     contactCellPhone: input.contactCellPhone,
     vendorCategory: input.vendorCategory,
     indicativeBoothCount: input.indicativeBoothCount,

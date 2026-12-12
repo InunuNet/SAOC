@@ -1,6 +1,7 @@
 import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
+import { sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, FORMS_FROM_ADDRESS, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import type { Site } from '@/lib/site-hosts';
 import SponsorEnquiryConfirmation from '@/emails/SponsorEnquiryConfirmation';
@@ -48,7 +49,7 @@ export async function sendSponsorEnquiryConfirmationEmail(
     to: input.email,
     subject,
     react: React.createElement(SponsorEnquiryConfirmation, {
-      name: input.contactName,
+      name: sanitiseEchoedName(input.contactName),
       preview: subject,
     }),
     from: site === 'nos' ? NOS_FORMS_FROM_ADDRESS : FORMS_FROM_ADDRESS,

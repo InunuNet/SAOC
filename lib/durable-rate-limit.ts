@@ -61,6 +61,9 @@ export interface WindowCounterStore {
     maxAttempts: number,
     weight?: number,
   ): Promise<boolean>;
+  /** Gives one counted attempt back (never below 0). Optional so stores that only count
+   *  attempts keep working; `releaseDurableRateLimit` is then a no-op. */
+  release?(docId: string): Promise<void>;
 }
 
 export interface DurableLimitDeps {
@@ -81,10 +84,13 @@ export function windowDocId(secret: string | undefined, scope: string, key: stri
 interface CounterTransaction {
   get(ref: object): Promise<{ exists: boolean; data(): Record<string, unknown> | undefined }>;
   set(ref: object, data: Record<string, unknown>): unknown;
+  update(ref: object, data: Record<string, unknown>): unknown;
 }
 
 interface CounterDb {
-  collection(name: string): { doc(id: string): object };
+  collection(name: string): {
+    doc(id: string): object;
+  };
   runTransaction<T>(fn: (tx: CounterTransaction) => Promise<T>): Promise<T>;
 }
 
@@ -101,6 +107,16 @@ export function createFirestoreCounterStore(getDb: () => Promise<CounterDb>): Wi
         if (count + weight > maxAttempts) return false;
         tx.set(ref, { ...doc, count: count + weight });
         return true;
+      });
+    },
+    release: async (docId) => {
+      const db = await getDb();
+      const ref = db.collection(RATE_LIMIT_WINDOWS_COLLECTION).doc(docId);
+      await db.runTransaction(async (tx) => {
+        const snapshot = await tx.get(ref);
+        const stored = snapshot.exists ? snapshot.data()?.count : 0;
+        const count = typeof stored === 'number' ? stored : 0;
+        if (count > 0) tx.update(ref, { count: count - 1 });
       });
     },
   };
@@ -178,5 +194,38 @@ export async function consumeDurableRateLimit(
       }),
     );
     return { state: 'unavailable' };
+  }
+}
+
+/**
+ * Gives back one attempt previously taken with `consumeDurableRateLimit` for the SAME input
+ * (same scope, key and window). Used when work that reserved a slot up front turns out not to
+ * deserve it, e.g. a correct vendor code. Never throws: a store error or timeout is logged by
+ * exception type and the slot simply stays used, which errs on the side of the cap.
+ */
+export async function releaseDurableRateLimit(
+  input: DurableLimitInput,
+  deps: DurableLimitDeps = {},
+): Promise<void> {
+  const nowMs = (input.now ?? new Date()).getTime();
+  const windowIndex = Math.floor(nowMs / input.windowMs);
+  try {
+    await withTimeout(
+      (async (): Promise<void> => {
+        const store = deps.store ?? (await defaultStore());
+        if (!store.release) return;
+        const secret = 'secret' in deps ? deps.secret : await defaultSecret();
+        await store.release(windowDocId(secret, input.scope, input.key, windowIndex));
+      })(),
+      deps.timeoutMs ?? DURABLE_LIMIT_TIMEOUT_MS,
+    );
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: 'durable-rate-limit-release-failed',
+        scope: input.scope,
+        exceptionType: error instanceof Error ? error.name : typeof error,
+      }),
+    );
   }
 }

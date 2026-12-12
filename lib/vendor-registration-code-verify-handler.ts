@@ -27,6 +27,9 @@ import { decideVendorRegistrationCodeVerifyRateLimit } from './vendor-registrati
 export const GENERIC_CODE_VERIFICATION_ERROR_MESSAGE =
   "That code didn't match. Double-check the business name and 4-digit code, or call the show office.";
 
+export const IP_CAP_MESSAGE =
+  'Too many tries from this connection. Please wait an hour and try again.';
+
 const RATE_LIMITED_MESSAGE =
   'Too many attempts. Please wait 15 minutes before trying again, or contact the show office.';
 
@@ -59,6 +62,14 @@ export interface VendorRegistrationCodeVerificationDeps {
    *  (see the golden README's "Enumeration blindness"). */
   findCandidates: (normalizedNameSlug: string) => Promise<VendorRegistrationCodeCandidate[]>;
   mintSession: (applicationId: string) => MintedVendorRegistrationSession;
+  /** Optional durable per-IP hourly cap on FAILED codes across all applications. `reserve`
+   *  atomically takes one failure slot BEFORE the code is compared: `blocked` when the cap is
+   *  reached, `held` when a slot was taken (given back by `release` if the code is correct),
+   *  `unchecked` when the store is unavailable (fail open, nothing to give back). */
+  ipFailureGuard?: {
+    reserve: () => Promise<'blocked' | 'held' | 'unchecked'>;
+    release: () => Promise<void>;
+  };
 }
 
 /** The two ways a deployment can judge the typed code. Production uses `verifyAtomically` (lock
@@ -106,6 +117,16 @@ export async function handleVendorRegistrationCodeVerification(
     return { status: 429, body: { error: RATE_LIMITED_MESSAGE } };
   }
 
+  // Reserve a failure slot for this IP before judging the code. The reservation is one atomic
+  // step, so overlapping guesses cannot all pass a check made before any of them is counted.
+  // At the cap: refused before any lookup, so no further guess is judged. The reply says so
+  // plainly (429), because a vendor with the RIGHT code must not be told it "didn't match". It
+  // leaks nothing: the cap depends only on the connection, never on the business or the code.
+  const slot = deps.ipFailureGuard ? await deps.ipFailureGuard.reserve() : 'unchecked';
+  if (slot === 'blocked') {
+    return { status: 429, body: { error: IP_CAP_MESSAGE } };
+  }
+
   const typedNameSlug = normalizeVendorCodeName(input.businessName);
   const typedCodeId = input.codeId;
 
@@ -132,6 +153,9 @@ export async function handleVendorRegistrationCodeVerification(
     }
     return { status: 403, body: { error: GENERIC_CODE_VERIFICATION_ERROR_MESSAGE } };
   }
+
+  // A correct code never counts against the per-IP limit: give the reserved slot back.
+  if (slot === 'held' && deps.ipFailureGuard) await deps.ipFailureGuard.release();
 
   const session = deps.mintSession(verification.applicationId);
   return {

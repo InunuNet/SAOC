@@ -1,11 +1,10 @@
 import { isValidPhone } from '@/lib/phone';
 import { phoneProblemMessage } from '@/lib/phone';
-import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
+import { isHostnameEmail, normaliseEmailInput } from '@/lib/single-email-address';
 import { humaniseFieldError } from '@/lib/vendor-register-response';
 import { VENDOR_STAND_BOOTH_SIZES } from '@/lib/vendor-stand-booth-sizes';
 
 const STRICT_INTEGER_PATTERN = /^\d+$/;
-const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
 
 // Mirrors FIELD_MAX_LENGTHS in lib/vendor-applications.ts (the server is the authority).
 const MAX_LENGTHS = {
@@ -55,9 +54,9 @@ export function validateVendorApplyFormClientSide(state: VendorApplyFormValues):
   requireText(state.businessName, 'businessName', MAX_LENGTHS.businessName, errors);
   requireText(state.contactPersonName, 'contactPersonName', MAX_LENGTHS.contactPersonName, errors);
 
-  const contactEmail = state.contactEmail.trim();
+  const contactEmail = normaliseEmailInput(state.contactEmail);
   if (requireText(contactEmail, 'contactEmail', MAX_LENGTHS.contactEmail, errors)) {
-    if (!EMAIL_PATTERN.test(contactEmail)) {
+    if (!isHostnameEmail(contactEmail)) {
       errors.push('contactEmail must be a valid email address');
     }
   }
