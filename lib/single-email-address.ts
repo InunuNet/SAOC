@@ -37,6 +37,8 @@ export function normaliseEmailInput(raw: string): string {
 }
 
 /** As normaliseEmailInput, but an absent value stays absent (the builders strip undefined). */
+export function normaliseOptionalEmail(raw: string): string;
+export function normaliseOptionalEmail(raw: string | undefined): string | undefined;
 export function normaliseOptionalEmail(raw: string | undefined): string | undefined {
   return raw === undefined ? undefined : normaliseEmailInput(raw);
 }

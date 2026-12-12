@@ -34,7 +34,8 @@ const PLANT_INPUT = {
   contactCell: '+27821234567',
   email: 'jane@gmail.com.',
   plants: [{ plantName: 'Disa', classNumber: '1', nationalShowJudging: true, saocJudging: false }],
-  accepted: { diseaseRemoval: true, lateEntries: true, collection: true, declaration: true },
+  // `as const` keeps the literal `true` types PlantEntryDraft's accepted flags require.
+  accepted: { diseaseRemoval: true, lateEntries: true, collection: true, declaration: true } as const,
 };
 
 test('plant entry validates the normalised email and stores it normalised', () => {
