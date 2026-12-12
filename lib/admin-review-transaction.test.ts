@@ -52,6 +52,61 @@ test('a missing document is reported, not written', async () => {
   assert.equal(outcome.kind, 'not-found');
 });
 
+/**
+ * Top-level keys of the object literal passed to each `await ref.update({ ... })`, in order. A
+ * spread counts as the key `...`; an argument that is not an object literal yields `['<not-literal>']`.
+ */
+function directUpdateKeys(source: string): string[][] {
+  const results: string[][] = [];
+  const marker = 'await ref.update(';
+  let from = source.indexOf(marker);
+  while (from >= 0) {
+    let i = from + marker.length;
+    while (/\s/.test(source[i] ?? '')) i += 1;
+    if (source[i] !== '{') {
+      results.push(['<not-literal>']);
+    } else {
+      results.push(topLevelKeys(source, i));
+    }
+    from = source.indexOf(marker, from + marker.length);
+  }
+  return results;
+}
+
+function topLevelKeys(source: string, openAt: number): string[] {
+  const keys: string[] = [];
+  let depth = 0;
+  let piece = '';
+  const flush = (): void => {
+    const match = /^\s*(\.\.\.|[\w$]+|['"][^'"]+['"])/.exec(piece);
+    if (match?.[1] !== undefined) keys.push(match[1].replace(/['"]/g, ''));
+    piece = '';
+  };
+  for (let i = openAt; i < source.length; i += 1) {
+    const ch = source[i] ?? '';
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const close = source.indexOf(ch, i + 1);
+      const end = close < 0 ? source.length - 1 : close;
+      if (depth === 1) piece += source.slice(i, end + 1);
+      i = end;
+      continue;
+    }
+    if (ch === '{' || ch === '(' || ch === '[') depth += 1;
+    if (ch === '}' || ch === ')' || ch === ']') depth -= 1;
+    if (depth === 0) {
+      flush();
+      break;
+    }
+    if (depth === 1 && ch === ',') {
+      flush();
+      continue;
+    }
+    if (depth === 1 && ch === '{' && piece === '') continue;
+    piece += ch;
+  }
+  return keys;
+}
+
 test('both review routes commit through the transaction helper', () => {
   const routes = [
     'app/api/admin/vendors/applications/[id]/review/route.ts',
@@ -62,12 +117,13 @@ test('both review routes commit through the transaction helper', () => {
     assert.ok(source.includes('commitReviewTransition('), `${route} must use the helper`);
     // The review decision itself must only be written inside the helper. The one direct update
     // allowed is the stand-payment link record written before its email (SEC-22, #379 a30be4556).
-    const directUpdates = source.match(/await ref\.update\(\{\s*(\w+)/g) ?? [];
-    const unexpected = directUpdates.filter((call) => !/standPaymentLink$/.test(call));
-    assert.deepEqual(unexpected, [], `${route} must not write the decision outside the helper`);
+    const updates = directUpdateKeys(source);
+    for (const keys of updates) {
+      assert.deepEqual(keys, ['standPaymentLink'], `${route}: a direct update may write only standPaymentLink`);
+    }
     assert.equal(
       (source.match(/await ref\.update\(/g) ?? []).length,
-      directUpdates.length,
+      updates.length,
       `${route} has an update call the check could not classify`,
     );
   }
