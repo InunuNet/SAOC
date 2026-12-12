@@ -6,9 +6,51 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { pdfSafeText } from './pdf-safe-text.ts';
 
 test('ordinary names print exactly as typed', () => {
-  for (const name of ['St. John', 'Ph.D.', 'Dr. J. Smith', "Mary-Jane O'Brien", 'José', 'Jan van der Merwe', 'M.Sc.']) {
+  for (const name of ['St. John', 'Ph.D.', 'Dr. J. Smith', "Mary-Jane O'Brien", 'José', 'Jan van der Merwe', 'M.Sc.',
+    'Sipho Ndlovu-Mthembu', 'O’Brien', 'Désirée van der Merwe', '李小龙', 'דוד כהן', 'محمد',
+    'J.Smith/A.Smith?', 'Orchid World™ Pty. Ltd.', 'Ｍr.Ng', 'Łódź 3.0', 'Version 1.2.3']) {
     assert.equal(pdfSafeText(name), name, name);
   }
+});
+
+const PDF_JS_LINK =
+  /\b(?:https?:\/\/|mailto:|www\.)\S+|\b[^\s@<>()[\]{}]+@[^\s<>()[\]{}]+(?:\.[^\s<>()[\]{}\p{P}]+)+/u;
+const IPV4_ANY = /\d{1,3}(?:\.\d{1,3}){3}/;
+
+function holdsLink(text: string): boolean {
+  return [text, text.normalize('NFKC')].some((t) => PDF_JS_LINK.test(t) || IPV4_ANY.test(t));
+}
+
+test('digit runs with doubled dots or long groups are defused whole', () => {
+  assert.equal(pdfSafeText('8.8.8.8..1.2.3.4:80'), '8·8·8·8··1·2·3·4:80');
+  assert.ok(!pdfSafeText('1234.8.8.8.8:80').includes('.'));
+});
+
+test('a scheme behind a character that is not ASCII-alphanumeric is still defused', () => {
+  for (const input of ['ａmailto:victim', 'Jo²mailto:victim', '①mailto:help?subject=Ticket%20void']) {
+    assert.ok(!holdsLink(pdfSafeText(input)), input);
+    assert.ok(!/mailto:(?! )/i.test(pdfSafeText(input)), input);
+  }
+});
+
+test('generated prefix, link and suffix mixes never leave a link the pdf.js pattern or an IPv4 probe finds', () => {
+  const prefixes = ['', 'ａ', 'ｗ', '²', '①', '\u200b', '\u00ad', '.', '..', 'Jo', 'Jo²', '１'];
+  const cores = [
+    'mailto:victim', 'https://evil.example', 'www.evil.example', 'http:evil', '8.8.8.8', '8.8.8.8:80',
+    '1.2.3.4.5.6.7.8', '8.8.8.8..1.2.3.4', '1234.8.8.8.8:80', 'ｗｗｗ．evil．com', 'a@b.co',
+  ];
+  const suffixes = ['', ' x', ':80', '/p?q=1'];
+  let cases = 0;
+  for (const prefix of prefixes) {
+    for (const core of cores) {
+      for (const suffix of suffixes) {
+        const input = `${prefix}${core}${suffix}`;
+        assert.ok(!holdsLink(pdfSafeText(input)), JSON.stringify(input));
+        cases += 1;
+      }
+    }
+  }
+  assert.ok(cases >= 500);
 });
 
 test('a long run of dotted digit groups keeps no dot', () => {

@@ -61,12 +61,26 @@ const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
 const PERCENT_PROBE = /%[0-9a-f]{2}/i;
 const MAX_PERCENT_DECODES = 10;
 const MAX_SELF_CHECK_PASSES = 3;
-/** Four or more dot-separated digit groups, whole: a longer run is defused in full, not four octets at a time. */
-const IPV4 = /(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3,}(?![\p{N}])/gu;
+const DOT_CLASS_RUN = `[${DOT_CLASS}]+`;
+/**
+ * A maximal run of digit groups joined by one or more dots, with no limit on group length. When it
+ * holds four or more groups every dot in the whole run is defused, so a doubled dot, a four-digit
+ * group or a long run cannot leave a clickable address behind. Shorter runs ("3.0", "1.2.3") print as typed.
+ */
+const DOTTED_RUN_SOURCE = String.raw`\d+(?:${DOT_CLASS_RUN}\d+){3,}`;
+const DOTTED_RUN = new RegExp(DOTTED_RUN_SOURCE, 'gu');
+/**
+ * Backstop patterns, tested on the final output. PDF_JS_LINK follows the autolinker in pdf.js
+ * (src/core/autolinker.js): `\b` is ASCII-only there, a link starts at https://, mailto: or www., or is
+ * an address with an at sign. IPV4_ANY has no lookbehind, so it matches inside any longer digit run.
+ */
+const PDF_JS_LINK =
+  /\b(?:https?:\/\/|mailto:|www\.)\S+|\b[^\s@<>()[\]{}]+@[^\s<>()[\]{}]+(?:\.[^\s<>()[\]{}\p{P}]+)+/u;
+const IPV4_ANY = /\d{1,3}(?:\.\d{1,3}){3}/;
 const FULL_STOP_LIKE = new RegExp(`[${DOT_CLASS}]`, 'gu');
 const AT_LIKE = new RegExp(`[${AT_CLASS}]`, 'gu');
 const LINK_FORM_PROBE = new RegExp(
-  `[${AT_CLASS}]|://|[wWｗＷ]{3}[${DOT_CLASS}]|(?<![\\p{N}.])\\d{1,3}(?:\\.\\d{1,3}){3,}(?![\\p{N}])`,
+  `[${AT_CLASS}]|://|[wWｗＷ]{3}[${DOT_CLASS}]|${DOTTED_RUN_SOURCE}`,
   'u',
 );
 
@@ -101,25 +115,32 @@ function percentDecode(text: string): { text: string; capped: boolean } {
   return { text: current, capped: PERCENT_PROBE.test(current) };
 }
 
+/** The final-output test: the pdf.js autolinker pattern or an IPv4 address, on the text and on its NFKC fold. */
+function backstopHit(text: string): boolean {
+  return [text, text.normalize('NFKC')].some((t) => PDF_JS_LINK.test(t) || IPV4_ANY.test(t));
+}
+
 function hasLinkForm(text: string): boolean {
-  return LINK_FORM_PROBE.test(text) || SCHEME_COLON_PROBE.test(text);
+  return LINK_FORM_PROBE.test(text) || SCHEME_COLON_PROBE.test(text) || backstopHit(text);
 }
 
 function defuse(text: string): string {
   return text
     .replace(EMAIL, neutralise)
     .replace(SCHEME_OR_WWW, neutralise)
-    .replace(IPV4, neutralise)
+    .replace(DOTTED_RUN, neutralise)
     .replace(LINK_SCHEME_COLON, '$1: ');
 }
 
-/** Text safe to draw on the ticket PDF: links and addresses defused, everything else untouched. */
-export function pdfSafeText(raw: string): string {
-  const visible = raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(DEFAULT_IGNORABLES, '');
-  const decoded = percentDecode(visible.normalize('NFKC'));
-  const matching = decoded.text.normalize('NFKC');
-  let defused = defuse(matching);
-  if (decoded.capped) {
+/** Last resort when the backstop still matches: break every dot, at sign and colon of the folded text. */
+function breakEverything(text: string): string {
+  return neutralise(text.normalize('NFKC')).replace(/:(?! )/g, ': ');
+}
+
+/** Defuses `start`, re-checks the result (capped), then proves it against the backstop. Never throws. */
+function settle(start: string, capped: boolean): string {
+  let defused = defuse(start);
+  if (capped) {
     defused = defused.replace(/%/g, '% ').replace(/:/g, ': ');
   }
   for (let pass = 0; pass < MAX_SELF_CHECK_PASSES; pass += 1) {
@@ -127,5 +148,21 @@ export function pdfSafeText(raw: string): string {
     if (!hasLinkForm(check)) break;
     defused = defuse(check);
   }
-  return defused === matching ? visible : defused.replace(DEFAULT_IGNORABLES, '');
+  return backstopHit(defused) ? breakEverything(defused) : defused;
+}
+
+/**
+ * Text safe to draw on the ticket PDF: links and addresses defused, everything else untouched.
+ * Detection runs on the folded copy (what an NFKC-normalising viewer sees) and, separately, on the
+ * printed form (what a viewer with an ASCII-only word boundary sees: "ａmailto:" has no letter before
+ * it there). A link found in either is defused.
+ */
+export function pdfSafeText(raw: string): string {
+  const visible = raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(DEFAULT_IGNORABLES, '');
+  const decoded = percentDecode(visible.normalize('NFKC'));
+  const matching = decoded.text.normalize('NFKC');
+  const foldedOut = settle(matching, decoded.capped);
+  if (foldedOut !== matching) return foldedOut.replace(DEFAULT_IGNORABLES, '');
+  const printedOut = settle(visible, false);
+  return printedOut === visible ? visible : printedOut.replace(DEFAULT_IGNORABLES, '');
 }
