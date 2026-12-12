@@ -2,16 +2,18 @@
  * Neutraliser for visitor-typed text drawn on a ticket PDF (security M1).
  *
  * The PDF is attached to a genuine SAOC-signed email, and PDF viewers turn typed links and
- * addresses into clickable ones. lib/email-echo-sanitise.ts swaps characters that are not in the
- * WinAnsi set, so it cannot be used here: the standard PDF fonts cannot encode them. This module
- * changes only text that looks like a link or an address, and only with WinAnsi characters (a
- * middle dot for a full stop, the word "at" for the at sign, a space inside "://"). An ordinary
- * name ("St. John", "Dr.Smith", "Mr.Ng", "Tom.Ford", "Ph.D.", "José") prints exactly as typed.
+ * addresses into clickable ones. This module changes only text that looks like a link or an
+ * address, and only with plain characters that every font on the ticket (the embedded Karla and
+ * Fraunces, and the standard fallback) can draw: a middle dot for a full stop, the word "at" for
+ * the at sign, a space inside "://". An ordinary name ("St. John", "Dr.Smith", "Mr.Ng",
+ * "Tom.Ford", "Ph.D.", "José") prints exactly as typed.
  *
  * What is neutralised, because it is what viewers make clickable: a "://" or any "scheme:" word
- * (http, https, javascript, data, mailto, ftp, file, tel, sms), "www." anywhere, an email shape
- * (x@y.z) and an IPv4 address with or without a port. Link-like text is found anywhere in the
- * string, not only as a whole word, so punctuation around it cannot hide it.
+ * (http, https, javascript, data, mailto, ftp, file, tel, sms), "www." anywhere (PDFium and pdf.js
+ * find it with no word boundary, so "Joewww.evil.com" counts), every at sign with the dots that
+ * follow it, and an IPv4 address with or without a port. No real name contains "www." or "@".
+ * Link-like text is found anywhere in the string, not only as a whole word, so punctuation
+ * around it cannot hide it.
  *
  * Detection runs on a matching copy: default-ignorable characters (soft hyphen, zero-width, variation
  * selectors, bidi controls, fillers) are removed, then the text is NFKC-normalised so fullwidth
@@ -35,12 +37,13 @@ const AT_CLASS = String.raw`@＠﹫`;
 const RUN = String.raw`[\p{L}\p{N}\-_~/?#%&=+:${DOT_CLASS}${AT_CLASS}]`;
 const SCHEME_WORDS = 'https?|javascript|data|mailto|ftp|file|tel|sms';
 
+/** Every at sign, with any local part before it and any dotted host after it. */
 const EMAIL = new RegExp(
-  `[\\p{L}\\p{N}_%+.-]*[\\p{L}\\p{N}_][${AT_CLASS}][\\p{L}\\p{N}_-]+(?:[${DOT_CLASS}][\\p{L}\\p{N}_-]+)*`,
+  `[\\p{L}\\p{N}_%+.-]*[${AT_CLASS}][\\p{L}\\p{N}_-]*(?:[${DOT_CLASS}][\\p{L}\\p{N}_-]+)*`,
   'gu',
 );
 const SCHEME_OR_WWW = new RegExp(
-  `(?:[\\p{L}\\p{N}+.-]*://|(?<![\\p{L}\\p{N}])(?:${SCHEME_WORDS}):|(?<![\\p{L}\\p{N}])[wWｗＷ]{3}[${DOT_CLASS}])${RUN}*`,
+  `(?:[\\p{L}\\p{N}+.-]*://|(?<![\\p{L}\\p{N}])(?:${SCHEME_WORDS}):|[wWｗＷ]{3}[${DOT_CLASS}])${RUN}*`,
   'giu',
 );
 const IPV4 = /(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}])/gu;

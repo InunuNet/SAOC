@@ -82,6 +82,39 @@ test('link-like text is found anywhere, whatever punctuation wraps it', () => {
   }
 });
 
+test('www. is defused anywhere, with any prefix, ASCII or not', () => {
+  const cases: Array<[string, string]> = [
+    ['xwww.evil.com', 'xwww·evil·com'],
+    ['9www.evil.com', '9www·evil·com'],
+    ['Joewww.evil.com', 'Joewww·evil·com'],
+    ['wwww.evil.com', 'wwww·evil·com'],
+    ['Zoëwww.evil.com', 'Zoëwww·evil·com'],
+    ['李www.evil.com', '李www·evil·com'],
+    ['WWW.EVIL.COM', 'WWW·EVIL·COM'],
+    ['Joe ｗｗｗ。evil.com', 'Joe www·evil·com'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(pdfSafeText(input), expected, input);
+  }
+});
+
+test('every at sign is defused, whatever stands before it', () => {
+  const cases: Array<[string, string]> = [
+    ['a.@evil.com', 'a· at evil·com'],
+    ['a.@evil.com', 'a· at evil·com'],
+    ['a.@evil.com', 'a· at evil·com'],
+    ['-@evil.com', '- at evil·com'],
+    ['a\u2010@evil.com', 'a\u2010 at evil·com'],
+    ['@evil.com', ' at evil·com'],
+    ['Jo @ evil.com', 'Jo  at  evil.com'],
+    ['a@.evil.com', 'a at ·evil·com'],
+    ['a＠evil.com', 'a at evil·com'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(pdfSafeText(input), expected, input);
+  }
+});
+
 test('real names with a full stop print unchanged, whatever their last part spells', () => {
   const names = [
     'Mnr.Bosch', 'Me.Bosch', 'Hendrik.Bosch', 'Mr.Ng', 'Ms.Li', 'Dr.Kim', 'Rose.Gold', 'Tom.Ford',
