@@ -186,11 +186,19 @@ const modes: Record<string, () => Promise<void> | void> = {
     mustMatch('isRevalidateAuthorised uses secretMatches', helper, /function isRevalidateAuthorised[\s\S]*?secretMatches\(/);
     mustMatch('isDraftAuthorised uses secretMatches', helper, /function isDraftAuthorised[\s\S]*?secretMatches\(/);
     mustMatch('secretMatches uses constantTimeStringEqual', helper, /function secretMatches[\s\S]*?constantTimeStringEqual\(/);
-    mustNotMatch('helper plain compare', helper, /provided\s*[!=]==\s*expected/);
+    // Any of == === != !== between provided and expected, in either order, is a plain compare.
+    mustNotMatch('helper plain compare', helper, /\bprovided\s*[!=]=+\s*expected\b|\bexpected\s*[!=]=+\s*provided\b/);
     mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
     mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
-    mustNotMatch('revalidate plain compare', code('app/api/revalidate/route.ts'), /provided\s*!==\s*expected/);
-    mustNotMatch('draft plain compare', code('app/api/draft/route.ts'), /secret\s*!==\s*expected/);
+    // Neither route may compare anything to `expected` or to the secret env var itself, with any of
+    // == === != !==, in either order: the authorisers are the only place the secret is compared.
+    const plainCompare = /[!=]==?\s*(?:expected\b|[\w.]*SANITY_REVALIDATE_SECRET\b|getSecret\()|(?:\bexpected|SANITY_REVALIDATE_SECRET['"`]?\)?)\s*[!=]==?/;
+    mustNotMatch('revalidate plain compare', revalidateRoute, plainCompare);
+    mustNotMatch('draft plain compare', draftRoute, plainCompare);
+    // The revalidate route takes the secret from the header only: no searchParams, no query url,
+    // and no 'secret' key read in any form.
+    mustNotMatch('revalidate reads no query', revalidateRoute, /searchParams|nextUrl|new\s+URL\s*\(|request\.url\b|\.search\b|[?&]secret=/);
+    mustNotMatch('revalidate reads no secret key', revalidateRoute, /['"`]secret['"`]/);
   },
   // L1: payment diff is comparison-only; payments stay off
   // REPAIRED (live-beta-split F4): the original property was "the SEC diff to the provider files is
@@ -229,9 +237,23 @@ const modes: Record<string, () => Promise<void> | void> = {
     mustMatch('draft imports the shared helper', route, /from '@\/lib\/sanity-secret-auth'/);
     mustMatch('draft redirects via draftRedirectTarget', route, /redirect\(draftRedirectTarget\(/);
     const helper = code('lib/sanity-secret-auth.ts');
-    mustMatch('draftRedirectTarget uses safeNextPath', helper, /function draftRedirectTarget[\s\S]*?safeNextPath\(/);
+    // safeNextPath must be called inside the body of draftRedirectTarget itself, not elsewhere.
+    const startAt = helper.search(/function draftRedirectTarget\b/);
+    const openAt = startAt < 0 ? -1 : helper.indexOf('{', helper.indexOf(')', startAt));
+    let depth = 0;
+    let endAt = -1;
+    for (let i = openAt; i >= 0 && i < helper.length; i += 1) {
+      if (helper[i] === '{') depth += 1;
+      else if (helper[i] === '}' && (depth -= 1) === 0) { endAt = i; break; }
+    }
+    if (endAt < 0) fail('draftRedirectTarget body not found');
+    else mustMatch('draftRedirectTarget body calls safeNextPath', helper.slice(openAt, endAt), /\bsafeNextPath\(/);
     mustMatch('helper imports safeNextPath', helper, /from '@\/lib\/safe-next-path'/);
-    mustNotMatch('draft raw redirect', route, /redirect\(redirectTo\)/);
+    // EVERY redirect call in the draft route (redirect(, NextResponse.redirect(, permanentRedirect()
+    // must be redirect(draftRedirectTarget( : count them, and require at least one.
+    const allRedirects = (route.match(/[Rr]edirect\s*\(/g) ?? []).length;
+    const safeRedirects = (route.match(/(?<![.\w])redirect\s*\(\s*draftRedirectTarget\s*\(/g) ?? []).length;
+    same('every draft redirect goes through draftRedirectTarget', allRedirects === safeRedirects && safeRedirects >= 1, true);
   },
   // L3
   session() {
