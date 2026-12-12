@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
+import ts from 'typescript';
+
 import type { DocumentReference, Firestore } from 'firebase-admin/firestore';
 
 import { commitReviewTransition } from './admin-review-transaction';
@@ -52,60 +54,99 @@ test('a missing document is reported, not written', async () => {
   assert.equal(outcome.kind, 'not-found');
 });
 
-/**
- * Top-level keys of the object literal passed to each `await ref.update({ ... })`, in order. A
- * spread counts as the key `...`; an argument that is not an object literal yields `['<not-literal>']`.
- */
-function directUpdateKeys(source: string): string[][] {
-  const results: string[][] = [];
-  const marker = 'await ref.update(';
-  let from = source.indexOf(marker);
-  while (from >= 0) {
-    let i = from + marker.length;
-    while (/\s/.test(source[i] ?? '')) i += 1;
-    if (source[i] !== '{') {
-      results.push(['<not-literal>']);
-    } else {
-      results.push(topLevelKeys(source, i));
-    }
-    from = source.indexOf(marker, from + marker.length);
+const ALLOWED_DIRECT_KEYS = ['standPaymentLink'];
+const WRITE_METHODS = new Set(['update', 'set']);
+
+function calleeMethod(callee: ts.Expression): string | null {
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  if (ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)) {
+    return callee.argumentExpression.text;
   }
-  return results;
+  return null;
 }
 
-function topLevelKeys(source: string, openAt: number): string[] {
+function insideCommitHelper(node: ts.Node): boolean {
+  for (let up: ts.Node | undefined = node.parent; up; up = up.parent) {
+    if (ts.isFunctionDeclaration(up) && up.name?.text === 'commitReviewTransition') return true;
+  }
+  return false;
+}
+
+/** Keys of an object literal, or a reason string when the literal is not a plain list of keys. */
+function literalKeys(literal: ts.ObjectLiteralExpression): string[] | string {
   const keys: string[] = [];
-  let depth = 0;
-  let piece = '';
-  const flush = (): void => {
-    const match = /^\s*(\.\.\.|[\w$]+|['"][^'"]+['"])/.exec(piece);
-    if (match?.[1] !== undefined) keys.push(match[1].replace(/['"]/g, ''));
-    piece = '';
-  };
-  for (let i = openAt; i < source.length; i += 1) {
-    const ch = source[i] ?? '';
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const close = source.indexOf(ch, i + 1);
-      const end = close < 0 ? source.length - 1 : close;
-      if (depth === 1) piece += source.slice(i, end + 1);
-      i = end;
-      continue;
+  for (const property of literal.properties) {
+    if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) {
+      return 'spread or method in the object';
     }
-    if (ch === '{' || ch === '(' || ch === '[') depth += 1;
-    if (ch === '}' || ch === ')' || ch === ']') depth -= 1;
-    if (depth === 0) {
-      flush();
-      break;
-    }
-    if (depth === 1 && ch === ',') {
-      flush();
-      continue;
-    }
-    if (depth === 1 && ch === '{' && piece === '') continue;
-    piece += ch;
+    const name = property.name;
+    if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) keys.push(name.text);
+    else return 'computed or non-literal key';
   }
   return keys;
 }
+
+/**
+ * Parses the route with the TypeScript compiler and returns one problem string for every call to
+ * `.update(...)` or `.set(...)` (any receiver, any position, `return`, `await`, chained, `tx.`,
+ * `batch.`, `db.collection().doc().update`) that is not the one allowed write. Such a call must
+ * take an object literal as its last argument, with no spread and no computed key, whose keys are
+ * exactly ['standPaymentLink']. Comments, escaped quotes and line breaks cannot confuse it.
+ */
+function directWriteProblems(source: string): string[] {
+  const file = ts.createSourceFile('route.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const problems: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const method = calleeMethod(node.expression);
+      if (method !== null && WRITE_METHODS.has(method) && !insideCommitHelper(node)) {
+        const where = `${method}() at line ${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+        const last = node.arguments[node.arguments.length - 1];
+        if (node.arguments.some((argument) => ts.isSpreadElement(argument))) {
+          problems.push(`${where}: spread argument`);
+        } else if (last === undefined || !ts.isObjectLiteralExpression(last)) {
+          problems.push(`${where}: argument is not an object literal`);
+        } else {
+          const keys = literalKeys(last);
+          if (typeof keys === 'string') problems.push(`${where}: ${keys}`);
+          else if (keys.join(',') !== ALLOWED_DIRECT_KEYS.join(',')) {
+            problems.push(`${where}: writes [${keys.join(', ')}]`);
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return problems;
+}
+
+test('the write-call guard rejects every way of writing the decision directly', () => {
+  const bad: Record<string, string> = {
+    'comment hides a key': "async function f(){ await ref.update({ standPaymentLink: l, // d\n status: 'approved' }); }",
+    'block comment': "async function f(){ await ref.update({ standPaymentLink: l, /* d */ status: 'a' }); }",
+    'escaped quote': "async function f(){ await ref.update({ standPaymentLink: \"a\\\"}\", status: 'a' }); }",
+    'computed key': "async function f(){ await ref.update({ standPaymentLink: l, ['status']: 'a' }); }",
+    'computed identifier key': "async function f(){ await ref.update({ standPaymentLink: l, [K]: 'a' }); }",
+    'spread': "async function f(){ await ref.update({ standPaymentLink: l, ...patch }); }",
+    'return ref.update': "async function f(){ return ref.update({ status: 'a' }); }",
+    'line break before .update': "async function f(){ await ref\n  .update({ status: 'a' }); }",
+    'ref.set': "async function f(){ await ref.set({ status: 'a' }); }",
+    'tx.update': "async function f(){ tx.update(ref, { status: 'a' }); }",
+    'batch.update': "async function f(){ batch.update(ref, { status: 'a' }); }",
+    'chained doc update': "async function f(){ await db.collection('x').doc(id).update({ status: 'a' }); }",
+    'element access': "async function f(){ await ref['update']({ status: 'a' }); }",
+    'variable argument': "async function f(){ await ref.update(patch); }",
+    'spread arguments': "async function f(){ await ref.update(...args); }",
+    'field path form': "async function f(){ await ref.update('status', 'a'); }",
+    'wrong single key': "async function f(){ await ref.update({ status: 'a' }); }",
+  };
+  for (const [label, source] of Object.entries(bad)) {
+    assert.notDeepEqual(directWriteProblems(source), [], label);
+  }
+  const good = "async function f(){ await ref.update({ standPaymentLink: l }); await ref.update({ 'standPaymentLink': l, }); }";
+  assert.deepEqual(directWriteProblems(good), []);
+});
 
 test('both review routes commit through the transaction helper', () => {
   const routes = [
@@ -115,16 +156,8 @@ test('both review routes commit through the transaction helper', () => {
   for (const route of routes) {
     const source = readFileSync(path.join(process.cwd(), route), 'utf8');
     assert.ok(source.includes('commitReviewTransition('), `${route} must use the helper`);
-    // The review decision itself must only be written inside the helper. The one direct update
+    // The review decision itself must only be written inside the helper. The one direct write
     // allowed is the stand-payment link record written before its email (SEC-22, #379 a30be4556).
-    const updates = directUpdateKeys(source);
-    for (const keys of updates) {
-      assert.deepEqual(keys, ['standPaymentLink'], `${route}: a direct update may write only standPaymentLink`);
-    }
-    assert.equal(
-      (source.match(/await ref\.update\(/g) ?? []).length,
-      updates.length,
-      `${route} has an update call the check could not classify`,
-    );
+    assert.deepEqual(directWriteProblems(source), [], `${route}: direct writes other than standPaymentLink`);
   }
 });
