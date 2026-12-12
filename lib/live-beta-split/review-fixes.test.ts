@@ -36,6 +36,7 @@ const EXEMPT = [
   '/api/vendors/stand-payment/ozow-itn',
   '/api/revalidate',
   '/api/admin/reconcile-orders',
+  '/api/csp-report',
 ] as const;
 
 const FAKE_WALL_USER = 'fake-wall-user-not-a-secret';

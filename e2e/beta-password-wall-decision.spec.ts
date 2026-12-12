@@ -39,6 +39,7 @@ const EXEMPT_PATHS = [
   '/api/vendors/stand-payment/ozow-itn',
   '/api/revalidate',
   '/api/admin/reconcile-orders',
+  '/api/csp-report',
 ];
 
 function basicAuthHeader(user: string, password: string): string {
