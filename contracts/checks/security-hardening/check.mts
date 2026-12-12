@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { parse as parseYaml } from 'yaml';
 import { checkLimiterBeforeBodyRead } from './formwiring-structure.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -261,8 +262,11 @@ const modes: Record<string, () => Promise<void> | void> = {
     try { read('lib/ticketing-test-mode.ts'); } catch { constantExists = false; }
     same('the retired TICKETING_PAYMENTS_LIVE module is gone', constantExists, false);
     // Go-live (6326d81d9) deliberately declares the flag in apphosting.yaml; what must hold is that
-    // it is declared (so the live host can turn payments on) and that the beta host stays sandbox.
-    mustMatch('apphosting declares the live flag', read('apphosting.yaml'), /variable:\s*LIVE_PAYMENTS_ENABLED/);
+    // the parsed apphosting.yaml declares it with value "true" (comments and quoting tricks cannot satisfy it) and the beta host stays sandbox.
+    const hosting = parseYaml(read('apphosting.yaml')) as { env?: Array<{ variable?: string; value?: unknown }> };
+    const liveFlags = (hosting.env ?? []).filter((entry) => entry.variable === 'LIVE_PAYMENTS_ENABLED');
+    same('apphosting declares LIVE_PAYMENTS_ENABLED once', liveFlags.length, 1);
+    same('apphosting LIVE_PAYMENTS_ENABLED is "true" (deliberate go-live state)', liveFlags[0]?.value, 'true');
   },
   // L2
   async redirect() {
