@@ -126,7 +126,7 @@ function expectedWeights(site, size) {
 
 async function checkPage(browser, [label, host, path, site], [width, height]) {
   if (ADMIN_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix))) return;
-  const context = await browser.newContext({ viewport: { width, height }, httpCredentials: { ...CREDENTIALS, send: 'always' } });
+  const context = await browser.newContext({ viewport: { width, height }, httpCredentials: CREDENTIALS });
   const page = await context.newPage();
   await page.goto(`http://${host}${path}`, { waitUntil: 'networkidle' });
   // Fonts load on first use: scroll the whole page so every face the page uses is requested.
@@ -167,7 +167,7 @@ async function checkPage(browser, [label, host, path, site], [width, height]) {
 
 async function shootPartners(browser) {
   for (const [width, height] of VIEWPORTS) {
-    const context = await browser.newContext({ viewport: { width, height }, httpCredentials: { ...CREDENTIALS, send: 'always' } });
+    const context = await browser.newContext({ viewport: { width, height }, httpCredentials: CREDENTIALS });
     const page = await context.newPage();
     await page.goto(`http://${SAOC_HOST}/`, { waitUntil: 'networkidle' });
     const section = page.locator('section', { hasText: 'In collaboration with' }).first();

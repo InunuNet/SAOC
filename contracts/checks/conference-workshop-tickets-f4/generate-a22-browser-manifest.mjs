@@ -35,6 +35,8 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { useBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.join(__dirname, '../../../');
 const PATH_TESTED = '/national-show/tickets';
@@ -83,7 +85,8 @@ async function main() {
 
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({ httpCredentials: { username, password, send: 'always' } });
+    const context = await browser.newContext();
+    await useBetaBasicAuth(context, username, password);
     const page = await context.newPage();
     const response = await page.goto(`${origin}${PATH_TESTED}`, { waitUntil: 'networkidle' });
     const httpStatus = response?.status() ?? 0;

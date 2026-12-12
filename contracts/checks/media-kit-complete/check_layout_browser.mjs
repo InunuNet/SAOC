@@ -23,7 +23,7 @@ const stop = () => { if (!server.killed) server.kill('SIGTERM'); };
 process.on('exit', stop);
 for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/')).status > 0) break; } catch { await new Promise((r) => setTimeout(r, 1000)); } }
 const u = process.env.BETA_BASIC_AUTH_USER, p = process.env.BETA_BASIC_AUTH_PASSWORD;
-const httpCredentials = u && p ? { username: u, password: p, send: 'always' } : undefined;
+const httpCredentials = u && p ? { username: u, password: p } : undefined;
 const problems = [];
 const bad = (m) => problems.push(m);
 const norm = (s) => s.replace(/\s+/g, ' ').replace(/[’‘]/g, "'").trim();

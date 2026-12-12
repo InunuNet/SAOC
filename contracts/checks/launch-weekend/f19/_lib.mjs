@@ -7,6 +7,7 @@
 import { chromium } from 'playwright';
 import { config as loadDotenv } from 'dotenv';
 import { readFileSync, existsSync } from 'node:fs';
+import { useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 import { fileURLToPath } from 'node:url';
 
 // ROOT is the tree this check file lives in (the implementation worktree at gate time), so the checks do not depend on cwd.
@@ -23,7 +24,6 @@ export const WIDE = { name: '2056', width: 2056, height: 1100, isMobile: false }
 
 const user = process.env.BETA_BASIC_AUTH_USER;
 const pass = process.env.BETA_BASIC_AUTH_PASSWORD;
-const httpCredentials = user && pass ? { username: user, password: pass, send: 'always' } : undefined;
 
 export const loadGolden = (name) => JSON.parse(readFileSync(`${GOLDEN_DIR}/${name}`, 'utf8'));
 export const launch = () => chromium.launch();
@@ -33,9 +33,9 @@ export async function newPage(browser, vp, extra = {}) {
     viewport: { width: vp.width, height: vp.height },
     isMobile: vp.isMobile,
     hasTouch: vp.isMobile,
-    httpCredentials,
     ...extra,
   });
+  await useBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
   return { ctx, page: await ctx.newPage() };
 }
 

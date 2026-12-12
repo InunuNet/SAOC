@@ -74,7 +74,7 @@ async function waitUp() {
 }
 
 async function open(browser, host, [width, height], { admin = false } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, httpCredentials: { ...CREDENTIALS, send: 'always' } });
+  const context = await browser.newContext({ viewport: { width, height }, httpCredentials: CREDENTIALS });
   const page = await context.newPage();
   const whoami = { count: 0 };
   page.on('request', (request) => {

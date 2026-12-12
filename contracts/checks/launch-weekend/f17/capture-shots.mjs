@@ -3,6 +3,7 @@
 // Usage: OUT=.tmp/sandbox/lw-f17/after NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3662 node --import tsx/esm contracts/checks/launch-weekend/f17/capture-shots.mjs
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 
 const BASE = (process.env.NOS_BASE || 'http://localhost:3662').replace(/\/$/, '');
 const OUT = process.env.OUT || '.tmp/sandbox/lw-f17/shots';
@@ -17,7 +18,8 @@ const shot = async (page, route, file, opts = {}) => {
   await page.screenshot({ path: `${OUT}/${file}`, ...opts });
 };
 for (const [name, width, height, mobile] of VPS) {
-  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, httpCredentials: user && pass ? { username: user, password: pass, send: 'always' } : undefined });
+  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile });
+  await useBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
   const page = await ctx.newPage();
   await shot(page, '/national-show', `${name}-hub.png`, { fullPage: true });
   await shot(page, '/national-show/sponsors', `${name}-sponsors.png`, { fullPage: true });

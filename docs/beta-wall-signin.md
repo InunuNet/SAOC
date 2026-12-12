@@ -45,7 +45,12 @@ Please try again later." and nobody gets a pass. Changing it signs every tester 
   cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, no `Domain`, so it belongs to one beta host).
 - The pass is signed with HMAC-SHA256 and carries the host, issue time and expiry. A pass for one
   beta host is refused on the other.
-- Playwright scripts that use the Basic credentials set `send: 'always'`, because the wall no
-  longer answers with a challenge.
+- Browser-driven Playwright checks must not rely on `httpCredentials`. The beta hosts send no
+  `WWW-Authenticate` challenge, and `send: 'always'` applies to `APIRequestContext` only, so a
+  browser page given `httpCredentials` lands on the sign-in card. Use
+  `useBetaBasicAuth(context, user, password)` from `contracts/checks/_lib/beta-basic-auth.mjs`,
+  which adds `Authorization: Basic` only on requests to a beta host.
+  `lib/beta-wall/browser-basic-auth-guard.test.ts` fails if a script pairs `httpCredentials`
+  with a beta host. Keep `httpCredentials` for `APIRequestContext` use only.
 
 Tests: `lib/beta-wall/beta-wall.test.ts` and `lib/live-beta-split/`.

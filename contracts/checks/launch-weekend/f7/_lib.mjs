@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
+import { useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 
 export const BASE = (process.env.BASE_URL || 'http://localhost:3019').replace(/\/$/, '');
 export const GOLDEN_DIR = '.agent/memory/project/specs/launch-weekend/goldens/f7';
@@ -59,9 +60,9 @@ export async function withBrowser(fn, viewport = { width: 1440, height: 900 }, c
   const pass = process.env.BETA_BASIC_AUTH_PASSWORD;
   const context = await browser.newContext({
     viewport,
-    ...(user && pass ? { httpCredentials: { username: user, password: pass, send: 'always' } } : {}),
     ...contextOptions,
   });
+  await useBetaBasicAuth(context, user, pass, [new URL(BASE).hostname]);
   try {
     return await fn(context);
   } finally {

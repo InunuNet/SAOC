@@ -322,12 +322,13 @@ went up, since an unauthenticated session would otherwise never get past the
 
 Both read `BETA_BASIC_AUTH_USER`/`BETA_BASIC_AUTH_PASSWORD` from the
 environment and, only when **both** are set, spread an `Authorization: Basic
-...` header into their plain `fetch()` calls and an `httpCredentials` option
-into `browser.newContext({...})` — so Playwright's own browser context
-authenticates automatically for subsequent navigations, not just the first
-request. When either variable is unset, every one of these conditionals
-evaluates to an empty object: zero behaviour change against a local or
-otherwise-unwalled target.
+...` header into their plain `fetch()` calls and call `useBetaBasicAuth()`
+(`contracts/checks/_lib/beta-basic-auth.mjs`) on the browser context. That
+helper adds the header with a context route, only on requests to a beta host.
+The old `httpCredentials` option no longer works for browser pages on the beta
+hosts, because they send no challenge (see `docs/beta-wall-signin.md`). When
+either variable is unset, nothing is added: zero behaviour change against a
+local or otherwise-unwalled target.
 
 Two more checks, added by the RETRY 1 cache fix, authenticate differently:
 

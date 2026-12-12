@@ -57,7 +57,7 @@ async function waitUp() {
 }
 
 async function open(browser, host, path, [width, height, dpr]) {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, httpCredentials: { ...CREDENTIALS, send: 'always' } });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, httpCredentials: CREDENTIALS });
   const page = await context.newPage();
   await page.goto(`http://${host}${path}`, { waitUntil: 'networkidle' });
   return { context, page };

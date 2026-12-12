@@ -34,7 +34,7 @@ const OUT_DIR = '.tmp/sandbox/emblem-lockup/screenshots';
 
 const username = process.env.BETA_BASIC_AUTH_USER;
 const password = process.env.BETA_BASIC_AUTH_PASSWORD;
-const httpCredentials = username && password ? { username, password, send: 'always' } : undefined;
+const httpCredentials = username && password ? { username, password } : undefined;
 
 mkdirSync(OUT_DIR, { recursive: true });
 

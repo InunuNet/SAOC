@@ -5,6 +5,7 @@
 import { chromium } from 'playwright';
 import { config as loadDotenv } from 'dotenv';
 import { readFileSync } from 'node:fs';
+import { useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 
 loadDotenv({ path: '.env.local', quiet: true });
 
@@ -34,7 +35,6 @@ export const SEL = {
 
 const user = process.env.BETA_BASIC_AUTH_USER;
 const pass = process.env.BETA_BASIC_AUTH_PASSWORD;
-export const httpCredentials = user && pass ? { username: user, password: pass, send: 'always' } : undefined;
 
 export const loadGolden = (name) => JSON.parse(readFileSync(`${GOLDEN_DIR}/${name}`, 'utf8'));
 export const launch = () => chromium.launch();
@@ -44,9 +44,9 @@ export async function newPage(browser, vp, extra = {}) {
     viewport: { width: vp.width, height: vp.height },
     isMobile: vp.isMobile,
     hasTouch: vp.isMobile,
-    httpCredentials,
     ...extra,
   });
+  await useBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
   const page = await ctx.newPage();
   return { ctx, page };
 }
