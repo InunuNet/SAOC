@@ -36,6 +36,16 @@ export const CSP_REPORT_CLIENT_MAX_KEYS = 5000;
 export const CSP_REPORT_GLOBAL_DAILY_MAX = 750;
 export const CSP_REPORT_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Durable-call ceiling for ONE instance across ALL clients, per hour. Every request that reaches
+ * the durable counter costs one read, whoever sent it, so this bounds the reads however many
+ * addresses an attacker uses. See docs/csp-report-collection.md for the read maths.
+ */
+export const CSP_REPORT_INSTANCE_DURABLE_CALLS_PER_HOUR = 20;
+export const CSP_REPORT_INSTANCE_CALL_WINDOW_MS = 60 * 60 * 1000;
+/** After the durable counter is unavailable, this instance makes no durable call for this long. */
+export const CSP_REPORT_UNAVAILABLE_BACKOFF_MS = 60 * 1000;
+
 const MAX_PATH_LENGTH = 120;
 /** Longest slug kept as a path segment; real page slugs are well under this. */
 const MAX_SEGMENT_LENGTH_KEPT = 48;
@@ -46,6 +56,8 @@ const MAX_DIGITS_IN_SEGMENT = 4;
 /** An unbroken alphanumeric token this long is an id, not a page name (real slugs have hyphens). */
 const MIN_OPAQUE_TOKEN_LENGTH = 16;
 const OPAQUE_TOKEN_PATTERN = /^[A-Za-z0-9_]+$/;
+/** A booking reference such as SAOC-2027-ABCDEFGHJKMN, in any letter case. */
+const REFERENCE_PATTERN = /^[a-z]{3,5}-\d{4}-[a-z0-9]{4,}$/i;
 const GROUPED_CODE_PATTERN = /^[A-Za-z0-9]{4}(?:-[A-Za-z0-9]{4}){2,}$/;
 const DIRECTIVE_PATTERN = /^[a-z][a-z-]*$/;
 const KEYWORD_PATTERN = /^[a-z-]{1,20}$/;
@@ -112,6 +124,7 @@ const ORDINAL_PREFIX = /^\d{1,2}(?:st|nd|rd|th)-/;
 function isKeptSegment(decoded: string): boolean {
   if (decoded === '') return true;
   if (decoded.length > MAX_SEGMENT_LENGTH_KEPT) return false;
+  if (REFERENCE_PATTERN.test(decoded)) return false;
   if ((decoded.match(/\d/g) ?? []).length > MAX_DIGITS_IN_SEGMENT) return false;
   if (GROUPED_CODE_PATTERN.test(decoded)) return false;
   if (decoded.length >= MIN_OPAQUE_TOKEN_LENGTH && OPAQUE_TOKEN_PATTERN.test(decoded)) return false;

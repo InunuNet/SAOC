@@ -32,10 +32,13 @@ Firestore free quota: 20,000 writes, 50,000 reads and 20,000 deletes a day, 1 Gi
 1. Body size and parse (no Firestore).
 2. In-memory per-instance budget: 60 REPORTS per client per hour, charged by report count, so one
    client cannot spend the global 750 (no Firestore). A request over budget is refused whole.
-3. One durable global counter (`rateLimitWindows`, scope `csp-report-global`), charged per
+3. Per-instance durable guard (no Firestore): once the counter answers `denied` the instance makes
+   no durable call until that counter window ends; after `unavailable` it makes none for 60
+   seconds; and it makes at most 20 durable calls an hour in total, across all clients.
+4. One durable global counter (`rateLimitWindows`, scope `csp-report-global`), charged per
    REPORT: a request with 10 reports uses 10 of the 750 reports allowed per 24 hour window. A
    request that would pass the cap is denied by a read-only transaction: no write.
-4. One count write per stored report.
+5. One count write per stored report.
 
 Residual risk: the budget is per instance and per client key. An attacker with many addresses, or
 spread over many instances, is bounded only by the durable global counter (750 reports a day), so
@@ -46,7 +49,12 @@ the reply is still 204: this is telemetry, so a limiter outage never becomes unc
 
 Worst case: 750 reports a window, at most 2 writes per report (the report and its counter share),
 and a fixed window can be spent twice in one Pacific day: 750 x 2 x 2 = 3,000 writes a day, about
-15% of the free 20,000. Reads in the transactions are far below 50,000.
+15% of the free 20,000. Reads: a durable call is one counter read, plus one read per stored report. The guard caps counter
+reads at 20 an hour per instance, so 20 x 24 x 2 instances (`maxInstances: 2` in apphosting.yaml)
+= 960 a day, whatever the number of client addresses. Stored reports are capped by the global
+counter: 750 x 2 windows = 1,500 reads. Worst case about 2,500 reads a day against the free
+50,000. A request the guard turns away may be a real report that is lost; that is accepted for
+telemetry. Booking references (for example `SAOC-2027-ABC...`, in any letter case) collapse to `:x`.
 
 ## Retention: bounded by design, no TTL
 

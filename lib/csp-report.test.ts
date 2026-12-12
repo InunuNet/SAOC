@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import {
   CSP_REPORT_GLOBAL_DAILY_MAX,
+  CSP_REPORT_INSTANCE_DURABLE_CALLS_PER_HOUR,
   CSP_REPORT_MAX_BODY_BYTES,
   CSP_REPORT_MAX_PER_REQUEST,
   buildCountFields,
@@ -17,7 +18,7 @@ import {
   type CspCountStore,
   type CspViolation,
 } from './csp-report';
-import { createClientReportGate, handleCspReport } from './csp-report-handler';
+import { createClientReportGate, createDurableCallGuard, handleCspReport } from './csp-report-handler';
 import { consumeDurableRateLimit, type DurableLimitDecision, type WindowCounterStore } from './durable-rate-limit';
 import { readJsonBodyWithinLimit } from './request-guards';
 
@@ -125,6 +126,9 @@ test('path segments are an allowlist: only public slugs are kept', () => {
   assert.equal(path('/memorandum-of-incorporation'), '/memorandum-of-incorporation');
   assert.equal(path('/societies/orchid-society-of-pretoria'), '/societies/orchid-society-of-pretoria');
   assert.equal(path('/t/SAOC-2027-ABCDEFGHJKMN'), '/t/:x');
+  assert.equal(path('/t/saoc-2027-abcdefghjkmn'), '/t/:x');
+  assert.equal(path('/t/Saoc-2027-AbCdEfGhJkMn'), '/t/:x');
+  assert.equal(path('/t/nos-2027-ab12'), '/t/:x');
   assert.equal(path('/p/YWxpY2VAZXhhbXBsZS5jb20='), '/p/:x');
   assert.equal(path('/p/YWxpY2VAZXhhbXBsZS5jb20%3D'), '/p/:x');
   assert.equal(path('/people/Jane-Doe'), '/people/:x');
@@ -198,6 +202,7 @@ test('a batch of 10 realistic Chrome reports (about 1.6 KB each) fits the body c
   const { store, docs } = memoryStore();
   const response = await handleCspReport(body(text, { 'content-type': 'application/reports+json' }), {
     instanceAllows: () => true,
+    durableGuard: createDurableCallGuard(1000),
     consumeGlobal: async (weight) => {
       weights.push(weight);
       return { state: 'allowed' };
@@ -221,6 +226,7 @@ test('the in-memory client gate really denies: the 61st single-report request ge
   };
   const deps = {
     instanceAllows: (key: string, weight: number) => gate.allows(key, weight, NOW),
+    durableGuard: createDurableCallGuard(1000),
     consumeGlobal: async (): Promise<DurableLimitDecision> => {
       durableCalls += 1;
       return { state: 'allowed' };
@@ -358,6 +364,7 @@ function spies(global: DurableLimitDecision, instanceAllowed = true) {
       calls.push('instance');
       return instanceAllowed;
     },
+    durableGuard: createDurableCallGuard(1000),
     consumeGlobal: async (weight: number) => {
       calls.push('global');
       weights.push(weight);
@@ -404,4 +411,71 @@ test('the worst-case daily writes stay under the stated budget', () => {
   const WRITES_PER_REPORT = 2;
   const worst = CSP_REPORT_GLOBAL_DAILY_MAX * WRITES_PER_REPORT * FIXED_WINDOWS_PER_DAY;
   assert.ok(worst <= 3000, String(worst));
+});
+
+function distinctIpRequest(i: number): Request {
+  return body(JSON.stringify(LEGACY), { 'x-forwarded-for': `198.51.${Math.floor(i / 250)}.${(i % 250) + 1}` });
+}
+
+function countingDeps(decision: DurableLimitDecision, clock: { at: Date }) {
+  const state = { durableCalls: 0, writes: 0 };
+  const deps = {
+    instanceAllows: () => true,
+    durableGuard: createDurableCallGuard(),
+    consumeGlobal: async (): Promise<DurableLimitDecision> => {
+      state.durableCalls += 1;
+      return decision;
+    },
+    store: {
+      increment: async (): Promise<void> => {
+        state.writes += 1;
+      },
+    } satisfies CspCountStore,
+    now: () => clock.at,
+  };
+  return { deps, state };
+}
+
+test('once the global counter denies, 1,000 more requests from 1,000 IPs make zero durable calls', async () => {
+  const clock = { at: NOW };
+  const { deps, state } = countingDeps({ state: 'denied', retryAfterSeconds: 3600 }, clock);
+  assert.equal((await handleCspReport(distinctIpRequest(0), deps)).status, 204);
+  assert.equal(state.durableCalls, 1);
+  for (let i = 1; i <= 1000; i += 1) {
+    assert.equal((await handleCspReport(distinctIpRequest(i), deps)).status, 204);
+  }
+  assert.equal(state.durableCalls, 1, 'a denied counter is remembered until its window ends');
+  assert.equal(state.writes, 0);
+  clock.at = new Date(NOW.getTime() + 3600 * 1000);
+  await handleCspReport(distinctIpRequest(2000), deps);
+  assert.equal(state.durableCalls, 2, 'the guard reopens when the window ends');
+});
+
+test('after an unavailable counter the instance backs off for 60 seconds', async () => {
+  const clock = { at: NOW };
+  const { deps, state } = countingDeps({ state: 'unavailable' }, clock);
+  for (let i = 0; i < 200; i += 1) await handleCspReport(distinctIpRequest(i), deps);
+  assert.equal(state.durableCalls, 1);
+  clock.at = new Date(NOW.getTime() + 61 * 1000);
+  await handleCspReport(distinctIpRequest(999), deps);
+  assert.equal(state.durableCalls, 2);
+});
+
+test('an allowing counter is still capped per instance per hour across all clients', async () => {
+  const clock = { at: NOW };
+  const { deps, state } = countingDeps({ state: 'allowed' }, clock);
+  for (let i = 0; i < 1000; i += 1) await handleCspReport(distinctIpRequest(i), deps);
+  assert.equal(state.durableCalls, CSP_REPORT_INSTANCE_DURABLE_CALLS_PER_HOUR);
+  clock.at = new Date(NOW.getTime() + 3600 * 1000);
+  await handleCspReport(distinctIpRequest(5000), deps);
+  assert.equal(state.durableCalls, CSP_REPORT_INSTANCE_DURABLE_CALLS_PER_HOUR + 1);
+});
+
+test('worst-case reads a day stay well under the free 50,000', () => {
+  const HOURS_PER_DAY = 24;
+  const MAX_INSTANCES = 2;
+  const counterReads = CSP_REPORT_INSTANCE_DURABLE_CALLS_PER_HOUR * HOURS_PER_DAY * MAX_INSTANCES;
+  const FIXED_WINDOWS_PER_DAY = 2;
+  const reportReads = CSP_REPORT_GLOBAL_DAILY_MAX * FIXED_WINDOWS_PER_DAY;
+  assert.ok(counterReads + reportReads <= 3000, String(counterReads + reportReads));
 });
