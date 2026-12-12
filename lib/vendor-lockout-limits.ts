@@ -2,12 +2,13 @@
  * The ONE place the vendor-flow attempt limits are tuned. Brad, 30 Nov 2026: testing with
  * Lee-Ann kept locking them out for hours, so every vendor limit is now a short window that
  * clears itself -- never an escalating or hours-long lock. (The per-application daily cap below
- * is rolling; the per-IP cap in the durable limiter is a FIXED window: the count resets at the
- * window boundary, so a burst straddling a boundary can briefly total up to twice the cap.) Change the two numbers below
- * to retune; every limiter in the vendor flow reads them.
+ * is rolling; the durable per-IP hourly cap is a FIXED window: the count resets at the
+ * window boundary, so a burst straddling a boundary can briefly total up to twice the cap.)
+ * Change the numbers below to retune; every limiter in the vendor flow reads them.
  *
  *   - Registration-code verification: failures only (a correct code never counts), per
- *     application (Firestore) and per IP (in-memory).
+ *     application (Firestore), per IP in a short in-memory window, and per IP in the durable
+ *     hourly cap (Firestore; past it the vendor is told to wait an hour).
  *   - Full registration submit and short application submit: every submit counts, per IP.
  *
  * The 4-digit code space is 10,000 values, so 10 failures per 15 minutes per application is

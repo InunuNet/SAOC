@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   GENERIC_CODE_VERIFICATION_ERROR_MESSAGE,
   handleVendorRegistrationCodeVerification,
+  IP_CAP_MESSAGE,
   VENDOR_REGISTRATION_SESSION_TTL_MS,
 } from './vendor-registration-code-verify-handler.ts';
 
@@ -54,11 +55,11 @@ function ipGuardDeps(startCount: number) {
 
 const GUESS = { businessName: 'Acme', codeId: '1234' };
 
-test('at the per-IP hourly cap the reply is the generic 403 and nothing is looked up', async () => {
+test('at the per-IP hourly cap the reply is a plain 429 wait message and nothing is looked up', async () => {
   const { deps, state } = ipGuardDeps(IP_CAP);
   const result = await handleVendorRegistrationCodeVerification(GUESS, deps);
-  assert.equal(result.status, 403);
-  assert.equal(result.body.error, GENERIC_CODE_VERIFICATION_ERROR_MESSAGE);
+  assert.equal(result.status, 429);
+  assert.equal(result.body.error, IP_CAP_MESSAGE);
   assert.equal(state.lookups, 0);
   assert.equal(state.verified, 0);
 });
@@ -90,7 +91,8 @@ test('overlapping wrong guesses at count 19: at most one is checked', async () =
   );
   assert.equal(state.verified, 1);
   assert.equal(state.count, IP_CAP);
-  assert.ok(results.every((result) => result.status === 403));
+  assert.equal(results.filter((result) => result.status === 403).length, 1);
+  assert.equal(results.filter((result) => result.status === 429).length, 9);
 });
 
 test('an unavailable store (unchecked) lets the guess through and refunds nothing', async () => {

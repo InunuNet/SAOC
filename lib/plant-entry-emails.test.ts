@@ -120,3 +120,12 @@ test('admin notice: one failing recipient does not stop the others', async () =>
     else process.env.ADMIN_EMAIL_ALLOWLIST = previous;
   }
 });
+
+test('the displayed email is neutralised in the body while To: stays the raw address', async () => {
+  const { sent, mailer } = fakeMailer();
+  await sendPlantEntryConfirmationEmail({ ...INPUT, email: 'grower@example.com' }, { mailer });
+  assert.equal(sent[0].to, 'grower@example.com');
+  const html = renderWithMailOrigins('live', () => renderToStaticMarkup(sent[0].react));
+  assert.ok(!html.includes('grower@example.com'), 'raw address must not appear in the body');
+  assert.ok(html.includes('grower＠example․com'));
+});

@@ -41,6 +41,8 @@ export async function sendPlantEntryConfirmationEmail(
       ...props,
       name: sanitiseEchoedName(props.name),
       surname: sanitiseEchoedName(props.surname),
+      // Shown in the body only; the To: address above stays exactly as stored.
+      email: sanitiseEchoedLabel(props.email),
       societyName: sanitiseEchoedLabel(props.societyName),
       plants: props.plants.map((plant) => ({
         ...plant,

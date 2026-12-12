@@ -16,6 +16,7 @@ import {
 } from 'pdf-lib';
 import { create as createQr } from 'qrcode';
 
+import { pdfSafeText } from '@/lib/pdf-safe-text';
 import { resolveVenueLines } from '@/lib/show-contact';
 
 /**
@@ -525,7 +526,9 @@ function wrapBreaking(text: string, font: PDFFont, size: number, maxMm: number):
  * stays in the PDF text (an invisible copy when the visible line is cut), and nothing ever
  * crosses the stub divider.
  */
-function drawAttendeeName(ctx: Ctx, name: string, x: number, room: number): void {
+function drawAttendeeName(ctx: Ctx, typedName: string, x: number, room: number): void {
+  // Visitor-typed: links and addresses are defused (WinAnsi-safe) before any drawing or wrapping.
+  const name = pdfSafeText(typedName);
   const font = ctx.fonts.bold;
   let size = ATTENDEE_NAME_SIZE;
   let lines = wrapBreaking(name, font, size, room);

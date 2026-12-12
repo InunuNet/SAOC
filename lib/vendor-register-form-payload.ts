@@ -9,6 +9,7 @@ import type {
   VendorWasteType,
 } from '@/types/index';
 import { composeVendorAddress, trimVendorAddressParts, type VendorAddressParts } from './vendor-address';
+import { normaliseEmailInput } from './single-email-address';
 
 // M2 F14 (vendor-gated-registration-flow) -- controlled-input-friendly row shapes for the two
 // repeating equipment tables. Every value is a string (HTML form controls never hand back
@@ -374,9 +375,9 @@ export function buildVendorRegistrationPayload(state: VendorRegisterFormState): 
     contactPosition: omitBlank(state.contactPosition),
     contactCellPhone: state.contactCellPhone.trim(),
     alternativeContactNumber: omitBlank(state.alternativeContactNumber.trim()),
-    contactEmail: state.contactEmail.trim(),
+    contactEmail: normaliseEmailInput(state.contactEmail),
     accountsContactName: omitBlank(state.accountsContactName),
-    accountsContactEmail: omitBlank(state.accountsContactEmail.trim()),
+    accountsContactEmail: omitBlank(normaliseEmailInput(state.accountsContactEmail)),
     physicalAddress: composeVendorAddress(state.physicalAddressParts),
     physicalAddressParts: trimVendorAddressParts(state.physicalAddressParts),
     postalAddressSameAsPhysical: state.postalAddressSameAsPhysical,

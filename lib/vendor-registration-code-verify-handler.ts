@@ -27,6 +27,9 @@ import { decideVendorRegistrationCodeVerifyRateLimit } from './vendor-registrati
 export const GENERIC_CODE_VERIFICATION_ERROR_MESSAGE =
   "That code didn't match. Double-check the business name and 4-digit code, or call the show office.";
 
+export const IP_CAP_MESSAGE =
+  'Too many tries from this connection. Please wait an hour and try again.';
+
 const RATE_LIMITED_MESSAGE =
   'Too many attempts. Please wait 15 minutes before trying again, or contact the show office.';
 
@@ -116,11 +119,12 @@ export async function handleVendorRegistrationCodeVerification(
 
   // Reserve a failure slot for this IP before judging the code. The reservation is one atomic
   // step, so overlapping guesses cannot all pass a check made before any of them is counted.
-  // At the cap: the same generic 403 as any wrong code, before any lookup, so the response never
-  // reveals that a cap exists and no further guess is judged.
+  // At the cap: refused before any lookup, so no further guess is judged. The reply says so
+  // plainly (429), because a vendor with the RIGHT code must not be told it "didn't match". It
+  // leaks nothing: the cap depends only on the connection, never on the business or the code.
   const slot = deps.ipFailureGuard ? await deps.ipFailureGuard.reserve() : 'unchecked';
   if (slot === 'blocked') {
-    return { status: 403, body: { error: GENERIC_CODE_VERIFICATION_ERROR_MESSAGE } };
+    return { status: 429, body: { error: IP_CAP_MESSAGE } };
   }
 
   const typedNameSlug = normalizeVendorCodeName(input.businessName);
