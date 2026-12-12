@@ -59,7 +59,7 @@ export async function withBrowser(fn, viewport = { width: 1440, height: 900 }, c
   const pass = process.env.BETA_BASIC_AUTH_PASSWORD;
   const context = await browser.newContext({
     viewport,
-    ...(user && pass ? { httpCredentials: { username: user, password: pass } } : {}),
+    ...(user && pass ? { httpCredentials: { username: user, password: pass, send: 'always' } } : {}),
     ...contextOptions,
   });
   try {

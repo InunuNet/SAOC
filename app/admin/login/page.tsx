@@ -16,8 +16,7 @@ import { purgeDoorShell } from '@/lib/door-offline/door-shell';
 import { announceSignedOut } from '@/lib/door-offline/session-broadcast';
 import { getFirebaseApp } from '@/lib/firebase';
 import {
-  GENERIC_SIGN_IN_ERROR,
-  NETWORK_ERROR_MESSAGE,
+  federatedSignInErrorMessage,
   firebaseErrorCode,
   passwordSignInErrorMessage,
   requestPasswordReset,
@@ -47,29 +46,6 @@ async function mintSession(idToken: string): Promise<void> {
     // Status only — the body may carry the gate's refusal reason; keep it server-side.
     console.error('mintSession failed', { status: response.status });
     throw new Error(SESSION_ERROR_MESSAGE);
-  }
-}
-
-function federatedSignInErrorMessage(err: unknown): string {
-  switch (firebaseErrorCode(err)) {
-    case 'auth/popup-closed-by-user':
-      return 'Sign-in was cancelled before it completed. Please try again.';
-    case 'auth/popup-blocked':
-      return 'Your browser blocked the sign-in popup. Please allow popups for this site and try again.';
-    case 'auth/admin-restricted-operation':
-      return 'This sign-in method is restricted for this account. Contact an administrator.';
-    case 'auth/unauthorized-domain':
-      return "This site's domain is not authorised in Firebase Auth settings. An administrator must add it.";
-    case 'auth/account-exists-with-different-credential':
-      return 'An account already exists for this email with a different sign-in method.';
-    case 'auth/operation-not-allowed':
-      return 'This sign-in method is not enabled for this project. Contact an administrator.';
-    case 'auth/network-request-failed':
-      return NETWORK_ERROR_MESSAGE;
-    case 'auth/cancelled-popup-request':
-      return 'Another sign-in attempt is already in progress.';
-    default:
-      return GENERIC_SIGN_IN_ERROR;
   }
 }
 

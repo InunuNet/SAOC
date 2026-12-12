@@ -101,4 +101,6 @@ from a request header or query value, so a hop cannot leave the four fixed origi
   production. `www.saoc.co.za` and `old.saoc.co.za` are refused.
 - `apphosting.yaml` sets the live origins. `SITE_URL` is removed; nothing reads it.
 
+- On beta hosts a tester now meets a styled sign-in page instead of the browser's password box; see `docs/beta-wall-signin.md`.
+
 Tests: `lib/live-beta-split/hosts-routing.test.ts` (HR1 to HR23).

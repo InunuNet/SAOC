@@ -92,7 +92,7 @@ async function run() {
   check(`${MODE}: /events 200`, page.status === 200, `status=${page.status}`);
   const ld = [...page.body.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n');
   const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, httpCredentials: { username: 's', password: 'p' } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, httpCredentials: { username: 's', password: 'p', send: 'always' } });
   const tab = await context.newPage();
   await tab.goto(`http://${HOST}/events`, { waitUntil: 'networkidle' });
   const all = await tab.$$eval('article', (articles) =>
@@ -125,7 +125,7 @@ async function run() {
 
   const shotBrowser = await chromium.launch();
   for (const width of VIEWPORTS) {
-    const context = await shotBrowser.newContext({ viewport: { width, height: 900 }, httpCredentials: { username: 's', password: 'p' } });
+    const context = await shotBrowser.newContext({ viewport: { width, height: 900 }, httpCredentials: { username: 's', password: 'p', send: 'always' } });
     const shot = await context.newPage();
     await shot.goto(`http://${HOST}/events`, { waitUntil: 'networkidle' });
     await shot.screenshot({ path: `${SHOT_DIR}/events-${MODE}-${width}.png`, fullPage: true });

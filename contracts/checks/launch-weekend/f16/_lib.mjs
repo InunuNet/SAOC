@@ -34,7 +34,7 @@ export const SEL = {
 
 const user = process.env.BETA_BASIC_AUTH_USER;
 const pass = process.env.BETA_BASIC_AUTH_PASSWORD;
-export const httpCredentials = user && pass ? { username: user, password: pass } : undefined;
+export const httpCredentials = user && pass ? { username: user, password: pass, send: 'always' } : undefined;
 
 export const loadGolden = (name) => JSON.parse(readFileSync(`${GOLDEN_DIR}/${name}`, 'utf8'));
 export const launch = () => chromium.launch();

@@ -17,7 +17,7 @@ const shot = async (page, route, file, opts = {}) => {
   await page.screenshot({ path: `${OUT}/${file}`, ...opts });
 };
 for (const [name, width, height, mobile] of VPS) {
-  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, httpCredentials: user && pass ? { username: user, password: pass } : undefined });
+  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, httpCredentials: user && pass ? { username: user, password: pass, send: 'always' } : undefined });
   const page = await ctx.newPage();
   await shot(page, '/national-show', `${name}-hub.png`, { fullPage: true });
   await shot(page, '/national-show/sponsors', `${name}-sponsors.png`, { fullPage: true });

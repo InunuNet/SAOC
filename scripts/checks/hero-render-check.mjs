@@ -107,7 +107,7 @@ async function lightestUnder(page, png, rects) {
 }
 
 async function open(browser, host, path, viewport, dpr) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, httpCredentials: CREDENTIALS });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: dpr, httpCredentials: { ...CREDENTIALS, send: 'always' } });
   const page = await context.newPage();
   await page.goto(`http://${host}${path}`, { waitUntil: 'networkidle' });
   return { context, page };
@@ -217,7 +217,7 @@ async function shoot(browser) {
       await context.close();
     }
   }
-  const reduced = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', httpCredentials: CREDENTIALS });
+  const reduced = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', httpCredentials: { ...CREDENTIALS, send: 'always' } });
   const page = await reduced.newPage();
   await page.goto(`http://${SAOC_HOST}/`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(2000);

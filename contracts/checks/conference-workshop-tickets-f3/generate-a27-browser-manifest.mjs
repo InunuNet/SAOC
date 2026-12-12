@@ -84,7 +84,7 @@ async function main() {
 
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({ httpCredentials: { username, password } });
+    const context = await browser.newContext({ httpCredentials: { username, password, send: 'always' } });
     const page = await context.newPage();
     const response = await page.goto(`${origin}${PATH_TESTED}`, { waitUntil: 'networkidle' });
     const httpStatus = response?.status() ?? 0;

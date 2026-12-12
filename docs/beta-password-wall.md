@@ -13,6 +13,20 @@ The deadline for public launch is **1 December 2026** (Brad, 2026-10-06). Until
 then the whole site sits behind this wall. See [Launch procedure](#launch-procedure-target-1-december-2026)
 below.
 
+## Styled sign-in (Dec 2026)
+
+On the two beta hosts the browser no longer shows a password box. An unauthenticated page request is
+rewritten to `/beta-wall/sign-in`, the same card as the admin login (email and password, or Google).
+A tester who is an admin, or whose verified email is on `BETA_TESTER_ALLOWLIST`, receives a
+host-only pass cookie, `__Host-saoc_beta_pass` (HMAC-signed with `BETA_WALL_SESSION_SECRET`, five
+days, bound to one beta host). Every other unauthenticated request is a plain 401 with no
+`WWW-Authenticate` header. A request that still sends the Basic credentials passes as before, and
+live and unknown hosts are unchanged (an unknown host keeps the Basic challenge). How to add a
+tester: `docs/beta-wall-signin.md`.
+
+The sections below that describe the Basic prompt are history for the beta hosts: the Basic
+credentials remain valid for scripts, but no browser is asked for them.
+
 ## How it works
 
 `proxy.ts`, at the repo root, is Next 16's canonical proxy convention (the

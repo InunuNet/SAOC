@@ -9,7 +9,7 @@ import { config as loadDotenv } from 'dotenv';
 loadDotenv({ path: '.env.local' });
 const BASE = process.env.BASE_URL || 'http://localhost:3002';
 const u = process.env.BETA_BASIC_AUTH_USER, p = process.env.BETA_BASIC_AUTH_PASSWORD;
-const httpCredentials = u && p ? { username: u, password: p } : undefined;
+const httpCredentials = u && p ? { username: u, password: p, send: 'always' } : undefined;
 const WIDTHS = [1440, 1280, 1240, 1024, 768, 390, 360];
 const problems = [];
 const warnings = [];

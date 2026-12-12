@@ -60,7 +60,7 @@ async function run() {
   const browser = await chromium.launch();
   for (const [site, host] of Object.entries(HOSTS)) {
     for (const width of VIEWPORTS) {
-      const context = await browser.newContext({ viewport: { width, height: 900 }, httpCredentials: { username: 's', password: 'p' } });
+      const context = await browser.newContext({ viewport: { width, height: 900 }, httpCredentials: { username: 's', password: 'p', send: 'always' } });
       const page = await context.newPage();
       await page.route('**/api/sponsors/enquire', (route) =>
         route.fulfill({ status: 201, contentType: 'application/json', body: '{"success":true}' }),

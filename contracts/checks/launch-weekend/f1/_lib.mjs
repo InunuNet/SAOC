@@ -21,7 +21,7 @@ export const NOS_ROUTES = ['/national-show', '/national-show/tickets', '/nationa
 
 const user = process.env.BETA_BASIC_AUTH_USER;
 const pass = process.env.BETA_BASIC_AUTH_PASSWORD;
-const httpCredentials = user && pass ? { username: user, password: pass } : undefined;
+const httpCredentials = user && pass ? { username: user, password: pass, send: 'always' } : undefined;
 
 export function loadGolden(name) {
   return JSON.parse(readFileSync(`${GOLDEN_DIR}/${name}`, 'utf8'));

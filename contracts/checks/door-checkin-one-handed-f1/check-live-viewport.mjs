@@ -151,7 +151,7 @@ async function runViewportCheck(viewport, sessionCookieValue) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
       ...(betaWallCredentialsConfigured
-        ? { httpCredentials: { username: BETA_WALL_USER, password: BETA_WALL_PASSWORD } }
+        ? { httpCredentials: { username: BETA_WALL_USER, password: BETA_WALL_PASSWORD, send: 'always' } }
         : {}),
     });
     await context.addCookies([
