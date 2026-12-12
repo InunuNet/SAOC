@@ -73,7 +73,7 @@ assertions:
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-hero-bytes-sharpness.mjs"
       timeout_seconds: 900
     - id: A13
-      description: "Not-allowed guard (no lazy-loading above the fold, one priority hero, one preload, AVIF-first picture). Regression guard on F1d"
+      description: "Not-allowed guard (no lazy-loading above the fold, one priority hero with one hero image preload, AVIF-first picture). Regression guard on F1d"
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-hero-priority.mjs"
       timeout_seconds: 900
     - id: A14

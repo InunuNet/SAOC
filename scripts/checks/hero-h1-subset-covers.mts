@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 import fontkit from '@pdf-lib/fontkit';
 
+import { extractHeroH1Text } from './hero-h1-text.mts';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HERO_TSX = resolve(ROOT, 'components/home/Hero.tsx');
 const SUBSET_TS = resolve(ROOT, 'components/home/hero-h1-subset.generated.ts');
@@ -24,24 +26,11 @@ function fail(message: string): never {
 }
 
 function heroH1Text(): string {
-  const match = /<h1[^>]*?>([\s\S]*?)<\/h1>/.exec(readFileSync(HERO_TSX, 'utf8'));
-  if (!match) fail(`no <h1> in ${HERO_TSX}`);
-  const inner = match[1];
-  if (/[{}]/.test(inner)) fail('the h1 holds a JSX expression; it must stay a literal string');
-  const text = inner
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&apos;|&#39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&rsquo;/g, '’')
-    .replace(/&lsquo;/g, '‘')
-    .replace(/&ndash;/g, '–')
-    .replace(/&mdash;/g, '—')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!text) fail(`empty h1 text in ${HERO_TSX}`);
-  return text;
+  try {
+    return extractHeroH1Text(readFileSync(HERO_TSX, 'utf8'));
+  } catch (error) {
+    return fail(`${HERO_TSX}: ${(error as Error).message}`);
+  }
 }
 
 const text = heroH1Text();

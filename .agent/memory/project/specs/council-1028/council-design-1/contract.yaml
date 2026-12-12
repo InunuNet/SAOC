@@ -101,7 +101,7 @@ assertions:
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-font-swap-css.mjs"
       timeout_seconds: 900
     - id: A20
-      description: "F1e guard: hero image preload before the first stylesheet and exactly ONE font preload (the h1/hero face)"
+      description: "F1e guard: hero image preload before the first stylesheet and exactly ONE normal-face Crimson font preload on SaocFrame routes (the home h1 itself uses the inline Crimson Hero face) and ZERO font preloads on the 404"
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-preload-order.mjs"
       timeout_seconds: 900
     - id: A21

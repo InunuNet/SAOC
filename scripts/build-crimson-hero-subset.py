@@ -53,17 +53,30 @@ LICENCE_NOTICE = (
 )
 
 
+JSX_COMMENT = re.compile(r"\{\s*/\*[\s\S]*?\*/\s*\}|/\*[\s\S]*?\*/|(^|\s)//[^\n]*", re.M)
+H1_OPEN = re.compile(r"<h1(?=[\s>])")
+H1_BLOCK = re.compile(r"<h1(?=[\s>])[^>]*>([\s\S]*?)</h1>")
+COLLAPSIBLE = re.compile(r"[ \t\r\n\f]+")
+
+
 def read_h1_text() -> str:
-    """The literal text of the hero h1 in components/home/Hero.tsx; fails if it is not a literal."""
-    source = HERO_TSX.read_text(encoding="utf-8")
-    match = re.search(r"<h1[^>]*?>([\s\S]*?)</h1>", source)
+    """The literal text of the hero h1 in components/home/Hero.tsx; fails if it is not a literal.
+
+    Same rules as scripts/checks/hero-h1-text.mts: comments are stripped, exactly one <h1> must
+    remain, entities are decoded, and only CSS-collapsible whitespace is collapsed (U+00A0,
+    U+2009 and other Unicode spaces stay and are subset like any character)."""
+    source = JSX_COMMENT.sub(r"\1", HERO_TSX.read_text(encoding="utf-8"))
+    opens = len(H1_OPEN.findall(source))
+    if opens != 1:
+        sys.exit(f"build-crimson-hero-subset: want exactly one <h1> outside comments, found {opens}")
+    match = H1_BLOCK.search(source)
     if not match:
-        sys.exit(f"build-crimson-hero-subset: no <h1> in {HERO_TSX}")
+        sys.exit(f"build-crimson-hero-subset: the <h1> in {HERO_TSX} has no closing tag")
     inner = match.group(1)
     if re.search(r"[{}]", inner):
         sys.exit("build-crimson-hero-subset: the h1 holds a JSX expression; it must be a literal")
     text = html.unescape(re.sub(r"<[^>]+>", "", inner))
-    text = re.sub(r"\s+", " ", text).strip()
+    text = COLLAPSIBLE.sub(" ", text).strip(" ")
     if not text:
         sys.exit(f"build-crimson-hero-subset: empty h1 text in {HERO_TSX}")
     return text
