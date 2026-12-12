@@ -1,7 +1,7 @@
 // Public-endpoint hardening F12: POST /api/revalidate takes its secret from the
 // `x-sanity-secret` header (the form docs/launch-checklist.md section 4 configures for the Sanity
-// webhook), compared in constant time, and still accepts the legacy `?secret=` query form so a
-// webhook configured that way keeps working. Wrong, missing and empty secrets are all 401.
+// webhook), compared in constant time. The legacy `?secret=` query form is refused with the same
+// 401 (header only). Wrong, missing and empty secrets are all 401.
 //
 // Run as: npx tsx --test --experimental-test-module-mocks \
 //   contracts/checks/public-endpoint-hardening/check-revalidate-secret-header.test.mjs
@@ -17,7 +17,7 @@ delete process.env.SAOC_APP_SECRETS;
 
 const revalidated = [];
 mock.module('next/cache', {
-  exports: { revalidateTag: (tag) => revalidated.push(tag) },
+  namedExports: { revalidateTag: (tag) => revalidated.push(tag) },
 });
 
 const { POST } = await import('../../../app/api/revalidate/route.ts');
@@ -39,11 +39,12 @@ test('header secret: accepted, revalidates the global and per-type tags', async 
   assert.deepEqual(revalidated, ['sanity', 'event']);
 });
 
-test('legacy query secret: still accepted so existing webhooks keep working', async () => {
+test('legacy query secret: rejected (header only)', async () => {
   revalidated.length = 0;
   const res = await call({ query: `?secret=${SECRET}` });
-  assert.equal(res.status, 200);
-  assert.deepEqual(revalidated, ['sanity', 'event']);
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { ok: false, error: 'Invalid secret' });
+  assert.deepEqual(revalidated, []);
 });
 
 test('wrong, wrong-length, empty and missing secrets are all 401 and revalidate nothing', async () => {
@@ -67,6 +68,22 @@ test('wrong, wrong-length, empty and missing secrets are all 401 and revalidate 
 test('a wrong header is not rescued by a correct query secret on the same request', async () => {
   const res = await call({ headers: { 'x-sanity-secret': 'wrong' }, query: `?secret=${SECRET}` });
   assert.equal(res.status, 401);
+});
+
+test('the correct secret in any place but x-sanity-secret is refused', async () => {
+  revalidated.length = 0;
+  const attempts = [
+    { headers: { authorization: `Bearer ${SECRET}` } },
+    { headers: { authorization: SECRET } },
+    { headers: { 'x-secret': SECRET } },
+    { headers: { 'x-sanity-secret': 'wrong' }, query: `?secret=${SECRET}` },
+    { headers: { 'x-sanity-secret': 'wrong', authorization: `Bearer ${SECRET}` } },
+  ];
+  for (const attempt of attempts) {
+    const res = await call(attempt);
+    assert.equal(res.status, 401, JSON.stringify(attempt));
+  }
+  assert.deepEqual(revalidated, []);
 });
 
 test('no configured secret: fails closed even for an empty provided secret', async () => {

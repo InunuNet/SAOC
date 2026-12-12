@@ -43,6 +43,90 @@ const mustNotMatch = (label: string, source: string, pattern: RegExp): void => {
 };
 const code = (path: string): string => strip(read(path));
 
+const EQUALITY_OPERATOR = /[!=]==?/;
+
+/** The brace-matched body of `function name(...) {...}` in already-stripped source; '' when absent. */
+function functionBody(source: string, name: string): string {
+  const startAt = source.search(new RegExp(`function\\s+${name}\\b`));
+  if (startAt < 0) { fail(`function ${name} not found`); return ''; }
+  const parenAt = source.indexOf('(', startAt);
+  let parens = 0;
+  let afterParams = -1;
+  for (let i = parenAt; i >= 0 && i < source.length; i += 1) {
+    if (source[i] === '(') parens += 1;
+    else if (source[i] === ')' && (parens -= 1) === 0) { afterParams = i; break; }
+  }
+  const openAt = afterParams < 0 ? -1 : source.indexOf('{', afterParams);
+  let depth = 0;
+  for (let i = openAt; i >= 0 && i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}' && (depth -= 1) === 0) return source.slice(openAt, i + 1);
+  }
+  fail(`function ${name} body not found`);
+  return '';
+}
+
+const KEYWORD_AFTER = /^(?:null|undefined|true|false|typeof)\b/;
+const KEYWORD_BEFORE = /(?:\b(?:null|undefined|true|false)|\btypeof\s+[\w$.]+)\s*$/;
+const NUMBER_AFTER = /^-?\d+(?:\.\d+)?(?![\w$])/;
+const NUMBER_BEFORE = /(?<![\w$.])\d+(?:\.\d+)?\s*$/;
+
+/** True when the template literal whose backtick is at `open` has no `${` interpolation. */
+function plainTemplateAt(source: string, open: number): boolean {
+  for (let i = open + 1; i < source.length; i += 1) {
+    if (source[i] === '\\') i += 1;
+    else if (source[i] === '`') return true;
+    else if (source[i] === '$' && source[i + 1] === '{') return false;
+  }
+  return false;
+}
+
+/** The index of the backtick that opens the template literal ending at `close`, or -1. */
+function templateOpenBefore(source: string, close: number): number {
+  for (let i = close - 1; i >= 0; i -= 1) {
+    if (source[i] === '`' && source[i - 1] !== '\\') return i;
+  }
+  return -1;
+}
+
+/** A literal operand starts at `at`: a quoted string, a number token, a keyword or a plain template. */
+function literalStartsAt(source: string, at: number): boolean {
+  let i = at;
+  while (/\s/.test(source[i] ?? '')) i += 1;
+  const rest = source.slice(i, i + 40);
+  if (source[i] === "'" || source[i] === '"') return true;
+  if (source[i] === '`') return plainTemplateAt(source, i);
+  return NUMBER_AFTER.test(rest) || KEYWORD_AFTER.test(rest);
+}
+
+/** A literal operand ends just before `at`: the mirror of literalStartsAt. */
+function literalEndsAt(source: string, at: number): boolean {
+  let i = at;
+  while (i > 0 && /\s/.test(source[i - 1] ?? '')) i -= 1;
+  const last = source[i - 1];
+  if (last === "'" || last === '"') return true;
+  if (last === '`') {
+    const open = templateOpenBefore(source, i - 1);
+    return open >= 0 && plainTemplateAt(source, open);
+  }
+  const before = source.slice(Math.max(0, i - 40), i);
+  return NUMBER_BEFORE.test(before) || KEYWORD_BEFORE.test(before);
+}
+
+/** Every ==, ===, != or !== in stripped source where neither side is a literal (a coarse tripwire). */
+function nonLiteralComparisons(source: string): string[] {
+  const found: string[] = [];
+  for (const match of source.matchAll(/!==|===|!=|==/g)) {
+    const at = match.index ?? 0;
+    const end = at + match[0].length;
+    if (!literalStartsAt(source, end) && !literalEndsAt(source, at)) {
+      const before = source.slice(Math.max(0, at - 40), at);
+      const after = source.slice(end, end + 40);
+      found.push(`${before.trim().slice(-20)} ${match[0]} ${after.trim().slice(0, 20)}`);
+    }
+  }
+  return found;
+}
 const EQUALITY_OPERATORS = new Set([
   ts.SyntaxKind.EqualsEqualsToken,
   ts.SyntaxKind.EqualsEqualsEqualsToken,
@@ -227,9 +311,44 @@ const modes: Record<string, () => Promise<void> | void> = {
     same('longer', constantTimeStringEqual('abc123', 'abc'), false);
     same('empty vs nonempty', constantTimeStringEqual('', 'a'), false);
     same('case sensitive', constantTimeStringEqual('ABC', 'abc'), false);
-    for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts', 'app/api/revalidate/route.ts', 'app/api/draft/route.ts']) {
+    for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts', 'lib/sanity-secret-auth.ts']) {
       mustMatch(`${file} uses constantTimeStringEqual`, code(file), /constantTimeStringEqual\(/);
     }
+    // The two Sanity-secret routes compare through the shared helper: each must import it from
+    // lib/sanity-secret-auth and call its authoriser (which compares in constant time, above).
+    const revalidateRoute = code('app/api/revalidate/route.ts');
+    mustMatch('revalidate imports the shared helper', revalidateRoute, /from '@\/lib\/sanity-secret-auth'/);
+    mustMatch('revalidate calls isRevalidateAuthorised', revalidateRoute, /isRevalidateAuthorised\(/);
+    const draftRoute = code('app/api/draft/route.ts');
+    mustMatch('draft imports the shared helper', draftRoute, /from '@\/lib\/sanity-secret-auth'/);
+    mustMatch('draft calls isDraftAuthorised', draftRoute, /isDraftAuthorised\(/);
+    // The helper's authorisers both go through the one constant-time compare. This is a coarse
+    // tripwire: the behaviour tests (lib/sanity-secret-auth.test.ts, which mocks the compare and
+    // requires both authorisers to call it) are the primary guard. Each body is brace-matched, and
+    // inside the three bodies no ==, ===, != or !== and no Object.is( is allowed at all.
+    const helper = code('lib/sanity-secret-auth.ts');
+    for (const name of ['isRevalidateAuthorised', 'isDraftAuthorised']) {
+      mustMatch(`${name} calls secretMatches in its own body`, functionBody(helper, name), /\bsecretMatches\(/);
+    }
+    mustMatch('secretMatches calls constantTimeStringEqual', functionBody(helper, 'secretMatches'), /\bconstantTimeStringEqual\(/);
+    for (const name of ['isRevalidateAuthorised', 'isDraftAuthorised', 'secretMatches']) {
+      const body = functionBody(helper, name);
+      mustNotMatch(`${name} has no equality operator`, body, EQUALITY_OPERATOR);
+      mustNotMatch(`${name} has no Object.is`, body, /\bObject\s*\.\s*is\s*\(/);
+    }
+    mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
+    mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
+    // Neither route may compare secrets itself: no Object.is, and no ==, ===, != or !== unless one
+    // side is a literal (string, number, null, undefined, boolean, typeof). The authorisers are the
+    // only place the secret is compared, so a route-level compare between two names is a plain compare.
+    for (const [label, route] of [['revalidate', revalidateRoute], ['draft', draftRoute]] as const) {
+      mustNotMatch(`${label} route has no Object.is`, route, /\bObject\s*\.\s*is\s*\(/);
+      for (const compare of nonLiteralComparisons(route)) fail(`${label} route compares two non-literals: ${compare}`);
+    }
+    // The revalidate route takes the secret from the header only: no searchParams, no query url,
+    // and no 'secret' key read in any form.
+    mustNotMatch('revalidate reads no query', revalidateRoute, /searchParams|nextUrl|new\s+URL\s*\(|request\.url\b|\.search\b|[?&]secret=/);
+    mustNotMatch('revalidate reads no secret key', revalidateRoute, /['"`]secret['"`]/);
     mustHaveNoPlainComparison('ozow', 'lib/payments/ozow.ts', ['receivedHash']);
     mustHaveNoPlainComparison('payfast', 'lib/payments/payfast.ts', ['receivedSignature']);
     mustNotMatch('revalidate plain compare', code('app/api/revalidate/route.ts'), /provided\s*!==\s*expected/);
@@ -271,12 +390,37 @@ const modes: Record<string, () => Promise<void> | void> = {
   // L2
   async redirect() {
     const { safeNextPath } = await import('../../../lib/safe-next-path.ts');
-    for (const [input, expected] of [['https://evil.example', '/'], ['//evil.example', '/'], ['\\evil', '/'], ['/a\nb', '/'], [null, '/'], ['/orchids/x', '/orchids/x']] as const) {
+    for (const [input, expected] of [['https://evil.example', '/'], ['//evil.example', '/'], ['\\evil', '/'], ['/a\nb', '/'], ['/a\rb', '/'], ['/\t/evil.example', '/'], ['/\u0000/evil.example', '/'], ['/\n/evil.example', '/'], ['/\r/evil.example', '/'], ['/\u007f/evil.example', '/'], ['/\u001f/evil.example', '/'], [null, '/'], ['/orchids/x', '/orchids/x']] as const) {
       same(`safeNextPath ${JSON.stringify(input)}`, safeNextPath(input, '/'), expected);
     }
     const route = code('app/api/draft/route.ts');
-    mustMatch('draft uses safeNextPath', route, /safeNextPath\(/);
-    mustNotMatch('draft raw redirect', route, /redirect\(redirectTo\)/);
+    // The draft route redirects through draftRedirectTarget, which is safeNextPath in the helper.
+    mustMatch('draft imports the shared helper', route, /from '@\/lib\/sanity-secret-auth'/);
+    mustMatch('draft redirects via draftRedirectTarget', route, /redirect\(draftRedirectTarget\(/);
+    const helper = code('lib/sanity-secret-auth.ts');
+    // safeNextPath must be called inside the body of draftRedirectTarget itself, not elsewhere.
+    const startAt = helper.search(/function draftRedirectTarget\b/);
+    const openAt = startAt < 0 ? -1 : helper.indexOf('{', helper.indexOf(')', startAt));
+    let depth = 0;
+    let endAt = -1;
+    for (let i = openAt; i >= 0 && i < helper.length; i += 1) {
+      if (helper[i] === '{') depth += 1;
+      else if (helper[i] === '}' && (depth -= 1) === 0) { endAt = i; break; }
+    }
+    if (endAt < 0) fail('draftRedirectTarget body not found');
+    else mustMatch('draftRedirectTarget body calls safeNextPath', helper.slice(openAt, endAt), /\bsafeNextPath\(/);
+    mustMatch('helper imports safeNextPath', helper, /from '@\/lib\/safe-next-path'/);
+    // EVERY redirect call in the draft route (redirect(, NextResponse.redirect(, permanentRedirect()
+    // must be redirect(draftRedirectTarget( : count them, and require at least one.
+    const allRedirects = (route.match(/[Rr]edirect\s*\(/g) ?? []).length;
+    const safeRedirects = (route.match(/(?<![.\w])redirect\s*\(\s*draftRedirectTarget\s*\(/g) ?? []).length;
+    same('every draft redirect goes through draftRedirectTarget', allRedirects === safeRedirects && safeRedirects >= 1, true);
+    // No hand-built redirect: the draft route must not name a Location header, build a Response or
+    // NextResponse with a 3xx status, or rewrite. (The route tests in
+    // contracts/checks/public-endpoint-hardening/check-draft-redirect.test.mjs observe the real target.)
+    mustNotMatch('draft route has no Location header', route, /location/i);
+    mustNotMatch('draft route has no 3xx status', route, /\bstatus\w*\s*[:=(]\s*3\d\d\b/i);
+    mustNotMatch('draft route has no Response.redirect or NextResponse next/rewrite/redirect', route, /\bResponse\s*\.\s*redirect\b|\bNextResponse\s*\.\s*(?:next|rewrite|redirect)\b|\.rewrite\s*\(/);
   },
   // L3
   session() {
