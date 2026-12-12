@@ -27,10 +27,14 @@ export const VENDOR_DAILY_MAX_FAILURES = 30;
 export const VENDOR_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /**
- * Daily cap on failed codes per IP across ALL applications, in the durable (cross-instance)
+ * Hourly cap on failed codes per IP across ALL applications, in the durable (cross-instance)
  * limiter. Stops one address walking many applications; the per-application cap above stays.
+ * An hour bucket, not a day, so a shared connection (a show venue's wifi) is never locked out
+ * for longer than an hour, in line with the note at the top of this file.
  */
-export const VENDOR_IP_DAILY_MAX_FAILURES = 20;
+export const VENDOR_IP_HOURLY_MAX_FAILURES = 20;
+
+export const VENDOR_IP_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 /**
  * The short vendor application route (/api/vendors/apply) sends an admin email on every

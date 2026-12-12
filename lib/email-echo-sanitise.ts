@@ -1,34 +1,32 @@
 /**
- * Sanitiser for visitor-typed text that an acknowledgement email echoes back (security M1).
+ * Neutraliser for visitor-typed text that a confirmation email echoes back (security M1).
  *
- * The contact acknowledgement repeats the visitor's name and subject in a genuine SAOC-signed
- * email sent to an address the visitor chose, so a link or phone number typed into those fields
- * would be delivered, clickable, under SAOC's sending domain. This removes links and email
- * addresses, collapses whitespace and caps the length. A real name or subject with no link comes
- * out unchanged. React already escapes markup, so angle brackets are left alone.
+ * An acknowledgement repeats what the visitor typed inside a genuine SAOC-signed email sent to an
+ * address the visitor chose, so a link typed into a name or subject would be delivered, clickable,
+ * under SAOC's sending domain. Stripping links by pattern misses new domains and mangles real
+ * text ("Dr.Jo", "M.Sc."), so nothing is deleted here. Instead the characters mail clients use to
+ * recognise a link or address are swapped for look-alikes that are not linkified: the reader sees
+ * the same text, the mail client sees no link. Whitespace is collapsed and the length is capped.
+ * React already escapes markup, so angle brackets are left alone.
  */
 
 export const ECHO_NAME_MAX_LENGTH = 80;
 export const ECHO_SUBJECT_MAX_LENGTH = 120;
+export const ECHO_LABEL_MAX_LENGTH = 120;
 
-const ELLIPSIS = '…';
+const ELLIPSIS = '\u2026';
+const ONE_DOT_LEADER = '\u2024';
+const FULLWIDTH_AT = '\uFF20';
+const SCHEME_COLON = '\uA789';
+const WORD_JOINER = '\u2060';
 
-/** Zero-width and bidi-control characters, removed so they cannot hide a link from the checks. */
-const INVISIBLE_CHARS = /[​-‏‪-‮⁠﻿]/g;
+/** Zero-width and bidi-control characters, removed so they cannot split a scheme word. */
+const INVISIBLE_CHARS = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
 
-/** Generic TLDs a bare `name.tld` token is treated as a domain for (two-letter ones always are). */
-const COMMON_TLDS =
-  'com|net|org|info|biz|xyz|top|click|link|online|site|shop|store|app|dev|edu|gov|club|live|work|' +
-  'vip|icu|buzz|cc|tk';
-
-const EMAIL_ADDRESS = /\S+@\S+/g;
-const SCHEME_URL = /\b[a-z][a-z0-9+.-]*:\/\/\S*/gi;
-const WWW_URL = /\bwww\.\S*/gi;
-const DOMAIN_WITH_PATH = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S*/gi;
-const BARE_DOMAIN = new RegExp(
-  `\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${COMMON_TLDS}|[a-z]{2})\\b`,
-  'gi',
-);
+/** ASCII dot plus the full-width and ideographic dots that IDNA folds to an ASCII dot. */
+const DOT_LIKE = /[.\u3002\uFF0E\uFF61]/g;
+const AT_LIKE = /[@\uFF20\uFE6B]/g;
+const SCHEME_WORD_COLON = /\b(https?|javascript|data|mailto|ftp|file|tel|sms)(:)/gi;
 
 function truncate(value: string, maxLength: number): string {
   const chars = Array.from(value);
@@ -36,23 +34,27 @@ function truncate(value: string, maxLength: number): string {
   return `${chars.slice(0, maxLength - 1).join('').trimEnd()}${ELLIPSIS}`;
 }
 
-function sanitiseEchoedText(raw: string, maxLength: number): string {
-  const stripped = raw
-    .replace(INVISIBLE_CHARS, '')
-    .replace(EMAIL_ADDRESS, '')
-    .replace(SCHEME_URL, '')
-    .replace(WWW_URL, '')
-    .replace(DOMAIN_WITH_PATH, '')
-    .replace(BARE_DOMAIN, '');
-  return truncate(stripped.replace(/\s+/g, ' ').trim(), maxLength);
+function neutraliseEchoedText(raw: string, maxLength: number): string {
+  const collapsed = raw.replace(INVISIBLE_CHARS, '').replace(/\s+/g, ' ').trim();
+  const neutralised = collapsed
+    .replace(/:\/\//g, `:/${WORD_JOINER}/`)
+    .replace(SCHEME_WORD_COLON, (_match, scheme: string) => `${scheme}${SCHEME_COLON}`)
+    .replace(DOT_LIKE, ONE_DOT_LEADER)
+    .replace(AT_LIKE, FULLWIDTH_AT);
+  return truncate(neutralised, maxLength);
 }
 
-/** The visitor's name as echoed in the acknowledgement. */
+/** The visitor's name as echoed in an email. */
 export function sanitiseEchoedName(raw: string): string {
-  return sanitiseEchoedText(raw, ECHO_NAME_MAX_LENGTH);
+  return neutraliseEchoedText(raw, ECHO_NAME_MAX_LENGTH);
 }
 
-/** The visitor's subject as echoed in the acknowledgement. */
+/** The visitor's subject as echoed in an email. */
 export function sanitiseEchoedSubject(raw: string): string {
-  return sanitiseEchoedText(raw, ECHO_SUBJECT_MAX_LENGTH);
+  return neutraliseEchoedText(raw, ECHO_SUBJECT_MAX_LENGTH);
+}
+
+/** Any other short visitor-typed label echoed in an email (business, society, plant name). */
+export function sanitiseEchoedLabel(raw: string): string {
+  return neutraliseEchoedText(raw, ECHO_LABEL_MAX_LENGTH);
 }

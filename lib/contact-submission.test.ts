@@ -21,8 +21,8 @@ for (const site of ['saoc', 'nos'] as const) {
       { mailer },
     );
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].react.props.name, 'Pat Smith');
-    assert.equal(sent[0].react.props.subject, 'Hello there');
+    assert.equal(sent[0].react.props.name, 'Pat Smith http\uA789:/\u2060/evil\u2024example/x'.replace('\uA789:', '\uA789'));
+    assert.equal(sent[0].react.props.subject, 'Hello www\u2024evil\u2024com there');
   });
 
   test(`${site} acknowledgement leaves a normal name and subject unchanged`, async () => {

@@ -21,7 +21,7 @@ import { phoneProblemMessage } from '@/lib/phone';
 import { isVendorInSouthAfrica, validateVendorAddressParts } from '@/lib/vendor-address';
 import { setupChoiceErrors } from '@/lib/vendor-setup-slots';
 import { validateVehicleEntries } from '@/lib/vendor-vehicles';
-import { SINGLE_EMAIL_PATTERN } from '@/lib/single-email-address';
+import { HOSTNAME_EMAIL_PATTERN } from '@/lib/single-email-address';
 import { BIO_WORD_COUNT_ERROR, isBioWordCountInBounds } from '@/lib/vendor-bio';
 import { FIELD_MAX_LENGTHS } from '@/lib/vendor-field-limits';
 
@@ -31,7 +31,7 @@ function isPositiveWholeNumber(raw: string): boolean {
   const value = raw.trim();
   return STRICT_INTEGER_PATTERN.test(value) && Number(value) > 0;
 }
-const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
+const EMAIL_PATTERN = HOSTNAME_EMAIL_PATTERN;
 
 /** The server's per-field character caps, applied to the trimmed text the payload sends. */
 function maxLengthErrors(state: VendorRegisterFormState): string[] {

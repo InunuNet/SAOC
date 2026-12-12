@@ -59,11 +59,13 @@ export interface VendorRegistrationCodeVerificationDeps {
    *  (see the golden README's "Enumeration blindness"). */
   findCandidates: (normalizedNameSlug: string) => Promise<VendorRegistrationCodeCandidate[]>;
   mintSession: (applicationId: string) => MintedVendorRegistrationSession;
-  /** Optional durable per-IP daily cap on FAILED codes across all applications. `isBlocked`
-   *  must fail open (false) when the store is unavailable. */
-  ipDailyLimit?: {
-    isBlocked: () => Promise<boolean>;
-    recordFailure: () => Promise<void>;
+  /** Optional durable per-IP hourly cap on FAILED codes across all applications. `reserve`
+   *  atomically takes one failure slot BEFORE the code is compared: `blocked` when the cap is
+   *  reached, `held` when a slot was taken (given back by `release` if the code is correct),
+   *  `unchecked` when the store is unavailable (fail open, nothing to give back). */
+  ipFailureGuard?: {
+    reserve: () => Promise<'blocked' | 'held' | 'unchecked'>;
+    release: () => Promise<void>;
   };
 }
 
@@ -112,9 +114,12 @@ export async function handleVendorRegistrationCodeVerification(
     return { status: 429, body: { error: RATE_LIMITED_MESSAGE } };
   }
 
-  // At the daily per-IP cap: the same generic 403 as any wrong code, before any lookup, so the
-  // response never reveals that a cap exists and no further guess is judged or counted.
-  if (deps.ipDailyLimit && (await deps.ipDailyLimit.isBlocked())) {
+  // Reserve a failure slot for this IP before judging the code. The reservation is one atomic
+  // step, so overlapping guesses cannot all pass a check made before any of them is counted.
+  // At the cap: the same generic 403 as any wrong code, before any lookup, so the response never
+  // reveals that a cap exists and no further guess is judged.
+  const slot = deps.ipFailureGuard ? await deps.ipFailureGuard.reserve() : 'unchecked';
+  if (slot === 'blocked') {
     return { status: 403, body: { error: GENERIC_CODE_VERIFICATION_ERROR_MESSAGE } };
   }
 
@@ -134,7 +139,6 @@ export async function handleVendorRegistrationCodeVerification(
     // Only FAILED guesses count against the per-IP limit -- a correct code never does
     // (Brad, 30 Nov 2026: testers were locked out by their own successful logins).
     deps.recordAttempt(deps.rateLimitKey, deps.now);
-    if (deps.ipDailyLimit) await deps.ipDailyLimit.recordFailure();
     // A failed guess records against every candidate this slug matched -- so the
     // per-application lockout counter actually advances, even if the vendor typed the wrong
     // 4 digits against a real business name. (The atomic strategy already recorded it inside
@@ -145,6 +149,9 @@ export async function handleVendorRegistrationCodeVerification(
     }
     return { status: 403, body: { error: GENERIC_CODE_VERIFICATION_ERROR_MESSAGE } };
   }
+
+  // A correct code never counts against the per-IP limit: give the reserved slot back.
+  if (slot === 'held' && deps.ipFailureGuard) await deps.ipFailureGuard.release();
 
   const session = deps.mintSession(verification.applicationId);
   return {

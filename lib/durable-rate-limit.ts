@@ -53,9 +53,9 @@ export interface WindowCounterDoc {
 /** Atomic counter store. `consume` returns false, writing nothing, when the cap is reached. */
 export interface WindowCounterStore {
   consume(docId: string, doc: Omit<WindowCounterDoc, 'count'>, maxAttempts: number): Promise<boolean>;
-  /** Read-only current count for a window document (0 when absent). Optional so stores that
-   *  only count attempts keep working; `peekDurableRateLimit` treats a missing peek as unavailable. */
-  peek?(docId: string): Promise<number>;
+  /** Gives one counted attempt back (never below 0). Optional so stores that only count
+   *  attempts keep working; `releaseDurableRateLimit` is then a no-op. */
+  release?(docId: string): Promise<void>;
 }
 
 export interface DurableLimitDeps {
@@ -76,13 +76,12 @@ export function windowDocId(secret: string | undefined, scope: string, key: stri
 interface CounterTransaction {
   get(ref: object): Promise<{ exists: boolean; data(): Record<string, unknown> | undefined }>;
   set(ref: object, data: Record<string, unknown>): unknown;
+  update(ref: object, data: Record<string, unknown>): unknown;
 }
 
 interface CounterDb {
   collection(name: string): {
-    doc(id: string): object & {
-      get(): Promise<{ exists: boolean; data(): Record<string, unknown> | undefined }>;
-    };
+    doc(id: string): object;
   };
   runTransaction<T>(fn: (tx: CounterTransaction) => Promise<T>): Promise<T>;
 }
@@ -102,11 +101,15 @@ export function createFirestoreCounterStore(getDb: () => Promise<CounterDb>): Wi
         return true;
       });
     },
-    peek: async (docId) => {
+    release: async (docId) => {
       const db = await getDb();
-      const snapshot = await db.collection(RATE_LIMIT_WINDOWS_COLLECTION).doc(docId).get();
-      const stored = snapshot.exists ? snapshot.data()?.count : 0;
-      return typeof stored === 'number' ? stored : 0;
+      const ref = db.collection(RATE_LIMIT_WINDOWS_COLLECTION).doc(docId);
+      await db.runTransaction(async (tx) => {
+        const snapshot = await tx.get(ref);
+        const stored = snapshot.exists ? snapshot.data()?.count : 0;
+        const count = typeof stored === 'number' ? stored : 0;
+        if (count > 0) tx.update(ref, { count: count - 1 });
+      });
     },
   };
 }
@@ -180,49 +183,35 @@ export async function consumeDurableRateLimit(
   }
 }
 
-export type DurablePeekDecision =
-  | { state: 'blocked'; retryAfterSeconds: number }
-  | { state: 'open' }
-  | { state: 'unavailable' };
-
 /**
- * Reads the current window count for (scope, key) without counting an attempt. `blocked` when
- * the count has reached `maxAttempts`. Used where only failures count: the caller peeks before
- * work and calls `consumeDurableRateLimit` only on a failure. Never throws; a missing `peek` on
- * the store, a store error or a timeout returns `{ state: 'unavailable' }` (fail open).
+ * Gives back one attempt previously taken with `consumeDurableRateLimit` for the SAME input
+ * (same scope, key and window). Used when work that reserved a slot up front turns out not to
+ * deserve it, e.g. a correct vendor code. Never throws: a store error or timeout is logged by
+ * exception type and the slot simply stays used, which errs on the side of the cap.
  */
-export async function peekDurableRateLimit(
+export async function releaseDurableRateLimit(
   input: DurableLimitInput,
   deps: DurableLimitDeps = {},
-): Promise<DurablePeekDecision> {
+): Promise<void> {
   const nowMs = (input.now ?? new Date()).getTime();
   const windowIndex = Math.floor(nowMs / input.windowMs);
-  const windowEndMs = (windowIndex + 1) * input.windowMs;
   try {
-    const count = await withTimeout(
-      (async (): Promise<number> => {
+    await withTimeout(
+      (async (): Promise<void> => {
         const store = deps.store ?? (await defaultStore());
-        if (!store.peek) throw new Error('store has no peek');
+        if (!store.release) return;
         const secret = 'secret' in deps ? deps.secret : await defaultSecret();
-        return store.peek(windowDocId(secret, input.scope, input.key, windowIndex));
+        await store.release(windowDocId(secret, input.scope, input.key, windowIndex));
       })(),
       deps.timeoutMs ?? DURABLE_LIMIT_TIMEOUT_MS,
     );
-    if (count >= input.maxAttempts) {
-      return {
-        state: 'blocked',
-        retryAfterSeconds: Math.max(1, Math.ceil((windowEndMs - nowMs) / MS_PER_SECOND)),
-      };
-    }
-    return { state: 'open' };
   } catch (error) {
     console.warn(
       JSON.stringify({
-        event: 'durable-rate-limit-peek-unavailable',
+        event: 'durable-rate-limit-release-failed',
         scope: input.scope,
         exceptionType: error instanceof Error ? error.name : typeof error,
       }),
     );
-    return { state: 'unavailable' };
   }
 }

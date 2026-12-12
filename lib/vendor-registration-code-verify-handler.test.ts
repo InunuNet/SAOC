@@ -16,54 +16,90 @@ test('registration session lasts 4 hours', () => {
 
 const NOW = new Date('2026-12-12T10:00:00.000Z');
 
-function ipCapDeps(blocked: boolean) {
-  const calls = { found: 0, failures: 0, verified: 0 };
+const IP_CAP = 20;
+
+/** Fake guard with the same contract as the route's: one synchronous check-and-take per call, so
+ *  overlapping requests are decided one at a time exactly as a Firestore transaction would. */
+function ipGuardDeps(startCount: number) {
+  const state = { count: startCount, lookups: 0, verified: 0, released: 0 };
   const deps = {
     now: NOW,
     rateLimitKey: 'k',
     getPriorAttempts: () => [],
     recordAttempt: () => undefined,
     findCandidates: async () => {
-      calls.found += 1;
+      state.lookups += 1;
       return [];
     },
     verifyAtomically: async () => {
-      calls.verified += 1;
+      state.verified += 1;
+      await Promise.resolve();
       return { ok: false as const };
     },
     mintSession: () => ({ token: 't', expiresAt: NOW }),
-    ipDailyLimit: {
-      isBlocked: async () => blocked,
-      recordFailure: async () => {
-        calls.failures += 1;
+    ipFailureGuard: {
+      reserve: async () => {
+        if (state.count >= IP_CAP) return 'blocked' as const;
+        state.count += 1;
+        return 'held' as const;
+      },
+      release: async () => {
+        state.count -= 1;
+        state.released += 1;
       },
     },
   };
-  return { deps, calls };
+  return { deps, state };
 }
 
-test('at the per-IP daily cap the reply is the generic 403 and nothing is looked up', async () => {
-  const { deps, calls } = ipCapDeps(true);
-  const result = await handleVendorRegistrationCodeVerification({ businessName: 'Acme', codeId: '1234' }, deps);
+const GUESS = { businessName: 'Acme', codeId: '1234' };
+
+test('at the per-IP hourly cap the reply is the generic 403 and nothing is looked up', async () => {
+  const { deps, state } = ipGuardDeps(IP_CAP);
+  const result = await handleVendorRegistrationCodeVerification(GUESS, deps);
   assert.equal(result.status, 403);
   assert.equal(result.body.error, GENERIC_CODE_VERIFICATION_ERROR_MESSAGE);
-  assert.deepEqual(calls, { found: 0, failures: 0, verified: 0 });
+  assert.equal(state.lookups, 0);
+  assert.equal(state.verified, 0);
 });
 
-test('below the per-IP cap a failed code records one durable failure, same generic 403', async () => {
-  const { deps, calls } = ipCapDeps(false);
-  const result = await handleVendorRegistrationCodeVerification({ businessName: 'Acme', codeId: '1234' }, deps);
+test('below the cap a wrong code keeps its reserved slot and gets the same generic 403', async () => {
+  const { deps, state } = ipGuardDeps(0);
+  const result = await handleVendorRegistrationCodeVerification(GUESS, deps);
   assert.equal(result.status, 403);
   assert.equal(result.body.error, GENERIC_CODE_VERIFICATION_ERROR_MESSAGE);
-  assert.equal(calls.failures, 1);
+  assert.equal(state.count, 1);
+  assert.equal(state.released, 0);
 });
 
-test('a correct code records no per-IP failure', async () => {
-  const { deps, calls } = ipCapDeps(false);
-  const result = await handleVendorRegistrationCodeVerification(
-    { businessName: 'Acme', codeId: '1234' },
-    { ...deps, verifyAtomically: async () => ({ ok: true as const, applicationId: 'a1' }) },
-  );
+test('a correct code refunds its slot', async () => {
+  const { deps, state } = ipGuardDeps(5);
+  const result = await handleVendorRegistrationCodeVerification(GUESS, {
+    ...deps,
+    verifyAtomically: async () => ({ ok: true as const, applicationId: 'a1' }),
+  });
   assert.equal(result.status, 200);
-  assert.equal(calls.failures, 0);
+  assert.equal(state.count, 5);
+  assert.equal(state.released, 1);
+});
+
+test('overlapping wrong guesses at count 19: at most one is checked', async () => {
+  const { deps, state } = ipGuardDeps(IP_CAP - 1);
+  const results = await Promise.all(
+    Array.from({ length: 10 }, () => handleVendorRegistrationCodeVerification(GUESS, deps)),
+  );
+  assert.equal(state.verified, 1);
+  assert.equal(state.count, IP_CAP);
+  assert.ok(results.every((result) => result.status === 403));
+});
+
+test('an unavailable store (unchecked) lets the guess through and refunds nothing', async () => {
+  const { deps, state } = ipGuardDeps(0);
+  const result = await handleVendorRegistrationCodeVerification(GUESS, {
+    ...deps,
+    ipFailureGuard: { reserve: async () => 'unchecked' as const, release: deps.ipFailureGuard.release },
+    verifyAtomically: async () => ({ ok: true as const, applicationId: 'a1' }),
+  });
+  assert.equal(result.status, 200);
+  assert.equal(state.released, 0);
 });

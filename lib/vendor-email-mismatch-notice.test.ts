@@ -21,7 +21,7 @@ test('the notice goes to the application address and shows the registration addr
   assert.equal(sent[0].subject, VENDOR_EMAIL_MISMATCH_SUBJECT);
   const props = sent[0].react.props as { businessName: string; maskedRegistrationEmail: string };
   assert.equal(props.businessName, 'Cape Orchids');
-  assert.equal(props.maskedRegistrationEmail, 'j***@gmail.com');
+  assert.equal(props.maskedRegistrationEmail, 'j***\uFF20gmail\u2024com');
   assert.ok(!JSON.stringify(sent[0].react.props).includes('jane@gmail.com'));
 });
 

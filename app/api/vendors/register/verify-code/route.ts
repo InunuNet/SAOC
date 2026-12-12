@@ -9,11 +9,11 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
 import {
   consumeDurableRateLimit,
-  peekDurableRateLimit,
+  releaseDurableRateLimit,
   type DurableLimitInput,
 } from '@/lib/durable-rate-limit';
 import { initAdmin } from '@/lib/firebase-admin';
-import { VENDOR_DAILY_WINDOW_MS, VENDOR_IP_DAILY_MAX_FAILURES } from '@/lib/vendor-lockout-limits';
+import { VENDOR_IP_HOURLY_MAX_FAILURES, VENDOR_IP_WINDOW_MS } from '@/lib/vendor-lockout-limits';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import {
   verifyVendorRegistrationCodeAtomically,
@@ -59,13 +59,13 @@ function deriveRateLimitKey(request: NextRequest): string {
   return `vendor-register-code-verify-ip:${ip}`;
 }
 
-/** Durable daily failed-code cap per IP, across all applications (security PR 2, M2). */
-function ipDailyLimitInput(request: NextRequest, now: Date): DurableLimitInput {
+/** Durable hourly failed-code cap per IP, across all applications (security PR 2, M2). */
+function ipFailureLimitInput(request: NextRequest, now: Date): DurableLimitInput {
   return {
     scope: 'vendor-code-fail-ip',
     key: rateLimitKeyOrUnknown(request.headers, 'vendor-code-fail-ip'),
-    maxAttempts: VENDOR_IP_DAILY_MAX_FAILURES,
-    windowMs: VENDOR_DAILY_WINDOW_MS,
+    maxAttempts: VENDOR_IP_HOURLY_MAX_FAILURES,
+    windowMs: VENDOR_IP_WINDOW_MS,
     now,
   };
 }
@@ -165,12 +165,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       rateLimitKey: deriveRateLimitKey(request),
       getPriorAttempts: (key) => rateLimitStore.getPriorAttempts(key),
       recordAttempt: (key, at) => rateLimitStore.recordAttempt(key, at),
-      ipDailyLimit: {
-        isBlocked: async () =>
-          (await peekDurableRateLimit(ipDailyLimitInput(request, now))).state === 'blocked',
-        recordFailure: async () => {
-          await consumeDurableRateLimit(ipDailyLimitInput(request, now));
+      ipFailureGuard: {
+        reserve: async () => {
+          const decision = await consumeDurableRateLimit(ipFailureLimitInput(request, now));
+          if (decision.state === 'denied') return 'blocked';
+          return decision.state === 'allowed' ? 'held' : 'unchecked';
         },
+        release: () => releaseDurableRateLimit(ipFailureLimitInput(request, now)),
       },
       findCandidates: async (normalizedNameSlug) => {
         const snapshot = await db

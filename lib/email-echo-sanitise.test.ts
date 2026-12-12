@@ -2,50 +2,92 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  ECHO_LABEL_MAX_LENGTH,
   ECHO_NAME_MAX_LENGTH,
   ECHO_SUBJECT_MAX_LENGTH,
+  sanitiseEchoedLabel,
   sanitiseEchoedName,
   sanitiseEchoedSubject,
 } from './email-echo-sanitise.ts';
 
-test('real names come out unchanged', () => {
-  for (const name of ['Lee-Ann Farrington', 'J. Smith', "Mary O'Brien", 'Dr. A. van der Merwe', 'Mr.Smith', 'e.g. Pat']) {
-    assert.equal(sanitiseEchoedName(name), name);
+const ONE_DOT_LEADER = '․';
+const FULLWIDTH_AT = '＠';
+const SCHEME_COLON = '꞉';
+
+/** What a reader sees: the look-alikes mapped back to the characters they stand for. */
+function asReaderSees(value: string): string {
+  return value
+    .replaceAll(ONE_DOT_LEADER, '.')
+    .replaceAll(FULLWIDTH_AT, '@')
+    .replaceAll(SCHEME_COLON, ':')
+    .replaceAll('⁠', '');
+}
+
+test('nothing a mail client linkifies survives: no ASCII dot or at-sign, no scheme separator', () => {
+  const inputs = [
+    'evil.zip',
+    'saoc.africa',
+    'visit mysite.page now',
+    '41.76.1.2',
+    'https://x',
+    'HTTP://UPPER.EXAMPLE/X',
+    'a@b.com',
+    'javascript:alert(1)',
+    'mailto:a@b.com',
+    'data:text/html,hi',
+    'example[.]com',
+    'www.evil.com',
+    'evil。com',
+    'evil．com',
+    'ht​tps://evil.com',
+  ];
+  for (const input of inputs) {
+    const out = sanitiseEchoedSubject(input);
+    assert.ok(!out.includes('.'), `ascii dot in ${JSON.stringify(out)}`);
+    assert.ok(!out.includes('@'), `ascii at in ${JSON.stringify(out)}`);
+    assert.ok(!/:\/\//.test(out), `scheme separator in ${JSON.stringify(out)}`);
+    assert.ok(!/(https?|javascript|data|mailto):/i.test(out), `scheme colon in ${JSON.stringify(out)}`);
   }
 });
 
-test('real subjects without links come out unchanged', () => {
+test('the reader still sees the same text', () => {
+  for (const input of ['evil.zip', 'https://x', 'a@b.com', 'mailto:a@b.com']) {
+    assert.equal(asReaderSees(sanitiseEchoedSubject(input)), input.replace('://', ':/⁠/').replace('⁠', ''));
+  }
+});
+
+test('real names keep every letter and every character reads the same', () => {
+  const names = [
+    'Hi.My name is Jan',
+    'Dr.Jo',
+    'M.Sc.',
+    'Ph.D.',
+    "St. John's",
+    'Lee-Ann Farrington',
+    "Mary O'Brien",
+    'Dr. A. van der Merwe',
+    'Zoë Müller',
+    '李小龍',
+    'orchids.co.za',
+  ];
+  for (const name of names) {
+    assert.equal(asReaderSees(sanitiseEchoedName(name)), name);
+    assert.equal(sanitiseEchoedName(name).replaceAll(ONE_DOT_LEADER, '').length, name.replaceAll('.', '').length);
+  }
+});
+
+test('text with no link characters comes out unchanged', () => {
   for (const subject of ['Question about the show', 'Entry for Cymbidium class 4, please', 'Tickets: R150 each?']) {
     assert.equal(sanitiseEchoedSubject(subject), subject);
   }
 });
 
-test('URLs are removed from a subject', () => {
-  assert.equal(sanitiseEchoedSubject('Claim now https://evil.example.com/pay?id=1 today'), 'Claim now today');
-  assert.equal(sanitiseEchoedSubject('see www.evil.co.za now'), 'see now');
-  assert.equal(sanitiseEchoedSubject('go to evil.xyz'), 'go to');
-  assert.equal(sanitiseEchoedSubject('visit bad.example/login now'), 'visit now');
-  assert.equal(sanitiseEchoedSubject('HTTP://UPPER.EXAMPLE/X'), '');
-});
-
-test('a link in a name is removed and an email address is removed', () => {
-  assert.equal(sanitiseEchoedName('Your ticket was cancelled http://x.io/a call 0821234567'), 'Your ticket was cancelled call 0821234567');
-  assert.equal(sanitiseEchoedName('Pat pat@evil.com'), 'Pat');
-});
-
-test('invisible characters cannot hide a link', () => {
-  assert.equal(sanitiseEchoedSubject('see www​.evil.com now'), 'see now');
-});
-
-test('unicode names are kept', () => {
-  for (const name of ['Zoë Müller', 'Nokuthula Dlamini-Ñuñez', '李小龍', 'Émile 🌸']) {
-    assert.equal(sanitiseEchoedName(name), name);
-  }
-});
-
-test('an empty or blank value stays empty', () => {
+test('empty stays empty, but a non-empty value never becomes empty', () => {
   assert.equal(sanitiseEchoedName(''), '');
   assert.equal(sanitiseEchoedSubject('   \n\t '), '');
+  for (const input of ['.', '@', 'https://', 'a', '...']) {
+    assert.notEqual(sanitiseEchoedName(input), '', input);
+  }
 });
 
 test('whitespace is collapsed', () => {
@@ -59,17 +101,18 @@ test('a very long value is capped with an ellipsis, within the limit', () => {
   const subject = sanitiseEchoedSubject('word '.repeat(200));
   assert.ok(Array.from(subject).length <= ECHO_SUBJECT_MAX_LENGTH);
   assert.ok(subject.endsWith('…'));
+  const label = sanitiseEchoedLabel('b'.repeat(500));
+  assert.equal(Array.from(label).length, ECHO_LABEL_MAX_LENGTH);
   const exact = 'b'.repeat(ECHO_NAME_MAX_LENGTH);
   assert.equal(sanitiseEchoedName(exact), exact);
 });
 
 test('the cap never splits a character', () => {
-  const out = sanitiseEchoedName('🌸'.repeat(200));
+  const out = sanitiseEchoedName('\u{1F338}'.repeat(200));
   assert.equal(Array.from(out).length, ECHO_NAME_MAX_LENGTH);
   assert.ok(!out.includes('�'));
 });
 
-test('markup is left for React to escape, and a link inside it takes the rest of its token', () => {
+test('markup is left for React to escape', () => {
   assert.equal(sanitiseEchoedSubject('<b>Hi</b>'), '<b>Hi</b>');
-  assert.equal(sanitiseEchoedSubject('<a href="http://evil.com/x">click</a>'), '<a href="');
 });

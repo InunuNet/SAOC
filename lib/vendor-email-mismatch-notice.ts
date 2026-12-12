@@ -2,6 +2,7 @@ import type { DeployEnv } from '@/lib/deploy-env';
 import React from 'react';
 
 import VendorEmailMismatchNotice from '@/emails/VendorEmailMismatchNotice';
+import { sanitiseEchoedLabel } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import { maskEmail } from '@/lib/vendor-email-mismatch';
 
@@ -42,8 +43,8 @@ export async function sendVendorEmailMismatchNotice(
     to: input.applicationEmail,
     subject: VENDOR_EMAIL_MISMATCH_SUBJECT,
     react: React.createElement(VendorEmailMismatchNotice, {
-      businessName: input.businessName,
-      maskedRegistrationEmail: maskEmail(input.registrationEmail),
+      businessName: sanitiseEchoedLabel(input.businessName),
+      maskedRegistrationEmail: sanitiseEchoedLabel(maskEmail(input.registrationEmail)),
     }),
     from: NOS_FORMS_FROM_ADDRESS,
     site: 'nos',
