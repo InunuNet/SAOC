@@ -32,3 +32,20 @@ test('named, decimal and hex entities decode', () => {
 test('a JSX expression fails', () => {
   assert.throws(() => extractHeroH1Text('<h1>{title}</h1>'), /JSX expression/);
 });
+
+test('// and /* */ inside the h1 text stay literal, like JSX', () => {
+  assert.equal(extractHeroH1Text('<h1>\n  Grow // Show\n</h1>'), 'Grow // Show');
+  assert.equal(extractHeroH1Text('<h1>a /* b */ c</h1>'), 'a /* b */ c');
+});
+
+test('https:// inside the h1 is unchanged', () => {
+  assert.equal(extractHeroH1Text('<h1>See https://saoc.co.za now</h1>'), 'See https://saoc.co.za now');
+});
+
+test('a semicolon-less entity stays literal, a terminated one decodes', () => {
+  assert.equal(extractHeroH1Text('<h1>Grow &amp Show &amp; Tell</h1>'), 'Grow &amp Show & Tell');
+});
+
+test('an expression comment inside the h1 is dropped', () => {
+  assert.equal(extractHeroH1Text('<h1>a{/* note */}b</h1>'), 'ab');
+});
