@@ -4,6 +4,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { parse as parseYaml } from 'yaml';
 import { checkLimiterBeforeBodyRead } from './formwiring-structure.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -40,6 +42,61 @@ const mustNotMatch = (label: string, source: string, pattern: RegExp): void => {
   if (pattern.test(source)) fail(`${label}: pattern ${pattern} must not be present`);
 };
 const code = (path: string): string => strip(read(path));
+
+const EQUALITY_OPERATORS = new Set([
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+]);
+
+/** Methods that compare their receiver with, or search it for, their argument. */
+const COMPARING_METHODS = new Set([
+  'is', 'equals', 'localeCompare', 'compare', 'includes', 'startsWith', 'endsWith', 'indexOf',
+  'lastIndexOf', 'isEqual', 'deepEqual', 'deepStrictEqual', 'strictEqual', 'equal', 'match',
+]);
+
+/** True when `node` or anything under it is an identifier or property named in `names`. */
+function mentions(node: ts.Node, names: readonly string[]): boolean {
+  if (ts.isIdentifier(node) && names.includes(node.text)) return true;
+  if (ts.isStringLiteralLike(node) && ts.isElementAccessExpression(node.parent) && names.includes(node.text)) return true;
+  return ts.forEachChild(node, (child) => (mentions(child, names) ? true : undefined)) === true;
+}
+
+/** The method name of a call such as `a.b.equals(x)` or `Object.is(x, y)`, else null. */
+function calledMethod(call: ts.CallExpression): string | null {
+  const callee = call.expression;
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  if (ts.isIdentifier(callee)) return callee.text;
+  return null;
+}
+
+/**
+ * Parses a source file and returns one line per equality (==, !=, ===, !==) or comparing call
+ * (Object.is, .equals, .localeCompare, .includes and the like) in which EITHER side contains a
+ * reference to one of `names`, however it is wrapped (`.toLowerCase() ===`, `String(x) ===`,
+ * inside `||`, `&&` or a ternary). Constant-time helpers are not in the list, so passing the
+ * secret to them is fine.
+ */
+function plainComparisons(source: string, names: readonly string[]): string[] {
+  const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const hits: string[] = [];
+  const at = (node: ts.Node): string => `line ${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
+  const visit = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && EQUALITY_OPERATORS.has(node.operatorToken.kind)) {
+      if (mentions(node.left, names) || mentions(node.right, names)) hits.push(at(node));
+    } else if (ts.isCallExpression(node)) {
+      const method = calledMethod(node);
+      if (method !== null && COMPARING_METHODS.has(method) && mentions(node, names)) hits.push(at(node));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return hits;
+}
+const mustHaveNoPlainComparison = (label: string, path: string, names: readonly string[]): void => {
+  for (const hit of plainComparisons(read(path), names)) fail(`${label}: plain comparison of ${names.join('/')} at ${hit}`);
+};
 
 /**
  * Grep hits for a client-address header named outside lib/client-ip.ts: app/ (any of the three
@@ -173,25 +230,27 @@ const modes: Record<string, () => Promise<void> | void> = {
     for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts', 'app/api/revalidate/route.ts', 'app/api/draft/route.ts']) {
       mustMatch(`${file} uses constantTimeStringEqual`, code(file), /constantTimeStringEqual\(/);
     }
-    mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
-    mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
+    mustHaveNoPlainComparison('ozow', 'lib/payments/ozow.ts', ['receivedHash']);
+    mustHaveNoPlainComparison('payfast', 'lib/payments/payfast.ts', ['receivedSignature']);
     mustNotMatch('revalidate plain compare', code('app/api/revalidate/route.ts'), /provided\s*!==\s*expected/);
     mustNotMatch('draft plain compare', code('app/api/draft/route.ts'), /secret\s*!==\s*expected/);
   },
-  // L1: payment diff is comparison-only; payments stay off
+  // L1: payment providers compare signatures in constant time; live payments are gated by environment and flag
   // REPAIRED (live-beta-split F4): the original property was "the SEC diff to the provider files is
   // comparison-only" (a diff-size scope check that cannot hold once the provider files take the
   // per-environment mode) plus "payments stay off" read from the deleted TICKETING_PAYMENTS_LIVE
-  // constant. What it protected survives as two observed properties: (1) the providers still compare
-  // signatures in constant time and never with a plain compare; (2) payments stay off unless the
-  // request environment is live AND LIVE_PAYMENTS_ENABLED is exactly 'true', observed by calling the
-  // real paymentModeFor, with the deleted constant gone and no source or config enabling the flag.
+  // constant. Live payments have been on deliberately since go-live (6326d81d9). What the check
+  // protects survives as observed properties: (1) the providers still compare signatures in
+  // constant time and never with a plain compare; (2) payments are live only when the request
+  // environment is live AND LIVE_PAYMENTS_ENABLED is exactly 'true', observed by calling the real
+  // paymentModeFor, so the beta host stays sandbox and an unknown host stays off; (3) the deleted
+  // constant stays gone and apphosting.yaml declares the flag, so the live host can turn payments on.
   async paymentsdiff() {
     for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts']) {
       mustMatch(`${file} compares in constant time`, code(file), /constantTimeStringEqual\(/);
     }
-    mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
-    mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
+    mustHaveNoPlainComparison('ozow', 'lib/payments/ozow.ts', ['receivedHash']);
+    mustHaveNoPlainComparison('payfast', 'lib/payments/payfast.ts', ['receivedSignature']);
     const { paymentModeFor } = await import('../../../lib/deploy-env.ts');
     for (const flag of [undefined, '', 'false', 'TRUE', '1', 'yes']) {
       same(`live host, flag ${JSON.stringify(flag)} is not live`, paymentModeFor('live', flag) === 'live', false);
@@ -202,7 +261,12 @@ const modes: Record<string, () => Promise<void> | void> = {
     let constantExists = true;
     try { read('lib/ticketing-test-mode.ts'); } catch { constantExists = false; }
     same('the retired TICKETING_PAYMENTS_LIVE module is gone', constantExists, false);
-    mustNotMatch('apphosting enables the live flag', read('apphosting.yaml'), /LIVE_PAYMENTS_ENABLED/);
+    // Go-live (6326d81d9) deliberately declares the flag in apphosting.yaml; what must hold is that
+    // the parsed apphosting.yaml declares it with value "true" (comments and quoting tricks cannot satisfy it) and the beta host stays sandbox.
+    const hosting = parseYaml(read('apphosting.yaml')) as { env?: Array<{ variable?: string; value?: unknown }> };
+    const liveFlags = (hosting.env ?? []).filter((entry) => entry.variable === 'LIVE_PAYMENTS_ENABLED');
+    same('apphosting declares LIVE_PAYMENTS_ENABLED once', liveFlags.length, 1);
+    same('apphosting LIVE_PAYMENTS_ENABLED is "true" (deliberate go-live state)', liveFlags[0]?.value, 'true');
   },
   // L2
   async redirect() {
@@ -217,10 +281,16 @@ const modes: Record<string, () => Promise<void> | void> = {
   // L3
   session() {
     const route = code('app/api/admin/session/route.ts');
-    const jsonAt = route.indexOf('request.json()');
-    if (jsonAt < 0) return void fail('session: request.json() not found');
-    mustMatch('session json guarded by try', route.slice(Math.max(0, jsonAt - 60), jsonAt), /try\s*\{/);
+    // The 413 (oversized) and 400 (invalid JSON) answers are proved by running the real POST in
+    // lib/admin-session-route.test.ts, so swapping the branches fails there; readBodyCapped itself
+    // is behaviour-tested in lib/admin-session-body.test.ts. The greps below only keep the wiring.
+    mustMatch('session reads the body through readBodyCapped', route, /readBodyCapped\(/);
+    const parseAt = route.indexOf('JSON.parse(');
+    if (parseAt < 0) return void fail('session: JSON.parse( not found');
+    mustMatch('session json parse guarded by try', route.slice(Math.max(0, parseAt - 80), parseAt), /try\s*\{/);
     mustMatch('session 400 body', route, /Invalid request body/);
+    mustMatch('session 400 status', route, /status:\s*400/);
+    mustMatch('session 413 for an oversized body', route, /status:\s*413/);
   },
   // M3: events/submit guard
   async events() {
