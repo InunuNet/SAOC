@@ -21,7 +21,9 @@ for (const site of ['saoc', 'nos'] as const) {
       { mailer },
     );
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].react.props.name, 'Pat Smith http\uA789:/\u2060/evil\u2024example/x'.replace('\uA789:', '\uA789'));
+    // Mirrors the current scheme of sanitiseEchoedLabel (lib/email-echo-sanitise.ts): the colon
+    // becomes U+A789, a plain space breaks "//", and dots become U+2024.
+    assert.equal(sent[0].react.props.name, 'Pat Smith http\uA789 //evil\u2024example/x');
     assert.equal(sent[0].react.props.subject, 'Hello www\u2024evil\u2024com there');
   });
 
