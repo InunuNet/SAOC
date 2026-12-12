@@ -2,13 +2,12 @@ import { getSecret } from '@/lib/secrets';
 import { revalidateTag } from 'next/cache';
 import type { NextRequest } from 'next/server';
 
-import { constantTimeStringEqual } from '@/lib/recovery-token';
+import { isRevalidateAuthorised } from '@/lib/sanity-secret-auth';
 
 export async function POST(request: NextRequest) {
   const expected = getSecret('SANITY_REVALIDATE_SECRET');
-  const provided = request.headers.get('x-sanity-secret') ?? request.nextUrl.searchParams.get('secret');
 
-  if (!expected || provided === null || !constantTimeStringEqual(provided, expected)) {
+  if (!isRevalidateAuthorised(request.headers, expected)) {
     return new Response(JSON.stringify({ ok: false, error: 'Invalid secret' }), {
       status: 401,
       headers: { 'content-type': 'application/json' },

@@ -4,6 +4,8 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
+import { createBudgetedMailer } from '@/lib/courtesy-mail-budget';
+import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { consumeRateLimit } from '@/lib/newsletter-rate-limit';
 import { createAttemptStore } from '@/lib/newsletter-rate-store';
 import { isPlantEntryOpen } from '@/lib/plant-entry';
@@ -34,6 +36,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     now: () => new Date(),
     attempts,
     isHoneypotHit,
+    consumeDurableRateLimit,
     consumeRateLimit,
     isPlantEntryOpen,
     commitPlantEntry: (input, now, submissionToken, isOpen) => {
@@ -41,8 +44,17 @@ export async function POST(request: NextRequest): Promise<Response> {
       return commitPlantEntry(getFirestore(), input, now, submissionToken, isOpen, formEnv.deployEnv);
     },
     deliverConfirmationEmailAfterCommit,
-    sendConfirmation: (input) => sendPlantEntryConfirmationEmail({ ...input, env: formEnv.env }),
-    sendAdminNotice: (input) => sendPlantEntryAdminNoticeEmail({ ...input, env: formEnv.env }),
+    // Over the daily budget the grower's entry is still stored and shown; only the mail is skipped.
+    sendConfirmation: (input) =>
+      sendPlantEntryConfirmationEmail(
+        { ...input, env: formEnv.env },
+        { mailer: createBudgetedMailer(formEnv.env, 'courtesy') },
+      ),
+    sendAdminNotice: (input) =>
+      sendPlantEntryAdminNoticeEmail(
+        { ...input, env: formEnv.env },
+        { mailer: createBudgetedMailer(formEnv.env, 'adminNotice') },
+      ),
     logFailure: logFailureSafely,
   });
 }

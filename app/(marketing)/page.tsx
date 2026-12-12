@@ -11,6 +11,7 @@ import {
   YearbookStrip,
   PartnersSection,
 } from '@/components/home';
+import { SaocItalicFontPreload } from '@/components/site-chrome/SaocFontPreload';
 import { HOME_HERO_SLIDES } from '@/lib/data/home-hero-slides';
 import { studioHomeSlides } from '@/lib/hero-studio';
 import { saocOrigin } from '@/lib/site-hosts';
@@ -84,6 +85,7 @@ export default async function HomePage() {
 
   return (
     <>
+      <SaocItalicFontPreload />
       <Hero
         images={home?.heroImages}
         show={show}

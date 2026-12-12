@@ -2,6 +2,7 @@ import { secretsEnv } from '@/lib/secrets';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
+import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { readJsonBodyWithinLimit } from '@/lib/request-guards';
 import { decideRateLimit, type RateLimitAttempt } from '@/lib/resend-rate-limit';
 import {
@@ -55,6 +56,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const now = new Date();
   const ip = rateLimitKeyOrUnknown(request.headers, 'speakers-partner');
   const key = `speakers-partner:${ip}`;
+  // Durable, cross-instance limit first, at the same numbers; the in-memory limiter below stays
+  // as the fallback when the durable store is unavailable.
+  const durable = await consumeDurableRateLimit({
+    scope: 'speakers-partner',
+    key: ip,
+    maxAttempts: SPEAKERS_PARTNER_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: SPEAKERS_PARTNER_RATE_LIMIT_WINDOW_MS,
+    now,
+  });
+  if (durable.state === 'denied') {
+    return NextResponse.json(
+      { error: RATE_LIMITED_MESSAGE },
+      { status: 429, headers: { 'Retry-After': String(durable.retryAfterSeconds) } }
+    );
+  }
   const decision = decideRateLimit({
     key,
     now,
