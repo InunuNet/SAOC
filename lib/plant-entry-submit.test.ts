@@ -83,6 +83,7 @@ function harness(overrides: Partial<PlantEntrySubmitDeps> = {}): Harness {
     now: () => clock.now,
     attempts,
     isHoneypotHit,
+    consumeDurableRateLimit: async () => ({ state: 'allowed' }),
     consumeRateLimit,
     isPlantEntryOpen,
     // Mirrors the store's contract: a known token replays (flagging different content), only a
@@ -721,4 +722,40 @@ test('T2: whitespace and key order that validation normalises still replay', asy
   const retry = await handlePlantEntrySubmit(post(reordered), h.deps);
   assert.equal(retry.status, 201);
   assert.equal((await json(retry)).growerCode, 'LM1-SS');
+});
+
+test('durable limit: the handler asks the durable limiter at 10 an hour, keyed by address', async () => {
+  const seen: Array<{ scope: string; key: string; maxAttempts: number; windowMs: number }> = [];
+  const h = harness({
+    consumeDurableRateLimit: async ({ scope, key, maxAttempts, windowMs }) => {
+      seen.push({ scope, key, maxAttempts, windowMs });
+      return { state: 'allowed' };
+    },
+  });
+  const response = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(response.status, 201);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].scope, 'plant-entry');
+  assert.equal(seen[0].maxAttempts, 10);
+  assert.equal(seen[0].windowMs, 3_600_000);
+  assert.ok(seen[0].key.length > 0);
+});
+
+test('durable limit: a denial from another instance gives 429 with its Retry-After, writes nothing', async () => {
+  const h = harness({
+    consumeDurableRateLimit: async () => ({ state: 'denied', retryAfterSeconds: 1234 }),
+  });
+  const response = await handlePlantEntrySubmit(post(body()), h.deps);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '1234');
+  assert.equal(h.commits.length, 0);
+  assert.equal(h.confirmations.length, 0);
+});
+
+test('durable limit: unavailable falls back to the in-memory limiter, which still caps', async () => {
+  const h = harness({ consumeDurableRateLimit: async () => ({ state: 'unavailable' }) });
+  for (let i = 0; i < PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS; i += 1) {
+    assert.equal((await handlePlantEntrySubmit(post(body()), h.deps)).status, 201);
+  }
+  assert.equal((await handlePlantEntrySubmit(post(body()), h.deps)).status, 429);
 });

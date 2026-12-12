@@ -1,4 +1,5 @@
 import { rateLimitKeyOrUnknown } from './client-ip.ts';
+import type { DurableLimitDecision, DurableLimitInput } from './durable-rate-limit.ts';
 import type { RateLimitDeps } from './newsletter-rate-limit.ts';
 import { scopeAttemptsToRequest, type AttemptStore } from './newsletter-rate-store.ts';
 import {
@@ -95,6 +96,8 @@ export interface PlantEntrySubmitDeps {
   /** The route's shared attempt store; the handler scopes it to each request. */
   attempts: AttemptStore;
   isHoneypotHit(body: unknown): boolean;
+  /** Firestore-backed per-IP limiter shared by every server instance (lib/durable-rate-limit.ts). */
+  consumeDurableRateLimit(input: DurableLimitInput): Promise<DurableLimitDecision>;
   consumeRateLimit(
     deps: RateLimitDeps,
     key: string,
@@ -183,6 +186,19 @@ export async function handlePlantEntrySubmit(
     return json({ error: ERROR_TOO_LARGE }, HTTP_PAYLOAD_TOO_LARGE);
   }
   const ip = rateLimitKeyOrUnknown(request.headers, 'plant-entry');
+  // Durable limit first, same numbers as the in-memory one below, which stays as the fallback
+  // when the durable store is unavailable. Both are per IP: 10 an hour, never tightened.
+  const durable = await deps.consumeDurableRateLimit({
+    scope: 'plant-entry',
+    key: ip,
+    maxAttempts: PLANT_ENTRY_RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs: PLANT_ENTRY_RATE_LIMIT_WINDOW_MS,
+  });
+  if (durable.state === 'denied') {
+    return json({ error: ERROR_RATE_LIMITED }, HTTP_TOO_MANY_REQUESTS, {
+      'Retry-After': String(durable.retryAfterSeconds),
+    });
+  }
   const limit = deps.consumeRateLimit(
     { now: deps.now(), ...scopeAttemptsToRequest(deps.attempts) },
     `plant-entry:${ip}`,

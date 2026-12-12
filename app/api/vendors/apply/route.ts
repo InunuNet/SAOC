@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
+import { sendWithinCourtesyBudget } from '@/lib/courtesy-mail-budget';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -119,13 +120,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       });
 
     await deliverConfirmationEmailAfterCommit(
-      () =>
-        sendVendorApplicationConfirmationEmail({
-          businessName: built.businessName,
-          contactPersonName: built.contactPersonName,
-          contactEmail: built.contactEmail,
-          env: formEnv.env,
-        }),
+      async () => {
+        await sendWithinCourtesyBudget('courtesy', () =>
+          sendVendorApplicationConfirmationEmail({
+            businessName: built.businessName,
+            contactPersonName: built.contactPersonName,
+            contactEmail: built.contactEmail,
+            env: formEnv.env,
+          }),
+        );
+      },
       (error) => {
         console.error(
           '[vendors/apply/route] Application confirmation email failed (non-fatal):',
@@ -135,14 +139,17 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     );
 
     await deliverConfirmationEmailAfterCommit(
-      () =>
-        sendVendorApplicationAdminNoticeEmail({
-          businessName: built.businessName,
-          contactPersonName: built.contactPersonName,
-          applicationId: ref.id,
-          reviewUrl: `${mailOriginsFor(formEnv.env).saoc}/admin/vendors/applications`,
-          env: formEnv.env,
-        }),
+      async () => {
+        await sendWithinCourtesyBudget('adminNotice', () =>
+          sendVendorApplicationAdminNoticeEmail({
+            businessName: built.businessName,
+            contactPersonName: built.contactPersonName,
+            applicationId: ref.id,
+            reviewUrl: `${mailOriginsFor(formEnv.env).saoc}/admin/vendors/applications`,
+            env: formEnv.env,
+          }),
+        );
+      },
       (error) => {
         console.error(
           '[vendors/apply/route] Application admin notice email failed (non-fatal):',

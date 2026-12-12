@@ -4,6 +4,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 import { deliverConfirmationEmailAfterCommit } from '@/lib/confirmation-email';
 import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
+import { sendWithinCourtesyBudget } from '@/lib/courtesy-mail-budget';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { formEnvOfRequest, unknownEnvironmentResponse, type KnownFormEnv } from '@/lib/form-env';
 import { initAdmin } from '@/lib/firebase-admin';
@@ -53,16 +54,24 @@ async function notify(id: string, doc: SponsorEnquiryDoc, formEnv: KnownFormEnv)
     });
   await Promise.all([
     deliverConfirmationEmailAfterCommit(
-      () => sendSponsorEnquiryAdminNotice({ enquiryId: id, doc, env: formEnv.env }),
+      async () => {
+        await sendWithinCourtesyBudget('adminNotice', () =>
+          sendSponsorEnquiryAdminNotice({ enquiryId: id, doc, env: formEnv.env }),
+        );
+      },
       onError('admin-notice'),
     ),
     deliverConfirmationEmailAfterCommit(
-      () => sendSponsorEnquiryConfirmationEmail({
-          contactName: doc.contactName,
-          email: doc.email,
-          site: doc.source,
-          env: formEnv.env,
-        }),
+      async () => {
+        await sendWithinCourtesyBudget('courtesy', () =>
+          sendSponsorEnquiryConfirmationEmail({
+            contactName: doc.contactName,
+            email: doc.email,
+            site: doc.source,
+            env: formEnv.env,
+          }),
+        );
+      },
       onError('acknowledgement'),
     ),
   ]);
