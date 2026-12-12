@@ -1,7 +1,8 @@
 // =============================================================
 // components/site-chrome/SaocFontPreload.tsx
 // The font preloads on a SAOC route: Crimson Pro normal, the face the h1 and hero are set in (F1e),
-// and Crimson Pro italic. The italic was skipped at first to save a request; PageSpeed mobile on
+// on every route, and Crimson Pro italic on the home page only (SaocItalicFontPreload, rendered by
+// app/(marketing)/page.tsx: other routes do not use italic above the fold). The italic was skipped at first to save a request; PageSpeed mobile on
 // the live home page (2026-12-12) then showed CLS 0.223, its only non-green metric, caused by
 // `div[data-hero-ctas]` moving when the hero h1's <em>orchid culture</em> re-wrapped as the italic
 // swapped in over the Times fallback. Preloading it removes the late swap; the final render is
@@ -23,26 +24,28 @@
 
 import preload from './crimson-preload.json';
 
+function FontPreloadLink({ file }: { file: string }) {
+  return (
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossOrigin="anonymous"
+      href={`/_next/static/media/${file}`}
+    />
+  );
+}
+
+/** Crimson Pro normal: the h1/hero face, preloaded on every SAOC route. */
 export function SaocFontPreload() {
   if (process.env.NODE_ENV !== 'production') return null;
   // A rendered <link>, not ReactDOM.preload(): React delivers the preload() calls for fonts as an
   // HTTP Link header and keeps them out of the HTML head.
-  return (
-    <>
-      <link
-        rel="preload"
-        as="font"
-        type="font/woff2"
-        crossOrigin="anonymous"
-        href={`/_next/static/media/${preload.file}`}
-      />
-      <link
-        rel="preload"
-        as="font"
-        type="font/woff2"
-        crossOrigin="anonymous"
-        href={`/_next/static/media/${preload.italicFile}`}
-      />
-    </>
-  );
+  return <FontPreloadLink file={preload.file} />;
+}
+
+/** Crimson Pro italic: rendered by the home page only, the one route with italic above the fold. */
+export function SaocItalicFontPreload() {
+  if (process.env.NODE_ENV !== 'production') return null;
+  return <FontPreloadLink file={preload.italicFile} />;
 }

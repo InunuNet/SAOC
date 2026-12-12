@@ -101,7 +101,7 @@ assertions:
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-font-swap-css.mjs"
       timeout_seconds: 900
     - id: A20
-      description: "F1e guard: hero image preload before the first stylesheet and exactly ONE font preload (the h1/hero face)"
+      description: "F1e guard: hero image preload before the first stylesheet and font preloads: exactly TWO on `/` (h1/hero face, then the italic), exactly ONE elsewhere"
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-preload-order.mjs"
       timeout_seconds: 900
     - id: A21
