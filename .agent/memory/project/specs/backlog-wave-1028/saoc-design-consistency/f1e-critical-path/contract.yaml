@@ -103,11 +103,11 @@ assertions:
       timeout_seconds: 1500
     - id: A19
       phase: 5
-      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed fonts: no duplicate requests, <=4 files each <=40 KB, font preloads (2 on home, 1 elsewhere), hero preload before CSS."
+      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed fonts: no duplicate requests, <=4 files each <=40 KB, hero preload before CSS."
       command: "DC_BASE_URL=https://beta.saoc.co.za node --env-file-if-exists=.env.local .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-fonts-network.mjs"
     - id: A20
       phase: 5
-      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed preload order and single font preload on / and /about."
+      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed preload order and font preloads: 2 on `/` (h1/hero face, then the italic), 1 on /about."
       command: "DC_BASE_URL=https://beta.saoc.co.za node --env-file-if-exists=.env.local .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-preload-order.mjs"
     - id: A21
       description: "NOS Design favicon ruling: the 16 (read from favicon.ico) is cropped to the flower with >=1px margin; the linked 32 and 48 PNGs are cropped to the flower; the 180 apple-touch is opaque on #F4F3EC with the flower at 72-80%. Fails on main (no 32/48 PNG, 16 not cropped, apple icon transparent)"
