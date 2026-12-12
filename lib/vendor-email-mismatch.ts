@@ -4,12 +4,15 @@
  * address is told, partly masked. The registration itself is never held or changed.
  */
 
-/** True when both are non-empty and differ after trimming and lowercasing. Either side missing
+import { normaliseEmailInput } from '@/lib/single-email-address';
+
+/** True when both are non-empty and differ after the same normalising the forms use (trim, drop
+ *  trailing full stops) and lowercasing, so a stored `jane@gmail.com.` equals `jane@gmail.com`. Either side missing
  *  or blank means there is nothing to compare, so it is not a mismatch. */
 export function emailsDiffer(applicationEmail: unknown, registrationEmail: unknown): boolean {
   if (typeof applicationEmail !== 'string' || typeof registrationEmail !== 'string') return false;
-  const a = applicationEmail.trim().toLowerCase();
-  const b = registrationEmail.trim().toLowerCase();
+  const a = normaliseEmailInput(applicationEmail).toLowerCase();
+  const b = normaliseEmailInput(registrationEmail).toLowerCase();
   return a !== '' && b !== '' && a !== b;
 }
 

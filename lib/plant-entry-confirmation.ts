@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { DeployEnv } from '@/lib/deploy-env';
-import { sanitiseEchoedLabel, sanitiseEchoedName } from '@/lib/email-echo-sanitise';
+import { sanitiseEchoedEmail, sanitiseEchoedLabel, sanitiseEchoedName } from '@/lib/email-echo-sanitise';
 import { mailerFor, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import PlantEntryConfirmation, {
   type PlantEntryConfirmationProps,
@@ -42,7 +42,7 @@ export async function sendPlantEntryConfirmationEmail(
       name: sanitiseEchoedName(props.name),
       surname: sanitiseEchoedName(props.surname),
       // Shown in the body only; the To: address above stays exactly as stored.
-      email: sanitiseEchoedLabel(props.email),
+      email: sanitiseEchoedEmail(props.email),
       societyName: sanitiseEchoedLabel(props.societyName),
       plants: props.plants.map((plant) => ({
         ...plant,

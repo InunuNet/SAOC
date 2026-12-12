@@ -43,3 +43,53 @@ test('the ticket PDF renders a link-shaped name with its embedded fonts, defused
   const raw = Buffer.from(bytes).toString('latin1');
   assert.ok(!raw.includes('https://evil.example'), 'no live link text in the file');
 });
+
+test('invisible characters cannot hide a link (soft hyphen, zero-width, format characters)', () => {
+  assert.equal(pdfSafeText('www­.evil­.com'), 'www·evil·com');
+  assert.equal(pdfSafeText('ht­tp:­//8.8.8.8'), 'http: //8·8·8·8');
+  assert.equal(pdfSafeText('ht­tp:­//paypal.xn--p1ai'), 'http: //paypal·xn--p1ai');
+  assert.equal(pdfSafeText('evil​.⁠com'), 'evil·com');
+  assert.equal(pdfSafeText('Jo­hn'), 'John');
+});
+
+test('link-like text is found anywhere, whatever punctuation wraps it', () => {
+  const cases: Array<[string, string]> = [
+    ['<www.evil.com>', '<www·evil·com>'],
+    ['«www.evil.com»', '«www·evil·com»'],
+    ['*www.evil.com*', '*www·evil·com*'],
+    ['Jo|www.evil.com|', 'Jo|www·evil·com|'],
+    ['Jo,www.evil.com,Smith', 'Jo,www·evil·com,Smith'],
+    ['<evil.com>', '<evil·com>'],
+    ['evil.com>login', 'evil·com>login'],
+    ['Jo(evil.com)', 'Jo(evil·com)'],
+    ['x:https://evil.example/a', 'x:https: //evil·example/a'],
+    ['evil.com/login', 'evil·com/login'],
+    ['evil.example:8080', 'evil·example:8080'],
+    ['8.8.8.8', '8·8·8·8'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(pdfSafeText(input), expected, input);
+  }
+});
+
+test('ordinary names with a full stop and no real top-level domain print unchanged', () => {
+  const names = [
+    'Dr.Smith', 'Mr.Jones', 'St.John', 'Jr.Smith', 'Van.Der.Merwe', 'St. John', 'Ph.D.', 'M.Sc.',
+    'J.R.R. Tolkien', 'A.B. de Villiers', 'José', "Mary-Jane O'Brien", 'Prof.Müller',
+  ];
+  for (const name of names) {
+    assert.equal(pdfSafeText(name), name, name);
+  }
+});
+
+test('a name whose last label is a real top-level domain is still changed (accepted)', () => {
+  assert.equal(pdfSafeText('Dr.Jo'), 'Dr·Jo');
+});
+
+test('every defused repro encodes in the standard PDF font', async () => {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const raw of ['«www.evil.com»', 'Jo|www.evil.com|', 'ht­tp:­//paypal.xn--p1ai', '<evil.com>']) {
+    assert.doesNotThrow(() => font.encodeText(pdfSafeText(raw)), raw);
+  }
+});

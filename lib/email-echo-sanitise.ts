@@ -13,6 +13,8 @@
 export const ECHO_NAME_MAX_LENGTH = 80;
 export const ECHO_SUBJECT_MAX_LENGTH = 120;
 export const ECHO_LABEL_MAX_LENGTH = 120;
+/** The longest address the forms accept, so an echoed address is never cut short. */
+export const ECHO_EMAIL_MAX_LENGTH = 254;
 
 const ELLIPSIS = '\u2026';
 const ONE_DOT_LEADER = '\u2024';
@@ -57,4 +59,9 @@ export function sanitiseEchoedSubject(raw: string): string {
 /** Any other short visitor-typed label echoed in an email (business, society, plant name). */
 export function sanitiseEchoedLabel(raw: string): string {
   return neutraliseEchoedText(raw, ECHO_LABEL_MAX_LENGTH);
+}
+
+/** An email address echoed in a body: neutralised but, up to the form's 254-character limit, whole. */
+export function sanitiseEchoedEmail(raw: string): string {
+  return neutraliseEchoedText(raw, ECHO_EMAIL_MAX_LENGTH);
 }

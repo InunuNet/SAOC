@@ -28,3 +28,9 @@ test('a value without a usable @ is fully masked', () => {
   assert.equal(maskEmail('@x.com'), '***');
   assert.equal(maskEmail('a@'), '***');
 });
+
+test('a stored address with trailing full stops equals the typed one (no false notice)', () => {
+  assert.equal(emailsDiffer('jane@gmail.com.', 'jane@gmail.com'), false);
+  assert.equal(emailsDiffer('jane@gmail.com', ' Jane@Gmail.com.. '), false);
+  assert.equal(emailsDiffer('jane@gmail.com.', 'jane2@gmail.com'), true);
+});
