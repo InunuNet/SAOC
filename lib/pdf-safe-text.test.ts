@@ -14,14 +14,13 @@ test('ordinary names print exactly as typed', () => {
 test('links and addresses are defused with WinAnsi characters only', () => {
   assert.equal(pdfSafeText('https://evil.example/login'), 'https: //evil·example/login');
   assert.equal(pdfSafeText('Visit www.evil.com now'), 'Visit www·evil·com now');
-  assert.equal(pdfSafeText('evil.co.za'), 'evil·co·za');
   assert.equal(pdfSafeText('bob@evil.example'), 'bob at evil·example');
 });
 
 test('the output is encodable by the standard PDF font without throwing', async () => {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
-  for (const raw of ['https://evil.example/a?b=c', 'bob@evil.example', 'www.x.org', 'a​b@c.d', 'José O\'Brien', 'St. John']) {
+  for (const raw of ['https://evil.example/a?b=c', 'bob@evil.example', 'www.x.org', 'a\u200Bb@c.d', 'José O\'Brien', 'St. John']) {
     const safe = pdfSafeText(raw);
     assert.doesNotThrow(() => font.encodeText(safe), safe);
   }
@@ -44,12 +43,24 @@ test('the ticket PDF renders a link-shaped name with its embedded fonts, defused
   assert.ok(!raw.includes('https://evil.example'), 'no live link text in the file');
 });
 
-test('invisible characters cannot hide a link (soft hyphen, zero-width, format characters)', () => {
+test('invisible characters cannot hide a link (soft hyphen, zero-width, variation selectors)', () => {
   assert.equal(pdfSafeText('www­.evil­.com'), 'www·evil·com');
   assert.equal(pdfSafeText('ht­tp:­//8.8.8.8'), 'http: //8·8·8·8');
   assert.equal(pdfSafeText('ht­tp:­//paypal.xn--p1ai'), 'http: //paypal·xn--p1ai');
-  assert.equal(pdfSafeText('evil​.⁠com'), 'evil·com');
+  assert.equal(pdfSafeText('http:️//evil️.com'), 'http: //evil·com');
+  assert.equal(pdfSafeText('www️.evil️.com'), 'www·evil·com');
+  assert.equal(pdfSafeText('8️.8️.8️.8:8080'), '8·8·8·8:8080');
+  assert.equal(pdfSafeText('www\u{E0100}.evil.com'), 'www·evil·com');
+  assert.equal(pdfSafeText('www᠋.evil.com'), 'www·evil·com');
+  assert.equal(pdfSafeText('www​.evil⁠.com'), 'www·evil·com');
   assert.equal(pdfSafeText('Jo­hn'), 'John');
+});
+
+test('fullwidth lookalikes fold to ASCII before detection', () => {
+  assert.equal(pdfSafeText('ｗｗｗ.evil.com'), 'www·evil·com');
+  assert.equal(pdfSafeText('ｈｔｔｐｓ：／／evil.com'), 'https: //evil·com');
+  assert.equal(pdfSafeText('www。evil.com'), 'www·evil·com');
+  assert.equal(pdfSafeText('bob＠evil.example'), 'bob at evil·example');
 });
 
 test('link-like text is found anywhere, whatever punctuation wraps it', () => {
@@ -59,37 +70,44 @@ test('link-like text is found anywhere, whatever punctuation wraps it', () => {
     ['*www.evil.com*', '*www·evil·com*'],
     ['Jo|www.evil.com|', 'Jo|www·evil·com|'],
     ['Jo,www.evil.com,Smith', 'Jo,www·evil·com,Smith'],
-    ['<evil.com>', '<evil·com>'],
-    ['evil.com>login', 'evil·com>login'],
-    ['Jo(evil.com)', 'Jo(evil·com)'],
     ['x:https://evil.example/a', 'x:https: //evil·example/a'],
-    ['evil.com/login', 'evil·com/login'],
-    ['evil.example:8080', 'evil·example:8080'],
     ['8.8.8.8', '8·8·8·8'],
+    ['8.8.8.8:8080', '8·8·8·8:8080'],
+    ['mailto:bob@evil.example', 'mailto:bob at evil·example'],
+    ['javascript:alert(1)', 'javascript:alert(1)'],
+    ['Jo(bob@evil.example)', 'Jo(bob at evil·example)'],
   ];
   for (const [input, expected] of cases) {
     assert.equal(pdfSafeText(input), expected, input);
   }
 });
 
-test('ordinary names with a full stop and no real top-level domain print unchanged', () => {
+test('real names with a full stop print unchanged, whatever their last part spells', () => {
   const names = [
-    'Dr.Smith', 'Mr.Jones', 'St.John', 'Jr.Smith', 'Van.Der.Merwe', 'St. John', 'Ph.D.', 'M.Sc.',
-    'J.R.R. Tolkien', 'A.B. de Villiers', 'José', "Mary-Jane O'Brien", 'Prof.Müller',
+    'Mnr.Bosch', 'Me.Bosch', 'Hendrik.Bosch', 'Mr.Ng', 'Ms.Li', 'Dr.Kim', 'Rose.Gold', 'Tom.Ford',
+    'J.Smith/A.Smith', 'Mr.Smith/Mrs.Smith', 'St.John/Botha', 'J.Smith?', 'Dr.Jo', 'Dr.Smith',
+    'Mr.Jones', 'St.John', 'Jr.Smith', 'Van.Der.Merwe', 'St. John', 'Ph.D.', 'M.Sc.',
+    'J.R.R. Tolkien', 'A.B. de Villiers', 'José', "Mary-Jane O'Brien", 'Prof.Müller', '李.小龍',
   ];
   for (const name of names) {
     assert.equal(pdfSafeText(name), name, name);
   }
 });
 
-test('a name whose last label is a real top-level domain is still changed (accepted)', () => {
-  assert.equal(pdfSafeText('Dr.Jo'), 'Dr·Jo');
+test('a bare dotted domain is left as typed (accepted scope, no viewer links it)', () => {
+  assert.equal(pdfSafeText('evil.com'), 'evil.com');
+  assert.equal(pdfSafeText('evil.ｃｏｍ'), 'evil.ｃｏｍ');
+});
+
+test('with no link form only the default-ignorables are removed', () => {
+  assert.equal(pdfSafeText('Jo​hn Sm­ith'), 'John Smith');
+  assert.equal(pdfSafeText('Ｊｏ'), 'Ｊｏ');
 });
 
 test('every defused repro encodes in the standard PDF font', async () => {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
-  for (const raw of ['«www.evil.com»', 'Jo|www.evil.com|', 'ht­tp:­//paypal.xn--p1ai', '<evil.com>']) {
+  for (const raw of ['\u00ABwww.evil.com\u00BB', 'Jo|www.evil.com|', 'ht\u00ADtp:\u00AD//paypal.xn--p1ai', '8\uFE0F.8.8.8:80', '\uFF57\uFF57\uFF57.evil.com']) {
     assert.doesNotThrow(() => font.encodeText(pdfSafeText(raw)), raw);
   }
 });
