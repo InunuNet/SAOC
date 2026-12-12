@@ -48,7 +48,7 @@ assertions:
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-font-swap-css.mjs"
       timeout_seconds: 900
     - id: A7
-      description: "Lever 2 and the preload-order check: server-HTML head has the hero image preload BEFORE the first stylesheet, and exactly ONE font preload that is the h1/hero face. Fails on main: 0 font preloads (the hero-before-CSS half already passes on main). AMENDED (main-merge drift): the 404 leg no longer wants 1 preload. Main's host-neutral 404 (catch-all notFound()) is Next's __next_error__ shell with no head links, h1 or chrome in server HTML, so the leg asserts status 404 + __next_error__ + ZERO font preloads (no stray/duplicate); the 1-preload/h1-face rules stay on / and /about"
+      description: "Lever 2 and the preload-order check: server-HTML head has the hero image preload BEFORE the first stylesheet, and font preloads: `/` has exactly TWO (the h1/hero face first, then the italic), every other checked SaocFrame route exactly ONE (the h1/hero face), and the 404, which renders outside SaocFrame, ZERO. Fails on main: 0 font preloads (the hero-before-CSS half already passes on main). AMENDED (main-merge drift): the 404 leg no longer wants 1 preload. Main's host-neutral 404 (catch-all notFound()) is Next's __next_error__ shell with no head links, h1 or chrome in server HTML, so the leg asserts status 404 + __next_error__ + ZERO font preloads (no stray/duplicate); the preload counts and h1-face rule stay on / (2) and /about (1)"
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-preload-order.mjs"
       timeout_seconds: 900
     - id: A8
@@ -73,7 +73,7 @@ assertions:
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-hero-bytes-sharpness.mjs"
       timeout_seconds: 900
     - id: A13
-      description: "Not-allowed guard (no lazy-loading above the fold, one priority hero, one preload, AVIF-first picture). Regression guard on F1d"
+      description: "Not-allowed guard (no lazy-loading above the fold, one priority hero with one hero image preload, AVIF-first picture). Regression guard on F1d"
       command: "DC_PROD=1 node .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-hero-priority.mjs"
       timeout_seconds: 900
     - id: A14
@@ -103,11 +103,11 @@ assertions:
       timeout_seconds: 1500
     - id: A19
       phase: 5
-      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed fonts: no duplicate requests, <=4 files each <=40 KB, one font preload, hero preload before CSS."
+      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed fonts: no duplicate requests, <=4 files each <=40 KB."
       command: "DC_BASE_URL=https://beta.saoc.co.za node --env-file-if-exists=.env.local .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-fonts-network.mjs"
     - id: A20
       phase: 5
-      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed preload order and single font preload on / and /about."
+      description: "RUN AFTER DEPLOY (phase 5, not part of the phase 4 gate). Deployed preload order and font preloads: 2 on `/` (h1/hero face, then the italic), 1 on /about."
       command: "DC_BASE_URL=https://beta.saoc.co.za node --env-file-if-exists=.env.local .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-preload-order.mjs"
     - id: A21
       description: "NOS Design favicon ruling: the 16 (read from favicon.ico) is cropped to the flower with >=1px margin; the linked 32 and 48 PNGs are cropped to the flower; the 180 apple-touch is opaque on #F4F3EC with the flower at 72-80%. Fails on main (no 32/48 PNG, 16 not cropped, apple icon transparent)"
@@ -137,7 +137,7 @@ assertions:
       timeout_seconds: 900
     - id: A28
       phase: 5
-      description: "RUN AFTER DEPLOY (phase 5). Deployed status mark geometry. The deployed preload twin of A7 is A20 (the font preload is resolved from .next/static at server start and could silently vanish on App Hosting's standalone output; A20 and A19 must pass on beta before launch)."
+      description: "RUN AFTER DEPLOY (phase 5). Deployed status mark geometry. The deployed preload twin of A7 is A20 (the font preload file names come from components/site-chrome/crimson-preload.json at build time and the link could silently vanish on App Hosting's standalone output; A20 and A19 must pass on beta before launch)."
       command: "DC_BASE_URL=https://beta.saoc.co.za node --env-file-if-exists=.env.local .agent/memory/project/specs/backlog-wave-1028/saoc-design-consistency/checks/check-status-mark-geometry.mjs"
     - id: A29
       description: "Arrow swap moves nothing (NOS Design guard): for every arrow-bearing link or button on every ArrowIcon caller that renders on the fixture build (21 society cards, Judging, Home Full calendar and WOSA, a society page; 75 rows across 1440, 390 and 2056; /events, event pages, Sponsors, the NOS tickets pages, NOS vendors and the search overlay are listed as known gaps because fixtures render no arrow link or no page there) at 1440, 390 and 2056, link height and the label text top (relative to the link) equal the F1d baseline measured on 7ee06e9a (goldens/arrow-links-f1d-7ee06e9a.json) with delta 0.00 +-0.01 px, no title gains a line (title line count, from text nodes only, <= the baseline), same links, same order, same labels. Passes on F1d itself (guard)"
