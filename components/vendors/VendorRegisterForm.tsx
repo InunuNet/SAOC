@@ -44,7 +44,7 @@ import {
   VENDOR_REGISTER_STEPS,
 } from '@/lib/vendor-register-steps';
 import { buildVendorOrderSummary } from '@/lib/vendor-order-summary';
-import { withLockedEditValues } from '@/lib/vendor-register-edit-prefill';
+import { withLockedEditValues, withoutLockedFieldErrors } from '@/lib/vendor-register-edit-prefill';
 import { withSignatureDefault, type VendorRegisterPrefill } from '@/lib/vendor-register-prefill';
 import type { VendorStandPriceQuote } from '@/lib/vendor-stand-price-quote';
 import { VendorFieldErrorsContext } from './VendorFieldErrorsContext';
@@ -281,7 +281,8 @@ export function VendorRegisterForm({
 
   function handleNext() {
     if (refuseUnmatchedCountry()) return;
-    const errors = validateVendorRegisterStep(state, step);
+    const stepErrors = validateVendorRegisterStep(state, step);
+    const errors = editMode ? withoutLockedFieldErrors(stepErrors) : stepErrors;
     if (errors.length > 0) {
       setDescriptor({
         kind: 'validation-error',
@@ -327,7 +328,8 @@ export function VendorRegisterForm({
 
     if (refuseUnmatchedCountry()) return;
 
-    const clientErrors = validateVendorRegisterFormClientSide(state);
+    const allErrors = validateVendorRegisterFormClientSide(state);
+    const clientErrors = editMode ? withoutLockedFieldErrors(allErrors) : allErrors;
     if (clientErrors.length > 0) {
       setStatus('error');
       setStep(firstStepWithErrors(clientErrors) ?? step);

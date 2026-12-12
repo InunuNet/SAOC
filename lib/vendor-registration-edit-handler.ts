@@ -2,7 +2,11 @@
 // details after an admin reopened the form. Fully injectable (no Firebase, no Resend), so it is
 // proven offline. The single-use window claim is taken by the route before this runs.
 import { deliverConfirmationEmailAfterCommit } from './confirmation-email';
-import { mapStoredSubmissionToFormState, VENDOR_EDIT_LOCKED_KEYS } from './vendor-register-edit-prefill';
+import {
+  mapStoredSubmissionToFormState,
+  VENDOR_EDIT_LOCKED_KEYS,
+  withoutLockedFieldErrors,
+} from './vendor-register-edit-prefill';
 import { buildVendorRegistrationPayload } from './vendor-register-form-payload';
 import { buildVendorEditPatch, type VendorEditHistoryEntry } from './vendor-registration-edit';
 import { parseMarketingAssetRefs, type MarketingAssetRefs } from './vendor-staged-marketing-assets';
@@ -82,8 +86,11 @@ export async function handleVendorRegistrationEdit(
   const parsedRefs = parseMarketingAssetRefs(input['marketingAssets']);
   if (!parsedRefs.ok) return invalid([`marketingAssets ${parsedRefs.error}`]);
 
+  // Locked fields were just put back to their stored values, so a stored answer that never
+  // passed today's rules (an unanswered gas question) is not the vendor's to fix here.
   const validation = validateVendorSubmissionInput(input);
-  if (!validation.valid) return invalid(validation.errors);
+  const remainingErrors = withoutLockedFieldErrors(validation.errors);
+  if (remainingErrors.length > 0) return invalid(remainingErrors);
 
   const built = buildVendorSubmission(input as VendorSubmissionDraft, deps.now);
   const { patch, changedFields } = buildVendorEditPatch(deps.stored.data, built, deps.deleteMarker);

@@ -19,6 +19,7 @@ import {
   VENDOR_REGISTRATION_SESSION_TTL_MS,
 } from '@/lib/vendor-registration-code-verify-handler';
 import { createInMemoryVendorRegistrationCodeVerifyRateLimitStore } from '@/lib/vendor-registration-code-verify-rate-limit';
+import { isEditWindowOpen } from '@/lib/vendor-registration-edit';
 import { mintVendorRegistrationToken } from '@/lib/vendor-registration-token';
 
 /**
@@ -79,6 +80,9 @@ function candidateFromData(id: string, data: FirebaseFirestore.DocumentData): Ve
     registrationCodeExpiresAt: data.registrationCodeExpiresAt?.toDate?.() ?? null,
     registrationCodeConsumedAt:
       data.registrationTokenConsumedAt?.toDate?.() ?? data.registrationCodeConsumedAt?.toDate?.() ?? null,
+    // A registered application stays eligible while an admin has reopened it for one correction,
+    // judged on the same fresh read; the session generation is re-checked when the edit is sent.
+    editWindowOpen: isEditWindowOpen(data, readGeneration(data)),
     registrationCodeLockedAt: data.registrationCodeLockedAt?.toDate?.() ?? null,
     registrationCodeDailyFailureTimes: Array.isArray(data.registrationCodeDailyFailureTimes)
       ? data.registrationCodeDailyFailureTimes

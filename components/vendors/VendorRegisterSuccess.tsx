@@ -12,7 +12,7 @@ import type { VendorRegisterResponseDescription } from '@/lib/vendor-register-re
 interface VendorRegisterSuccessProps {
   descriptor: Extract<VendorRegisterResponseDescription, { kind: 'success' }>;
   businessName: string;
-  /** Correction mode: the registration was updated; nothing is paid. */
+  /** Correction mode: only the heading changes, and the payment paragraph is left out. */
   editMode?: boolean;
 }
 
@@ -48,11 +48,7 @@ export function VendorRegisterSuccess({
       <h2 ref={headingRef} tabIndex={-1} className="nos-card-title text-ink outline-none">
         {editMode ? 'Corrections sent' : 'Registration sent'}
       </h2>
-      <p className="font-sans text-[16px] leading-relaxed text-ink">
-        {editMode
-          ? 'Thank you. Your registration has been updated and the office has been told.'
-          : descriptor.message}
-      </p>
+      <p className="font-sans text-[16px] leading-relaxed text-ink">{descriptor.message}</p>
       {businessName.trim() !== '' ? (
         <p data-vendor-register-reference="" className="font-sans text-[16px] leading-relaxed text-ink">
           Registered under <strong className="font-semibold">{businessName.trim()}</strong>. If you

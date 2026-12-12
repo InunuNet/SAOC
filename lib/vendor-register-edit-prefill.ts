@@ -32,6 +32,18 @@ export const VENDOR_EDIT_LOCKED_KEYS = [
 
 export type VendorEditLockedKey = (typeof VENDOR_EDIT_LOCKED_KEYS)[number];
 
+/** Row-cell error names of the locked gas table (the cell messages do not start with the table key). */
+const LOCKED_ERROR_PREFIXES: readonly string[] = [...VENDOR_EDIT_LOCKED_KEYS, 'cylinderCount'];
+
+/**
+ * Drops validator messages about the locked fields. They keep their stored values and the server
+ * puts them back on every edit, so a registration whose stored answer is old or missing (for
+ * example a gas question that was never answered) must not stop the vendor correcting anything else.
+ */
+export function withoutLockedFieldErrors(errors: readonly string[]): string[] {
+  return errors.filter((error) => !LOCKED_ERROR_PREFIXES.some((key) => error.startsWith(key)));
+}
+
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
