@@ -8,8 +8,9 @@ import './globals.css';
 // One declaration per file, with the weight range the variable file covers (F1e): a per-weight
 // list makes next/font emit one @font-face per entry and the browser then requests the same file
 // once per matching rule. No face uses next/font's own preload: Next delivers that as an HTTP Link
-// header (never in the HTML head) and would also preload the italic. The one preload, Crimson Pro
-// normal (the h1/hero face), is the <link> SaocFontPreload renders into the SAOC head.
+// header (never in the HTML head). The two preloads, Crimson Pro normal (the h1/hero face) and
+// italic (the hero <em>, which caused the home page's layout shift when it swapped in late), are
+// the <link>s SaocFontPreload renders into the SAOC head.
 const crimsonPro = localFont({
   src: [
     { path: './fonts/crimson-pro/CrimsonPro-latin-normal.woff2', weight: '300 600', style: 'normal' },
