@@ -52,5 +52,21 @@ Please try again later." and nobody gets a pass. Changing it signs every tester 
   which adds `Authorization: Basic` only on requests to a beta host.
   `lib/beta-wall/browser-basic-auth-guard.test.ts` fails if a script pairs `httpCredentials`
   with a beta host. Keep `httpCredentials` for `APIRequestContext` use only.
+- The helper sends the header to a fixed list only: `beta.saoc.co.za` and `beta.nos.saoc.co.za`
+  (over https), plus a loopback host the script names in `extraHosts` (`localhost`, `127.0.0.1`,
+  `[::1]`, `*.localhost`). Any other name in `extraHosts` throws before a route is installed, so
+  `BASE_URL=https://saoc.co.za` with the beta credentials set stops the script instead of sending
+  the secret to the live site. To run a check against a host that needs no credentials, leave
+  `BETA_BASIC_AUTH_USER` and `BETA_BASIC_AUTH_PASSWORD` unset.
+- Redirects: Playwright does not ask the route again on a redirect hop, it resends the header of
+  the first request. The beta hosts only redirect to a beta host
+  (`lib/beta-wall/beta-basic-auth.test.ts` proves it against `proxy.ts`). A local server redirects
+  to its `NEXT_PUBLIC_SAOC_SITE_URL` and `NEXT_PUBLIC_NOS_SITE_URL` origins: keep both on a
+  loopback host when you run a check against `localhost` with the beta credentials set, or the
+  header follows the redirect to that origin.
+- A wrong or stale password is not a 401 for a page request: the wall answers with the sign-in
+  card and status 200. Call `assertNotBetaSignInCard(page)` (same helper file) after every
+  navigation; it throws when the page is the sign-in card. The guard test fails if a script uses
+  the helper without it.
 
 Tests: `lib/beta-wall/beta-wall.test.ts` and `lib/live-beta-split/`.

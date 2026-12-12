@@ -45,7 +45,7 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { chromium } from 'playwright';
 
-import { useBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, useBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
 
 const REQUIRED_CHECKS = ['button-within-viewport', 'page-does-not-scroll'];
 
@@ -167,6 +167,8 @@ async function runViewportCheck(viewport, sessionCookieValue) {
     const page = await context.newPage();
 
     await page.goto(url, { waitUntil: 'networkidle' });
+    // A refused Basic header is answered with the sign-in card and status 200.
+    await assertNotBetaSignInCard(page);
 
     const button = page.getByRole('button', { name: 'Check In', exact: true });
     await button.waitFor({ state: 'attached', timeout: 15000 });

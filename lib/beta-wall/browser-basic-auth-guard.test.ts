@@ -6,11 +6,16 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { BETA_SIGN_IN_INTRO } from '../../contracts/checks/_lib/beta-basic-auth.mjs';
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const SCAN_DIRS = ['contracts/checks', 'scripts/checks'];
 const BETA_HOST_LITERAL = /beta\.(nos\.)?saoc\.co\.za/;
 const BROWSER_CONTEXT = /\b(newContext|launchPersistentContext)\s*\(/;
 const HELPER_IMPORT = 'beta-basic-auth.mjs';
+const HELPER_FILE = 'contracts/checks/_lib/beta-basic-auth.mjs';
+const SIGN_IN_CARD_GUARD = /\bassertNotBetaSignInCard\s*\(/;
+const SIGN_IN_COMPONENT = 'app/beta-wall/sign-in/BetaWallSignIn.tsx';
 const MUST_USE_HELPER = [
   'contracts/checks/conference-workshop-tickets-f3/generate-a27-browser-manifest.mjs',
   'contracts/checks/conference-workshop-tickets-f4/generate-a22-browser-manifest.mjs',
@@ -52,4 +57,17 @@ test('the scripts that open a beta host in a browser use the Basic-auth helper',
     return !script || !script.text.includes(HELPER_IMPORT);
   });
   assert.deepEqual(missing, []);
+});
+
+test('every script that uses the Basic-auth helper also refuses the sign-in card', () => {
+  const unguarded = scripts
+    .filter(({ rel, text }) => rel !== HELPER_FILE && text.includes(HELPER_IMPORT))
+    .filter(({ text }) => !SIGN_IN_CARD_GUARD.test(text))
+    .map(({ rel }) => rel);
+  assert.deepEqual(unguarded, []);
+});
+
+test('the sign-in card still renders the intro line the guard looks for', () => {
+  const component = readFileSync(path.join(ROOT, SIGN_IN_COMPONENT), 'utf8');
+  assert.equal(component.includes(`'${BETA_SIGN_IN_INTRO}'`), true);
 });

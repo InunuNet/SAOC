@@ -324,7 +324,10 @@ Both read `BETA_BASIC_AUTH_USER`/`BETA_BASIC_AUTH_PASSWORD` from the
 environment and, only when **both** are set, spread an `Authorization: Basic
 ...` header into their plain `fetch()` calls and call `useBetaBasicAuth()`
 (`contracts/checks/_lib/beta-basic-auth.mjs`) on the browser context. That
-helper adds the header with a context route, only on requests to a beta host.
+helper adds the header with a context route, only on requests to a beta host
+(or a loopback host the script names; any other host is refused with an error).
+After each navigation the scripts call `assertNotBetaSignInCard(page)`, because
+a refused password now returns the sign-in card with status 200, not a 401.
 The old `httpCredentials` option no longer works for browser pages on the beta
 hosts, because they send no challenge (see `docs/beta-wall-signin.md`). When
 either variable is unset, nothing is added: zero behaviour change against a

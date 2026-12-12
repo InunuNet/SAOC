@@ -7,7 +7,7 @@
 import { chromium } from 'playwright';
 import { config as loadDotenv } from 'dotenv';
 import { readFileSync, existsSync } from 'node:fs';
-import { useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 import { fileURLToPath } from 'node:url';
 
 // ROOT is the tree this check file lives in (the implementation worktree at gate time), so the checks do not depend on cwd.
@@ -48,6 +48,7 @@ export async function open(page, path = '/', base = BASE) {
   try {
     const res = await page.goto(`${base}${path}`, { waitUntil: 'networkidle', timeout: 45000 });
     if (!res || res.status() >= 400) throw new Error(`HTTP ${res ? res.status() : 'none'}`);
+    await assertNotBetaSignInCard(page);
   } catch (e) {
     console.error(`INFRA: cannot load ${base}${path} (${e.message})`);
     process.exit(2);

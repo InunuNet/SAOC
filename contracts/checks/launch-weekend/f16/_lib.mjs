@@ -5,7 +5,7 @@
 import { chromium } from 'playwright';
 import { config as loadDotenv } from 'dotenv';
 import { readFileSync } from 'node:fs';
-import { useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 
 loadDotenv({ path: '.env.local', quiet: true });
 
@@ -55,6 +55,7 @@ export async function openPath(page, path) {
   try {
     const res = await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle', timeout: 45000 });
     if (!res || res.status() >= 400) throw new Error(`HTTP ${res ? res.status() : 'none'}`);
+    await assertNotBetaSignInCard(page);
     return res;
   } catch (e) {
     console.error(`INFRA: cannot load ${BASE}${path} (${e.message})`);

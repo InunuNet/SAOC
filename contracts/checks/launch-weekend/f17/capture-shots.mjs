@@ -3,7 +3,7 @@
 // Usage: OUT=.tmp/sandbox/lw-f17/after NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3662 node --import tsx/esm contracts/checks/launch-weekend/f17/capture-shots.mjs
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 
 const BASE = (process.env.NOS_BASE || 'http://localhost:3662').replace(/\/$/, '');
 const OUT = process.env.OUT || '.tmp/sandbox/lw-f17/shots';
@@ -14,6 +14,7 @@ const browser = await chromium.launch();
 const shot = async (page, route, file, opts = {}) => {
   const res = await page.goto(`${BASE}${route}`, { waitUntil: 'networkidle', timeout: 45000 });
   if (!res || res.status() >= 400) { console.error(`INFRA: ${route} HTTP ${res?.status()}`); process.exit(2); }
+  await assertNotBetaSignInCard(page);
   await page.waitForTimeout(300);
   await page.screenshot({ path: `${OUT}/${file}`, ...opts });
 };
@@ -27,6 +28,7 @@ for (const [name, width, height, mobile] of VPS) {
   if (name !== '1920') await shot(page, '/national-show/symposium', `${name}-symposium.png`, { fullPage: true });
   if (name === '1280') {
     await page.goto(`${BASE}/national-show`, { waitUntil: 'networkidle' });
+    await assertNotBetaSignInCard(page);
     await page.locator('footer a[href="https://wildorchids.co.za"], #nf a[href="https://wildorchids.co.za"]').first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${OUT}/1280-footer.png` });
     const trigger = page.locator('.nh-nav button, .nh-nav [aria-haspopup]').filter({ hasText: /National Show/i }).first();
@@ -34,10 +36,12 @@ for (const [name, width, height, mobile] of VPS) {
   }
   if (name === '390') {
     await page.goto(`${BASE}/national-show`, { waitUntil: 'networkidle' });
+    await assertNotBetaSignInCard(page);
     await page.locator('button[aria-controls="nd"]').first().click();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${OUT}/390-menu.png` });
     await page.goto(`${BASE}/national-show`, { waitUntil: 'networkidle' });
+    await assertNotBetaSignInCard(page);
     await page.locator('footer a[href="https://wildorchids.co.za"], #nf a[href="https://wildorchids.co.za"]').first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${OUT}/390-footer.png` });
   }
