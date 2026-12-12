@@ -22,6 +22,7 @@ import {
   requestPasswordReset,
 } from '@/lib/admin-login-errors';
 import { BETA_SESSION_PATH } from '@/lib/beta-wall/policy';
+import { testerMessage, testerResetMessage } from '@/lib/beta-wall/tester-messages';
 import { ENV_ORIGINS, type SiteId } from '@/lib/deploy-env';
 import { getFirebaseApp } from '@/lib/firebase';
 
@@ -113,7 +114,11 @@ export function BetaWallSignIn({ site }: { site: SiteId }) {
       await finishSignIn();
     } catch (err: unknown) {
       console.error('Beta password sign-in failed', { code: firebaseErrorCode(err) });
-      setError(err instanceof PassRefusedError ? err.userMessage : passwordSignInErrorMessage(err));
+      setError(
+        testerMessage(
+          err instanceof PassRefusedError ? err.userMessage : passwordSignInErrorMessage(err),
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -130,8 +135,8 @@ export function BetaWallSignIn({ site }: { site: SiteId }) {
       const { status, message } = await requestPasswordReset(email, (address) =>
         sendPasswordResetEmail(getAuth(getFirebaseApp()), address),
       );
-      if (status === 'prompt') setEmailError(message);
-      else setNotice(message);
+      if (status === 'prompt') setEmailError(testerResetMessage(status, message));
+      else setNotice(testerResetMessage(status, message));
     } finally {
       resetInFlight.current = false;
       setResetting(false);
@@ -151,7 +156,11 @@ export function BetaWallSignIn({ site }: { site: SiteId }) {
       await finishSignIn();
     } catch (err: unknown) {
       console.error('Beta federated sign-in failed', { provider: id, code: firebaseErrorCode(err) });
-      setError(err instanceof PassRefusedError ? err.userMessage : federatedSignInErrorMessage(err));
+      setError(
+        testerMessage(
+          err instanceof PassRefusedError ? err.userMessage : federatedSignInErrorMessage(err),
+        ),
+      );
     } finally {
       setFederatedLoading(null);
     }
@@ -191,7 +200,10 @@ export function BetaWallSignIn({ site }: { site: SiteId }) {
 
         <p className="mt-6 font-sans text-[14px] text-muted">
           {PUBLIC_SITE_LEAD}{' '}
-          <a className="inline-link" href={ENV_ORIGINS.live[site]}>
+          <a
+            className="inline-link inline-flex min-h-[44px] items-center whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-primary"
+            href={ENV_ORIGINS.live[site]}
+          >
             {PUBLIC_SITE_LINK[site]}
           </a>
         </p>
