@@ -21,6 +21,7 @@ function foodWithGasRow(cylinderCount: string): VendorRegisterFormState {
   return {
     ...INITIAL_STATE,
     vendorCategory: ['food-beverage-retailer'],
+    bringsGasEquipment: 'true',
     gasEquipmentEntries: [
       { equipmentType: 'Stove', gasType: 'LPG', cylinderSize: '9kg', cylinderCount },
     ],
