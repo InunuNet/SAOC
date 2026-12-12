@@ -21,6 +21,6 @@ case "$rc" in
   *) echo "ERROR A6 grep failed with exit $rc (unreadable or missing path); check cannot pass"; exit 2 ;;
 esac
 node scripts/checks/go-live-flags.mjs
-OUT=$(/Users/vetus/ai/SAOC/node_modules/.bin/tsx --tsconfig tsconfig.json contracts/checks/ticket-onsale-predicate/a6-payment-mode.mts)
+OUT=$(pnpm exec tsx --tsconfig tsconfig.json contracts/checks/ticket-onsale-predicate/a6-payment-mode.mts)
 [ "$OUT" = "OK" ] || { echo "FAIL A6 $OUT"; exit 1; }
 echo "PASS A6 payments still not live"

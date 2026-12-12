@@ -48,9 +48,9 @@ const NEVER_SHIP = [
 ];
 
 // Report-only: violations log to the browser console, nothing is blocked. Verbatim from the F5
-// golden (csp-report-only.txt). No enforcing CSP and no COOP (it breaks Firebase Auth popups).
+// golden (csp-report-only.txt) plus the two report directives at the end. No enforcing CSP and no COOP (it breaks Firebase Auth popups).
 const CONTENT_SECURITY_POLICY_REPORT_ONLY =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.sanity.io https://firebasestorage.googleapis.com https://www.googletagmanager.com https://*.google-analytics.com; connect-src 'self' https://*.sanity.io https://*.apicdn.sanity.io https://*.googleapis.com https://*.firebaseapp.com wss://*.sanity.io https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://*.sanity.io; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za https://pay.ozow.com https://stagingpay.ozow.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.sanity.io https://firebasestorage.googleapis.com https://www.googletagmanager.com https://*.google-analytics.com; connect-src 'self' https://*.sanity.io https://*.apicdn.sanity.io https://*.googleapis.com https://*.firebaseapp.com wss://*.sanity.io https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://*.sanity.io; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za https://pay.ozow.com https://stagingpay.ozow.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; report-uri /api/csp-report; report-to csp-endpoint";
 
 const SECURITY_HEADERS = [
   // No includeSubDomains or preload: old cPanel subdomains still exist.
@@ -61,6 +61,8 @@ const SECURITY_HEADERS = [
   // camera=(self) is required: the /admin/door scanner uses getUserMedia.
   { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
   { key: 'Content-Security-Policy-Report-Only', value: CONTENT_SECURITY_POLICY_REPORT_ONLY },
+  // Names the endpoint that the report-to directive above points at (Reporting API browsers).
+  { key: 'Reporting-Endpoints', value: 'csp-endpoint="/api/csp-report"' },
 ];
 
 // /tickets/recover carries a bearer token in its query: the global strict-origin-when-cross-origin
