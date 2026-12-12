@@ -9,7 +9,7 @@ export const REVALIDATE_SECRET_HEADER = 'x-sanity-secret';
 export const DRAFT_FALLBACK_PATH = '/';
 
 function secretMatches(provided: string | null, expected: string | undefined): boolean {
-  if (!expected || provided === null) return false;
+  if (!expected || !provided) return false;
   return constantTimeStringEqual(provided, expected);
 }
 

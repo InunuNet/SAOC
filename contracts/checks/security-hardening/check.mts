@@ -41,6 +41,46 @@ const mustNotMatch = (label: string, source: string, pattern: RegExp): void => {
 };
 const code = (path: string): string => strip(read(path));
 
+const EQUALITY_OPERATOR = /[!=]==?/;
+
+/** The brace-matched body of `function name(...) {...}` in already-stripped source; '' when absent. */
+function functionBody(source: string, name: string): string {
+  const startAt = source.search(new RegExp(`function\\s+${name}\\b`));
+  if (startAt < 0) { fail(`function ${name} not found`); return ''; }
+  const parenAt = source.indexOf('(', startAt);
+  let parens = 0;
+  let afterParams = -1;
+  for (let i = parenAt; i >= 0 && i < source.length; i += 1) {
+    if (source[i] === '(') parens += 1;
+    else if (source[i] === ')' && (parens -= 1) === 0) { afterParams = i; break; }
+  }
+  const openAt = afterParams < 0 ? -1 : source.indexOf('{', afterParams);
+  let depth = 0;
+  for (let i = openAt; i >= 0 && i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}' && (depth -= 1) === 0) return source.slice(openAt, i + 1);
+  }
+  fail(`function ${name} body not found`);
+  return '';
+}
+
+const LITERAL_AFTER = /^\s*(?:['"`]|-?\d|(?:null|undefined|true|false|typeof)\b)/;
+const LITERAL_BEFORE = /(?:['"`]|\d|\b(?:null|undefined|true|false)|\btypeof\s+[\w$.]+)\s*$/;
+
+/** Every ==, ===, != or !== in stripped source where neither side is a literal (a coarse tripwire). */
+function nonLiteralComparisons(source: string): string[] {
+  const found: string[] = [];
+  for (const match of source.matchAll(/!==|===|!=|==/g)) {
+    const at = match.index ?? 0;
+    const before = source.slice(Math.max(0, at - 40), at);
+    const after = source.slice(at + match[0].length, at + match[0].length + 40);
+    if (!LITERAL_AFTER.test(after) && !LITERAL_BEFORE.test(before)) {
+      found.push(`${before.trim().slice(-20)} ${match[0]} ${after.trim().slice(0, 20)}`);
+    }
+  }
+  return found;
+}
+
 /**
  * Grep hits for a client-address header named outside lib/client-ip.ts: app/ (any of the three
  * headers) and lib/ (the two headers the limiter key derives from; the payment providers keep a
@@ -181,20 +221,29 @@ const modes: Record<string, () => Promise<void> | void> = {
     const draftRoute = code('app/api/draft/route.ts');
     mustMatch('draft imports the shared helper', draftRoute, /from '@\/lib\/sanity-secret-auth'/);
     mustMatch('draft calls isDraftAuthorised', draftRoute, /isDraftAuthorised\(/);
-    // The helper's authorisers both go through the one constant-time compare.
+    // The helper's authorisers both go through the one constant-time compare. This is a coarse
+    // tripwire: the behaviour tests (lib/sanity-secret-auth.test.ts, which mocks the compare and
+    // requires both authorisers to call it) are the primary guard. Each body is brace-matched, and
+    // inside the three bodies no ==, ===, != or !== and no Object.is( is allowed at all.
     const helper = code('lib/sanity-secret-auth.ts');
-    mustMatch('isRevalidateAuthorised uses secretMatches', helper, /function isRevalidateAuthorised[\s\S]*?secretMatches\(/);
-    mustMatch('isDraftAuthorised uses secretMatches', helper, /function isDraftAuthorised[\s\S]*?secretMatches\(/);
-    mustMatch('secretMatches uses constantTimeStringEqual', helper, /function secretMatches[\s\S]*?constantTimeStringEqual\(/);
-    // Any of == === != !== between provided and expected, in either order, is a plain compare.
-    mustNotMatch('helper plain compare', helper, /\bprovided\s*[!=]=+\s*expected\b|\bexpected\s*[!=]=+\s*provided\b/);
+    for (const name of ['isRevalidateAuthorised', 'isDraftAuthorised']) {
+      mustMatch(`${name} calls secretMatches in its own body`, functionBody(helper, name), /\bsecretMatches\(/);
+    }
+    mustMatch('secretMatches calls constantTimeStringEqual', functionBody(helper, 'secretMatches'), /\bconstantTimeStringEqual\(/);
+    for (const name of ['isRevalidateAuthorised', 'isDraftAuthorised', 'secretMatches']) {
+      const body = functionBody(helper, name);
+      mustNotMatch(`${name} has no equality operator`, body, EQUALITY_OPERATOR);
+      mustNotMatch(`${name} has no Object.is`, body, /\bObject\s*\.\s*is\s*\(/);
+    }
     mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
     mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
-    // Neither route may compare anything to `expected` or to the secret env var itself, with any of
-    // == === != !==, in either order: the authorisers are the only place the secret is compared.
-    const plainCompare = /[!=]==?\s*(?:expected\b|[\w.]*SANITY_REVALIDATE_SECRET\b|getSecret\()|(?:\bexpected|SANITY_REVALIDATE_SECRET['"`]?\)?)\s*[!=]==?/;
-    mustNotMatch('revalidate plain compare', revalidateRoute, plainCompare);
-    mustNotMatch('draft plain compare', draftRoute, plainCompare);
+    // Neither route may compare secrets itself: no Object.is, and no ==, ===, != or !== unless one
+    // side is a literal (string, number, null, undefined, boolean, typeof). The authorisers are the
+    // only place the secret is compared, so a route-level compare between two names is a plain compare.
+    for (const [label, route] of [['revalidate', revalidateRoute], ['draft', draftRoute]] as const) {
+      mustNotMatch(`${label} route has no Object.is`, route, /\bObject\s*\.\s*is\s*\(/);
+      for (const compare of nonLiteralComparisons(route)) fail(`${label} route compares two non-literals: ${compare}`);
+    }
     // The revalidate route takes the secret from the header only: no searchParams, no query url,
     // and no 'secret' key read in any form.
     mustNotMatch('revalidate reads no query', revalidateRoute, /searchParams|nextUrl|new\s+URL\s*\(|request\.url\b|\.search\b|[?&]secret=/);
@@ -254,6 +303,12 @@ const modes: Record<string, () => Promise<void> | void> = {
     const allRedirects = (route.match(/[Rr]edirect\s*\(/g) ?? []).length;
     const safeRedirects = (route.match(/(?<![.\w])redirect\s*\(\s*draftRedirectTarget\s*\(/g) ?? []).length;
     same('every draft redirect goes through draftRedirectTarget', allRedirects === safeRedirects && safeRedirects >= 1, true);
+    // No hand-built redirect: the draft route must not name a Location header, build a Response or
+    // NextResponse with a 3xx status, or rewrite. (The route tests in
+    // contracts/checks/public-endpoint-hardening/check-draft-redirect.test.mjs observe the real target.)
+    mustNotMatch('draft route has no Location header', route, /location/i);
+    mustNotMatch('draft route has no 3xx status', route, /\bstatus\w*\s*[:=(]\s*3\d\d\b/i);
+    mustNotMatch('draft route has no Response.redirect or NextResponse next/rewrite/redirect', route, /\bResponse\s*\.\s*redirect\b|\bNextResponse\s*\.\s*(?:next|rewrite|redirect)\b|\.rewrite\s*\(/);
   },
   // L3
   session() {
