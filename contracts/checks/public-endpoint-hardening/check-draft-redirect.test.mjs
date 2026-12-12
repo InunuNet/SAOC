@@ -44,6 +44,10 @@ test('correct secret: every slug ends in a same-site path', async () => {
     ['https://evil.example', '/'],
     ['/\\evil.example', '/'],
     ['/%2F%2Fevil.example', '/%2F%2Fevil.example'],
+    ['/\t/evil.example', '/'],
+    ['/\r/evil.example', '/'],
+    ['/\u0000/evil.example', '/'],
+    ['/\n/evil.example', '/'],
     ['/preview/x', '/preview/x'],
   ];
   for (const [slug, expected] of cases) {
@@ -52,6 +56,7 @@ test('correct secret: every slug ends in a same-site path', async () => {
     assert.ok(status >= 300 && status < 400, `${slug}: status ${status}`);
     assert.match(location, SAME_SITE_PATH, `${slug}: location ${location}`);
     assert.equal(location, expected, slug);
+    assert.equal(new URL(location, 'https://site.example').host, 'site.example', `${slug}: host`);
     assert.equal(enabled, 1, `${slug}: draft mode enabled once`);
   }
 });

@@ -70,6 +70,22 @@ test('a wrong header is not rescued by a correct query secret on the same reques
   assert.equal(res.status, 401);
 });
 
+test('the correct secret in any place but x-sanity-secret is refused', async () => {
+  revalidated.length = 0;
+  const attempts = [
+    { headers: { authorization: `Bearer ${SECRET}` } },
+    { headers: { authorization: SECRET } },
+    { headers: { 'x-secret': SECRET } },
+    { headers: { 'x-sanity-secret': 'wrong' }, query: `?secret=${SECRET}` },
+    { headers: { 'x-sanity-secret': 'wrong', authorization: `Bearer ${SECRET}` } },
+  ];
+  for (const attempt of attempts) {
+    const res = await call(attempt);
+    assert.equal(res.status, 401, JSON.stringify(attempt));
+  }
+  assert.deepEqual(revalidated, []);
+});
+
 test('no configured secret: fails closed even for an empty provided secret', async () => {
   const saved = process.env.SANITY_REVALIDATE_SECRET;
   delete process.env.SANITY_REVALIDATE_SECRET;

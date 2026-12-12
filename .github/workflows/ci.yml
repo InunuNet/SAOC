@@ -120,9 +120,15 @@ jobs:
       - name: Vendor application stand size (apply form, validation)
         run: pnpm exec tsx --test lib/vendor-apply-form-validation.test.ts lib/vendor-input-validation.test.ts components/vendors/VendorApplyForm.standSize.test.ts
 
+      - name: Sanity secret, draft redirect and revalidate header (behaviour tests and checks)
+        run: |
+          pnpm exec tsx --test --experimental-test-module-mocks lib/sanity-secret-auth.test.ts lib/safe-next-path.test.ts contracts/checks/public-endpoint-hardening/check-draft-redirect.test.mjs contracts/checks/public-endpoint-hardening/check-revalidate-secret-header.test.mjs
+          pnpm exec tsx contracts/checks/security-hardening/check.mts consttime
+          pnpm exec tsx contracts/checks/security-hardening/check.mts redirect
+
       # AUDIT 2026-12-05, still run by NO step (never wired, no known blocker; jsdom is a devDependency):
-      # lib/*.test.ts 41, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
-      # contracts/checks/{public-endpoint-hardening 6, ticket-path-hardening 8, settlement-flags 2,
+      # lib/*.test.ts 39, lib/societies 1, components/* 9, sanity/schemas/documents 1, scripts/ops 1,
+      # contracts/checks/{public-endpoint-hardening 4, ticket-path-hardening 8, settlement-flags 2,
       # vendor-code-verify-race 2, cross-site-links-new-tab 1, scripts-apply-polarity 1,
       # stranded-alert-noise 1}. Add each by glob once proven green offline.
 

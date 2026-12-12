@@ -64,17 +64,62 @@ function functionBody(source: string, name: string): string {
   return '';
 }
 
-const LITERAL_AFTER = /^\s*(?:['"`]|-?\d|(?:null|undefined|true|false|typeof)\b)/;
-const LITERAL_BEFORE = /(?:['"`]|\d|\b(?:null|undefined|true|false)|\btypeof\s+[\w$.]+)\s*$/;
+const KEYWORD_AFTER = /^(?:null|undefined|true|false|typeof)\b/;
+const KEYWORD_BEFORE = /(?:\b(?:null|undefined|true|false)|\btypeof\s+[\w$.]+)\s*$/;
+const NUMBER_AFTER = /^-?\d+(?:\.\d+)?(?![\w$])/;
+const NUMBER_BEFORE = /(?<![\w$.])\d+(?:\.\d+)?\s*$/;
+
+/** True when the template literal whose backtick is at `open` has no `${` interpolation. */
+function plainTemplateAt(source: string, open: number): boolean {
+  for (let i = open + 1; i < source.length; i += 1) {
+    if (source[i] === '\\') i += 1;
+    else if (source[i] === '`') return true;
+    else if (source[i] === '$' && source[i + 1] === '{') return false;
+  }
+  return false;
+}
+
+/** The index of the backtick that opens the template literal ending at `close`, or -1. */
+function templateOpenBefore(source: string, close: number): number {
+  for (let i = close - 1; i >= 0; i -= 1) {
+    if (source[i] === '`' && source[i - 1] !== '\\') return i;
+  }
+  return -1;
+}
+
+/** A literal operand starts at `at`: a quoted string, a number token, a keyword or a plain template. */
+function literalStartsAt(source: string, at: number): boolean {
+  let i = at;
+  while (/\s/.test(source[i] ?? '')) i += 1;
+  const rest = source.slice(i, i + 40);
+  if (source[i] === "'" || source[i] === '"') return true;
+  if (source[i] === '`') return plainTemplateAt(source, i);
+  return NUMBER_AFTER.test(rest) || KEYWORD_AFTER.test(rest);
+}
+
+/** A literal operand ends just before `at`: the mirror of literalStartsAt. */
+function literalEndsAt(source: string, at: number): boolean {
+  let i = at;
+  while (i > 0 && /\s/.test(source[i - 1] ?? '')) i -= 1;
+  const last = source[i - 1];
+  if (last === "'" || last === '"') return true;
+  if (last === '`') {
+    const open = templateOpenBefore(source, i - 1);
+    return open >= 0 && plainTemplateAt(source, open);
+  }
+  const before = source.slice(Math.max(0, i - 40), i);
+  return NUMBER_BEFORE.test(before) || KEYWORD_BEFORE.test(before);
+}
 
 /** Every ==, ===, != or !== in stripped source where neither side is a literal (a coarse tripwire). */
 function nonLiteralComparisons(source: string): string[] {
   const found: string[] = [];
   for (const match of source.matchAll(/!==|===|!=|==/g)) {
     const at = match.index ?? 0;
-    const before = source.slice(Math.max(0, at - 40), at);
-    const after = source.slice(at + match[0].length, at + match[0].length + 40);
-    if (!LITERAL_AFTER.test(after) && !LITERAL_BEFORE.test(before)) {
+    const end = at + match[0].length;
+    if (!literalStartsAt(source, end) && !literalEndsAt(source, at)) {
+      const before = source.slice(Math.max(0, at - 40), at);
+      const after = source.slice(end, end + 40);
       found.push(`${before.trim().slice(-20)} ${match[0]} ${after.trim().slice(0, 20)}`);
     }
   }
@@ -278,7 +323,7 @@ const modes: Record<string, () => Promise<void> | void> = {
   // L2
   async redirect() {
     const { safeNextPath } = await import('../../../lib/safe-next-path.ts');
-    for (const [input, expected] of [['https://evil.example', '/'], ['//evil.example', '/'], ['\\evil', '/'], ['/a\nb', '/'], [null, '/'], ['/orchids/x', '/orchids/x']] as const) {
+    for (const [input, expected] of [['https://evil.example', '/'], ['//evil.example', '/'], ['\\evil', '/'], ['/a\nb', '/'], ['/a\rb', '/'], ['/\t/evil.example', '/'], ['/\u0000/evil.example', '/'], ['/\n/evil.example', '/'], ['/\r/evil.example', '/'], ['/\u007f/evil.example', '/'], ['/\u001f/evil.example', '/'], [null, '/'], ['/orchids/x', '/orchids/x']] as const) {
       same(`safeNextPath ${JSON.stringify(input)}`, safeNextPath(input, '/'), expected);
     }
     const route = code('app/api/draft/route.ts');
