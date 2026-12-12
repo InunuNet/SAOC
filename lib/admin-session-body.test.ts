@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import { MAX_SESSION_BODY_BYTES, readBodyCapped } from './admin-session-body';
 
-function postWith(body: string | Uint8Array | null): Request {
+function postWith(body: string | null): Request {
   return new Request('https://example.test/api/admin/session', { method: 'POST', body });
 }
 

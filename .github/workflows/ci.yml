@@ -138,6 +138,9 @@ jobs:
           node --test 'scripts/checks/regressions/*.test.mjs'
           python3 -B -m unittest discover -s scripts/checks/regressions
 
+      - name: Admin session body cap and route (413 and 400 behaviour tests)
+        run: pnpm exec tsx --test --experimental-test-module-mocks lib/admin-session-body.test.ts lib/admin-session-route.test.ts
+
       - name: Cache image variants
         # Exact key only: the generator's freshness check compares mtimes, and restored files are newer than a fresh
         # checkout, so a partial (restore-keys) hit could keep a stale variant of an edited source image.

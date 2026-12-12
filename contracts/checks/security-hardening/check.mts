@@ -49,31 +49,44 @@ const EQUALITY_OPERATORS = new Set([
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
 ]);
 
-/** The trailing name of an expression: `a` for `a`, `b` for `a.b` and for `a['b']`. */
-function trailingName(node: ts.Expression): string | null {
-  if (ts.isParenthesizedExpression(node)) return trailingName(node.expression);
-  if (ts.isIdentifier(node)) return node.text;
-  if (ts.isPropertyAccessExpression(node)) return node.name.text;
-  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
-    return node.argumentExpression.text;
-  }
+/** Methods that compare their receiver with, or search it for, their argument. */
+const COMPARING_METHODS = new Set([
+  'is', 'equals', 'localeCompare', 'compare', 'includes', 'startsWith', 'endsWith', 'indexOf',
+  'lastIndexOf', 'isEqual', 'deepEqual', 'deepStrictEqual', 'strictEqual', 'equal', 'match',
+]);
+
+/** True when `node` or anything under it is an identifier or property named in `names`. */
+function mentions(node: ts.Node, names: readonly string[]): boolean {
+  if (ts.isIdentifier(node) && names.includes(node.text)) return true;
+  if (ts.isStringLiteralLike(node) && ts.isElementAccessExpression(node.parent) && names.includes(node.text)) return true;
+  return ts.forEachChild(node, (child) => (mentions(child, names) ? true : undefined)) === true;
+}
+
+/** The method name of a call such as `a.b.equals(x)` or `Object.is(x, y)`, else null. */
+function calledMethod(call: ts.CallExpression): string | null {
+  const callee = call.expression;
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  if (ts.isIdentifier(callee)) return callee.text;
   return null;
 }
 
 /**
- * Parses a source file and returns one line per ==, !=, === or !== whose left OR right operand is
- * one of `names`, so a plain comparison of a received secret is found whichever side it is on,
- * with either operator, and inside any larger expression (`||`, `&&`, a ternary).
+ * Parses a source file and returns one line per equality (==, !=, ===, !==) or comparing call
+ * (Object.is, .equals, .localeCompare, .includes and the like) in which EITHER side contains a
+ * reference to one of `names`, however it is wrapped (`.toLowerCase() ===`, `String(x) ===`,
+ * inside `||`, `&&` or a ternary). Constant-time helpers are not in the list, so passing the
+ * secret to them is fine.
  */
 function plainComparisons(source: string, names: readonly string[]): string[] {
   const file = ts.createSourceFile('x.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const hits: string[] = [];
+  const at = (node: ts.Node): string => `line ${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`;
   const visit = (node: ts.Node): void => {
     if (ts.isBinaryExpression(node) && EQUALITY_OPERATORS.has(node.operatorToken.kind)) {
-      const sides = [trailingName(node.left), trailingName(node.right)];
-      if (sides.some((name) => name !== null && names.includes(name))) {
-        hits.push(`line ${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
-      }
+      if (mentions(node.left, names) || mentions(node.right, names)) hits.push(at(node));
+    } else if (ts.isCallExpression(node)) {
+      const method = calledMethod(node);
+      if (method !== null && COMPARING_METHODS.has(method) && mentions(node, names)) hits.push(at(node));
     }
     ts.forEachChild(node, visit);
   };

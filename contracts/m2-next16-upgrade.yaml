@@ -93,10 +93,11 @@ assertions:
         and does not apply to a route handler. Asserted by grep, not a
         byte-exact diff, so unrelated route changes (secret handling) do not
         break it; the old golden route.ts was retired for that reason.
-      command: >-
-        grep -qF "revalidateTag('sanity', 'max')" app/api/revalidate/route.ts &&
-        grep -qF "revalidateTag(body._type, 'max')" app/api/revalidate/route.ts &&
-        ! grep -q "updateTag" app/api/revalidate/route.ts
+      command: |
+        code=$(sed -e 's://.*$::' -e 's:/\*.*\*/::' -e '/^[[:space:]]*\*/d' app/api/revalidate/route.ts)
+        printf '%s\n' "$code" | grep -qF "revalidateTag('sanity', 'max')" &&
+        printf '%s\n' "$code" | grep -qF "revalidateTag(body._type, 'max')" &&
+        ! printf '%s\n' "$code" | grep -q "updateTag"
 
     - id: A8
       description: F3 - apphosting.yaml parses as valid YAML and declares runConfig.runtime nodejs22.
