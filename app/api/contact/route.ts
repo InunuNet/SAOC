@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { rateLimitKeyOrUnknown } from '@/lib/client-ip';
-import { sendWithinCourtesyBudget } from '@/lib/courtesy-mail-budget';
+import { createBudgetedMailer } from '@/lib/courtesy-mail-budget';
 import { consumeDurableRateLimit } from '@/lib/durable-rate-limit';
 import { validateContactInput } from '@/lib/contact-input';
 import { formEnvOfRequest, unknownEnvironmentResponse } from '@/lib/form-env';
@@ -95,14 +95,17 @@ export async function POST(request: NextRequest) {
 
     await deliverContactEmails(doc, {
       sendAcknowledgement: async () => {
-        const result = await sendWithinCourtesyBudget('courtesy', () =>
-          sendContactAcknowledgement({ name: doc.name, email, subject: doc.subject, site, env: formEnv.env }),
+        const mailer = createBudgetedMailer(formEnv.env, 'courtesy');
+        await sendContactAcknowledgement(
+          { name: doc.name, email, subject: doc.subject, site, env: formEnv.env },
+          { mailer },
         );
-        return result.state === 'skipped' ? 'skipped' : undefined;
+        return mailer.sentCount() === 0 ? 'skipped' : undefined;
       },
       sendAdminNotice: async () => {
-        const result = await sendWithinCourtesyBudget('adminNotice', () =>
-          sendContactSubmissionAdminNotice({
+        const mailer = createBudgetedMailer(formEnv.env, 'adminNotice');
+        const outcome = await sendContactSubmissionAdminNotice(
+          {
             submissionId: ref.id,
             name: doc.name,
             email: doc.email,
@@ -111,9 +114,10 @@ export async function POST(request: NextRequest) {
             submittedAt: doc.submittedAt,
             site,
             env: formEnv.env,
-          }),
+          },
+          { mailer },
         );
-        return result.state === 'skipped' ? 'skipped' : result.value;
+        return outcome === 'sent' && mailer.sentCount() === 0 ? 'skipped' : outcome;
       },
       recordStatus: async (status) => {
         await ref.update({ emailDelivery: status });

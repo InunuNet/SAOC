@@ -5,14 +5,15 @@ import {
   ADMIN_NOTICE_DAILY_CAP,
   COURTESY_MAIL_COLLECTION,
   COURTESY_MAIL_DAILY_CAP,
+  FORM_MAIL_DAILY_TOTAL_CAP,
+  createBudgetedMailer,
   createFirestoreCourtesyMailStore,
   reserveCourtesyMailSlot,
   sastDayKey,
-  sendWithinCourtesyBudget,
-  type CourtesyMailKind,
   type CourtesyMailStore,
 } from './courtesy-mail-budget.ts';
 import { deliverContactEmails } from './contact-delivery.ts';
+import { sendToAllRecipients } from './admin-recipients.ts';
 
 const NOON = new Date('2027-03-01T10:00:00Z');
 
@@ -49,24 +50,103 @@ function memoryStore() {
   return { ...fake, store };
 }
 
+const LIVE = 'live' as const;
+const opts = (store: CourtesyMailStore, now: Date = NOON) => ({ store, now: () => now });
+
+function recordingMailer() {
+  const sent: string[] = [];
+  return { sent, mailer: { send: async (input: { to: string | string[] }) => { sent.push(String(input.to)); } } };
+}
+
+const MAIL = { subject: 's', react: null as never, from: 'f' };
+
+/** One committee notice the way the real senders send it: one send per recipient. */
+async function noticeTo(recipients: string[], store: CourtesyMailStore, now: Date = NOON) {
+  const base = recordingMailer();
+  const budgeted = createBudgetedMailer(LIVE, 'adminNotice', { ...opts(store, now), mailer: base.mailer });
+  await sendToAllRecipients(recipients, (to) => budgeted.send({ ...MAIL, to }));
+  return { budgeted, sent: base.sent };
+}
+
 test('the courtesy counter counts and stops at the cap, then writes nothing more', async () => {
   const { store, writes } = memoryStore();
   for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) {
-    assert.equal(await reserveCourtesyMailSlot('courtesy', { store, now: () => NOON }), true, `slot ${i + 1}`);
+    assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store)), true, `slot ${i + 1}`);
   }
-  assert.equal(await reserveCourtesyMailSlot('courtesy', { store, now: () => NOON }), false);
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store)), false);
   assert.equal(writes.length, COURTESY_MAIL_DAILY_CAP);
 });
 
-test('admin notices have their own, higher cap that courtesy mail cannot use up', async () => {
-  assert.ok(ADMIN_NOTICE_DAILY_CAP > COURTESY_MAIL_DAILY_CAP);
+test('worst-case form mail is at most 60 sends, leaving 40 of Resend\'s 100 for transactional mail', () => {
+  assert.equal(FORM_MAIL_DAILY_TOTAL_CAP, COURTESY_MAIL_DAILY_CAP + ADMIN_NOTICE_DAILY_CAP);
+  assert.ok(FORM_MAIL_DAILY_TOTAL_CAP <= 60);
+  assert.ok(100 - FORM_MAIL_DAILY_TOTAL_CAP >= 40);
+});
+
+test('a 2-recipient fan-out costs 2 slots and the cap is counted in emails', async () => {
+  const { store, writes } = memoryStore();
+  const first = await noticeTo(['a@example.com', 'b@example.com'], store);
+  assert.equal(first.sent.length, 2);
+  assert.equal(writes.length, 2);
+  let total = first.sent.length;
+  while (total + 2 <= ADMIN_NOTICE_DAILY_CAP) total += (await noticeTo(['a@example.com', 'b@example.com'], store)).sent.length;
+  assert.equal(total, ADMIN_NOTICE_DAILY_CAP - (ADMIN_NOTICE_DAILY_CAP % 2));
+  const over = await noticeTo(['a@example.com', 'b@example.com'], store);
+  assert.equal(over.sent.length, ADMIN_NOTICE_DAILY_CAP % 2);
+  assert.equal(over.budgeted.skippedCount(), 2 - (ADMIN_NOTICE_DAILY_CAP % 2));
+});
+
+test('a 3-recipient fan-out costs 3 slots; the total of real sends never passes the cap', async () => {
   const { store } = memoryStore();
-  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot('courtesy', { store, now: () => NOON });
-  assert.equal(await reserveCourtesyMailSlot('courtesy', { store, now: () => NOON }), false);
-  for (let i = 0; i < ADMIN_NOTICE_DAILY_CAP; i += 1) {
-    assert.equal(await reserveCourtesyMailSlot('adminNotice', { store, now: () => NOON }), true, `notice ${i + 1}`);
+  let real = 0;
+  for (let i = 0; i < 30; i += 1) {
+    real += (await noticeTo(['a@example.com', 'b@example.com', 'c@example.com'], store)).sent.length;
   }
-  assert.equal(await reserveCourtesyMailSlot('adminNotice', { store, now: () => NOON }), false);
+  assert.equal(real, ADMIN_NOTICE_DAILY_CAP);
+});
+
+test('acknowledgements and notices together never pass the 60-send worst case', async () => {
+  const { store } = memoryStore();
+  let real = 0;
+  for (let i = 0; i < 40; i += 1) {
+    const ack = recordingMailer();
+    await createBudgetedMailer(LIVE, 'courtesy', { ...opts(store), mailer: ack.mailer }).send({ ...MAIL, to: 'x@example.com' });
+    real += ack.sent.length;
+    real += (await noticeTo(['a@example.com', 'b@example.com', 'c@example.com'], store)).sent.length;
+  }
+  assert.equal(real, FORM_MAIL_DAILY_TOTAL_CAP);
+  assert.ok(real <= 60);
+});
+
+test('beta and local traffic neither read nor consume the live budget, and are not charged here', async () => {
+  const { store, writes, docs } = memoryStore();
+  for (const env of ['beta', 'local'] as const) {
+    const base = recordingMailer();
+    const mailer = createBudgetedMailer(env, 'courtesy', { ...opts(store), mailer: base.mailer });
+    for (let i = 0; i < COURTESY_MAIL_DAILY_CAP + 5; i += 1) await mailer.send({ ...MAIL, to: 'x@example.com' });
+    assert.equal(base.sent.length, COURTESY_MAIL_DAILY_CAP + 5);
+  }
+  assert.equal(writes.length, 0);
+  assert.equal(docs.size, 0);
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store)), true);
+});
+
+test('unknown environment is never granted a slot', async () => {
+  const { store } = memoryStore();
+  assert.equal(await reserveCourtesyMailSlot('unknown', 'courtesy', opts(store)), false);
+});
+
+test('the document id carries the environment and the SAST day', async () => {
+  const { store, docs } = memoryStore();
+  await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store));
+  assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/live-2027-03-01`));
+});
+
+test('admin notices have their own counter that acknowledgements cannot use up', async () => {
+  const { store } = memoryStore();
+  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store));
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store)), false);
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'adminNotice', opts(store)), true);
 });
 
 test('the day rolls over at SAST midnight, not UTC midnight', async () => {
@@ -75,21 +155,21 @@ test('the day rolls over at SAST midnight, not UTC midnight', async () => {
   const { store, docs } = memoryStore();
   const before = new Date('2027-03-01T21:59:00Z');
   const after = new Date('2027-03-01T22:01:00Z');
-  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot('courtesy', { store, now: () => before });
-  assert.equal(await reserveCourtesyMailSlot('courtesy', { store, now: () => before }), false);
-  assert.equal(await reserveCourtesyMailSlot('courtesy', { store, now: () => after }), true);
-  assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/2027-03-01`));
-  assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/2027-03-02`));
+  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, before));
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, before)), false);
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store, after)), true);
+  assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/live-2027-03-01`));
+  assert.ok(docs.has(`${COURTESY_MAIL_COLLECTION}/live-2027-03-02`));
 });
 
-test('Firestore writes contain no undefined fields and carry the day and a Date', async () => {
+test('Firestore writes contain no undefined fields and carry the doc id and a Date', async () => {
   const { store, writes } = memoryStore();
-  await reserveCourtesyMailSlot('courtesy', { store, now: () => NOON });
-  await reserveCourtesyMailSlot('adminNotice', { store, now: () => NOON });
+  await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store));
+  await reserveCourtesyMailSlot(LIVE, 'adminNotice', opts(store));
   assert.equal(writes.length, 2);
   for (const write of writes) {
     for (const value of Object.values(write)) assert.notEqual(value, undefined);
-    assert.equal(write.day, '2027-03-01');
+    assert.equal(write.docId, 'live-2027-03-01');
     assert.ok(write.updatedAt instanceof Date);
   }
   assert.equal(writes[0].courtesy, 1);
@@ -98,86 +178,88 @@ test('Firestore writes contain no undefined fields and carry the day and a Date'
 
 test('over the cap the acknowledgement is skipped but the admin notice is still sent', async () => {
   const { store } = memoryStore();
-  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot('courtesy', { store, now: () => NOON });
+  for (let i = 0; i < COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store));
   const sent: string[] = [];
   const recorded: unknown[] = [];
   const status = await deliverContactEmails(
     {},
     {
       sendAcknowledgement: async () => {
-        const result = await sendWithinCourtesyBudget('courtesy', async () => { sent.push('ack'); }, { store, now: () => NOON });
-        return result.state === 'skipped' ? 'skipped' : undefined;
+        const base = recordingMailer();
+        const mailer = createBudgetedMailer(LIVE, 'courtesy', { ...opts(store), mailer: base.mailer });
+        await mailer.send({ ...MAIL, to: 'visitor@example.com' });
+        sent.push(...base.sent.map(() => 'ack'));
+        return mailer.sentCount() === 0 ? 'skipped' : undefined;
       },
       sendAdminNotice: async () => {
-        const result = await sendWithinCourtesyBudget('adminNotice', async () => { sent.push('admin'); return 'sent' as const; }, { store, now: () => NOON });
-        return result.state === 'skipped' ? 'skipped' : result.value;
+        const result = await noticeTo(['a@example.com', 'b@example.com'], store);
+        sent.push(...result.sent.map(() => 'admin'));
+        return result.budgeted.sentCount() === 0 ? 'skipped' : 'sent';
       },
       recordStatus: async (s) => { recorded.push(s); },
       logError: () => {},
     },
   );
-  assert.deepEqual(sent, ['admin']);
+  assert.deepEqual(sent, ['admin', 'admin']);
   assert.deepEqual(status, { visitor: 'skipped', admin: 'sent' });
   assert.deepEqual(recorded, [status]);
 });
 
-test('under the cap both mails go out and the status is unchanged from before', async () => {
-  const { store } = memoryStore();
-  const sent: string[] = [];
-  const status = await deliverContactEmails(
-    {},
-    {
-      sendAcknowledgement: async () => {
-        const result = await sendWithinCourtesyBudget('courtesy', async () => { sent.push('ack'); }, { store, now: () => NOON });
-        return result.state === 'skipped' ? 'skipped' : undefined;
-      },
-      sendAdminNotice: async () => 'sent',
-      recordStatus: async () => {},
-      logError: () => {},
-    },
-  );
-  assert.deepEqual(sent, ['ack']);
-  assert.deepEqual(status, { visitor: 'sent', admin: 'sent' });
-});
-
 test('transactional mail is unaffected: it never touches the budget store', async () => {
-  const calls: CourtesyMailKind[] = [];
-  const store: CourtesyMailStore = {
-    consume: async (_day, kind) => { calls.push(kind); return false; },
-  };
-  // A receipt, a payment link or a password reset is sent by calling its sender directly; the
-  // budget is opt-in per call site. With every slot refused, a direct send still runs.
+  const calls: string[] = [];
+  const store: CourtesyMailStore = { consume: async (_doc, kind) => { calls.push(kind); return false; } };
   let receipts = 0;
   const sendReceipt = async () => { receipts += 1; };
   await sendReceipt();
   assert.equal(receipts, 1);
   assert.deepEqual(calls, []);
-  const skipped = await sendWithinCourtesyBudget('courtesy', sendReceipt, { store, now: () => NOON });
-  assert.equal(skipped.state, 'skipped');
-  assert.equal(receipts, 1);
+  const base = recordingMailer();
+  await createBudgetedMailer(LIVE, 'courtesy', { ...opts(store), mailer: base.mailer }).send({ ...MAIL, to: 'x@example.com' });
+  assert.equal(base.sent.length, 0);
 });
 
-test('a store failure skips the acknowledgement (fail closed) but never the admin notice', async () => {
-  const failing: CourtesyMailStore = { consume: async () => { throw new Error('store down'); } };
-  assert.equal(await reserveCourtesyMailSlot('courtesy', { store: failing, now: () => NOON }), false);
-  assert.equal(await reserveCourtesyMailSlot('adminNotice', { store: failing, now: () => NOON }), true);
+test('a transaction failure fails closed for both kinds after retrying', async () => {
+  let tries = 0;
+  const failing: CourtesyMailStore = { consume: async () => { tries += 1; throw new Error('aborted'); } };
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(failing)), false);
+  assert.equal(tries, 3);
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'adminNotice', opts(failing)), false);
+  const base = recordingMailer();
+  const mailer = createBudgetedMailer(LIVE, 'adminNotice', { ...opts(failing), mailer: base.mailer });
+  await mailer.send({ ...MAIL, to: 'a@example.com' });
+  assert.equal(base.sent.length, 0);
+  assert.equal(mailer.skippedCount(), 1);
+});
+
+test('one aborted transaction is retried and the send then goes through', async () => {
+  const real = memoryStore().store;
+  let calls = 0;
+  const flaky: CourtesyMailStore = {
+    consume: async (...args) => {
+      calls += 1;
+      if (calls === 1) throw new Error('aborted');
+      return real.consume(...args);
+    },
+  };
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'adminNotice', opts(flaky)), true);
+  assert.equal(calls, 2);
 });
 
 test('a hung store is cut off by the timeout instead of holding the response', async () => {
   const hung: CourtesyMailStore = { consume: () => new Promise<boolean>(() => {}) };
-  assert.equal(await reserveCourtesyMailSlot('courtesy', { store: hung, now: () => NOON, timeoutMs: 20 }), false);
+  assert.equal(await reserveCourtesyMailSlot(LIVE, 'courtesy', { store: hung, now: () => NOON, timeoutMs: 20, attempts: 1 }), false);
 });
 
-test('the budget log carries the kind and day only, no address or message text', async () => {
+test('the budget log carries the kind and doc id only, no address or message text', async () => {
   const lines: string[] = [];
   const original = console.warn;
   console.warn = (line: unknown) => { lines.push(String(line)); };
   try {
     const { store } = memoryStore();
-    for (let i = 0; i <= COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot('courtesy', { store, now: () => NOON });
+    for (let i = 0; i <= COURTESY_MAIL_DAILY_CAP; i += 1) await reserveCourtesyMailSlot(LIVE, 'courtesy', opts(store));
   } finally {
     console.warn = original;
   }
   assert.equal(lines.length, 1);
-  assert.deepEqual(JSON.parse(lines[0]), { event: 'courtesy-mail-budget-exhausted', kind: 'courtesy', day: '2027-03-01' });
+  assert.deepEqual(JSON.parse(lines[0]), { event: 'courtesy-mail-budget-exhausted', kind: 'courtesy', doc: 'live-2027-03-01' });
 });
