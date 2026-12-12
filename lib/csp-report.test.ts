@@ -23,7 +23,7 @@ const NOW = new Date('2026-12-12T10:00:00Z');
 
 const LEGACY = {
   'csp-report': {
-    'document-uri': 'https://saoc.co.za/events?token=SECRET#frag',
+    'document-uri': 'https://site.example/events?token=SECRET#frag',
     'effective-directive': 'script-src-elem',
     'blocked-uri': 'https://evil.example.com/a/b.js?x=1',
     'violated-directive': 'script-src',
@@ -33,9 +33,9 @@ const LEGACY = {
 const REPORTING_API = [
   {
     type: 'csp-violation',
-    url: 'https://saoc.co.za/events?token=SECRET',
+    url: 'https://site.example/events?token=SECRET',
     body: {
-      documentURL: 'https://saoc.co.za/events?token=SECRET',
+      documentURL: 'https://site.example/events?token=SECRET',
       effectiveDirective: 'img-src',
       blockedURL: 'https://img.example.com/p.png?u=1',
     },
@@ -57,7 +57,7 @@ test('parses the Reporting API array and skips other report types', () => {
 
 test('falls back to the violated directive and keywords for inline and eval', () => {
   const [inline] = parseCspReports({
-    'csp-report': { 'violated-directive': "script-src 'self'", 'blocked-uri': 'inline', 'document-uri': 'https://saoc.co.za/' },
+    'csp-report': { 'violated-directive': "script-src 'self'", 'blocked-uri': 'inline', 'document-uri': 'https://site.example/' },
   });
   assert.deepEqual(inline, { effectiveDirective: 'script-src', blockedOrigin: 'inline', documentPath: '/' });
   assert.equal(normaliseBlockedOrigin('eval'), 'eval');
@@ -77,8 +77,8 @@ test('a batch is capped', () => {
 });
 
 test('the document path drops the query and fragment and collapses long segments', () => {
-  assert.equal(normaliseDocumentPath('https://saoc.co.za/a/b?q=1#h'), '/a/b');
-  assert.equal(normaliseDocumentPath('https://saoc.co.za/tickets/abcdefghijklmnopqrstuvwxyz0123456789'), '/tickets/:x');
+  assert.equal(normaliseDocumentPath('https://site.example/a/b?q=1#h'), '/a/b');
+  assert.equal(normaliseDocumentPath('https://site.example/tickets/abcdefghijklmnopqrstuvwxyz0123456789'), '/tickets/:x');
   assert.equal(normaliseDocumentPath('not a url'), 'unknown');
 });
 
@@ -139,7 +139,7 @@ test('a failing store never throws', async () => {
 });
 
 function body(text: string, headers: Record<string, string> = {}): Request {
-  return new Request('https://saoc.co.za/api/csp-report', { method: 'POST', body: text, headers });
+  return new Request('https://site.example/api/csp-report', { method: 'POST', body: text, headers });
 }
 
 test('the size cap refuses an oversized body, declared or streamed', async () => {
