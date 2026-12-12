@@ -60,6 +60,15 @@ test('both review routes commit through the transaction helper', () => {
   for (const route of routes) {
     const source = readFileSync(path.join(process.cwd(), route), 'utf8');
     assert.ok(source.includes('commitReviewTransition('), `${route} must use the helper`);
-    assert.ok(!source.includes('await ref.update('), `${route} must not write outside it`);
+    // The review decision itself must only be written inside the helper. The one direct update
+    // allowed is the stand-payment link record written before its email (SEC-22, #379 a30be4556).
+    const directUpdates = source.match(/await ref\.update\(\{\s*(\w+)/g) ?? [];
+    const unexpected = directUpdates.filter((call) => !/standPaymentLink$/.test(call));
+    assert.deepEqual(unexpected, [], `${route} must not write the decision outside the helper`);
+    assert.equal(
+      (source.match(/await ref\.update\(/g) ?? []).length,
+      directUpdates.length,
+      `${route} has an update call the check could not classify`,
+    );
   }
 });
