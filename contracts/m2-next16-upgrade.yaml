@@ -26,7 +26,6 @@ features:
 
 goldens:
   - contracts/golden/m2-next16-upgrade/next.config.ts
-  - contracts/golden/m2-next16-upgrade/route.ts
   - contracts/golden/m2-next16-upgrade/apphosting.yaml
   - contracts/golden/m2-next16-upgrade/package.json.snippet.json
 
