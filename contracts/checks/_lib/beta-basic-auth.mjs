@@ -10,6 +10,15 @@
 // `extraHosts` (a local server whose wall still issues a challenge). Any other name in
 // `extraHosts` throws, so BASE_URL=https://saoc.co.za can never carry the beta secret to live.
 //
+// Paths: on an allowed host the header still stays off every path that does not need it. The
+// Firebase sign-in paths under /__/ matter most: next.config.ts proxies them to
+// saoc-webapp.firebaseapp.com and Next copies the request headers upstream, so a header on
+// /__/auth/iframe would be handed to Google. The other credential-free paths are the ones the wall
+// lets through anyway for a GET (webhooks, open build files, email logos). The lists
+// below repeat proxy.ts and lib/beta-wall/policy.ts by hand, because a plain .mjs cannot import
+// them; lib/beta-wall/beta-basic-auth.test.ts compares them with the real proxy and next.config.ts
+// and fails when they drift.
+//
 // Redirects: Playwright (Chromium) does not run a route handler for a redirect hop; it resends
 // the header overrides of the first request (playwright-core 1.63, coreBundle.js:36249-36257).
 // A response from an allowed host that redirects elsewhere would therefore carry the header
@@ -31,6 +40,25 @@ const LOCALHOST_SUBDOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.localhost$/;
 const BARE_IPV6_LOOPBACK = '::1';
 const ALLOWED_HOSTS_TEXT =
   'beta.saoc.co.za, beta.nos.saoc.co.za and loopback (localhost, 127.0.0.1, [::1], *.localhost)';
+
+// A path segment "__" anywhere marks the Firebase namespace that next.config.ts proxies off-host.
+const FIREBASE_SEGMENT = /(^|\/)__(\/|$)/;
+// proxy.ts EXEMPT_PATHS (exact match). /api/beta-wall/session is not here: the wall opens it for
+// POST only, the helper cannot see the method, and contract A27 pins the header on it.
+const WALL_EXEMPT_PATHS = Object.freeze([
+  '/api/tickets/itn',
+  '/api/tickets/ozow-itn',
+  '/api/vendors/stand-payment/payfast-itn',
+  '/api/vendors/stand-payment/ozow-itn',
+  '/api/revalidate',
+  '/api/admin/reconcile-orders',
+  '/api/csp-report',
+]);
+// policy.ts isBetaWallOpenPath: a build file, unless its path has '..', '%', a backslash or '//'.
+const OPEN_BUILD_FILE_PREFIX = '/_next/static/';
+const NOT_A_BUILD_FILE = /\.\.|%|\\|\/\//;
+// proxy.ts isPublicEmailLogo.
+const PUBLIC_EMAIL_LOGO = /^\/images\/email\/[A-Za-z0-9._-]+\.(png|jpe?g|webp|gif|svg)$/;
 
 // Names are matched exactly as URL.hostname spells them (lower case, no root dot); nothing is
 // tidied up, so an upper-case or dotted spelling is refused. The one mapping: IPv6 loopback may be
@@ -58,11 +86,33 @@ export function basicAuthHeader(username, password) {
   return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 }
 
+// Judged on the decoded, lower-cased path with slashes collapsed: Next matches its rewrites
+// case-insensitively. A path that cannot be decoded is treated as inside the namespace, because
+// it cannot be shown to be outside it.
+function isFirebaseNamespacePath(pathname) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return true;
+  }
+  return FIREBASE_SEGMENT.test(decoded.toLowerCase().replace(/\\/g, '/').replace(/\/{2,}/g, '/'));
+}
+
+/** True for a path that must never carry the credentials, on any host. */
+export function isCredentialFreePath(pathname) {
+  if (isFirebaseNamespacePath(pathname)) return true;
+  if (WALL_EXEMPT_PATHS.includes(pathname)) return true;
+  if (pathname.startsWith(OPEN_BUILD_FILE_PREFIX)) return !NOT_A_BUILD_FILE.test(pathname);
+  return PUBLIC_EMAIL_LOGO.test(pathname) && !pathname.includes('..');
+}
+
 // A beta host gets the header over https only, so it never travels in clear text.
 function mayCarryCredentials(requestUrl, hosts) {
   const url = new URL(requestUrl);
   const hostname = canonicalHostname(url.hostname);
   if (!hosts.has(hostname)) return false;
+  if (isCredentialFreePath(url.pathname)) return false;
   return url.protocol === 'https:' || isLoopbackHost(hostname);
 }
 
@@ -79,7 +129,8 @@ function assertAllowedExtraHosts(extraHosts) {
 
 /**
  * Install a route on a Playwright BrowserContext that adds the Basic header to requests to a beta
- * host, and to a loopback host named in `extraHosts`. Every other request continues untouched.
+ * host, and to a loopback host named in `extraHosts`, except on a credential-free path. Every
+ * other request continues untouched.
  * Throws, before any route is installed, when `extraHosts` names a host that is neither loopback
  * nor a beta host. Does nothing (returns false) when either credential is empty.
  */

@@ -58,6 +58,15 @@ Please try again later." and nobody gets a pass. Changing it signs every tester 
   `BASE_URL=https://saoc.co.za` with the beta credentials set stops the script instead of sending
   the secret to the live site. To run a check against a host that needs no credentials, leave
   `BETA_BASIC_AUTH_USER` and `BETA_BASIC_AUTH_PASSWORD` unset.
+- On those hosts the header still stays off every path that does not need it. The Firebase
+  sign-in paths under `/__/` come first: `next.config.ts` proxies them to
+  `saoc-webapp.firebaseapp.com` and Next copies the request headers upstream, so a header there
+  would be handed to Google (the sign-in iframe requests `/__/auth/iframe` by itself). The helper
+  also skips what the wall lets through anyway for a GET: the seven webhook paths, open build
+  files under `/_next/static/` and the email logos. The helper repeats those rules by hand
+  (a plain `.mjs` cannot import `proxy.ts`); `lib/beta-wall/beta-basic-auth.test.ts` compares them
+  with the real `proxy.ts` and `next.config.ts`, and fails when a new off-host rewrite or wall
+  exemption is added without the helper knowing it.
 - Redirects: Playwright does not ask the route again on a redirect hop, it resends the header of
   the first request. The beta hosts only redirect to a beta host
   (`lib/beta-wall/beta-basic-auth.test.ts` proves it against `proxy.ts`). A local server redirects
