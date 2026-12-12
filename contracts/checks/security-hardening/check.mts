@@ -178,14 +178,16 @@ const modes: Record<string, () => Promise<void> | void> = {
     mustNotMatch('revalidate plain compare', code('app/api/revalidate/route.ts'), /provided\s*!==\s*expected/);
     mustNotMatch('draft plain compare', code('app/api/draft/route.ts'), /secret\s*!==\s*expected/);
   },
-  // L1: payment diff is comparison-only; payments stay off
+  // L1: payment diff is comparison-only; live payments are gated by environment and flag
   // REPAIRED (live-beta-split F4): the original property was "the SEC diff to the provider files is
   // comparison-only" (a diff-size scope check that cannot hold once the provider files take the
   // per-environment mode) plus "payments stay off" read from the deleted TICKETING_PAYMENTS_LIVE
-  // constant. What it protected survives as two observed properties: (1) the providers still compare
-  // signatures in constant time and never with a plain compare; (2) payments stay off unless the
-  // request environment is live AND LIVE_PAYMENTS_ENABLED is exactly 'true', observed by calling the
-  // real paymentModeFor, with the deleted constant gone and no source or config enabling the flag.
+  // constant. Live payments have been on deliberately since go-live (6326d81d9). What the check
+  // protects survives as observed properties: (1) the providers still compare signatures in
+  // constant time and never with a plain compare; (2) payments are live only when the request
+  // environment is live AND LIVE_PAYMENTS_ENABLED is exactly 'true', observed by calling the real
+  // paymentModeFor, so the beta host stays sandbox and an unknown host stays off; (3) the deleted
+  // constant stays gone and apphosting.yaml declares the flag, so the live host can turn payments on.
   async paymentsdiff() {
     for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts']) {
       mustMatch(`${file} compares in constant time`, code(file), /constantTimeStringEqual\(/);
