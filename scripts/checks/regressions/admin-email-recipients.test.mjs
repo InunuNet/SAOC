@@ -239,7 +239,12 @@ test('contact and sponsor routes derive the site from the forwarded host, never 
   assert.match(contact, /const site = siteForHost/);
   // Re-pinned (F5): the same property, that `site` is passed as the derived local, now followed by the
   // request environment `env: formEnv.env`. Mutation: `site: 'nos',` (a literal) no longer matches.
-  assert.match(contact, /sendContactSubmissionAdminNotice\(\{[^}]*\bsite,\s*env:\s*formEnv\.env,?\s*\}\)/s);
+  // Re-pinned again (courtesy mail budget): the call now also passes the budgeted `{ mailer }` as its
+  // second argument; `site,` and `env: formEnv.env` must still end the first (input) object.
+  assert.match(
+    contact,
+    /sendContactSubmissionAdminNotice\(\s*\{[^}]*\bsite,\s*env:\s*formEnv\.env,?\s*\}\s*,\s*\{\s*mailer\s*\},?\s*\)/s,
+  );
   assert.doesNotMatch(contact, /site:\s*['"](nos|saoc)['"]/);
   assert.doesNotMatch(contact, /body\.site|value\.site|validation\.value\.site/);
   const sponsor = readFileSync(path.join(ROOT, 'app/api/sponsors/enquire/route.ts'), 'utf8');

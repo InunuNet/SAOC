@@ -7,16 +7,17 @@ import { safeErrorType } from '@/lib/safe-log';
  * only, never the error message, an address, a name or the submission body.
  */
 
-export type ContactEmailOutcome = 'sent' | 'failed' | 'no_recipients';
+export type ContactEmailOutcome = 'sent' | 'failed' | 'no_recipients' | 'skipped';
 
 export interface ContactDeliveryStatus {
-  visitor: 'sent' | 'failed' | null;
+  visitor: 'sent' | 'failed' | 'skipped' | null;
   admin: ContactEmailOutcome | null;
 }
 
 export interface ContactDeliveryDeps {
-  sendAcknowledgement(): Promise<void>;
-  sendAdminNotice(): Promise<'sent' | 'no_recipients'>;
+  /** Resolves `'skipped'` when the daily courtesy-mail budget is used: nothing was sent. */
+  sendAcknowledgement(): Promise<void | 'skipped'>;
+  sendAdminNotice(): Promise<'sent' | 'no_recipients' | 'skipped'>;
   recordStatus(status: ContactDeliveryStatus): Promise<void>;
   logError(message: string, context: Record<string, string>): void;
 }
@@ -56,7 +57,7 @@ export async function deliverContactEmails(
   ]);
 
   const status: ContactDeliveryStatus = {
-    visitor: visitor.ok ? 'sent' : 'failed',
+    visitor: visitor.ok ? (visitor.value === 'skipped' ? 'skipped' : 'sent') : 'failed',
     admin: admin.ok ? admin.value : 'failed',
   };
 
