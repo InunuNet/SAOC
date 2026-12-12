@@ -202,7 +202,9 @@ const modes: Record<string, () => Promise<void> | void> = {
     let constantExists = true;
     try { read('lib/ticketing-test-mode.ts'); } catch { constantExists = false; }
     same('the retired TICKETING_PAYMENTS_LIVE module is gone', constantExists, false);
-    mustNotMatch('apphosting enables the live flag', read('apphosting.yaml'), /LIVE_PAYMENTS_ENABLED/);
+    // Go-live (6326d81d9) deliberately declares the flag in apphosting.yaml; what must hold is that
+    // it is declared (so the live host can turn payments on) and that the beta host stays sandbox.
+    mustMatch('apphosting declares the live flag', read('apphosting.yaml'), /variable:\s*LIVE_PAYMENTS_ENABLED/);
   },
   // L2
   async redirect() {
@@ -217,10 +219,15 @@ const modes: Record<string, () => Promise<void> | void> = {
   // L3
   session() {
     const route = code('app/api/admin/session/route.ts');
-    const jsonAt = route.indexOf('request.json()');
-    if (jsonAt < 0) return void fail('session: request.json() not found');
-    mustMatch('session json guarded by try', route.slice(Math.max(0, jsonAt - 60), jsonAt), /try\s*\{/);
+    // The body is read through readBodyCapped (4 KB cap, behaviour-tested in
+    // lib/admin-session-body.test.ts) and parsed inside a try, so a bad body is a 400, never a 500.
+    mustMatch('session reads the body through readBodyCapped', route, /readBodyCapped\(/);
+    const parseAt = route.indexOf('JSON.parse(');
+    if (parseAt < 0) return void fail('session: JSON.parse( not found');
+    mustMatch('session json parse guarded by try', route.slice(Math.max(0, parseAt - 80), parseAt), /try\s*\{/);
     mustMatch('session 400 body', route, /Invalid request body/);
+    mustMatch('session 400 status', route, /status:\s*400/);
+    mustMatch('session 413 for an oversized body', route, /status:\s*413/);
   },
   // M3: events/submit guard
   async events() {

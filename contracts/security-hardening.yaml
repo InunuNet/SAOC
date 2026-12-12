@@ -54,13 +54,13 @@ assertions:
       description: "L1: constantTimeStringEqual semantics and used at all four compare sites"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts consttime
     - id: A13
-      description: "L1: payments diff is comparison-only and TICKETING_PAYMENTS_LIVE stays false"
+      description: "L1: providers compare in constant time; live payments need a live host plus LIVE_PAYMENTS_ENABLED=true, beta stays sandbox"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts paymentsdiff
     - id: A14
       description: "L2: draft redirect goes through safeNextPath"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts redirect
     - id: A15
-      description: "L3: admin session returns 400 on a bad body"
+      description: "L3: admin session reads a capped body and returns 400 on a bad body, 413 on an oversized one"
       command: pnpm exec tsx contracts/checks/security-hardening/check.mts session
     - id: A16
       description: "Rules: firestore.rules and storage.rules equal the deny-all goldens and firebase.json is untouched"

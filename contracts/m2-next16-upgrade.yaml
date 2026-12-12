@@ -88,12 +88,16 @@ assertions:
 
     - id: A7
       description: >-
-        F3 - app/api/revalidate/route.ts matches the golden exactly: both
-        revalidateTag() calls take a second 'max' cacheLife argument
-        (webhook-driven, stale-while-revalidate is acceptable). updateTag
-        must NOT be used — it is Server-Actions-only and does not apply to
-        a route handler.
-      command: diff -q app/api/revalidate/route.ts contracts/golden/m2-next16-upgrade/route.ts
+        F3 - in app/api/revalidate/route.ts both revalidateTag() calls take a
+        second 'max' cacheLife argument (webhook-driven, stale-while-revalidate
+        is acceptable). updateTag must NOT be used — it is Server-Actions-only
+        and does not apply to a route handler. Asserted by grep, not a
+        byte-exact diff, so unrelated route changes (secret handling) do not
+        break it; the old golden route.ts was retired for that reason.
+      command: >-
+        grep -qF "revalidateTag('sanity', 'max')" app/api/revalidate/route.ts &&
+        grep -qF "revalidateTag(body._type, 'max')" app/api/revalidate/route.ts &&
+        ! grep -q "updateTag" app/api/revalidate/route.ts
 
     - id: A8
       description: F3 - apphosting.yaml parses as valid YAML and declares runConfig.runtime nodejs22.
