@@ -44,6 +44,7 @@ export async function sendPlantEntryConfirmationEmail(
       societyName: sanitiseEchoedLabel(props.societyName),
       plants: props.plants.map((plant) => ({
         ...plant,
+        classNumber: sanitiseEchoedLabel(plant.classNumber),
         plantName: sanitiseEchoedLabel(plant.plantName),
       })),
     }),

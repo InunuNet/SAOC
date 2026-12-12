@@ -25,7 +25,7 @@ import {
 } from './vendor-address.ts';
 import { duplicateSummary } from './vendor-category-duplicates.ts';
 import { stripUndefinedProperties } from './firestore-write-safety.ts';
-import { SINGLE_EMAIL_PATTERN } from './single-email-address.ts';
+import { HOSTNAME_EMAIL_PATTERN } from './single-email-address.ts';
 import { capCountError } from './vendor-stand-extras-caps.ts';
 import { GAS_ANSWER_REQUIRED_ERROR, GAS_ROWS_REQUIRED_ERROR } from './vendor-gas-answer.ts';
 import { isStaffCount, STAFF_COUNT_ERROR, STAFF_COUNT_REQUIRED_ERROR } from './vendor-staff-count.ts';
@@ -163,7 +163,7 @@ const VENDOR_MARKETING_PERMISSIONS: readonly VendorMarketingPermission[] = ['ful
 // vendor-gated-registration-flow F1) can reuse the exact same patterns for its own
 // contactEmail/contactCellPhone validation, rather than redefining them -- see that module's
 // header comment.
-export const EMAIL_PATTERN = SINGLE_EMAIL_PATTERN;
+export const EMAIL_PATTERN = HOSTNAME_EMAIL_PATTERN;
 
 // Mirrors the golden's field -> maxLength table (contracts/golden/vendor-form-maxlength-and-
 // phone-pattern-f1/README.md). Independent of the client's VendorFormField maxLength props --

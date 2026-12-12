@@ -4,7 +4,7 @@ import React from 'react';
 import ContactConfirmation from '@/emails/ContactConfirmation';
 import NosContactConfirmation from '@/emails/NosContactConfirmation';
 import { sanitiseEchoedName, sanitiseEchoedSubject } from '@/lib/email-echo-sanitise';
-import { mailerFor,FORMS_FROM_ADDRESS, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
+import { mailerFor, FORMS_FROM_ADDRESS, NOS_FORMS_FROM_ADDRESS } from '@/lib/email';
 import { SHOW_TITLE } from '@/lib/show-title';
 import type { Site } from '@/lib/site-hosts';
 
@@ -83,7 +83,7 @@ export async function sendContactAcknowledgement(
   deps: SendContactAcknowledgementDeps = {},
 ): Promise<void> {
   const mailer = deps.mailer ?? mailerFor(input.env);
-  // Only the echoed values are cleaned (links removed, length capped); the wording is unchanged.
+  // Only the echoed values are cleaned (link characters swapped for look-alikes, length capped); the wording is unchanged.
   const props = {
     name: sanitiseEchoedName(input.name),
     subject: sanitiseEchoedSubject(input.subject),
