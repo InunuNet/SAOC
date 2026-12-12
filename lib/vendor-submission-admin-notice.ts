@@ -22,6 +22,8 @@ export interface VendorSubmissionAdminNoticeInput {
   contactPersonName: string;
   vendorSubmissionId: string;
   reviewUrl: string;
+  /** True when the registration email differs from the application's: adds one line. */
+  emailMismatch?: boolean;
 }
 
 /** Deliberately narrow -- matches only what lib/email.ts's real `sendEmail` already satisfies
@@ -53,6 +55,7 @@ export async function sendVendorSubmissionAdminNoticeEmail(
     contactPersonName: input.contactPersonName,
     vendorSubmissionId: input.vendorSubmissionId,
     reviewUrl: input.reviewUrl,
+    emailMismatch: input.emailMismatch === true,
   });
 
   await sendToAllRecipients(recipients, (to) =>

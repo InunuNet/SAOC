@@ -188,6 +188,7 @@ export type VendorSubmissionDraft = Omit<
   | 'approvalSource'
   | 'approvedAt'
   | 'standPaymentLinkEmailFailedAt'
+  | 'contactEmailMismatch'
 >;
 
 /**

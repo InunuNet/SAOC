@@ -28,6 +28,7 @@ import { useDrawerParam } from './useDrawerParam';
 import { VendorPaymentLinkControl } from './VendorPaymentLinkControl';
 import {
   AUTO_APPROVED_LABEL,
+  EMAIL_DIFFERS_LABEL,
   PAYMENT_LINK_EMAIL_NOT_SENT_LABEL,
   isAutoApproved,
   paymentLinkEmailNotSent,
@@ -375,6 +376,14 @@ export function VendorReviewTable({
             <StatusPill status={row.status} />
             {isAutoApproved(row) && (
               <span className="text-[12px] text-muted">{AUTO_APPROVED_LABEL}</span>
+            )}
+            {row.contactEmailMismatch === true && (
+              <span
+                data-email-differs=""
+                className="text-[12px] font-medium text-[var(--status-warning)]"
+              >
+                {EMAIL_DIFFERS_LABEL}
+              </span>
             )}
           </span>
         );
