@@ -52,47 +52,73 @@ const SCHEME_OR_WWW = new RegExp(
   'giu',
 );
 /** Schemes a viewer (or an email client opening the PDF) turns into a live link at the colon. */
-const LINK_SCHEME_COLON = /^(https?|javascript|mailto|ftp|file):(?! )/i;
+const LINK_SCHEME_COLON = /(?<![A-Za-z0-9])(https?|javascript|mailto|ftp|file):(?! )/gi;
+const SCHEME_COLON_PROBE = /(?<![A-Za-z0-9])(?:https?|javascript|mailto|ftp|file):(?! )/i;
 const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
-const MAX_PERCENT_DECODES = 3;
+const PERCENT_PROBE = /%[0-9a-f]{2}/i;
+const MAX_PERCENT_DECODES = 10;
+const MAX_SELF_CHECK_PASSES = 3;
 const IPV4 = /(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}])/gu;
 const FULL_STOP_LIKE = new RegExp(`[${DOT_CLASS}]`, 'gu');
 const AT_LIKE = new RegExp(`[${AT_CLASS}]`, 'gu');
+const LINK_FORM_PROBE = new RegExp(
+  `[${AT_CLASS}]|://|[wWｗＷ]{3}[${DOT_CLASS}]|(?<![\\p{N}.])\\d{1,3}(?:\\.\\d{1,3}){3}(?![\\p{N}])`,
+  'u',
+);
 
 function neutralise(span: string): string {
   return span
     .replace(/:\/\//g, ': //')
-    .replace(LINK_SCHEME_COLON, '$1: ')
     .replace(AT_LIKE, ' at ')
     .replace(FULL_STOP_LIKE, MIDDLE_DOT);
 }
 
-/** Decodes %XX runs; a malformed or non-UTF-8 run is decoded byte by byte, never thrown on. */
-function percentDecode(text: string): string {
+function decodeRun(run: string): string {
+  try {
+    return decodeURIComponent(run);
+  } catch {
+    return run.replace(/%([0-9a-f]{2})/gi, (_m, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+  }
+}
+
+/** Decodes %XX runs until stable; `capped` is true when the cap was hit with more to decode. */
+function percentDecode(text: string): { text: string; capped: boolean } {
   let current = text;
   for (let pass = 0; pass < MAX_PERCENT_DECODES; pass += 1) {
-    const next = current.replace(PERCENT_RUN, (run) => {
-      try {
-        return decodeURIComponent(run);
-      } catch {
-        return run.replace(/%([0-9a-f]{2})/gi, (_m, hex: string) =>
-          String.fromCharCode(Number.parseInt(hex, 16)),
-        );
-      }
-    });
-    if (next === current) break;
+    const next = current.replace(PERCENT_RUN, decodeRun);
+    if (next === current) return { text: current, capped: false };
     current = next;
   }
-  return current;
+  return { text: current, capped: PERCENT_PROBE.test(current) };
+}
+
+function hasLinkForm(text: string): boolean {
+  return LINK_FORM_PROBE.test(text) || SCHEME_COLON_PROBE.test(text);
+}
+
+function defuse(text: string): string {
+  return text
+    .replace(EMAIL, neutralise)
+    .replace(SCHEME_OR_WWW, neutralise)
+    .replace(IPV4, neutralise)
+    .replace(LINK_SCHEME_COLON, '$1: ');
 }
 
 /** Text safe to draw on the ticket PDF: links and addresses defused, everything else untouched. */
 export function pdfSafeText(raw: string): string {
   const visible = raw.replace(DEFAULT_IGNORABLES, '');
-  const matching = percentDecode(visible.normalize('NFKC')).normalize('NFKC');
-  const defused = matching
-    .replace(EMAIL, neutralise)
-    .replace(SCHEME_OR_WWW, neutralise)
-    .replace(IPV4, neutralise);
+  const decoded = percentDecode(visible.normalize('NFKC'));
+  const matching = decoded.text.normalize('NFKC');
+  let defused = defuse(matching);
+  if (decoded.capped) {
+    defused = defused.replace(/%/g, '% ').replace(/:/g, ': ');
+  }
+  for (let pass = 0; pass < MAX_SELF_CHECK_PASSES; pass += 1) {
+    const check = percentDecode(defused.normalize('NFKC')).text.normalize('NFKC');
+    if (!hasLinkForm(check)) break;
+    defused = defuse(check);
+  }
   return defused === matching ? visible : defused;
 }

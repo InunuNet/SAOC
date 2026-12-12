@@ -189,3 +189,31 @@ test('a non-ASCII letter before a scheme word does not hide it (viewer word boun
     assert.equal(pdfSafeText(name), name, name);
   }
 });
+
+test('a nested scheme inside a defused URL is broken too', () => {
+  const cases = [
+    'http://x.com/mailto:bob@evil.com',
+    'http://x.com/mailto:a%25252540evil%2525252Ecom',
+    'www.x.com/http://y.com',
+    'mailto:a@b.com?cc=mailto:c@d.com',
+  ];
+  for (const input of cases) {
+    const out = pdfSafeText(input);
+    assert.doesNotMatch(out, /(?<![A-Za-z0-9])(https?|ftp|file|mailto|javascript):(?! )/i, input);
+    assert.doesNotMatch(out, /@|:\/\/|%40/, input);
+    assert.equal(pdfSafeText(out), out, `idempotent: ${input}`);
+  }
+});
+
+test('a deeply encoded input is neutralised and never throws', () => {
+  let deep = 'mailto:a@evil.com';
+  for (let i = 0; i < 14; i += 1) deep = deep.replace(/[:@]/g, (c) => `%${c === ':' ? '3A' : '40'}`).replace(/%(?=[0-9A-F]{2})/g, '%25');
+  assert.doesNotThrow(() => pdfSafeText(deep));
+  assert.doesNotMatch(pdfSafeText(deep), /%[0-9a-f]{2}/i);
+});
+
+test('plain names stay unchanged after the nested-scheme fix', () => {
+  for (const name of ['Tel:082', 'Data: x', 'Profile: x', 'Kgwwwe.', 'Zoë: file', 'Maria (tel: 082 123 4567)']) {
+    assert.equal(pdfSafeText(name), name, name);
+  }
+});
