@@ -170,9 +170,23 @@ const modes: Record<string, () => Promise<void> | void> = {
     same('longer', constantTimeStringEqual('abc123', 'abc'), false);
     same('empty vs nonempty', constantTimeStringEqual('', 'a'), false);
     same('case sensitive', constantTimeStringEqual('ABC', 'abc'), false);
-    for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts', 'app/api/revalidate/route.ts', 'app/api/draft/route.ts']) {
+    for (const file of ['lib/payments/ozow.ts', 'lib/payments/payfast.ts', 'lib/sanity-secret-auth.ts']) {
       mustMatch(`${file} uses constantTimeStringEqual`, code(file), /constantTimeStringEqual\(/);
     }
+    // The two Sanity-secret routes compare through the shared helper: each must import it from
+    // lib/sanity-secret-auth and call its authoriser (which compares in constant time, above).
+    const revalidateRoute = code('app/api/revalidate/route.ts');
+    mustMatch('revalidate imports the shared helper', revalidateRoute, /from '@\/lib\/sanity-secret-auth'/);
+    mustMatch('revalidate calls isRevalidateAuthorised', revalidateRoute, /isRevalidateAuthorised\(/);
+    const draftRoute = code('app/api/draft/route.ts');
+    mustMatch('draft imports the shared helper', draftRoute, /from '@\/lib\/sanity-secret-auth'/);
+    mustMatch('draft calls isDraftAuthorised', draftRoute, /isDraftAuthorised\(/);
+    // The helper's authorisers both go through the one constant-time compare.
+    const helper = code('lib/sanity-secret-auth.ts');
+    mustMatch('isRevalidateAuthorised uses secretMatches', helper, /function isRevalidateAuthorised[\s\S]*?secretMatches\(/);
+    mustMatch('isDraftAuthorised uses secretMatches', helper, /function isDraftAuthorised[\s\S]*?secretMatches\(/);
+    mustMatch('secretMatches uses constantTimeStringEqual', helper, /function secretMatches[\s\S]*?constantTimeStringEqual\(/);
+    mustNotMatch('helper plain compare', helper, /provided\s*[!=]==\s*expected/);
     mustNotMatch('ozow plain hash compare', code('lib/payments/ozow.ts'), /!==\s*receivedHash/);
     mustNotMatch('payfast plain signature compare', code('lib/payments/payfast.ts'), /!==\s*receivedSignature/);
     mustNotMatch('revalidate plain compare', code('app/api/revalidate/route.ts'), /provided\s*!==\s*expected/);
@@ -211,7 +225,12 @@ const modes: Record<string, () => Promise<void> | void> = {
       same(`safeNextPath ${JSON.stringify(input)}`, safeNextPath(input, '/'), expected);
     }
     const route = code('app/api/draft/route.ts');
-    mustMatch('draft uses safeNextPath', route, /safeNextPath\(/);
+    // The draft route redirects through draftRedirectTarget, which is safeNextPath in the helper.
+    mustMatch('draft imports the shared helper', route, /from '@\/lib\/sanity-secret-auth'/);
+    mustMatch('draft redirects via draftRedirectTarget', route, /redirect\(draftRedirectTarget\(/);
+    const helper = code('lib/sanity-secret-auth.ts');
+    mustMatch('draftRedirectTarget uses safeNextPath', helper, /function draftRedirectTarget[\s\S]*?safeNextPath\(/);
+    mustMatch('helper imports safeNextPath', helper, /from '@\/lib\/safe-next-path'/);
     mustNotMatch('draft raw redirect', route, /redirect\(redirectTo\)/);
   },
   // L3
