@@ -1,7 +1,7 @@
 // Public-endpoint hardening F12: POST /api/revalidate takes its secret from the
 // `x-sanity-secret` header (the form docs/launch-checklist.md section 4 configures for the Sanity
-// webhook), compared in constant time, and still accepts the legacy `?secret=` query form so a
-// webhook configured that way keeps working. Wrong, missing and empty secrets are all 401.
+// webhook), compared in constant time. The legacy `?secret=` query form is refused with the same
+// 401 (header only). Wrong, missing and empty secrets are all 401.
 //
 // Run as: npx tsx --test --experimental-test-module-mocks \
 //   contracts/checks/public-endpoint-hardening/check-revalidate-secret-header.test.mjs
@@ -39,11 +39,12 @@ test('header secret: accepted, revalidates the global and per-type tags', async 
   assert.deepEqual(revalidated, ['sanity', 'event']);
 });
 
-test('legacy query secret: still accepted so existing webhooks keep working', async () => {
+test('legacy query secret: rejected (header only)', async () => {
   revalidated.length = 0;
   const res = await call({ query: `?secret=${SECRET}` });
-  assert.equal(res.status, 200);
-  assert.deepEqual(revalidated, ['sanity', 'event']);
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { ok: false, error: 'Invalid secret' });
+  assert.deepEqual(revalidated, []);
 });
 
 test('wrong, wrong-length, empty and missing secrets are all 401 and revalidate nothing', async () => {

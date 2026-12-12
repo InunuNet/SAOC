@@ -47,9 +47,11 @@ Every limiter key now uses `rateLimitKeyFromHeaders` (`x-fah-client-ip`, else th
 
 `constantTimeStringEqual` in `lib/recovery-token.ts` is used for the Ozow hash, the PayFast signature, and the revalidate and draft secrets. In `lib/payments/*.ts` only the comparison changed; comparisons stay case-sensitive and `TICKETING_PAYMENTS_LIVE` stays `false`.
 
+`/api/revalidate` accepts the Sanity secret only in the `x-sanity-secret` header (the form documented in `docs/launch-checklist.md` section 4); `?secret=` is refused with the same 401. Logic and tests live in `lib/sanity-secret-auth.ts`.
+
 ### L2 Open redirect
 
-`/api/revalidate` accepts the Sanity secret only in the `x-sanity-secret` header (the form documented in `docs/launch-checklist.md` section 4); `?secret=` is refused with the same 401. Logic and tests live in `lib/sanity-secret-auth.ts`. `/api/draft` must keep the query-string secret because Sanity's preview opens a plain link and cannot set headers; it compares in constant time and never echoes the secret into the redirect. Follow-up for Brad: `/api/draft` reuses `SANITY_REVALIDATE_SECRET`; a separate draft secret needs a new key in the secret bundle, so it is not done here. Sanity's webhook could also move to signed payloads (`sanity-webhook-signature`) later.
+`/api/draft` must keep the query-string secret because Sanity's preview opens a plain link and cannot set headers; it compares in constant time and never echoes the secret into the redirect. Follow-up for Brad: `/api/draft` reuses `SANITY_REVALIDATE_SECRET`; a separate draft secret needs a new key in the secret bundle, so it is not done here. Sanity's webhook could also move to signed payloads (`sanity-webhook-signature`) later.
 
 `app/api/draft/route.ts` redirects through `safeNextPath`: absolute URLs, `//host`, backslashes and control characters fall back to `/`.
 
