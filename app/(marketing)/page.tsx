@@ -11,7 +11,7 @@ import {
   YearbookStrip,
   PartnersSection,
 } from '@/components/home';
-import { SaocItalicFontPreload } from '@/components/site-chrome/SaocFontPreload';
+import { HERO_H1_SUBSET_CSS } from '@/components/home/hero-h1-subset.generated';
 import { HOME_HERO_SLIDES } from '@/lib/data/home-hero-slides';
 import { studioHomeSlides } from '@/lib/hero-studio';
 import { saocOrigin } from '@/lib/site-hosts';
@@ -85,7 +85,10 @@ export default async function HomePage() {
 
   return (
     <>
-      <SaocItalicFontPreload />
+      {/* Inline Crimson Pro subset for the hero h1 only (scripts/build-crimson-hero-subset.py), so the
+          headline paints in Crimson from the first frame and never re-wraps when the font file lands.
+          React 19 hoists a <style href precedence> into the head before first paint. */}
+      <style href="crimson-hero-h1" precedence="default">{HERO_H1_SUBSET_CSS}</style>
       <Hero
         images={home?.heroImages}
         show={show}
