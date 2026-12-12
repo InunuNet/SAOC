@@ -36,7 +36,7 @@ function FontPreloadLink({ file }: { file: string }) {
   );
 }
 
-/** Crimson Pro normal: the h1/hero face, preloaded on every SAOC route. */
+/** Crimson Pro normal: the h1/hero face, preloaded on every SaocFrame route (not the 404). */
 export function SaocFontPreload() {
   if (process.env.NODE_ENV !== 'production') return null;
   // A rendered <link>, not ReactDOM.preload(): React delivers the preload() calls for fonts as an
