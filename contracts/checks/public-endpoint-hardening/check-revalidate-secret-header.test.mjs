@@ -17,7 +17,7 @@ delete process.env.SAOC_APP_SECRETS;
 
 const revalidated = [];
 mock.module('next/cache', {
-  exports: { revalidateTag: (tag) => revalidated.push(tag) },
+  namedExports: { revalidateTag: (tag) => revalidated.push(tag) },
 });
 
 const { POST } = await import('../../../app/api/revalidate/route.ts');
