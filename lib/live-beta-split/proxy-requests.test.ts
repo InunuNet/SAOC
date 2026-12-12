@@ -42,6 +42,7 @@ const EXEMPT = [
   '/api/vendors/stand-payment/ozow-itn',
   '/api/revalidate',
   '/api/admin/reconcile-orders',
+  '/api/csp-report',
 ] as const;
 
 type Env = Record<string, string | undefined>;
