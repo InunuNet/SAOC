@@ -19,7 +19,7 @@
 //  routes that supply a body never hold (mustNotHold)
 //  public rule: none of the banned placeholder strings renders on the eight publicNoPlaceholderRoutes (no TBC note, no gap sentence, no "Placeholder copy", no schema preview)
 // Usage: NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3672 node --import tsx/esm contracts/checks/launch-weekend/f18/check-c-holding.mjs
-import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 import { main, openPage, withBrowser, readGolden, T, flat } from './_lib.mjs';
 
 const H = T.holding;
@@ -148,7 +148,7 @@ await main('F18-A3 holding state and public placeholder rule', async (r) => {
     } else {
       const pctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
       // The wall credentials go to that one host only, never as context-wide headers to every host the page contacts.
-      await useBetaBasicAuth(pctx, process.env.BETA_BASIC_AUTH_USER, process.env.BETA_BASIC_AUTH_PASSWORD, [new URL(previewBase).hostname]);
+      await applyBetaBasicAuth(pctx, process.env.BETA_BASIC_AUTH_USER, process.env.BETA_BASIC_AUTH_PASSWORD, [new URL(previewBase).hostname]);
       const ppage = await pctx.newPage();
       const resp = await ppage.goto(`${previewBase}/national-show`, { waitUntil: 'networkidle' });
       await assertNotBetaSignInCard(ppage);

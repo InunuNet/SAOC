@@ -5,7 +5,7 @@
 import { chromium } from 'playwright';
 import { config as loadDotenv } from 'dotenv';
 import { readFileSync } from 'node:fs';
-import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 
 loadDotenv({ path: '.env.local' });
 
@@ -42,7 +42,7 @@ export async function newPage(browser, vp, extra = {}) {
     hasTouch: vp.isMobile,
     ...extra,
   });
-  await useBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
+  await applyBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
   const page = await ctx.newPage();
   return { ctx, page };
 }

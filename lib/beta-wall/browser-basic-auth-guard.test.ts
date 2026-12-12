@@ -103,7 +103,7 @@ test('no browser code sends context-wide extra headers, which reach every host a
     .filter(({ text }) => CONTEXT_WIDE_HEADERS.test(text))
     .map(({ rel }) => rel)
     .filter((rel) => !THROWAWAY_CREDENTIAL_SCRIPTS.includes(rel));
-  assert.deepEqual(offenders, [], 'send credentials with useBetaBasicAuth (host-scoped) instead');
+  assert.deepEqual(offenders, [], 'send credentials with applyBetaBasicAuth (host-scoped) instead');
 });
 
 test('the scripts excepted from that rule only ever send their fixed throwaway credential', () => {

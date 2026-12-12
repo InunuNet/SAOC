@@ -48,7 +48,7 @@ Please try again later." and nobody gets a pass. Changing it signs every tester 
 - Browser-driven Playwright checks must not rely on `httpCredentials`. The beta hosts send no
   `WWW-Authenticate` challenge, and `send: 'always'` applies to `APIRequestContext` only, so a
   browser page given `httpCredentials` lands on the sign-in card. Use
-  `useBetaBasicAuth(context, user, password)` from `contracts/checks/_lib/beta-basic-auth.mjs`,
+  `applyBetaBasicAuth(context, user, password)` from `contracts/checks/_lib/beta-basic-auth.mjs`,
   which adds `Authorization: Basic` only on requests to a beta host.
   `lib/beta-wall/browser-basic-auth-guard.test.ts` fails if a script pairs `httpCredentials`
   with a beta host. Keep `httpCredentials` for `APIRequestContext` use only.

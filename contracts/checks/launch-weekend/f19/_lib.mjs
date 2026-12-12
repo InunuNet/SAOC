@@ -7,7 +7,7 @@
 import { chromium } from 'playwright';
 import { config as loadDotenv } from 'dotenv';
 import { readFileSync, existsSync } from 'node:fs';
-import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 import { fileURLToPath } from 'node:url';
 
 // ROOT is the tree this check file lives in (the implementation worktree at gate time), so the checks do not depend on cwd.
@@ -35,7 +35,7 @@ export async function newPage(browser, vp, extra = {}) {
     hasTouch: vp.isMobile,
     ...extra,
   });
-  await useBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
+  await applyBetaBasicAuth(ctx, user, pass, [new URL(BASE).hostname]);
   return { ctx, page: await ctx.newPage() };
 }
 

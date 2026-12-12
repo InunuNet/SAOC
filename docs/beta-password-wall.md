@@ -322,7 +322,7 @@ went up, since an unauthenticated session would otherwise never get past the
 
 Both read `BETA_BASIC_AUTH_USER`/`BETA_BASIC_AUTH_PASSWORD` from the
 environment and, only when **both** are set, spread an `Authorization: Basic
-...` header into their plain `fetch()` calls and call `useBetaBasicAuth()`
+...` header into their plain `fetch()` calls and call `applyBetaBasicAuth()`
 (`contracts/checks/_lib/beta-basic-auth.mjs`) on the browser context. That
 helper adds the header with a context route, only on requests to a beta host
 (or a loopback host the script names; any other host is refused with an error).

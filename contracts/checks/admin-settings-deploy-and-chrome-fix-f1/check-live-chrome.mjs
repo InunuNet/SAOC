@@ -48,7 +48,7 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { chromium } from 'playwright';
 
-import { assertNotBetaSignInCard, useBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
 
 const REQUIRED_CHECKS = [
   'page-loads-200',
@@ -164,7 +164,7 @@ async function runViewportCheck(viewport, sessionCookieValue) {
     const context = await browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
     });
-    await useBetaBasicAuth(context, BETA_WALL_USER, BETA_WALL_PASSWORD);
+    await applyBetaBasicAuth(context, BETA_WALL_USER, BETA_WALL_PASSWORD);
     await context.addCookies([
       {
         name: 'session',

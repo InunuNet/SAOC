@@ -117,11 +117,11 @@ function mayCarryCredentials(requestUrl, hosts) {
 }
 
 function assertAllowedExtraHosts(extraHosts) {
-  if (!Array.isArray(extraHosts)) throw new TypeError('useBetaBasicAuth: extraHosts must be an array');
+  if (!Array.isArray(extraHosts)) throw new TypeError('applyBetaBasicAuth: extraHosts must be an array');
   const refused = extraHosts.filter((host) => !isBasicAuthHost(host));
   if (refused.length === 0) return;
   throw new Error(
-    `useBetaBasicAuth: refusing to send the beta Basic credentials to ${JSON.stringify(refused)}. ` +
+    `applyBetaBasicAuth: refusing to send the beta Basic credentials to ${JSON.stringify(refused)}. ` +
       `Only ${ALLOWED_HOSTS_TEXT} may receive them. To run against a host that needs no ` +
       'credentials, leave BETA_BASIC_AUTH_USER and BETA_BASIC_AUTH_PASSWORD unset.',
   );
@@ -134,7 +134,7 @@ function assertAllowedExtraHosts(extraHosts) {
  * Throws, before any route is installed, when `extraHosts` names a host that is neither loopback
  * nor a beta host. Does nothing (returns false) when either credential is empty.
  */
-export async function useBetaBasicAuth(context, username, password, extraHosts = []) {
+export async function applyBetaBasicAuth(context, username, password, extraHosts = []) {
   if (!username || !password) return false;
   assertAllowedExtraHosts(extraHosts);
   const header = basicAuthHeader(username, password);

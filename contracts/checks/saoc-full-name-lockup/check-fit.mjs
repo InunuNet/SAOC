@@ -4,7 +4,7 @@
 // (pnpm build && pnpm start -p $PORT); BASE_URL defaults to http://localhost:3002.
 // Beta wall credentials are read from .env.local when both are set.
 import { chromium } from 'playwright';
-import { assertNotBetaSignInCard, useBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../_lib/beta-basic-auth.mjs';
 import { config as loadDotenv } from 'dotenv';
 
 loadDotenv({ path: '.env.local' });
@@ -19,7 +19,7 @@ const browser = await chromium.launch();
 try {
   for (const w of WIDTHS) {
     const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
-    await useBetaBasicAuth(ctx, u, p, [new URL(BASE).hostname]);
+    await applyBetaBasicAuth(ctx, u, p, [new URL(BASE).hostname]);
     const page = await ctx.newPage();
     try {
       await page.goto(BASE + '/', { waitUntil: 'networkidle', timeout: 30000 });

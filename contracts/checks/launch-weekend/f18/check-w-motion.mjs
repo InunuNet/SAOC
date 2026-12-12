@@ -7,7 +7,7 @@
 //   "no-preference" the fan cards run exactly the fan-out (>=701) or fan-up (<=700) animation, 1.1s.
 // Usage: NOS_REUSE_SERVER=1 NOS_BASE=http://localhost:3672 F18_BASE_REF=<sha> node --import tsx/esm contracts/checks/launch-weekend/f18/check-w-motion.mjs   (cwd = implementation worktree)
 import { readFileSync } from 'node:fs';
-import { assertNotBetaSignInCard, useBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
+import { assertNotBetaSignInCard, applyBetaBasicAuth } from '../../_lib/beta-basic-auth.mjs';
 import { main, withBrowser, BASE, baseRef, git, gitLines, readText } from './_lib.mjs';
 import { guardedLines, probeMotionRules } from './motion-rules.mjs';
 
@@ -47,7 +47,7 @@ await main('F18-A32 R84 motion exception', async (r) => {
     for (const [mode, width] of [['reduce', 1280], ['no-preference', 1280], ['no-preference', 390]]) {
       const ctx = await browser.newContext({ reducedMotion: mode, viewport: { width, height: width === 390 ? 844 : 800 } });
       // The wall credentials go to that one host only, never as context-wide headers to every host the page contacts.
-      await useBetaBasicAuth(ctx, process.env.BETA_BASIC_AUTH_USER, process.env.BETA_BASIC_AUTH_PASSWORD, [new URL(BASE).hostname]);
+      await applyBetaBasicAuth(ctx, process.env.BETA_BASIC_AUTH_USER, process.env.BETA_BASIC_AUTH_PASSWORD, [new URL(BASE).hostname]);
       const page = await ctx.newPage();
       const res = await page.goto(`${BASE}/national-show/tickets`, { waitUntil: 'domcontentloaded' });
       await assertNotBetaSignInCard(page);

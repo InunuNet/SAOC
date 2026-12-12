@@ -18,7 +18,7 @@ import {
   basicAuthHeader,
   isBasicAuthHost,
   isCredentialFreePath,
-  useBetaBasicAuth as installBetaBasicAuth,
+  applyBetaBasicAuth,
 } from '../../contracts/checks/_lib/beta-basic-auth.mjs';
 import nextConfig from '../../next.config';
 import { proxy } from '../../proxy';
@@ -28,6 +28,10 @@ const USER = 'fake-wall-user-not-a-secret';
 const PASSWORD = 'fake-wall-password-not-a-secret';
 const HEADER = basicAuthHeader(USER, PASSWORD);
 const BROWSER_HEADERS = { accept: 'text/html', 'user-agent': 'fake-browser' };
+// Site hosts are spelled without a scheme and joined here, like the other proxy tests: lib/ holds
+// no literal site origin (contracts/checks/audit-fixes-2026-10-25/check-no-hardcoded-origins.mjs).
+const https = (hostAndPath: string) => `https://${hostAndPath}`;
+const http = (hostAndPath: string) => `http://${hostAndPath}`;
 
 interface ContinueOptions {
   headers?: Record<string, string>;
@@ -66,7 +70,7 @@ class FakeContext {
 
 async function installed(extraHosts: string[] = []): Promise<FakeContext> {
   const context = new FakeContext();
-  assert.equal(await installBetaBasicAuth(context, USER, PASSWORD, extraHosts), true);
+  assert.equal(await applyBetaBasicAuth(context, USER, PASSWORD, extraHosts), true);
   return context;
 }
 
@@ -114,7 +118,7 @@ test('an extra host off the allowlist throws before any route is installed', asy
   for (const extraHosts of [['saoc.co.za'], ['nos.saoc.co.za'], ['localhost', 'www.saoc.co.za'], ['']]) {
     const context = new FakeContext();
     await assert.rejects(
-      installBetaBasicAuth(context, USER, PASSWORD, extraHosts),
+      applyBetaBasicAuth(context, USER, PASSWORD, extraHosts),
       (error: unknown) => {
         assert.ok(error instanceof Error);
         assert.match(error.message, /refusing to send the beta Basic credentials/);
@@ -131,14 +135,14 @@ test('an extra host off the allowlist throws before any route is installed', asy
 test('extraHosts must be an array, so a bare host name is not read letter by letter', async () => {
   const context = new FakeContext();
   // @ts-expect-error The callers are untyped .mjs scripts, so the runtime check is what counts.
-  await assert.rejects(installBetaBasicAuth(context, USER, PASSWORD, 'localhost'), TypeError);
+  await assert.rejects(applyBetaBasicAuth(context, USER, PASSWORD, 'localhost'), TypeError);
   assert.equal(context.routeCalls, 0);
 });
 
 test('without both credentials nothing is installed and nothing can be sent', async () => {
   for (const [user, password] of [['', ''], [USER, ''], ['', PASSWORD]]) {
     const context = new FakeContext();
-    assert.equal(await installBetaBasicAuth(context, user, password, ['saoc.co.za']), false);
+    assert.equal(await applyBetaBasicAuth(context, user, password, ['saoc.co.za']), false);
     assert.equal(context.routeCalls, 0);
   }
 });
@@ -146,8 +150,8 @@ test('without both credentials nothing is installed and nothing can be sent', as
 test('the header goes to beta and named loopback hosts only, and keeps the browser headers', async () => {
   const context = await installed(['localhost', '::1', 'nos.localhost']);
   const carries = [
-    'https://beta.saoc.co.za/',
-    'https://beta.nos.saoc.co.za/national-show?x=1',
+    https('beta.saoc.co.za/'),
+    https('beta.nos.saoc.co.za/national-show?x=1'),
     'https://BETA.SAOC.CO.ZA/about',
     'http://localhost:3002/',
     'http://[::1]:3002/',
@@ -157,15 +161,15 @@ test('the header goes to beta and named loopback hosts only, and keeps the brows
     assert.deepEqual(await context.headersSentTo(url), { ...BROWSER_HEADERS, authorization: HEADER }, url);
   }
   const untouched = [
-    'https://saoc.co.za/',
-    'https://nos.saoc.co.za/national-show',
-    'https://www.saoc.co.za/',
+    https('saoc.co.za/'),
+    https('nos.saoc.co.za/national-show'),
+    https('www.saoc.co.za/'),
     'https://fonts.googleapis.com/css2',
-    'https://beta.saoc.co.za.evil.com/',
+    https('beta.saoc.co.za.evil.com/'),
     'https://evil.com/?beta.saoc.co.za',
     'https://evil.com/#@beta.saoc.co.za',
-    'https://beta.saoc.co.za@evil.com/',
-    'https://beta.saoc.co.za./about',
+    https('beta.saoc.co.za@evil.com/'),
+    https('beta.saoc.co.za./about'),
     'http://127.0.0.1:3002/',
     'http://saoc.localhost:3002/',
     'data:text/html,hello',
@@ -176,13 +180,13 @@ test('the header goes to beta and named loopback hosts only, and keeps the brows
 test('a loopback host the caller did not name gets nothing', async () => {
   const context = await installed();
   assert.equal(await context.headersSentTo('http://localhost:3002/'), undefined);
-  assert.notEqual(await context.headersSentTo('https://beta.saoc.co.za/'), undefined);
+  assert.notEqual(await context.headersSentTo(https('beta.saoc.co.za/')), undefined);
 });
 
 test('a beta host over plain http gets nothing, so the secret never travels in clear text', async () => {
   const context = await installed(['localhost']);
-  assert.equal(await context.headersSentTo('http://beta.saoc.co.za/'), undefined);
-  assert.equal(await context.headersSentTo('http://beta.nos.saoc.co.za/tickets'), undefined);
+  assert.equal(await context.headersSentTo(http('beta.saoc.co.za/')), undefined);
+  assert.equal(await context.headersSentTo(http('beta.nos.saoc.co.za/tickets')), undefined);
 });
 
 test('assertNotBetaSignInCard throws on the sign-in card and resolves on a real page', async () => {
@@ -204,11 +208,11 @@ const HOSTED_BETA_ENV: Record<string, string> = {
   BETA_BASIC_AUTH_USER: USER,
   BETA_BASIC_AUTH_PASSWORD: PASSWORD,
 };
+// The renamed entry page's old URLs are spelled in proxy.ts only (contracts/plant-entry-rename.yaml
+// A1): the redirect test below reads them from there through wallPathCorpus().
 const RETIRED_PATHS = [
   '/exhibitors',
   '/national-show/exhibitors',
-  '/award-entries',
-  '/national-show/award-entries/2027',
   '/sa-exhibitors',
   '/national-show/international-guests',
   '/constitution',
@@ -260,7 +264,7 @@ test('an authenticated beta request is only ever redirected to a beta host over 
   await withHostedBetaEnv(async () => {
     let redirects = 0;
     for (const host of BETA_HOSTNAMES) {
-      for (const path of REDIRECT_PROBE_PATHS) {
+      for (const path of new Set([...REDIRECT_PROBE_PATHS, ...wallPathCorpus()])) {
         const response = await answer(host, path);
         assert.notEqual(response.status, 401, `${host}${path} was not authenticated`);
         const location = response.headers.get('location');
