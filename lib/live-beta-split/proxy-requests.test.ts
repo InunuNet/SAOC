@@ -104,7 +104,7 @@ async function hopStep(path: string, opts: Opts = {}): Promise<{ proxied: Respon
 
 // ------------------------------------------------------------------ 1. beta wall
 
-test('beta: no credentials, wrong scheme, empty and wrong credentials are all 401 with a Basic challenge', async () => {
+test('beta: no credentials, wrong scheme, empty and wrong credentials are all 401 and the browser is never asked for a password', async () => {
   const bad: Array<[string, string | undefined]> = [
     ['none', undefined],
     ['bearer', `Bearer ${b64(`${USER}:${PASSWORD}`)}`],
@@ -126,7 +126,7 @@ test('beta: no credentials, wrong scheme, empty and wrong credentials are all 40
         for (const [label, auth] of bad) {
           const r = await proxy(req('/', { host, auth }));
           assert.equal(r.status, 401, `${host} ${label} launch=${flag}`);
-          assert.match(r.headers.get('www-authenticate') ?? '', /^Basic realm="SAOC Beta"/, label);
+          assert.equal(r.headers.get('www-authenticate'), null, label);
           assert.equal(noindex(r), true, label);
           assert.equal(r.headers.get('cache-control'), 'private, no-store, max-age=0');
           assert.equal(location(r), null);
@@ -693,7 +693,10 @@ test('dev wall bypass: development + beta.saoc.co.za (or a LAN IP) keeps the wal
     for (const host of ['beta.saoc.co.za', 'beta.nos.saoc.co.za', '192.168.1.20:3002']) {
       const r = await proxy(req('/', { host }));
       assert.equal(r.status, 401, host);
-      assert.match(r.headers.get('www-authenticate') ?? '', /^Basic realm="SAOC Beta"/, host);
+      // Beta hosts answer without a challenge; a host outside the table keeps the Basic challenge.
+      const challenge = r.headers.get('www-authenticate') ?? '';
+      if (host.startsWith('beta.')) assert.equal(challenge, '', host);
+      else assert.match(challenge, /^Basic realm="SAOC Beta"/, host);
     }
   });
 });

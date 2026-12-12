@@ -96,7 +96,8 @@ test('HR1 beta without credentials is 401 and noindex even when launched', async
   await withEnv(LAUNCHED, async () => {
     const response = await proxy(get('beta.saoc.co.za', '/'));
     assert.equal(response.status, 401);
-    assert.match(response.headers.get('www-authenticate') ?? '', /^Basic realm="SAOC Beta"/);
+    // The beta wall no longer asks the browser for a password: no challenge header.
+    assert.equal(response.headers.get('www-authenticate'), null);
     assert.equal(noindex(response), true);
     assert.equal(response.headers.get('cache-control'), 'private, no-store, max-age=0');
   });
