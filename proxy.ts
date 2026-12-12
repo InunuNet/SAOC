@@ -91,14 +91,32 @@ const FIREBASE_AUTH_GUARD_PREFIXES = ['/__/auth', '/__/firebase'];
 // A path under the Firebase prefixes that carries '%' (encoded dots or slashes, which the rewrite's
 // new URL() would decode into a traversal), '..', a backslash or '//' is never a real Firebase
 // handler path. Refused on every host before the wall, so the rewrite cannot be steered upstream.
+// The same goes for a path the rewrite would still match (another letter case, or the bare
+// prefix, which `:path*` matches) but the bypass below would not: it would reach the upstream
+// through the normal routing with its cookies intact, so it is refused too.
 export function isMalformedFirebaseAuthPath(pathname: string): boolean {
   const lower = pathname.toLowerCase();
   const prefix = FIREBASE_AUTH_GUARD_PREFIXES.find((p) => lower.startsWith(p));
   if (prefix === undefined) return false;
   const rest = lower.slice(prefix.length);
+  const matchedByRewrite = rest === '' || rest.startsWith('/');
+  if (matchedByRewrite && !isFirebaseAuthProxyPath(pathname)) return true;
   return (
     lower.includes('%') || lower.includes('..') || lower.includes('\\') || rest.includes('//')
   );
+}
+
+// Credentials the browser sends to our own host. next.config.ts proxies the Firebase paths to
+// another origin, and Next forwards the request headers it holds once this proxy has answered, so
+// these are removed first: the beta pass cookie, the admin session cookie and a Basic header the
+// browser still has cached never leave the site. The handler page, its scripts and init.json are
+// static files that read none of them.
+const FIREBASE_UPSTREAM_STRIPPED_HEADERS = ['cookie', 'authorization', 'proxy-authorization'];
+
+function firebaseUpstreamPassThrough(request: NextRequest): Response {
+  const headers = new Headers(request.headers);
+  for (const name of FIREBASE_UPSTREAM_STRIPPED_HEADERS) headers.delete(name);
+  return NextResponse.next({ request: { headers } });
 }
 
 export function isExemptPath(pathname: string): boolean {
@@ -553,9 +571,10 @@ function exemptHostAllowed(request: NextRequest): boolean {
 export async function proxy(request: NextRequest): Promise<Response> {
   const { pathname, search } = request.nextUrl;
   // The Firebase sign-in handler and its init config (rewritten upstream by next.config.ts): no
-  // wall, redirect or host routing, on any host, so the popup and iframe reach the rewrite as is.
+  // wall, redirect or host routing, on any host, so the popup and iframe reach the rewrite. They
+  // go upstream without the visitor's cookies or Authorization header.
   if (isMalformedFirebaseAuthPath(pathname)) return new NextResponse(null, { status: 400 });
-  if (isFirebaseAuthProxyPath(pathname)) return NextResponse.next();
+  if (isFirebaseAuthProxyPath(pathname)) return firebaseUpstreamPassThrough(request);
   const isProduction = process.env.NODE_ENV === 'production';
   const context = strictHostContext(request);
   const policy = wallPolicy(context.env, process.env.SITE_PUBLIC_LAUNCH);

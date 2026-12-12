@@ -419,6 +419,13 @@ sign-in runs on our own domain. Otherwise it shows `saoc-webapp.firebaseapp.com`
 - **Proxying.** `next.config.ts` rewrites `/__/auth/*` and `/__/firebase/*` to
   `saoc-webapp.firebaseapp.com`. `proxy.ts` lets those paths skip the beta wall, so the
   Google popup works on the walled beta hosts.
+- **No credentials go upstream.** Next copies the request headers to the rewrite target, so
+  `proxy.ts` removes `Cookie`, `Authorization` and `Proxy-Authorization` from these requests
+  first. The admin session cookie, the beta pass cookie and a cached beta Basic header stay on
+  our own host; the handler page and `init.json` are static files that need none of them. A path
+  the rewrite would match but the bypass does not (`/__/AUTH/handler`, the bare `/__/auth`)
+  answers 400 on every host. `lib/proxy-firebase-auth.test.ts` proves both for every off-site
+  rewrite in `next.config.ts`, and fails when a Next upgrade changes how the override is applied.
 - **Google Cloud redirect URIs.** The OAuth web client in Google Cloud (Google Auth Platform
   → Clients → "Web client (auto created by Google Service)") lists these Authorized redirect
   URIs, added 2026-12-11: the `firebaseapp.com` handler, plus

@@ -61,7 +61,10 @@ Please try again later." and nobody gets a pass. Changing it signs every tester 
 - On those hosts the header still stays off every path that does not need it. The Firebase
   sign-in paths under `/__/` come first: `next.config.ts` proxies them to
   `saoc-webapp.firebaseapp.com` and Next copies the request headers upstream, so a header there
-  would be handed to Google (the sign-in iframe requests `/__/auth/iframe` by itself). The helper
+  would be handed to Google (the sign-in iframe requests `/__/auth/iframe` by itself). The site
+  guards the same paths for real visitors: `proxy.ts` removes `Cookie`, `Authorization` and
+  `Proxy-Authorization` before the rewrite, so the pass cookie set by the sign-in card never
+  reaches the Firebase host (`lib/proxy-firebase-auth.test.ts`). The helper
   also skips what the wall lets through anyway for a GET: the seven webhook paths, open build
   files under `/_next/static/` and the email logos. The helper repeats those rules by hand
   (a plain `.mjs` cannot import `proxy.ts`); `lib/beta-wall/beta-basic-auth.test.ts` compares them
