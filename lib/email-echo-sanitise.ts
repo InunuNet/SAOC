@@ -26,13 +26,14 @@ const INVISIBLE_CHARS = /\p{Default_Ignorable_Code_Point}/gu;
 /** A lone surrogate half: it cannot be encoded, so it is replaced rather than passed on. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const REPLACEMENT_CHAR = '\uFFFD';
-/** Characters whose presence means NFKC could expose a link form (a colon, an at sign or a dot). */
-const LINK_RELEVANT = /[:@.\u3002\uFF0E\uFF61\uFF20\uFE6B\uFF1A\uFE55]/;
 
 /** ASCII dot plus the full-width and ideographic dots that IDNA folds to an ASCII dot. */
 const DOT_LIKE = /[.\u3002\uFF0E\uFF61]/g;
 const AT_LIKE = /[@\uFF20\uFE6B]/g;
 const SCHEME_WORD_COLON = /\b(https?|javascript|data|mailto|ftp|file|tel|sms)(:)/gi;
+/** What a mail client linkifies, tested on the folded copy: `://`, a scheme word, `www.`, an at sign, an IPv4 address. */
+const LINK_FORM_PROBE =
+  /:\/\/|\b(?:https?|javascript|data|mailto|ftp|file|tel|sms):|www[.\u3002\uFF0E\uFF61]|[@\uFF20\uFE6B]|(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3,}(?![\p{N}])/iu;
 
 function truncate(value: string, maxLength: number): string {
   const chars = Array.from(value);
@@ -44,7 +45,7 @@ function truncate(value: string, maxLength: number): string {
 function visibleForm(raw: string): string {
   const stripped = raw.replace(LONE_SURROGATE, REPLACEMENT_CHAR).replace(INVISIBLE_CHARS, '');
   const folded = stripped.normalize('NFKC').replace(INVISIBLE_CHARS, '');
-  return folded !== stripped && LINK_RELEVANT.test(folded) ? folded : stripped;
+  return folded !== stripped && LINK_FORM_PROBE.test(folded) ? folded : stripped;
 }
 
 function neutraliseEchoedText(raw: string, maxLength: number): string {

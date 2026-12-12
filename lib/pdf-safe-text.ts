@@ -61,11 +61,12 @@ const PERCENT_RUN = /(?:%[0-9a-f]{2})+/gi;
 const PERCENT_PROBE = /%[0-9a-f]{2}/i;
 const MAX_PERCENT_DECODES = 10;
 const MAX_SELF_CHECK_PASSES = 3;
-const IPV4 = /(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3}(?![\p{N}])/gu;
+/** Four or more dot-separated digit groups, whole: a longer run is defused in full, not four octets at a time. */
+const IPV4 = /(?<![\p{N}.])\d{1,3}(?:\.\d{1,3}){3,}(?![\p{N}])/gu;
 const FULL_STOP_LIKE = new RegExp(`[${DOT_CLASS}]`, 'gu');
 const AT_LIKE = new RegExp(`[${AT_CLASS}]`, 'gu');
 const LINK_FORM_PROBE = new RegExp(
-  `[${AT_CLASS}]|://|[wWｗＷ]{3}[${DOT_CLASS}]|(?<![\\p{N}.])\\d{1,3}(?:\\.\\d{1,3}){3}(?![\\p{N}])`,
+  `[${AT_CLASS}]|://|[wWｗＷ]{3}[${DOT_CLASS}]|(?<![\\p{N}.])\\d{1,3}(?:\\.\\d{1,3}){3,}(?![\\p{N}])`,
   'u',
 );
 

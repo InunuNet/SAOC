@@ -135,6 +135,23 @@ test('a lone surrogate or emoji and variation selectors never throw', () => {
   assert.equal(sanitiseEchoedName('\u{1F33A}️ Orchid'), '\u{1F33A} Orchid');
 });
 
+test('real names that hold no link print exactly as typed, bar the accepted dot swap', () => {
+  const names = [
+    'ŉ Plek Bpk.', 'Orchid World™ Pty. Ltd.', 'Dr. Ĳsselmeer', 'Nº 5 Ltd.', 'Mnr. Müller²',
+    'Mr. Smith ½', 'Ⅱ. John', 'ﾀﾅｶ. Taro', '李 Ｍ. 先生',
+  ];
+  for (const name of names) {
+    for (const sanitise of [sanitiseEchoedName, sanitiseEchoedSubject, sanitiseEchoedLabel]) {
+      assert.equal(sanitise(name), name.replaceAll('.', ONE_DOT_LEADER), name);
+    }
+  }
+});
+
+test('a long dotted run of digits is defused in full', () => {
+  const out = sanitiseEchoedLabel('1.2.3.4.5.6.7.8.9.1.2.3.4.5.6.7');
+  assert.ok(!out.includes('.'), out);
+});
+
 test('a full-width scheme is folded and defused', () => {
   const out = sanitiseEchoedName('ｈｔｔｐ：//x');
   assert.ok(!/:\/\//.test(out) && !out.includes('@'));

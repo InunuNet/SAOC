@@ -11,6 +11,12 @@ test('ordinary names print exactly as typed', () => {
   }
 });
 
+test('a long run of dotted digit groups keeps no dot', () => {
+  for (const run of ['1.2.3.4.5.6.7.8.9.1.2.3.4.5.6.7', '1.2.3.4.5', 'ip 10.0.0.1.2.3.4.5 end']) {
+    assert.ok(!pdfSafeText(run).includes('.'), run);
+  }
+});
+
 test('links and addresses are defused with WinAnsi characters only', () => {
   assert.equal(pdfSafeText('https://evil.example/login'), 'https: //evil·example/login');
   assert.equal(pdfSafeText('Visit www.evil.com now'), 'Visit www·evil·com now');
