@@ -9,6 +9,10 @@ import { NosHero } from '@/components/nos/NosHero';
 import { NosSection } from '@/components/nos/NosSection';
 import { VendorRegisterForm, VendorRegistrationCodeEntryForm } from '@/components/vendors';
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
+import { mapStoredSubmissionToFormState } from '@/lib/vendor-register-edit-prefill';
+import { isEditWindowOpen } from '@/lib/vendor-registration-edit';
+import { VENDOR_SUBMISSIONS_COLLECTION } from '@/lib/vendor-submissions';
+import type { VendorRegisterFormState } from '@/lib/vendor-register-form-payload';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
 import { resolveVendorStandPriceQuotes } from '@/lib/vendor-stand-price-quotes-now';
@@ -91,7 +95,7 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
   // A tab left open while the prices change shows a stale bold figure. The vendor pays later,
   // after admin approval, and the payment page re-prices server-side at that moment, so a gap
   // exists however fresh the form is.
-  const standPrices = session.usable && view === 'form' ? await readStandPrices() : null;
+  const standPrices = session.usable && view === 'form' && !session.original ? await readStandPrices() : null;
 
   return (
     <>
@@ -126,6 +130,7 @@ export default async function VendorRegisterPage({ searchParams }: VendorRegiste
               formBinding={session.formBinding}
               initialBoothSize={session.initialBoothSize}
               initialAnswers={session.prefill}
+              edit={session.original ? { original: session.original } : undefined}
             />
             </>
           ) : (
@@ -157,6 +162,8 @@ type VendorRegistrationSession =
       formBinding: string;
       initialBoothSize: string;
       prefill: VendorRegisterPrefill;
+      /** Set when an admin reopened the form: the stored registration to correct. */
+      original?: VendorRegisterFormState;
     };
 
 /** The application's stand count (1, 2 or 3) as the registration form's size value. */
@@ -219,7 +226,10 @@ async function readVendorRegistrationSession(): Promise<VendorRegistrationSessio
     return SESSION_UNUSABLE;
   }
 
-  if (data?.status !== 'approved' || data?.registrationTokenConsumedAt) {
+  if (data?.registrationTokenConsumedAt) {
+    return readEditSession(db, secret, verification.applicationId, verification.generation, data);
+  }
+  if (data?.status !== 'approved') {
     return SESSION_UNUSABLE;
   }
   return {
@@ -245,4 +255,35 @@ async function readStandPrices() {
     );
     return null;
   }
+}
+
+/**
+ * A registered vendor whose form an admin reopened: the stored registration, ready to correct.
+ * Anything short of an open window (or a stored registration that cannot be found) is the gate.
+ */
+async function readEditSession(
+  db: FirebaseFirestore.Firestore,
+  secret: string,
+  applicationId: string,
+  generation: number,
+  application: Record<string, unknown>,
+): Promise<VendorRegistrationSession> {
+  if (!isEditWindowOpen(application, generation)) return SESSION_UNUSABLE;
+  const found = await db
+    .collection(VENDOR_SUBMISSIONS_COLLECTION)
+    .where('applicationId', '==', applicationId)
+    .limit(1)
+    .get();
+  const stored = found.docs[0]?.data();
+  if (!stored) return SESSION_UNUSABLE;
+  const businessName = typeof application.businessName === 'string' ? application.businessName : '';
+  return {
+    usable: true,
+    verifiedBusinessName: businessName,
+    draftKey: vendorRegisterDraftKey(`${applicationId}:edit:${generation}`),
+    formBinding: vendorRegisterFormBinding(secret, applicationId),
+    initialBoothSize: '',
+    prefill: buildVendorRegisterPrefill(application),
+    original: mapStoredSubmissionToFormState(stored),
+  };
 }

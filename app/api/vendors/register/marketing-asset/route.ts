@@ -16,6 +16,7 @@ import { FILE_CONTENT_MISMATCH_ERROR, leadingBytes, matchesDeclaredMime } from '
 import { VENDOR_APPLICATIONS_COLLECTION } from '@/lib/vendor-applications';
 import { MARKETING_ASSET_MAX_BYTES } from '@/lib/vendor-marketing-upload';
 import { VENDOR_REGISTRATION_SESSION_COOKIE_NAME } from '@/lib/vendor-registration-code-verify-handler';
+import { isEditWindowOpen } from '@/lib/vendor-registration-edit';
 import { verifyVendorRegistrationToken } from '@/lib/vendor-registration-token';
 import {
   MAX_STAGED_OBJECTS_PER_APPLICATION,
@@ -112,7 +113,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (
     !applicationSnapshot.exists ||
     application?.['status'] !== 'approved' ||
-    Boolean(application?.['registrationTokenConsumedAt']) ||
+    // A registered vendor may stage files only while an admin's reopening is open (edit mode).
+    (Boolean(application?.['registrationTokenConsumedAt']) &&
+      !isEditWindowOpen(application, verification.generation)) ||
     registrationGeneration(application) !== verification.generation ||
     !formRecordVisibleIn(formEnv.env, application?.['deployEnv'])
   ) {

@@ -29,7 +29,9 @@ import {
 } from '@/lib/vendor-stand-paid-size';
 import { STAND_PAYMENT_LABELS } from '@/lib/vendor-stand-payment-labels';
 import type { StandLinkAdminState, StandLinkAdminView } from '@/lib/vendor-stand-payment-link';
+import { vendorEditFieldLabels } from '@/lib/vendor-edit-field-labels';
 import { CARD_CLASS } from './tokens';
+import { VendorReopenFormControl } from './VendorReopenFormControl';
 
 // Read-only view of one full vendor registration. Every field is read as optional and
 // untrusted: pre-M2 documents lack most M2 fields and carry deprecated shapes, and a table
@@ -512,6 +514,33 @@ function paymentRows(
   ];
 }
 
+function correctionRows(s: VendorSubmission, application: VendorApplication | null): DetailRow[] {
+  const reopened = when(application?.editReopenedAt);
+  const open = reopened !== null && !isEditDone(application);
+  const history = Array.isArray(s.editHistory) ? s.editHistory : [];
+  const last = history.length > 0 ? history[history.length - 1] : null;
+  return [
+    row(
+      'Form status',
+      reopened === null ? 'Not reopened' : open ? `Open for corrections (reopened ${reopened})` : `Closed (reopened ${reopened})`,
+    ),
+    row('Last updated by vendor', last ? when(last.at) : null),
+    row(
+      'Fields changed',
+      last && Array.isArray(last.changedFields) ? vendorEditFieldLabels(last.changedFields).join(', ') || null : null,
+    ),
+  ];
+}
+
+/** True when the vendor's correction came after the latest reopening. */
+function isEditDone(application: VendorApplication | null): boolean {
+  const reopened = application?.editReopenedAt;
+  const completed = application?.editCompletedAt;
+  return (
+    reopened instanceof Date && completed instanceof Date && completed.getTime() >= reopened.getTime()
+  );
+}
+
 function declarationRows(s: VendorSubmission): DetailRow[] {
   return [
     row('Terms accepted', yesNo(s.termsAccepted)),
@@ -567,6 +596,16 @@ export function VendorSubmissionDetail({
       <Section title="Insurance" rows={insuranceRows(submission)} />
       <Section title="Payment" rows={paymentRows(submission, standOrderStatus, standPayment)} />
       <Section title="Declaration and terms" rows={declarationRows(submission)} />
+      {application ? (
+        <>
+          <Section title="Corrections" rows={correctionRows(submission, application)} />
+          {application.status === 'approved' && application.registrationTokenConsumedAt ? (
+            <div className={CARD_CLASS}>
+              <VendorReopenFormControl submissionId={submission.id} />
+            </div>
+          ) : null}
+        </>
+      ) : null}
       {application ? (
         <Section
           title="Original application"

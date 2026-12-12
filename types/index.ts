@@ -882,6 +882,10 @@ export interface VendorSubmission {
   // Set (best effort, after the create) when the automatic payment-link email was not sent;
   // cleared to null by a successful "Get new payment link". Absent on a clean submission.
   standPaymentLinkEmailFailedAt?: Date | null;
+  /** Vendor corrections after an admin reopened the form: when, and which field names (never
+   *  values) changed. Absent on a submission never edited. */
+  editHistory?: Array<{ at: Date; changedFields: string[] }>;
+  lastEditedAt?: Date | null;
 
   // F7 (vendor-registration) — booth fee payment path, additive-only. proofOfPaymentPath/
   // proofOfPaymentUploadedAt were set by the public proof-of-payment upload route,
@@ -1000,6 +1004,12 @@ export interface VendorApplication {
    *  from, and POST /api/vendors/register re-checks it, so reissuing a code revokes every
    *  session already handed out against the old one. Absent means generation 0. */
   registrationCodeGeneration?: number | null;
+  /** Set when an admin reopens the form for corrections; cleared window marker below. */
+  editReopenedAt?: Date | null;
+  editReopenedBy?: string | null;
+  /** Set when the vendor sends their corrections (or while a submit is in flight); null while
+   *  the window is open. */
+  editCompletedAt?: Date | null;
 }
 
 // Caller-supplied subset of VendorApplication -- id/status/submittedAt/reviewedBy/reviewedAt/
