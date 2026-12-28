@@ -51,9 +51,11 @@ test('every pool key is an approved SAOC pick', () => {
 });
 
 test('photoId treats flipped and cut variants of a file as the same photograph', () => {
-  assert.equal(photoId('/images/hero-studio-U37-flip.jpg'), 'hero-studio-U37');
-  assert.equal(photoId('/images/heroes/hero-studio-U37.jpg'), 'hero-studio-U37');
-  assert.equal(photoId('/images/hero-studio-U70-cut-807438.jpg'), 'hero-studio-U70');
+  // Made-up names on purpose: scripts/lib/referenced-hero-sources.mjs scans lib/, tests included, and a
+  // real hero path here would change which sources the build thinks the site uses.
+  assert.equal(photoId('/images/sample-A-flip.jpg'), 'sample-A');
+  assert.equal(photoId('/images/heroes/sample-A.jpg'), 'sample-A');
+  assert.equal(photoId('/images/sample-B-cut-0a1b2c.jpg'), 'sample-B');
 });
 
 test('no two pool picks share a desktop or phone photograph', () => {

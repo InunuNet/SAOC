@@ -6,13 +6,14 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
 import { SAOC_HERO_PHOTOS } from './data/saoc-hero-photos';
 import { isUnderAny, SHOW_PREFIXES } from './site-routes';
 
-const ROOT = process.cwd();
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const APP_DIR = join(ROOT, 'app');
 
 // Not public pages: the admin area and the Sanity Studio, the fixture pages (404 unless their env flag
