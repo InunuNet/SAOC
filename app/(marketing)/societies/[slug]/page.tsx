@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
 import { RouteHero } from '@/components/ui/RouteHero';
+import { societyHeroPhoto } from '@/lib/society-hero';
 import { Breadcrumb } from '@/components/chrome/Breadcrumb';
 import { ArrowIcon } from '@/components/ui/ArrowIcon';
 import { CTASection } from '@/components/ui/CTASection';
@@ -129,6 +130,7 @@ export default async function SocietyPage({
     <>
       <RouteHero
         route="/societies/[slug]"
+        studioPick={societyHeroPhoto(slug)}
         eyebrow={society.province ?? 'SAOC society'}
         heading={society.name}
         lede={society.region ?? undefined}

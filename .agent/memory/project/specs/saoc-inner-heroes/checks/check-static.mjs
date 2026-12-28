@@ -33,7 +33,7 @@ check('RouteHero.module.css: the native-source width cap is gone (HM-1: no nativ
 check('RouteHero.tsx: no heroSourceWidth cap', !/heroSourceWidth/.test(routeHero));
 for (const r of GOLDEN.heroRoutes.filter((x) => x.variant === 'type')) {
   const key = r.path.replace(/[\[\]]/g, '\\$&');
-  check(`saoc-hero-photos.ts: ${r.path} is typographic (no photograph)`, new RegExp(`'${key}':\\s*\\{[^}]*typographic:\\s*true`).test(photos));
+  check(`saoc-hero-photos.ts: ${r.path} has a photograph (28 Dec 2026: every page has a hero image)`, new RegExp(`'${key}':\\s*\\{[^}]*pick:\\s*'`).test(photos) && !/typographic/.test(photos));
 }
 for (const r of GOLDEN.heroRoutes.filter((x) => x.position && x.position !== 'gap' && x.image)) {
   const key = r.path.replace(/[\[\]]/g, '\\$&');
@@ -66,7 +66,7 @@ const heroFiles = [...walk('app/(marketing)').filter((f) => /page\.tsx$/.test(f)
 for (const f of heroFiles) check(`${f}: no orchid-pink or orchid-yellow`, !/orchid-(pink|yellow)/.test(read(f)));
 for (const r of GOLDEN.heroRoutes.filter((x) => x.variant === 'type')) {
   const file = ['/members', '/media-kit', '/memorandum-of-incorporation'].includes(r.path) ? `app/(marketing)${r.path}/page.tsx` : `app/(shared)${r.path}/page.tsx`;
-  if (existsSync(file)) check(`${file}: typographic page passes no image to the hero`, !/\bimage=/.test(read(file)));
+  if (existsSync(file)) check(`${file}: page takes its photograph from the route map (passes no image to the hero)`, !/\bimage=/.test(read(file)));
 }
 
 check('ShowBand.tsx: data-show-band-image hook present and the image is /images/orchid-dark-showband.jpg', read('components/home/ShowBand.tsx').includes('data-show-band-image') && read('components/home/ShowBand.tsx').includes('/images/orchid-dark-showband.jpg'));

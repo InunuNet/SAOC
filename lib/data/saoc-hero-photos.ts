@@ -5,16 +5,17 @@
 // goldens/crop-map.json): the bloom sits bottom-left (0-44% of the hero) and the copy starts at 52%.
 // A name ending in -flip, or a cut such as orchid-violet-about, is a build-time derived source
 // (lib/hero-derived-sources.json, scripts/generate-image-variants.mjs): the flip is a file, never a CSS
-// transform. `objectPosition` is the ruled crop. A route with `typographic: true` has no photograph
-// (the solid sage hero).
+// transform. `objectPosition` is the ruled crop. A route with `pick` borrows an approved Hero Studio pick
+// (lib/data/hero-settings.ts, by its key) at every size, so every route has a photograph (Brad, 28 Dec 2026:
+// "All pages should have a hero image"). /societies/[slug] draws its pick per society (lib/society-hero.ts).
 // =============================================================
 
 import derivedSources from '@/lib/hero-derived-sources.json';
 import studioSources from '@/lib/hero-studio-sources.json';
 
 export type SaocHeroPhoto =
-  | { typographic?: false; src: string; objectPosition: string }
-  | { typographic: true };
+  | { src: string; objectPosition: string; pick?: undefined }
+  | { pick: string };
 
 export const SAOC_HERO_PHOTOS: Readonly<Record<string, SaocHeroPhoto>> = {
   '/about': { src: '/images/orchid-pink-about.jpg', objectPosition: '0% 50%' },
@@ -24,17 +25,18 @@ export const SAOC_HERO_PHOTOS: Readonly<Record<string, SaocHeroPhoto>> = {
   '/sponsors': { src: '/images/heroes/hero-saoc-sponsors-cattleya-white-wide.jpg', objectPosition: '0% 50%' },
   '/contact': { src: '/images/orchid-violet-contact.jpg', objectPosition: '0% 80%' },
   '/events/[slug]': { src: '/images/heroes/hero-saoc-event-yellow-oncidium.jpg', objectPosition: '0% 50%' },
-  // Typographic: solid sage, no photograph (HM-7 /404 and /events/submit, HM-6 (b) /societies/[slug]).
-  '/societies/[slug]': { typographic: true },
-  '/events/submit': { typographic: true },
-  '/404': { typographic: true },
-  '/members': { typographic: true },
-  '/memorandum-of-incorporation': { typographic: true },
-  '/media-kit': { typographic: true },
-  '/privacy': { typographic: true },
-  '/photo-credits': { typographic: true },
-  '/terms': { typographic: true },
-  '/refunds': { typographic: true },
+  // Routes that were solid sage (HM-6 (b), HM-7) borrow an approved Hero Studio pick instead.
+  // /societies/[slug] is overridden per society by lib/society-hero.ts; this entry is its fallback.
+  '/societies/[slug]': { pick: 'saoc-societies' },
+  '/events/submit': { pick: 'saoc-events' },
+  '/404': { pick: 'saoc-about' },
+  '/members': { pick: 'saoc-societies' },
+  '/memorandum-of-incorporation': { pick: 'saoc-judging' },
+  '/media-kit': { pick: 'saoc-sponsors' },
+  '/privacy': { pick: 'saoc-privacy' },
+  '/photo-credits': { pick: 'saoc-contact' },
+  '/terms': { pick: 'saoc-terms' },
+  '/refunds': { pick: 'saoc-refunds' },
 };
 
 export function saocHeroPhoto(route: string): SaocHeroPhoto {
