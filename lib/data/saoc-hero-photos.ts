@@ -36,6 +36,7 @@ export const SAOC_HERO_PHOTOS: Readonly<Record<string, SaocHeroPhoto>> = {
   '/privacy': { pick: 'saoc-privacy' },
   '/photo-credits': { pick: 'saoc-contact' },
   '/terms': { pick: 'saoc-terms' },
+  '/newsletter/unsubscribe': { pick: 'saoc-unsubscribe' },
   '/refunds': { pick: 'saoc-refunds' },
 };
 
