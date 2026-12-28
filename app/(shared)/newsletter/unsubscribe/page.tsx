@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { NEWSLETTER_COPY } from '@/components/chrome/newsletter-copy';
 import { PreferencesForm } from '@/components/newsletter/PreferencesForm';
 import { NosHero } from '@/components/nos/NosHero';
+import { RouteHero } from '@/components/ui/RouteHero';
 import { isWellFormedUnsubscribeToken, NEWSLETTER_TOPICS } from '@/lib/newsletter';
 import { maskEmailForDisplay } from '@/lib/newsletter-preferences';
 import { findSubscriberByToken } from '@/lib/newsletter-store';
@@ -19,9 +20,6 @@ export const metadata: Metadata = {
 };
 
 const CONTACT_HREF = '/contact';
-
-const H1_CLASS =
-  'font-serif tracking-[-0.015em] font-normal min-[640px]:font-light text-[28px] leading-tight text-ink sm:text-[34px]';
 
 // GET reads the subscriber and changes nothing: a mail scanner or link prefetcher that opens the
 // link must never alter a subscription. Every change is a POST to /api/newsletter/preferences.
@@ -47,15 +45,12 @@ export default async function NewsletterPreferencesPage({
           eyebrow="Legal"
           priority
         />
-      ) : null}
+      ) : (
+        <RouteHero route="/newsletter/unsubscribe" heading={NEWSLETTER_COPY.prefsHeading} />
+      )}
       <div className="mx-auto max-w-[560px] px-4 py-16 sm:px-8 sm:py-24">
-        {isNos ? null : (
-          <h1 className={H1_CLASS}>
-            {NEWSLETTER_COPY.prefsHeading}
-          </h1>
-        )}
         {subscriber === null || !isWellFormedUnsubscribeToken(token) ? (
-          <div className={isNos ? undefined : 'mt-8'}>
+          <div>
             <p role="alert" className="flex items-start gap-2 rounded-sm border-2 border-[var(--status-error)] px-4 py-3 font-sans text-[16px] leading-[1.55] font-medium text-[var(--status-error)]">
               <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
               <span>{NEWSLETTER_COPY.prefsTokenError}</span>
@@ -70,7 +65,7 @@ export default async function NewsletterPreferencesPage({
             </p>
           </div>
         ) : (
-          <div className={isNos ? undefined : 'mt-4'}>
+          <div>
             <PreferencesForm
               token={token}
               site={site}
