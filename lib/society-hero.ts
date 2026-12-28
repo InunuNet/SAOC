@@ -11,9 +11,10 @@ import { HERO_SETTINGS } from '@/lib/data/hero-settings';
 import type { HeroPageSettings } from '@/lib/hero-studio';
 
 /**
- * The approved SAOC picks a society hero draws from, by their key in HERO_SETTINGS. One pick per distinct
- * photograph (the refunds and home-7 picks reuse a photograph already in the pool, so they stay out; home-2 is a
- * bright orange bloom the white heading cannot hold contrast over at 1440, found in the screenshots).
+ * The approved SAOC picks a society hero draws from, by their key in HERO_SETTINGS. No two share a desktop or
+ * phone photograph. Left out: the saoc-home-* picks (their desktop scrim is on the left, so a society heading
+ * sits on the bright blooms), saoc-terms (same phone photograph as saoc-privacy) and saoc-refunds (reuses a
+ * photograph already in the pool).
  * Order is part of the contract: reordering changes which society gets which photograph.
  */
 export const SOCIETY_HERO_POOL_KEYS: readonly string[] = [
@@ -23,28 +24,29 @@ export const SOCIETY_HERO_POOL_KEYS: readonly string[] = [
   'saoc-events',
   'saoc-judging',
   'saoc-privacy',
-  'saoc-terms',
   'saoc-societies',
   'saoc-sponsors',
-  'saoc-home-1',
-  'saoc-home-3',
-  'saoc-home-4',
-  'saoc-home-5',
-  'saoc-home-6',
-  'saoc-home-8',
 ];
 
-// FNV-1a, 32 bit: a small, fixed, well-spread string hash.
+// FNV-1a, 32 bit, then the murmur3 fmix32 finaliser: FNV's low bits alone depend only on the low bits of the
+// input, too weak for a pool this small. The salt is fixed so that the 21 societies put at most 3 on one
+// photograph and leave none unused (lib/society-hero.test.ts).
+const SPREAD_SALT = '68:';
 const FNV_OFFSET_BASIS = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
+const FMIX_MULTIPLIER_1 = 0x85ebca6b;
+const FMIX_MULTIPLIER_2 = 0xc2b2ae35;
 
 export function stableSlugHash(slug: string): number {
   let hash = FNV_OFFSET_BASIS;
-  for (let index = 0; index < slug.length; index += 1) {
-    hash ^= slug.charCodeAt(index);
+  const salted = SPREAD_SALT + slug;
+  for (let index = 0; index < salted.length; index += 1) {
+    hash ^= salted.charCodeAt(index);
     hash = Math.imul(hash, FNV_PRIME);
   }
-  return hash >>> 0;
+  hash = Math.imul(hash ^ (hash >>> 16), FMIX_MULTIPLIER_1);
+  hash = Math.imul(hash ^ (hash >>> 13), FMIX_MULTIPLIER_2);
+  return (hash ^ (hash >>> 16)) >>> 0;
 }
 
 /** The pool key a society slug maps to. Pure and deterministic. */

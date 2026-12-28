@@ -7,7 +7,6 @@ import {
   SOCIETY_HERO_POOL_KEYS,
   societyHeroKey,
   societyHeroPhoto,
-  stableSlugHash,
 } from './society-hero';
 
 // The 21 society slugs on the live sitemap (28 Dec 2026).
@@ -35,20 +34,33 @@ const SOCIETY_SLUGS: readonly string[] = [
   'zululand-orchid-society',
 ];
 
-const MIN_POOL_SOURCES = 8;
-const MIN_DISTINCT_FOR_21 = 10;
+const MIN_DISTINCT_FOR_21 = 8;
 const MAX_SHARE_OF_ONE_PHOTO = 4;
 
-test('every pool key is an approved SAOC pick with distinct photographs', () => {
-  const sources = new Set<string>();
+/** The photograph behind a source path: folder, flip and cut do not make it another photograph. */
+function photoId(src: string): string {
+  return src.replace(/^.*\//, '').replace(/(-flip|-cut-[0-9a-f]+)?\.jpg$/, '');
+}
+
+test('every pool key is an approved SAOC pick', () => {
   for (const key of SOCIETY_HERO_POOL_KEYS) {
     const pick = HERO_SETTINGS[key];
     assert.ok(pick, `${key} exists in HERO_SETTINGS`);
     assert.equal(pick.site, 'saoc');
-    sources.add(pick.desktop.src);
   }
-  assert.ok(sources.size >= MIN_POOL_SOURCES, `pool has ${sources.size} distinct desktop photographs`);
-  assert.equal(sources.size, SOCIETY_HERO_POOL_KEYS.length);
+});
+
+test('photoId treats flipped and cut variants of a file as the same photograph', () => {
+  assert.equal(photoId('/images/hero-studio-U37-flip.jpg'), 'hero-studio-U37');
+  assert.equal(photoId('/images/heroes/hero-studio-U37.jpg'), 'hero-studio-U37');
+  assert.equal(photoId('/images/hero-studio-U70-cut-807438.jpg'), 'hero-studio-U70');
+});
+
+test('no two pool picks share a desktop or phone photograph', () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const photos = SOCIETY_HERO_POOL_KEYS.map((key) => photoId(HERO_SETTINGS[key]![size].src));
+    assert.equal(new Set(photos).size, photos.length, `${size}: ${photos.join(', ')}`);
+  }
 });
 
 test('a slug always maps to the same photograph', () => {
@@ -57,8 +69,8 @@ test('a slug always maps to the same photograph', () => {
     assert.equal(societyHeroPhoto(slug), societyHeroPhoto(slug));
   }
   // Pinned values: a changed hash or pool order would silently reshuffle every society.
-  assert.equal(stableSlugHash('vlakte-orgideevereniging'), stableSlugHash('vlakte-orgideevereniging'));
-  assert.equal(stableSlugHash(''), 0x811c9dc5);
+  assert.equal(societyHeroKey('cape-orchid-society'), 'saoc-event');
+  assert.equal(societyHeroKey('natal-orchid-society'), 'saoc-privacy');
 });
 
 test('the 21 societies spread over the pool', () => {

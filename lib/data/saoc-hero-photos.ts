@@ -30,7 +30,7 @@ export const SAOC_HERO_PHOTOS: Readonly<Record<string, SaocHeroPhoto>> = {
   '/societies/[slug]': { pick: 'saoc-societies' },
   '/events/submit': { pick: 'saoc-events' },
   '/404': { pick: 'saoc-about' },
-  '/members': { pick: 'saoc-societies' },
+  '/members': { pick: 'saoc-contact' },
   '/memorandum-of-incorporation': { pick: 'saoc-judging' },
   '/media-kit': { pick: 'saoc-sponsors' },
   '/privacy': { pick: 'saoc-privacy' },
